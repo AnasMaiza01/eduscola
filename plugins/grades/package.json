@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-grades",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Grades business plugin. Per-student, per-class marks with bulk entry; resolves class/course/student/teacher names over the bus. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

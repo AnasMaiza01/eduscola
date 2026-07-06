@@ -1,0 +1,438 @@
+import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { CalendarDays, Plus, Loader2, ChevronLeft, ChevronRight, X, Trash2, CheckCircle2, Star } from 'lucide-react';
+import {
+  apiListCalendarEvents, apiCreateCalendarEvent, apiUpdateCalendarEvent, apiDeleteCalendarEvent,
+  apiListAcademicYears, apiCreateAcademicYear, apiUpdateAcademicYear, apiDeleteAcademicYear,
+  CalendarEvent, CalendarEventInput, CalendarEventType, AcademicYear, AcademicYearInput,
+} from '../api';
+
+const TYPE_META: Record<CalendarEventType, { label: string; chip: string; dot: string }> = {
+  holiday: { label: 'Holiday', chip: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300', dot: 'bg-red-500' },
+  exam: { label: 'Exam', chip: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300', dot: 'bg-violet-500' },
+  break: { label: 'Break', chip: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300', dot: 'bg-amber-500' },
+  event: { label: 'Event', chip: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300', dot: 'bg-sky-500' },
+};
+const pad = (n: number) => String(n).padStart(2, '0');
+const iso = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+export function CalendarPage() {
+  const [tab, setTab] = useState<'calendar' | 'years'>('calendar');
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Academic Calendar</h1>
+        <p className="mt-1 text-surface-500">Holidays, exams, breaks and events — plus your academic years.</p>
+      </div>
+      <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
+        <TabButton active={tab === 'calendar'} onClick={() => setTab('calendar')} icon={<CalendarDays size={16} />} label="Calendar" />
+        <TabButton active={tab === 'years'} onClick={() => setTab('years')} icon={<Star size={16} />} label="Academic Years" />
+      </div>
+      {tab === 'calendar' ? <CalendarTab /> : <YearsTab />}
+    </div>
+  );
+}
+
+function TabButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
+  return (
+    <button onClick={onClick} className={'flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium transition ' + (active ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}>
+      {icon} {label}
+    </button>
+  );
+}
+
+/* ============================= Calendar tab ============================= */
+
+function CalendarTab() {
+  const now = new Date();
+  const [cursor, setCursor] = useState({ y: now.getFullYear(), m: now.getMonth() });
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [filterType, setFilterType] = useState<'' | CalendarEventType>('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ event: CalendarEvent | null; date?: string } | null>(null);
+
+  const daysInMonth = new Date(cursor.y, cursor.m + 1, 0).getDate();
+  const firstDay = new Date(cursor.y, cursor.m, 1).getDay(); // 0=Sun
+
+  async function reload() {
+    setLoading(true);
+    setError(null);
+    try {
+      const from = iso(cursor.y, cursor.m, 1);
+      const to = iso(cursor.y, cursor.m, daysInMonth);
+      setEvents(await apiListCalendarEvents({ from, to, type: filterType || undefined }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => { reload(); }, [cursor.y, cursor.m, filterType]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const byDay = useMemo(() => {
+    const map = new Map<string, CalendarEvent[]>();
+    for (const e of events) {
+      const arr = map.get(e.date) ?? [];
+      arr.push(e);
+      map.set(e.date, arr);
+    }
+    return map;
+  }, [events]);
+
+  const cells: Array<{ day: number; date: string } | null> = [];
+  for (let i = 0; i < firstDay; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push({ day: d, date: iso(cursor.y, cursor.m, d) });
+
+  function move(delta: number) {
+    setCursor((c) => {
+      const m = c.m + delta;
+      return { y: c.y + Math.floor(m / 12), m: ((m % 12) + 12) % 12 };
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <button className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => move(-1)}><ChevronLeft size={16} /></button>
+          <span className="min-w-[160px] text-center text-lg font-semibold">{MONTHS[cursor.m]} {cursor.y}</span>
+          <button className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => move(1)}><ChevronRight size={16} /></button>
+          <button className="ml-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800" onClick={() => setCursor({ y: now.getFullYear(), m: now.getMonth() })}>Today</button>
+        </div>
+        <div className="flex items-center gap-2">
+          <select className="field h-9 py-0" value={filterType} onChange={(e) => setFilterType(e.target.value as '' | CalendarEventType)}>
+            <option value="">All types</option>
+            {Object.entries(TYPE_META).map(([k, v]) => (<option key={k} value={k}>{v.label}</option>))}
+          </select>
+          <button className="btn-primary" onClick={() => setEditing({ event: null, date: iso(cursor.y, cursor.m, Math.min(now.getDate(), daysInMonth)) })}>
+            <Plus size={16} className="mr-1.5" /> Add Event
+          </button>
+        </div>
+      </div>
+
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+
+      <div className="card p-0 overflow-hidden">
+        <div className="grid grid-cols-7 border-b border-surface-200 bg-surface-50 text-center text-xs font-medium text-surface-500 dark:border-surface-800 dark:bg-surface-900">
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (<div key={d} className="py-2">{d}</div>))}
+        </div>
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-16 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+        ) : (
+          <div className="grid grid-cols-7">
+            {cells.map((cell, i) => (
+              <div key={i} className={'min-h-[92px] border-b border-r border-surface-100 p-1.5 dark:border-surface-800/60 ' + (cell ? 'cursor-pointer hover:bg-surface-50 dark:hover:bg-surface-800/40' : 'bg-surface-50/50 dark:bg-surface-900/40')}
+                onClick={() => cell && setEditing({ event: null, date: cell.date })}>
+                {cell && (
+                  <>
+                    <div className="mb-1 text-right text-xs text-surface-400">{cell.day}</div>
+                    <div className="space-y-1">
+                      {(byDay.get(cell.date) ?? []).slice(0, 3).map((e) => (
+                        <button key={e.id} className={`block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] font-medium ${TYPE_META[e.type].chip}`}
+                          onClick={(ev) => { ev.stopPropagation(); setEditing({ event: e }); }} title={`${e.title}${e.startTime ? ` · ${e.startTime}` : ''}`}>
+                          {e.startTime ? `${e.startTime} ` : ''}{e.title}
+                        </button>
+                      ))}
+                      {(byDay.get(cell.date)?.length ?? 0) > 3 && <span className="block px-1.5 text-[10px] text-surface-400">+{(byDay.get(cell.date)!.length - 3)} more</span>}
+                    </div>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap gap-3 text-xs text-surface-500">
+        {Object.entries(TYPE_META).map(([k, v]) => (<span key={k} className="inline-flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-full ${v.dot}`} />{v.label}</span>))}
+      </div>
+
+      {editing && <EventModal event={editing.event} defaultDate={editing.date} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
+    </div>
+  );
+}
+
+function EventModal({ event, defaultDate, onClose, onSaved }: { event: CalendarEvent | null; defaultDate?: string; onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const [form, setForm] = useState<CalendarEventInput>({
+    title: event?.title ?? '',
+    date: event?.date ?? defaultDate ?? '',
+    type: event?.type ?? 'event',
+    description: event?.description ?? '',
+    startTime: event?.startTime ?? '',
+    endTime: event?.endTime ?? '',
+    color: event?.color ?? '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = <K extends keyof CalendarEventInput>(k: K, v: CalendarEventInput[K]) => setForm((f) => ({ ...f, [k]: v }));
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const payload: CalendarEventInput = {
+        title: form.title.trim(),
+        date: form.date,
+        type: form.type,
+        description: (form.description ?? '').toString().trim() || null,
+        startTime: (form.startTime ?? '').toString().trim() || null,
+        endTime: (form.endTime ?? '').toString().trim() || null,
+        color: (form.color ?? '').toString().trim() || null,
+      };
+      if (event) await apiUpdateCalendarEvent(event.id, payload);
+      else await apiCreateCalendarEvent({
+        title: payload.title, date: payload.date, type: payload.type,
+        description: payload.description ?? undefined, startTime: payload.startTime ?? undefined, endTime: payload.endTime ?? undefined, color: payload.color ?? undefined,
+      });
+      await onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function onDelete() {
+    if (!event) return;
+    setDeleting(true);
+    try {
+      await apiDeleteCalendarEvent(event.id);
+      await onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <Overlay onClose={onClose}>
+      <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">{event ? 'Edit event' : 'Add event'}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Title</label>
+            <input className="field" value={form.title} onChange={(e) => set('title', e.target.value)} required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Date</label>
+            <input className="field" type="date" value={form.date} onChange={(e) => set('date', e.target.value)} required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Type</label>
+            <select className="field" value={form.type} onChange={(e) => set('type', e.target.value as CalendarEventType)}>
+              {Object.entries(TYPE_META).map(([k, v]) => (<option key={k} value={k}>{v.label}</option>))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Start time <span className="text-surface-400">(optional)</span></label>
+            <input className="field" type="time" value={form.startTime ?? ''} onChange={(e) => set('startTime', e.target.value)} />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">End time <span className="text-surface-400">(optional)</span></label>
+            <input className="field" type="time" value={form.endTime ?? ''} onChange={(e) => set('endTime', e.target.value)} />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Description <span className="text-surface-400">(optional)</span></label>
+            <input className="field" value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} />
+          </div>
+        </div>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex items-center justify-between pt-2">
+          {event ? (
+            <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10" onClick={onDelete} disabled={deleting || saving}>
+              {deleting ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />} Delete
+            </button>
+          ) : <span />}
+          <div className="flex gap-2">
+            <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{saving ? 'Saving…' : event ? 'Save' : 'Add event'}</button>
+          </div>
+        </div>
+      </form>
+    </Overlay>
+  );
+}
+
+/* =========================== Academic years =========================== */
+
+function YearsTab() {
+  const [years, setYears] = useState<AcademicYear[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ year: AcademicYear | null } | null>(null);
+  const [deleting, setDeleting] = useState<AcademicYear | null>(null);
+
+  async function reload() {
+    setLoading(true);
+    setError(null);
+    try {
+      setYears(await apiListAcademicYears());
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => { reload(); }, []);
+
+  async function setActive(y: AcademicYear) {
+    try {
+      await apiUpdateAcademicYear(y.id, { isActive: true });
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function onDeleteConfirmed() {
+    if (!deleting) return;
+    try {
+      await apiDeleteAcademicYear(deleting.id);
+      setDeleting(null);
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+      setDeleting(null);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-end">
+        <button className="btn-primary" onClick={() => setEditing({ year: null })}><Plus size={16} className="mr-1.5" /> Add Year</button>
+      </div>
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+      <div className="card p-0 overflow-hidden">
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+        ) : years.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center"><Star size={26} className="text-surface-400" /><p className="text-sm text-surface-500">No academic years yet.</p></div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                <th className="px-4 py-3 font-medium">Year</th>
+                <th className="px-4 py-3 font-medium">Period</th>
+                <th className="px-4 py-3 font-medium">Active</th>
+                <th className="px-4 py-3 font-medium text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {years.map((y) => (
+                <tr key={y.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                  <td className="px-4 py-3 font-medium">{y.name}</td>
+                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{y.startDate} → {y.endDate}</td>
+                  <td className="px-4 py-3">
+                    {y.isActive ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"><CheckCircle2 size={12} /> Active</span>
+                    ) : (
+                      <button className="rounded-md px-2 py-0.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setActive(y)}>Set active</button>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center justify-end gap-1">
+                      <button className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800" onClick={() => setEditing({ year: y })}>Edit</button>
+                      <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(y)}><Trash2 size={15} /></button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      {editing && <YearModal year={editing.year} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
+      {deleting && (
+        <Overlay onClose={() => setDeleting(null)}>
+          <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+            <h2 className="text-lg font-semibold">Delete academic year?</h2>
+            <p className="text-sm text-surface-600 dark:text-surface-300">This permanently removes <span className="font-medium">{deleting.name}</span>.</p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setDeleting(null)}>Cancel</button>
+              <button className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700" onClick={onDeleteConfirmed}><Trash2 size={16} className="mr-1.5" /> Delete</button>
+            </div>
+          </div>
+        </Overlay>
+      )}
+    </div>
+  );
+}
+
+function YearModal({ year, onClose, onSaved }: { year: AcademicYear | null; onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const [form, setForm] = useState<AcademicYearInput>({
+    name: year?.name ?? '',
+    startDate: year?.startDate ?? '',
+    endDate: year?.endDate ?? '',
+    isActive: year?.isActive ?? false,
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = <K extends keyof AcademicYearInput>(k: K, v: AcademicYearInput[K]) => setForm((f) => ({ ...f, [k]: v }));
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      if (!(form.startDate < form.endDate)) throw new Error('Start date must be before end date');
+      const payload: AcademicYearInput = { name: form.name.trim(), startDate: form.startDate, endDate: form.endDate, isActive: form.isActive };
+      if (year) await apiUpdateAcademicYear(year.id, payload);
+      else await apiCreateAcademicYear(payload);
+      await onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Overlay onClose={onClose}>
+      <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">{year ? 'Edit academic year' : 'Add academic year'}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+        </div>
+        <div className="space-y-4">
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
+            <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. 2026–2027" required />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Start date</label>
+              <input className="field" type="date" value={form.startDate} onChange={(e) => set('startDate', e.target.value)} required />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">End date</label>
+              <input className="field" type="date" value={form.endDate} onChange={(e) => set('endDate', e.target.value)} required />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-sm font-medium text-surface-700 dark:text-surface-300">
+            <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={form.isActive ?? false} onChange={(e) => set('isActive', e.target.checked)} />
+            Set as the active year (deactivates the others)
+          </label>
+        </div>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{saving ? 'Saving…' : year ? 'Save changes' : 'Add year'}</button>
+        </div>
+      </form>
+    </Overlay>
+  );
+}
+
+function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      {children}
+    </div>
+  );
+}

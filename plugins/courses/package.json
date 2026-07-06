@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-courses",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Courses business plugin. CRUD courses per-tenant, emits course.created/updated/deleted, resolves the assigned teacher's name over the bus. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

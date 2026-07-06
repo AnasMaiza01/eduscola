@@ -1,0 +1,149 @@
+import { z } from 'zod';
+
+/**
+ * Teacher Payments contracts — teacher honoraria (offline payment recording).
+ *
+ * Two aggregates:
+ *  - RATE: a teacher's hourly rate, effective from a date (history is kept).
+ *  - PAYMENT: a recorded honorarium for a teacher over a period, with the total
+ *    teaching hours and the computed amount.
+ *
+ * The amount can be auto-computed: totalHours (summed from the Classes plugin
+ * over the bus) × the teacher's current ratePerHour. teacherId is a cross-plugin
+ * reference stored as a plain string (NO DB FK); teacherName is resolved at read
+ * time over the bus. Dates are 'YYYY-MM-DD' strings.
+ *
+ * Isolation is by SCHEMA: rows live in t_<tenant>.teacher_payments__rate and
+ * t_<tenant>.teacher_payments__payment.
+ */
+
+/** Teacher payments are simply owed or settled (no partial). */
+export const TEACHER_PAYMENT_STATUSES = ['unpaid', 'paid'] as const;
+export type TeacherPaymentStatus = (typeof TEACHER_PAYMENT_STATUSES)[number];
+
+// --- rates ------------------------------------------------------------------
+
+export const CreateTeacherRateSchema = z.object({
+  teacherId: z.string().min(1),
+  ratePerHour: z.number().positive(), // must be > 0
+  effectiveDate: z.string().min(1),
+});
+export type CreateTeacherRateDto = z.infer<typeof CreateTeacherRateSchema>;
+
+export const UpdateTeacherRateSchema = z
+  .object({
+    ratePerHour: z.number().positive().optional(),
+    effectiveDate: z.string().min(1).optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' });
+export type UpdateTeacherRateDto = z.infer<typeof UpdateTeacherRateSchema>;
+
+export interface TeacherRateResponse {
+  id: string;
+  teacherId: string;
+  teacherName: string | null;
+  ratePerHour: number;
+  effectiveDate: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const GetCurrentRateSchema = z.object({ teacherId: z.string().min(1) });
+export type GetCurrentRateDto = z.infer<typeof GetCurrentRateSchema>;
+
+// --- calculation ------------------------------------------------------------
+
+export const CalculatePaymentSchema = z
+  .object({
+    teacherId: z.string().min(1),
+    periodStart: z.string().min(1),
+    periodEnd: z.string().min(1),
+  })
+  .refine((v) => v.periodStart < v.periodEnd, { message: 'periodStart must be before periodEnd', path: ['periodEnd'] });
+export type CalculatePaymentDto = z.infer<typeof CalculatePaymentSchema>;
+
+/** Result of calculateForPeriod: hours from Classes × the teacher's current rate. */
+export interface CalculatePaymentResponse {
+  teacherId: string;
+  periodStart: string;
+  periodEnd: string;
+  totalHours: number;
+  ratePerHour: number;
+  amount: number;
+}
+
+// --- payments ---------------------------------------------------------------
+
+export const CreateTeacherPaymentSchema = z
+  .object({
+    teacherId: z.string().min(1),
+    amount: z.number().positive(),
+    periodStart: z.string().min(1),
+    periodEnd: z.string().min(1),
+    totalHours: z.number().nonnegative(),
+    description: z.string().min(1).optional(),
+    status: z.enum(TEACHER_PAYMENT_STATUSES).default('unpaid'),
+  })
+  .refine((v) => v.periodStart < v.periodEnd, { message: 'periodStart must be before periodEnd', path: ['periodEnd'] });
+export type CreateTeacherPaymentDto = z.infer<typeof CreateTeacherPaymentSchema>;
+
+export const UpdateTeacherPaymentSchema = z
+  .object({
+    teacherId: z.string().min(1).optional(),
+    amount: z.number().positive().optional(),
+    periodStart: z.string().min(1).optional(),
+    periodEnd: z.string().min(1).optional(),
+    totalHours: z.number().nonnegative().optional(),
+    description: z.string().min(1).nullable().optional(),
+    status: z.enum(TEACHER_PAYMENT_STATUSES).optional(),
+    paymentDate: z.string().min(1).nullable().optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' })
+  .refine((v) => v.periodStart === undefined || v.periodEnd === undefined || v.periodStart < v.periodEnd, {
+    message: 'periodStart must be before periodEnd',
+    path: ['periodEnd'],
+  });
+export type UpdateTeacherPaymentDto = z.infer<typeof UpdateTeacherPaymentSchema>;
+
+/** Mark a teacher payment settled. paymentDate defaults to today server-side. */
+export const MarkTeacherPaymentSchema = z.object({
+  paymentId: z.string().min(1),
+  paymentDate: z.string().min(1).optional(),
+});
+export type MarkTeacherPaymentDto = z.infer<typeof MarkTeacherPaymentSchema>;
+
+export interface TeacherPaymentResponse {
+  id: string;
+  teacherId: string;
+  teacherName: string | null;
+  amount: number;
+  periodStart: string;
+  periodEnd: string;
+  totalHours: number;
+  description: string | null;
+  status: TeacherPaymentStatus;
+  paymentDate: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** All unpaid payments for the tenant. */
+export const GetPendingPaymentsSchema = z.object({}).passthrough();
+export type GetPendingPaymentsDto = z.infer<typeof GetPendingPaymentsSchema>;
+
+export const GetTeacherPaymentsByPeriodSchema = z.object({
+  teacherId: z.string().min(1),
+  from: z.string().min(1),
+  to: z.string().min(1),
+});
+export type GetTeacherPaymentsByPeriodDto = z.infer<typeof GetTeacherPaymentsByPeriodSchema>;
+
+/** Summary for the whole tenant, or scoped to one teacher when teacherId is given. */
+export const GetTeacherPaymentSummarySchema = z.object({ teacherId: z.string().min(1).optional() });
+export type GetTeacherPaymentSummaryDto = z.infer<typeof GetTeacherPaymentSummarySchema>;
+
+export interface TeacherPaymentSummaryResponse {
+  totalUnpaid: number;
+  totalPaid: number;
+  pendingCount: number;
+}

@@ -1,0 +1,585 @@
+import { useEffect, useMemo, useState, FormEvent } from 'react';
+import {
+  Banknote, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, CheckCircle2, AlertTriangle, Calculator, History, Wallet,
+} from 'lucide-react';
+import {
+  apiListTeacherPayments, apiCreateTeacherPayment, apiUpdateTeacherPayment, apiDeleteTeacherPayment,
+  apiMarkTeacherPaymentPaid, apiTeacherPaymentSummary, apiCalculateTeacherPayment,
+  apiSetTeacherRate, apiTeacherCurrentRate, apiTeacherRateHistory,
+  apiListTeachers,
+  TeacherPayment, TeacherPaymentInput, TeacherPaymentStatus, TeacherPaymentSummary, TeacherRate, Teacher,
+} from '../api';
+
+const PAGE_SIZE = 8;
+const money = (n: number) => `${n.toFixed(2)} DT`;
+const today = () => new Date().toISOString().slice(0, 10);
+
+/**
+ * Teacher Payments — two tabs:
+ *   • Payments: paginated list (teacher, period, hours, amount, colour-coded
+ *     status), teacher + status filters, a summary bar, a create/edit modal with
+ *     an Auto-calculate button (hours × current rate), mark-paid, and delete.
+ *   • Rates: each teacher's current hourly rate, with set-rate + rate-history.
+ */
+export function TeacherPaymentsPage() {
+  const [tab, setTab] = useState<'payments' | 'rates'>('payments');
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Teacher Payments</h1>
+        <p className="mt-1 text-surface-500">Configure hourly rates and record teacher honoraria for teaching periods.</p>
+      </div>
+      <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
+        <TabButton active={tab === 'payments'} onClick={() => setTab('payments')} icon={<Wallet size={16} />} label="Payments" />
+        <TabButton active={tab === 'rates'} onClick={() => setTab('rates')} icon={<Banknote size={16} />} label="Rates" />
+      </div>
+      {tab === 'payments' ? <PaymentsTab /> : <RatesTab />}
+    </div>
+  );
+}
+
+function TabButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
+  return (
+    <button
+      onClick={onClick}
+      className={
+        'flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium transition ' +
+        (active
+          ? 'border-brand-600 text-brand-700 dark:text-brand-300'
+          : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')
+      }
+    >
+      {icon} {label}
+    </button>
+  );
+}
+
+/* ============================ Payments tab ============================ */
+
+function PaymentsTab() {
+  const [payments, setPayments] = useState<TeacherPayment[]>([]);
+  const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [summary, setSummary] = useState<TeacherPaymentSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+
+  const [filterStatus, setFilterStatus] = useState<'' | TeacherPaymentStatus>('');
+  const [filterTeacher, setFilterTeacher] = useState('');
+
+  const [editing, setEditing] = useState<{ payment: TeacherPayment | null } | null>(null);
+  const [deleting, setDeleting] = useState<TeacherPayment | null>(null);
+  const [marking, setMarking] = useState<TeacherPayment | null>(null);
+
+  useEffect(() => {
+    apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
+  }, []);
+
+  async function reload() {
+    setLoading(true);
+    setError(null);
+    try {
+      const [list, sum] = await Promise.all([
+        apiListTeacherPayments({ status: filterStatus || undefined, teacherId: filterTeacher || undefined }),
+        apiTeacherPaymentSummary(filterTeacher || undefined),
+      ]);
+      setPayments(list);
+      setSummary(sum);
+      setPage(1);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    reload();
+  }, [filterStatus, filterTeacher]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pageCount = Math.max(1, Math.ceil(payments.length / PAGE_SIZE));
+  const current = useMemo(() => payments.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [payments, page]);
+
+  async function onDeleteConfirmed() {
+    if (!deleting) return;
+    try {
+      await apiDeleteTeacherPayment(deleting.id);
+      setDeleting(null);
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+      setDeleting(null);
+    }
+  }
+  async function onMarkConfirmed() {
+    if (!marking) return;
+    try {
+      await apiMarkTeacherPaymentPaid(marking.id);
+      setMarking(null);
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+      setMarking(null);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-end">
+        <button className="btn-primary" onClick={() => setEditing({ payment: null })}>
+          <Plus size={16} className="mr-1.5" /> Record Payment
+        </button>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <SummaryCard label={filterTeacher ? 'Unpaid (teacher)' : 'Total unpaid'} value={money(summary?.totalUnpaid ?? 0)} tone="red" />
+        <SummaryCard label={filterTeacher ? 'Paid (teacher)' : 'Total paid'} value={money(summary?.totalPaid ?? 0)} tone="green" />
+        <SummaryCard label="Pending" value={String(summary?.pendingCount ?? 0)} tone="amber" />
+      </div>
+
+      <div className="card flex flex-wrap items-end gap-4">
+        <div className="min-w-[200px] flex-1">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Teacher</label>
+          <select className="field" value={filterTeacher} onChange={(e) => setFilterTeacher(e.target.value)}>
+            <option value="">All teachers</option>
+            {teachers.map((t) => (
+              <option key={t.id} value={t.id}>{t.name}</option>
+            ))}
+          </select>
+        </div>
+        <div className="min-w-[160px]">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
+          <select className="field" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value as '' | TeacherPaymentStatus)}>
+            <option value="">All statuses</option>
+            <option value="unpaid">Unpaid</option>
+            <option value="paid">Paid</option>
+          </select>
+        </div>
+        {(filterStatus || filterTeacher) && (
+          <button className="rounded-lg px-3 py-2.5 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => { setFilterStatus(''); setFilterTeacher(''); }}>
+            Clear
+          </button>
+        )}
+      </div>
+
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+
+      <div className="card p-0 overflow-hidden">
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+        ) : payments.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center"><Wallet size={26} className="text-surface-400" /><p className="text-sm text-surface-500">No teacher payments recorded.</p></div>
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                    <th className="px-4 py-3 font-medium">Teacher</th>
+                    <th className="px-4 py-3 font-medium">Period</th>
+                    <th className="px-4 py-3 font-medium">Hours</th>
+                    <th className="px-4 py-3 font-medium">Amount</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-4 py-3 font-medium text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {current.map((p) => (
+                    <tr key={p.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                      <td className="px-4 py-3 font-medium">
+                        {p.teacherName ?? <span className="text-surface-400">#{p.teacherId}</span>}
+                        {p.description && <span className="block text-xs font-normal text-surface-400">{p.description}</span>}
+                      </td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.periodStart} → {p.periodEnd}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.totalHours}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{money(p.amount)}</td>
+                      <td className="px-4 py-3"><StatusBadge status={p.status} /></td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-1">
+                          {p.status !== 'paid' && (
+                            <button className="grid h-8 w-8 place-items-center rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10" title="Mark paid" onClick={() => setMarking(p)}>
+                              <CheckCircle2 size={16} />
+                            </button>
+                          )}
+                          <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ payment: p })}>
+                            <Pencil size={15} />
+                          </button>
+                          <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(p)}>
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
+              <span>{payments.length} payment{payments.length === 1 ? '' : 's'} · page {page} of {pageCount}</span>
+              <div className="flex items-center gap-1">
+                <button className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}><ChevronLeft size={16} /></button>
+                <button className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" disabled={page >= pageCount} onClick={() => setPage((p) => Math.min(pageCount, p + 1))}><ChevronRight size={16} /></button>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {editing && <PaymentModal payment={editing.payment} teachers={teachers} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
+      {deleting && <ConfirmDelete payment={deleting} onCancel={() => setDeleting(null)} onConfirm={onDeleteConfirmed} />}
+      {marking && <ConfirmMarkPaid payment={marking} onCancel={() => setMarking(null)} onConfirm={onMarkConfirmed} />}
+    </div>
+  );
+}
+
+function SummaryCard({ label, value, tone }: { label: string; value: string; tone: 'amber' | 'green' | 'red' }) {
+  const tones: Record<string, string> = {
+    amber: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
+    green: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
+    red: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
+  };
+  return (
+    <div className="card">
+      <p className="text-sm text-surface-500">{label}</p>
+      <p className="mt-2"><span className={`inline-block rounded-md px-2 py-0.5 text-xl font-bold ${tones[tone]}`}>{value}</span></p>
+    </div>
+  );
+}
+
+function StatusBadge({ status }: { status: TeacherPaymentStatus }) {
+  const cls = status === 'paid'
+    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+    : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300';
+  return <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${cls}`}>{status === 'paid' ? 'Paid' : 'Unpaid'}</span>;
+}
+
+function PaymentModal({ payment, teachers, onClose, onSaved }: { payment: TeacherPayment | null; teachers: Teacher[]; onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const [form, setForm] = useState<TeacherPaymentInput>({
+    teacherId: payment?.teacherId ?? '',
+    amount: payment?.amount ?? 0,
+    periodStart: payment?.periodStart ?? today(),
+    periodEnd: payment?.periodEnd ?? today(),
+    totalHours: payment?.totalHours ?? 0,
+    description: payment?.description ?? '',
+    status: payment?.status ?? 'unpaid',
+  });
+  const [saving, setSaving] = useState(false);
+  const [calculating, setCalculating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const set = <K extends keyof TeacherPaymentInput>(k: K, v: TeacherPaymentInput[K]) => setForm((f) => ({ ...f, [k]: v }));
+
+  async function autoCalc() {
+    setError(null);
+    setHint(null);
+    if (!form.teacherId) { setError('Select a teacher first'); return; }
+    if (!(form.periodStart < form.periodEnd)) { setError('Period start must be before period end'); return; }
+    setCalculating(true);
+    try {
+      const calc = await apiCalculateTeacherPayment({ teacherId: form.teacherId, periodStart: form.periodStart, periodEnd: form.periodEnd });
+      setForm((f) => ({ ...f, totalHours: calc.totalHours, amount: calc.amount }));
+      setHint(calc.ratePerHour > 0
+        ? `${calc.totalHours} h × ${money(calc.ratePerHour)}/h = ${money(calc.amount)}`
+        : 'No current rate set for this teacher — set one in the Rates tab.');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setCalculating(false);
+    }
+  }
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const amount = Number(form.amount);
+      if (!(amount > 0)) throw new Error('Amount must be greater than 0');
+      if (!form.teacherId) throw new Error('Please select a teacher');
+      if (!(form.periodStart < form.periodEnd)) throw new Error('Period start must be before period end');
+      const payload: TeacherPaymentInput = {
+        teacherId: form.teacherId,
+        amount,
+        periodStart: form.periodStart,
+        periodEnd: form.periodEnd,
+        totalHours: Number(form.totalHours) || 0,
+        description: (form.description ?? '').toString().trim() || null,
+        status: form.status,
+      };
+      if (payment) await apiUpdateTeacherPayment(payment.id, payload);
+      else await apiCreateTeacherPayment({ ...payload, description: payload.description ?? undefined });
+      await onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Overlay onClose={onClose}>
+      <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">{payment ? 'Edit payment' : 'Record teacher payment'}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Teacher</label>
+            <select className="field" value={form.teacherId} onChange={(e) => set('teacherId', e.target.value)} required>
+              <option value="">Select a teacher…</option>
+              {teachers.map((t) => (<option key={t.id} value={t.id}>{t.name}</option>))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Period start</label>
+            <input className="field" type="date" value={form.periodStart} onChange={(e) => set('periodStart', e.target.value)} required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Period end</label>
+            <input className="field" type="date" value={form.periodEnd} onChange={(e) => set('periodEnd', e.target.value)} required />
+          </div>
+          <div className="sm:col-span-2">
+            <button type="button" className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-100 disabled:opacity-60 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300" onClick={autoCalc} disabled={calculating}>
+              {calculating ? <Loader2 size={15} className="animate-spin" /> : <Calculator size={15} />} Auto-calculate from hours × rate
+            </button>
+            {hint && <p className="mt-1.5 text-xs text-surface-500">{hint}</p>}
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Total hours</label>
+            <input className="field" type="number" min={0} step="0.5" value={form.totalHours} onChange={(e) => set('totalHours', Number(e.target.value))} required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Amount (DT)</label>
+            <input className="field" type="number" min={0.01} step="0.01" value={form.amount} onChange={(e) => set('amount', Number(e.target.value))} required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
+            <select className="field" value={form.status} onChange={(e) => set('status', e.target.value as TeacherPaymentStatus)}>
+              <option value="unpaid">Unpaid</option>
+              <option value="paid">Paid</option>
+            </select>
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Description <span className="text-surface-400">(optional)</span></label>
+            <input className="field" value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} placeholder="e.g. September honorarium" />
+          </div>
+        </div>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={saving}>
+            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
+            {saving ? 'Saving…' : payment ? 'Save changes' : 'Record payment'}
+          </button>
+        </div>
+      </form>
+    </Overlay>
+  );
+}
+
+/* ============================== Rates tab ============================== */
+
+function RatesTab() {
+  const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [rates, setRates] = useState<Record<string, TeacherRate | null>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Teacher | null>(null);
+  const [history, setHistory] = useState<Teacher | null>(null);
+
+  async function reload() {
+    setLoading(true);
+    setError(null);
+    try {
+      const ts = await apiListTeachers();
+      setTeachers(ts);
+      const entries = await Promise.all(ts.map(async (t) => [t.id, await apiTeacherCurrentRate(t.id).catch(() => null)] as const));
+      setRates(Object.fromEntries(entries));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => { reload(); }, []);
+
+  return (
+    <div className="space-y-6">
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+      <div className="card p-0 overflow-hidden">
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+        ) : teachers.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center"><Banknote size={26} className="text-surface-400" /><p className="text-sm text-surface-500">No teachers yet. Add teachers first.</p></div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">Teacher</th>
+                  <th className="px-4 py-3 font-medium">Current rate</th>
+                  <th className="px-4 py-3 font-medium">Effective</th>
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {teachers.map((t) => {
+                  const r = rates[t.id];
+                  return (
+                    <tr key={t.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                      <td className="px-4 py-3 font-medium">{t.name}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{r ? `${money(r.ratePerHour)}/h` : <span className="text-surface-400">Not set</span>}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{r?.effectiveDate ?? '—'}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-2">
+                          <button className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setEditing(t)}>Set rate</button>
+                          <button className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setHistory(t)}><History size={13} /> History</button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      {editing && <RateModal teacher={editing} current={rates[editing.id] ?? null} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
+      {history && <RateHistoryModal teacher={history} onClose={() => setHistory(null)} />}
+    </div>
+  );
+}
+
+function RateModal({ teacher, current, onClose, onSaved }: { teacher: Teacher; current: TeacherRate | null; onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const [ratePerHour, setRate] = useState<number>(current?.ratePerHour ?? 0);
+  const [effectiveDate, setEffectiveDate] = useState<string>(today());
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      if (!(Number(ratePerHour) > 0)) throw new Error('Rate must be greater than 0');
+      await apiSetTeacherRate({ teacherId: teacher.id, ratePerHour: Number(ratePerHour), effectiveDate });
+      await onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Overlay onClose={onClose}>
+      <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">Set rate — {teacher.name}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Rate / hour (DT)</label>
+            <input className="field" type="number" min={0.01} step="0.01" value={ratePerHour} onChange={(e) => setRate(Number(e.target.value))} required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Effective date</label>
+            <input className="field" type="date" value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} required />
+          </div>
+        </div>
+        <p className="text-xs text-surface-500">Setting a rate for a new date keeps history; the same date updates that entry.</p>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{saving ? 'Saving…' : 'Save rate'}</button>
+        </div>
+      </form>
+    </Overlay>
+  );
+}
+
+function RateHistoryModal({ teacher, onClose }: { teacher: Teacher; onClose: () => void }) {
+  const [rates, setRates] = useState<TeacherRate[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    apiTeacherRateHistory(teacher.id).then(setRates).catch((e) => setError((e as Error).message));
+  }, [teacher.id]);
+  return (
+    <Overlay onClose={onClose}>
+      <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">Rate history — {teacher.name}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+        </div>
+        {error ? (
+          <p className="text-sm text-red-600">{error}</p>
+        ) : !rates ? (
+          <div className="flex items-center gap-2 py-6 text-surface-500"><Loader2 size={16} className="animate-spin" /> Loading…</div>
+        ) : rates.length === 0 ? (
+          <p className="py-6 text-center text-sm text-surface-500">No rates set yet.</p>
+        ) : (
+          <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+            {rates.map((r) => (
+              <li key={r.id} className="flex items-center justify-between py-2.5 text-sm">
+                <span className="font-medium">{money(r.ratePerHour)}/h</span>
+                <span className="text-surface-500">from {r.effectiveDate}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Overlay>
+  );
+}
+
+/* ============================ shared modals ============================ */
+
+function ConfirmMarkPaid({ payment, onCancel, onConfirm }: { payment: TeacherPayment; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Overlay onClose={onCancel}>
+      <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <h2 className="text-lg font-semibold">Mark as paid?</h2>
+        <p className="text-sm text-surface-600 dark:text-surface-300">
+          Mark <span className="font-medium">{money(payment.amount)}</span>{payment.teacherName ? <> for <span className="font-medium">{payment.teacherName}</span></> : null} as paid today.
+        </p>
+        <div className="flex justify-end gap-2 pt-2">
+          <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel} disabled={busy}>Cancel</button>
+          <button className="inline-flex items-center rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60" onClick={async () => { setBusy(true); await onConfirm(); }} disabled={busy}>
+            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <CheckCircle2 size={16} className="mr-1.5" />} Mark paid
+          </button>
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
+function ConfirmDelete({ payment, onCancel, onConfirm }: { payment: TeacherPayment; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Overlay onClose={onCancel}>
+      <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><AlertTriangle size={18} className="text-red-500" /> Delete payment?</h2>
+        <p className="text-sm text-surface-600 dark:text-surface-300">
+          This permanently removes the <span className="font-medium">{money(payment.amount)}</span> payment{payment.teacherName ? <> for <span className="font-medium">{payment.teacherName}</span></> : null}. This cannot be undone.
+        </p>
+        <div className="flex justify-end gap-2 pt-2">
+          <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel} disabled={busy}>Cancel</button>
+          <button className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60" onClick={async () => { setBusy(true); await onConfirm(); }} disabled={busy}>
+            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />} Delete
+          </button>
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
+function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      {children}
+    </div>
+  );
+}

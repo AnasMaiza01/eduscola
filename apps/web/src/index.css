@@ -1,0 +1,46 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-surface-50 text-surface-900 antialiased;
+  font-feature-settings: 'cv11', 'ss01';
+}
+
+.dark body {
+  @apply bg-surface-950 text-surface-100;
+}
+
+/* A couple of small reusable classes so pages stay tidy. */
+@layer components {
+  .card {
+    @apply rounded-xl border border-surface-200 bg-white p-6 shadow-card;
+  }
+  .dark .card {
+    @apply border-surface-800 bg-surface-900;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60;
+  }
+  .field {
+    @apply w-full rounded-lg border border-surface-300 bg-white px-3 py-2.5 text-sm text-surface-900 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30;
+  }
+  .dark .field {
+    @apply border-surface-700 bg-surface-800 text-surface-100;
+  }
+}
+
+/* Subtle dotted grid used behind the marketing hero (ported from eduscola). */
+.bg-grid {
+  background-image: radial-gradient(rgb(203 213 225 / 0.6) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+.dark .bg-grid {
+  background-image: radial-gradient(rgb(51 65 85 / 0.6) 1px, transparent 1px);
+}

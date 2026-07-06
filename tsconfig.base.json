@@ -1,0 +1,42 @@
+{
+  "compilerOptions": {
+    "target": "ES2021",
+    "module": "commonjs",
+    "lib": ["ES2021"],
+    "declaration": true,
+    "sourceMap": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "strict": true,
+    "strictNullChecks": true,
+    "noImplicitAny": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "baseUrl": ".",
+    "paths": {
+      "@eduscola/contracts": ["packages/contracts/src/index.ts"],
+      "@eduscola/contracts/*": ["packages/contracts/src/*"],
+      "@eduscola/bus": ["packages/bus/src/index.ts"],
+      "@eduscola/bus/*": ["packages/bus/src/*"],
+      "@eduscola/core": ["apps/core/src/index.ts"],
+      "@eduscola/core/*": ["apps/core/src/*"],
+      "@eduscola/plugin-test-ping": ["plugins/test-ping/src/index.ts"],
+      "@eduscola/plugin-students": ["plugins/students/src/index.ts"],
+      "@eduscola/plugin-teachers": ["plugins/teachers/src/index.ts"],
+      "@eduscola/plugin-courses": ["plugins/courses/src/index.ts"],
+      "@eduscola/plugin-classes": ["plugins/classes/src/index.ts"],
+      "@eduscola/plugin-grades": ["plugins/grades/src/index.ts"],
+      "@eduscola/plugin-transcripts": ["plugins/transcripts/src/index.ts"],
+      "@eduscola/plugin-attendance": ["plugins/attendance/src/index.ts"],
+      "@eduscola/plugin-exams": ["plugins/exams/src/index.ts"],
+      "@eduscola/plugin-programs": ["plugins/programs/src/index.ts"],
+      "@eduscola/plugin-modules": ["plugins/modules/src/index.ts"],
+      "@eduscola/plugin-payments": ["plugins/payments/src/index.ts"],
+      "@eduscola/plugin-teacher-payments": ["plugins/teacher-payments/src/index.ts"],
+      "@eduscola/plugin-admissions": ["plugins/admissions/src/index.ts"],
+      "@eduscola/plugin-scheduling": ["plugins/scheduling/src/index.ts"]
+    }
+  }
+}

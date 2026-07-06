@@ -1,0 +1,108 @@
+import { Injectable } from '@nestjs/common';
+import * as jwt from 'jsonwebtoken';
+import * as argon2 from 'argon2';
+
+/**
+ * Real authentication primitives (Phase 3).
+ *
+ * Two jobs, both keyed off AUTH_SECRET / argon2:
+ *   1. Tokens  — issue and verify a proper HS256 JWT via the vetted `jsonwebtoken`
+ *      library. The payload says who you are (userId, email) and which school
+ *      (tenantId). Anyone can read it; nobody can forge it without AUTH_SECRET.
+ *   2. Passwords — hash with Argon2id (memory-hard, the current best practice)
+ *      and verify in constant time via the library.
+ *
+ * User accounts now live in the control-plane `users` table (see ControlPlaneRepo),
+ * not in this file — this service only does crypto, never storage.
+ */
+
+export interface UserClaims {
+  userId: string;
+  email: string;
+  tenantId: string; // which school this user belongs to
+  role: string | null; // RBAC role name (null if unassigned)
+  exp: number; // expiry, seconds since epoch (JWT standard)
+  iat?: number; // issued-at, seconds since epoch
+}
+
+/** Fields we mint a token from. */
+export interface TokenSubject {
+  userId: string;
+  email: string;
+  tenantId: string;
+  role: string | null;
+}
+
+// Argon2id with sensible, deliberately-costed defaults: ~64 MB memory, 3 passes,
+// single lane. Memory-hardness is what makes offline cracking expensive.
+const ARGON2_OPTS: argon2.Options = {
+  type: argon2.argon2id,
+  memoryCost: 65536, // 64 MB (KiB)
+  timeCost: 3,
+  parallelism: 1,
+};
+
+const JWT_ALG: jwt.Algorithm = 'HS256';
+const DEFAULT_EXPIRY_SECONDS = 8 * 60 * 60; // 8h
+
+@Injectable()
+export class AuthService {
+  private readonly secret: string;
+  private readonly expirySeconds: number;
+
+  constructor() {
+    // Fail closed: no insecure default. The gateway refuses to boot without a
+    // real secret, so tokens can never be signed with a publicly-known key.
+    const secret = process.env.AUTH_SECRET;
+    if (!secret || secret.trim() === '') {
+      throw new Error('AUTH_SECRET is required and must be non-empty (no insecure default).');
+    }
+    this.secret = secret;
+
+    const raw = Number(process.env.JWT_EXPIRY ?? DEFAULT_EXPIRY_SECONDS);
+    this.expirySeconds = Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_EXPIRY_SECONDS;
+  }
+
+  // --- passwords -----------------------------------------------------------
+
+  /** Hash a plaintext password with Argon2id. Store the returned string. */
+  hashPassword(plain: string): Promise<string> {
+    return argon2.hash(plain, ARGON2_OPTS);
+  }
+
+  /** Verify a plaintext password against a stored Argon2 hash (constant-time). */
+  async verifyPassword(hash: string, plain: string): Promise<boolean> {
+    try {
+      return await argon2.verify(hash, plain);
+    } catch {
+      return false; // malformed/foreign hash → treat as a mismatch, never throw
+    }
+  }
+
+  // --- tokens (HS256 JWT via jsonwebtoken) ---------------------------------
+
+  /** Mint a signed JWT that says who you are + which school. */
+  issueToken(subject: TokenSubject): string {
+    // jsonwebtoken adds `iat` and `exp` (from expiresIn) itself.
+    return jwt.sign(
+      { userId: subject.userId, email: subject.email, tenantId: subject.tenantId, role: subject.role ?? null },
+      this.secret,
+      { algorithm: JWT_ALG, expiresIn: this.expirySeconds },
+    );
+  }
+
+  /** Read a JWT back and confirm it's genuine, well-formed, and not expired. */
+  verifyToken(token: string): UserClaims | null {
+    try {
+      // Pin the algorithm: only HS256 is accepted (blocks alg-confusion / "none").
+      // jsonwebtoken enforces signature + expiry and throws on any failure.
+      const decoded = jwt.verify(token, this.secret, { algorithms: [JWT_ALG] });
+      if (typeof decoded !== 'object' || decoded === null) return null;
+      const claims = decoded as UserClaims;
+      if (!claims.userId || !claims.tenantId) return null; // missing routing claims
+      return claims;
+    } catch {
+      return null; // invalid signature, expired, malformed, wrong alg → not authenticated
+    }
+  }
+}

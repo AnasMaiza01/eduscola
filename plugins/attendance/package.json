@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-attendance",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Attendance business plugin. Per-class sessions + per-student present/absent records with bulk marking; resolves class/course/teacher/student names over the bus. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

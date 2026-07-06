@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-payments",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Student Payments business plugin. Offline payment tracking (tuition/fees) per student — amount, due date, status (unpaid/paid/partial); mark-paid, overdue and per-student summary. Resolves studentName over the bus. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

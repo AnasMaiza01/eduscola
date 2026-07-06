@@ -1,0 +1,89 @@
+import 'reflect-metadata';
+import { NestFactory } from '@nestjs/core';
+import {
+  AppModule,
+  loadDotenv,
+  MigrationRunner,
+  ProvisioningService,
+  ControlPlaneRepo,
+  PluginRuntime,
+  OutboxService,
+} from '@eduscola/core';
+import { PluginModule } from '@eduscola/contracts';
+import students from '@eduscola/plugin-students';
+import teachers from '@eduscola/plugin-teachers';
+import courses from '@eduscola/plugin-courses';
+import classes from '@eduscola/plugin-classes';
+import grades from '@eduscola/plugin-grades';
+import transcripts from '@eduscola/plugin-transcripts';
+import attendance from '@eduscola/plugin-attendance';
+import exams from '@eduscola/plugin-exams';
+import programs from '@eduscola/plugin-programs';
+import modules from '@eduscola/plugin-modules';
+import payments from '@eduscola/plugin-payments';
+import teacherPayments from '@eduscola/plugin-teacher-payments';
+import admissions from '@eduscola/plugin-admissions';
+import scheduling from '@eduscola/plugin-scheduling';
+
+/**
+ * The CORE service host (`npm run core`).
+ *
+ * This is the composition root that OWNS the platform: the database, migrations,
+ * tenant provisioning, the plugin runtime + business plugins, the transactional
+ * outbox, and the control-plane RPC surface. It serves NO HTTP — it answers the
+ * gateway (and any future service) purely over the bus.
+ *
+ * It deliberately lives in apps/server, not apps/core: the "no core → plugin"
+ * boundary means the core LIBRARY must never import a business plugin, so the
+ * concrete plugin list is wired here, in the host.
+ */
+const LOADED_PLUGINS: PluginModule[] = [students, teachers, courses, classes, grades, transcripts, attendance, exams, programs, modules, payments, teacherPayments, admissions, scheduling];
+
+async function bootstrap(): Promise<void> {
+  loadDotenv(process.cwd());
+
+  // Application context = the platform with no HTTP server. Registering
+  // ControlPlaneRpc (via PlatformModule) auto-binds the control-plane responders.
+  const app = await NestFactory.createApplicationContext(AppModule, {
+    logger: ['error', 'warn', 'log'],
+  });
+  app.enableShutdownHooks();
+
+  // Ready the platform + a demo school so the gateway's login works out of the box.
+  await app.get(MigrationRunner).runControlPlane();
+  const repo = app.get(ControlPlaneRepo);
+  if (!(await repo.getTenant('acme'))) {
+    await app.get(ProvisioningService).provisionTenant('acme', 'Acme Institute');
+  }
+
+  // Load + enable business plugins for every tenant (idempotent).
+  const runtime = app.get(PluginRuntime);
+  for (const plugin of LOADED_PLUGINS) await runtime.register(plugin);
+  for (const tenant of await repo.listTenants()) {
+    // Ensure the four default RBAC roles exist (idempotent) for every tenant.
+    await repo.seedDefaultRoles(tenant.id);
+    for (const plugin of LOADED_PLUGINS) {
+      await repo.grantEntitlement(tenant.id, plugin.manifest.entitlement);
+      await runtime.enableForTenant(tenant.id, plugin.manifest.id);
+    }
+  }
+  // If the demo admin already exists (seeded by the gateway over RPC), make sure
+  // it carries the Admin role. Best-effort — harmless if the user isn't there yet.
+  const admin = await repo.getUserByEmail('admin');
+  if (admin && admin.tenant_id && !admin.role) await repo.assignRoleByName(admin.tenant_id, admin.id, 'Admin');
+
+  // Outbox relay: drain once on boot (recover pre-crash events) then on a timer.
+  const outbox = app.get(OutboxService);
+  await outbox.relayPending();
+  setInterval(() => void outbox.relayPending().catch(() => undefined), 5000);
+
+  const transport = process.env.EVENT_TRANSPORT ?? 'memory';
+  // eslint-disable-next-line no-console
+  console.log(`\n✅ Core service up (transport=${transport}). Answering over the bus; no HTTP.\n`);
+}
+
+bootstrap().catch((err) => {
+  // eslint-disable-next-line no-console
+  console.error(err);
+  process.exit(1);
+});

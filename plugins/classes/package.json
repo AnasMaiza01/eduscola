@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-classes",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Classes business plugin. Course offerings with a teacher + student roster; CRUD + enroll/unenroll, resolves course/teacher/student names over the bus. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

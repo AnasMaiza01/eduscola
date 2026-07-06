@@ -1,0 +1,374 @@
+import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { FileSpreadsheet, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, Exam, ExamInput, ClassItem } from '../api';
+
+const PAGE_SIZE = 6;
+
+/**
+ * Exams scheduling: paginated list (class, course, teacher, date/time, room,
+ * coefficient) with class + date-range filters, a create/edit modal (class
+ * dropdown + times + coefficient), and delete. Overlapping exams for the same
+ * class on the same day are rejected server-side (surfaced as an error).
+ */
+export function ExamsPage() {
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+
+  const [filterClass, setFilterClass] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+
+  const [editing, setEditing] = useState<{ exam: Exam | null } | null>(null);
+  const [deleting, setDeleting] = useState<Exam | null>(null);
+
+  useEffect(() => {
+    apiListClasses().then(setClasses).catch(() => setClasses([]));
+  }, []);
+
+  async function reload() {
+    setLoading(true);
+    setError(null);
+    try {
+      setExams(await apiListExams({ classId: filterClass || undefined, from: from || undefined, to: to || undefined }));
+      setPage(1);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    reload();
+  }, [filterClass, from, to]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pageCount = Math.max(1, Math.ceil(exams.length / PAGE_SIZE));
+  const current = useMemo(() => exams.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [exams, page]);
+
+  async function onDeleteConfirmed() {
+    if (!deleting) return;
+    try {
+      await apiDeleteExam(deleting.id);
+      setDeleting(null);
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+      setDeleting(null);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Exams</h1>
+          <p className="mt-1 text-surface-500">Schedule assessments per class.</p>
+        </div>
+        <button className="btn-primary" onClick={() => setEditing({ exam: null })}>
+          <Plus size={16} className="mr-1.5" /> Schedule Exam
+        </button>
+      </div>
+
+      <div className="card flex flex-wrap items-end gap-4">
+        <div className="min-w-[200px] flex-1">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Class</label>
+          <select className="field" value={filterClass} onChange={(e) => setFilterClass(e.target.value)}>
+            <option value="">All classes</option>
+            {classes.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">From</label>
+          <input className="field" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">To</label>
+          <input className="field" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+        </div>
+        {(filterClass || from || to) && (
+          <button
+            className="rounded-lg px-3 py-2.5 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
+            onClick={() => {
+              setFilterClass('');
+              setFrom('');
+              setTo('');
+            }}
+          >
+            Clear
+          </button>
+        )}
+      </div>
+
+      {error && (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
+      )}
+
+      <div className="card p-0 overflow-hidden">
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
+            <Loader2 size={18} className="animate-spin" /> Loading…
+          </div>
+        ) : exams.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center">
+            <FileSpreadsheet size={26} className="text-surface-400" />
+            <p className="text-sm text-surface-500">No exams scheduled.</p>
+          </div>
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                    <th className="px-4 py-3 font-medium">Exam</th>
+                    <th className="px-4 py-3 font-medium">Class</th>
+                    <th className="px-4 py-3 font-medium">Date</th>
+                    <th className="px-4 py-3 font-medium">Time</th>
+                    <th className="px-4 py-3 font-medium">Room</th>
+                    <th className="px-4 py-3 font-medium">Coef</th>
+                    <th className="px-4 py-3 font-medium text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {current.map((e) => (
+                    <tr key={e.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                      <td className="px-4 py-3 font-medium">{e.name}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                        {e.className ?? '—'}
+                        {e.courseName && <span className="block text-xs text-surface-400">{e.courseName}</span>}
+                      </td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.date}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                        {e.startTime}–{e.endTime}
+                      </td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.room ?? '—'}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.coefficient}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                            title="Edit"
+                            onClick={() => setEditing({ exam: e })}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                            title="Delete"
+                            onClick={() => setDeleting(e)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
+              <span>
+                {exams.length} exam{exams.length === 1 ? '' : 's'} · page {page} of {pageCount}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <button
+                  className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800"
+                  disabled={page >= pageCount}
+                  onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {editing && (
+        <ExamModal
+          exam={editing.exam}
+          classes={classes}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            setEditing(null);
+            await reload();
+          }}
+        />
+      )}
+
+      {deleting && <ConfirmDelete exam={deleting} onCancel={() => setDeleting(null)} onConfirm={onDeleteConfirmed} />}
+    </div>
+  );
+}
+
+function ExamModal({
+  exam,
+  classes,
+  onClose,
+  onSaved,
+}: {
+  exam: Exam | null;
+  classes: ClassItem[];
+  onClose: () => void;
+  onSaved: () => void | Promise<void>;
+}) {
+  const [form, setForm] = useState<ExamInput>({
+    classId: exam?.classId ?? '',
+    name: exam?.name ?? '',
+    date: exam?.date ?? '',
+    startTime: exam?.startTime ?? '09:00',
+    endTime: exam?.endTime ?? '11:00',
+    room: exam?.room ?? '',
+    coefficient: exam?.coefficient ?? 1,
+    description: exam?.description ?? '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = <K extends keyof ExamInput>(k: K, v: ExamInput[K]) => setForm((f) => ({ ...f, [k]: v }));
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const payload: ExamInput = {
+        ...form,
+        name: form.name.trim(),
+        room: (form.room ?? '').toString().trim() || null,
+        description: (form.description ?? '').toString().trim() || null,
+        coefficient: Number(form.coefficient) || 1,
+      };
+      if (exam) await apiUpdateExam(exam.id, payload);
+      else await apiCreateExam({ ...payload, room: payload.room ?? undefined, description: payload.description ?? undefined });
+      await onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Overlay onClose={onClose}>
+      <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">{exam ? 'Edit exam' : 'Schedule exam'}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
+            <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Class</label>
+            <select className="field" value={form.classId} onChange={(e) => set('classId', e.target.value)} required>
+              <option value="">Select a class…</option>
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                  {c.course_name ? ` · ${c.course_name}` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Date</label>
+            <input className="field" type="date" value={form.date} onChange={(e) => set('date', e.target.value)} required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Room</label>
+            <input className="field" value={form.room ?? ''} onChange={(e) => set('room', e.target.value)} />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Start</label>
+            <input className="field" type="time" value={form.startTime} onChange={(e) => set('startTime', e.target.value)} required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">End</label>
+            <input className="field" type="time" value={form.endTime} onChange={(e) => set('endTime', e.target.value)} required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Coefficient</label>
+            <input className="field" type="number" min={0} step="0.5" value={form.coefficient} onChange={(e) => set('coefficient', Number(e.target.value))} />
+          </div>
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+            Description <span className="text-surface-400">(optional)</span>
+          </label>
+          <textarea className="field min-h-[64px]" value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} />
+        </div>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn-primary" disabled={saving}>
+            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
+            {saving ? 'Saving…' : exam ? 'Save changes' : 'Schedule exam'}
+          </button>
+        </div>
+      </form>
+    </Overlay>
+  );
+}
+
+function ConfirmDelete({ exam, onCancel, onConfirm }: { exam: Exam; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Overlay onClose={onCancel}>
+      <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <h2 className="text-lg font-semibold">Delete exam?</h2>
+        <p className="text-sm text-surface-600 dark:text-surface-300">
+          This permanently removes <span className="font-medium">{exam.name}</span> ({exam.date}). This cannot be undone.
+        </p>
+        <div className="flex justify-end gap-2 pt-2">
+          <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel} disabled={busy}>
+            Cancel
+          </button>
+          <button
+            className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+            onClick={async () => {
+              setBusy(true);
+              await onConfirm();
+            }}
+            disabled={busy}
+          >
+            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />}
+            Delete
+          </button>
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
+function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      {children}
+    </div>
+  );
+}

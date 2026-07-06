@@ -1,0 +1,14 @@
+{
+  "name": "@eduscola/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Composition root — the ONLY place that knows which concrete plugins are loaded. Wires the core platform to a set of plugin packages and hosts bootstraps (control-plane migration, end-to-end demo).",
+  "main": "src/main.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0",
+    "@eduscola/core": "0.1.0",
+    "@eduscola/plugin-test-ping": "0.1.0",
+    "@nestjs/core": "^10.4.4",
+    "reflect-metadata": "^0.2.2"
+  }
+}

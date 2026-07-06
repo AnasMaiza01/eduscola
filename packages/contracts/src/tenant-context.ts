@@ -1,0 +1,22 @@
+/**
+ * The ambient request/execution context propagated end-to-end (HTTP → services
+ * → event handlers) via AsyncLocalStorage in core. Every log line, query, and
+ * emitted message is stamped from here, so a single correlationId can be traced
+ * across plugins and tenants.
+ */
+export interface RequestContext {
+  readonly tenantId: string;
+  readonly correlationId: string;
+  readonly userId?: string;
+  /** The authenticated user's role name (RBAC), from the verified JWT. */
+  readonly role?: string | null;
+  /** The id of the message currently being processed (for causation chaining). */
+  readonly causationId?: string;
+}
+
+export class MissingTenantContextError extends Error {
+  constructor() {
+    super('No tenant context resolved for this operation. Refusing to run un-scoped.');
+    this.name = 'MissingTenantContextError';
+  }
+}

@@ -1,0 +1,57 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  InternalServerErrorException,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import { EventBus, RequestContextService } from '@eduscola/bus';
+import { AuthGuard } from '../auth/auth.guard';
+
+/**
+ * Students routes. This controller contains NO business logic — it only forwards
+ * to the Students plugin over the event backbone (request/reply), stamped with
+ * the tenant from the request context. The plugin does all the real work.
+ */
+@Controller('students')
+@UseGuards(AuthGuard)
+export class StudentsController {
+  constructor(
+    private readonly bus: EventBus,
+    private readonly context: RequestContextService,
+  ) {}
+
+  @Get()
+  async list() {
+    const ctx = this.context.get(); // tenant resolved by the middleware
+    const res = await this.bus.request({
+      targetPlugin: 'students',
+      operation: 'list',
+      version: 1,
+      tenantId: ctx.tenantId,
+      source: 'gateway',
+      correlationId: ctx.correlationId,
+      payload: {},
+    });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
+    return res.payload; // { students: [...] }
+  }
+
+  @Post()
+  async create(@Body() body: { name?: string; email?: string; programId?: string }) {
+    const ctx = this.context.get();
+    const res = await this.bus.request({
+      targetPlugin: 'students',
+      operation: 'create',
+      version: 1,
+      tenantId: ctx.tenantId,
+      source: 'gateway',
+      correlationId: ctx.correlationId,
+      payload: { name: body.name, email: body.email, ...(body.programId !== undefined ? { programId: body.programId } : {}) },
+    });
+    if (!res.ok) throw new BadRequestException(res.error?.message ?? 'create failed');
+    return res.payload; // { student }
+  }
+}

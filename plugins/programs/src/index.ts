@@ -1,0 +1,198 @@
+import {
+  PluginModule,
+  PluginRegistration,
+  PluginExecutionContext,
+  PluginTransaction,
+  ProgramResponse,
+  CreateProgramSchema,
+  UpdateProgramSchema,
+  GetProgramsSchema,
+} from '@eduscola/contracts';
+
+/**
+ * Programs (Filières) — academic tracks that group students + courses.
+ *
+ * studentCount / courseCount are NOT stored: they are resolved at read time over
+ * the bus by asking the Students and Courses plugins for their per-program counts
+ * (students.getCountByProgram, courses.getCountByProgram). Programs imports no
+ * other plugin and holds no cross-plugin DB FK. `code` is unique per tenant.
+ * Isolation is by SCHEMA: rows live in t_<tenant>.programs__program.
+ */
+
+interface ProgramRow {
+  id: string;
+  name: string;
+  code: string;
+  description: string | null;
+  duration_years: number;
+  created_at: string;
+  updated_at: string;
+}
+
+const COLUMNS = 'id, name, code, description, duration_years::int AS duration_years, created_at, updated_at';
+
+async function countFrom(ctx: PluginExecutionContext, plugin: string, programId: string): Promise<number> {
+  const res = await ctx.request(plugin, 'getCountByProgram', 1, { programId });
+  if (!res.ok) return 0;
+  const count = (res.payload as { count?: unknown }).count;
+  return typeof count === 'number' ? count : 0;
+}
+
+async function toResponse(ctx: PluginExecutionContext, row: ProgramRow): Promise<ProgramResponse> {
+  const [studentCount, courseCount] = await Promise.all([
+    countFrom(ctx, 'students', row.id),
+    countFrom(ctx, 'courses', row.id),
+  ]);
+  return {
+    id: row.id,
+    name: row.name,
+    code: row.code,
+    description: row.description,
+    durationYears: row.duration_years,
+    studentCount,
+    courseCount,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+const programs: PluginModule = {
+  manifest: {
+    id: 'programs',
+    name: 'Programs',
+    version: '0.1.0',
+    dependencies: [],
+    data: { namespace: 'programs' },
+    publishes: [
+      { type: 'programs.program.created', version: 1 },
+      { type: 'programs.program.updated', version: 1 },
+      { type: 'programs.program.deleted', version: 1 },
+    ],
+    subscribes: ['programs.program.created.v1'],
+    rpc: [
+      { operation: 'list', version: 1 },
+      { operation: 'create', version: 1 },
+      { operation: 'getById', version: 1 },
+      { operation: 'update', version: 1 },
+      { operation: 'delete', version: 1 },
+    ],
+    entitlement: 'programs',
+    migrations: [
+      {
+        id: '0001_program',
+        up: `CREATE TABLE IF NOT EXISTS programs__program (
+               id             BIGSERIAL PRIMARY KEY,
+               name           TEXT NOT NULL,
+               code           TEXT NOT NULL UNIQUE,
+               description    TEXT,
+               duration_years INTEGER NOT NULL DEFAULT 3,
+               created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+               updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+             );`,
+      },
+    ],
+  },
+
+  register(reg: PluginRegistration): void {
+    const fetchRow = (ctx: PluginExecutionContext, id: string) =>
+      ctx.db.query<ProgramRow>(`SELECT ${COLUMNS} FROM programs__program WHERE id = $1`, [id]).then((r) => r[0] ?? null);
+
+    const codeTaken = async (t: PluginTransaction, code: string, excludeId?: string): Promise<boolean> => {
+      const rows = await t.query(
+        `SELECT 1 FROM programs__program WHERE code = $1 ${excludeId ? 'AND id <> $2' : ''}`,
+        excludeId ? [code, excludeId] : [code],
+      );
+      return rows.length > 0;
+    };
+
+    reg.onRequest('create', 1, async (payload, ctx) => {
+      const parsed = CreateProgramSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('name and code are required');
+      const p = parsed.data;
+      const id = await ctx.tx(async (t) => {
+        if (await codeTaken(t, p.code.trim())) throw new Error(`a program with code "${p.code}" already exists`);
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO programs__program (name, code, description, duration_years)
+           VALUES ($1,$2,$3,$4) RETURNING id`,
+          [p.name.trim(), p.code.trim(), p.description?.trim() ?? null, p.durationYears],
+        );
+        t.emit('programs.program.created', 1, { id: rows[0].id, code: p.code });
+        return rows[0].id;
+      });
+      ctx.logger.info('program created', { id, code: p.code });
+      return { program: await toResponse(ctx, (await fetchRow(ctx, id))!) };
+    });
+
+    reg.onRequest('list', 1, async (payload, ctx) => {
+      const parsed = GetProgramsSchema.safeParse(payload ?? {});
+      const f = parsed.success ? parsed.data : {};
+      const params: unknown[] = [];
+      let where = '';
+      if (f.search) {
+        params.push(`%${f.search}%`);
+        where = `WHERE name ILIKE $${params.length} OR code ILIKE $${params.length}`;
+      }
+      let sql = `SELECT ${COLUMNS} FROM programs__program ${where} ORDER BY id DESC`;
+      if (f.limit !== undefined) { params.push(f.limit); sql += ` LIMIT $${params.length}`; }
+      if (f.offset !== undefined) { params.push(f.offset); sql += ` OFFSET $${params.length}`; }
+      const rows = await ctx.db.query<ProgramRow>(sql, params);
+      const programs = await Promise.all(rows.map((r) => toResponse(ctx, r)));
+      return { programs };
+    });
+
+    reg.onRequest('getById', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const row = await fetchRow(ctx, id);
+      if (!row) return { program: null };
+      return { program: await toResponse(ctx, row) };
+    });
+
+    reg.onRequest('update', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const parsed = UpdateProgramSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('at least one field is required');
+      const p = parsed.data;
+      await ctx.tx(async (t) => {
+        if (p.code !== undefined && (await codeTaken(t, p.code.trim(), id))) {
+          throw new Error(`a program with code "${p.code}" already exists`);
+        }
+        const rows = await t.query<{ id: string }>(
+          `UPDATE programs__program
+              SET name           = COALESCE($2, name),
+                  code           = COALESCE($3, code),
+                  description    = CASE WHEN $4::boolean THEN $5 ELSE description END,
+                  duration_years = COALESCE($6, duration_years),
+                  updated_at     = now()
+            WHERE id = $1
+          RETURNING id`,
+          [id, p.name ?? null, p.code?.trim() ?? null, p.description !== undefined, p.description ?? null, p.durationYears ?? null],
+        );
+        if (!rows[0]) throw new Error('program not found');
+        t.emit('programs.program.updated', 1, { id });
+      });
+      ctx.logger.info('program updated', { id });
+      return { program: await toResponse(ctx, (await fetchRow(ctx, id))!) };
+    });
+
+    reg.onRequest('delete', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const deletedId = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>('DELETE FROM programs__program WHERE id = $1 RETURNING id', [id]);
+        if (!rows[0]) throw new Error('program not found');
+        t.emit('programs.program.deleted', 1, { id: rows[0].id });
+        return rows[0].id;
+      });
+      ctx.logger.info('program deleted', { id: deletedId });
+      return { id: deletedId, deleted: true };
+    });
+
+    reg.onEvent('programs.program.created', 1, async (payload, ctx) => {
+      ctx.logger.info('event received: program.created', { id: (payload as { id?: unknown }).id });
+    });
+  },
+};
+
+export default programs;

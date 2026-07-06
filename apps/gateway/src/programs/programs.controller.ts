@@ -1,0 +1,89 @@
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  Delete,
+  Get,
+  InternalServerErrorException,
+  NotFoundException,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { EventBus, RequestContextService } from '@eduscola/bus';
+import { AuthGuard } from '../auth/auth.guard';
+
+/**
+ * Programs (Filières) routes. Forwards to the Programs plugin over the bus, which
+ * resolves student/course counts and enforces per-tenant code uniqueness.
+ */
+@Controller('programs')
+@UseGuards(AuthGuard)
+export class ProgramsController {
+  constructor(
+    private readonly bus: EventBus,
+    private readonly context: RequestContextService,
+  ) {}
+
+  private call(operation: string, payload: Record<string, unknown>) {
+    const ctx = this.context.get();
+    return this.bus.request({
+      targetPlugin: 'programs',
+      operation,
+      version: 1,
+      tenantId: ctx.tenantId,
+      source: 'gateway',
+      correlationId: ctx.correlationId,
+      payload,
+    });
+  }
+
+  private fail(msg: string): never {
+    if (msg.includes('not found')) throw new NotFoundException(msg);
+    if (msg.includes('already exists')) throw new ConflictException(msg);
+    throw new BadRequestException(msg);
+  }
+
+  @Get()
+  async list(@Query('search') search?: string, @Query('limit') limit?: string, @Query('offset') offset?: string) {
+    const res = await this.call('list', {
+      ...(search ? { search } : {}),
+      ...(limit !== undefined ? { limit: Number(limit) } : {}),
+      ...(offset !== undefined ? { offset: Number(offset) } : {}),
+    });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
+    return res.payload; // { programs: [...] }
+  }
+
+  @Get(':id')
+  async getById(@Param('id') id: string) {
+    const res = await this.call('getById', { id });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
+    if (!(res.payload as { program?: unknown }).program) throw new NotFoundException('program not found');
+    return res.payload; // { program }
+  }
+
+  @Post()
+  async create(@Body() body: { name?: string; code?: string; description?: string; durationYears?: number }) {
+    const res = await this.call('create', { ...body });
+    if (!res.ok) return this.fail(res.error?.message ?? 'create failed');
+    return res.payload; // { program }
+  }
+
+  @Patch(':id')
+  async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const res = await this.call('update', { ...body, id });
+    if (!res.ok) return this.fail(res.error?.message ?? 'update failed');
+    return res.payload; // { program }
+  }
+
+  @Delete(':id')
+  async remove(@Param('id') id: string) {
+    const res = await this.call('delete', { id });
+    if (!res.ok) return this.fail(res.error?.message ?? 'delete failed');
+    return res.payload; // { id, deleted: true }
+  }
+}

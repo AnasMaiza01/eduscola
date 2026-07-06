@@ -1,0 +1,69 @@
+import { z } from 'zod';
+
+/**
+ * Module (Unité d'Enseignement) contracts — a group of courses inside a program
+ * (e.g. "Semester 1 Core" groups Math 101 / CS 101 / Physics 101). It structures
+ * the curriculum: Program → Modules → Courses → Classes.
+ *
+ * `programId` is a REQUIRED reference to a program. It is NOT a DB foreign key:
+ * programs live in a separate plugin, so the id is stored as-is (a bigserial
+ * rendered as a string) and its existence is validated over the bus at write
+ * time (modules → programs.getById). `programName` and `courseCount` are resolved
+ * at read time over the bus. `code` is unique per tenant.
+ */
+
+export const CreateModuleSchema = z.object({
+  programId: z.string().min(1),
+  name: z.string().min(1),
+  code: z.string().min(1),
+  semester: z.number().int().positive(),
+  credits: z.number().nonnegative().default(0),
+  description: z.string().min(1).optional(),
+});
+export type CreateModuleDto = z.infer<typeof CreateModuleSchema>;
+
+/** Partial update — at least one field; nullable fields may be nulled to clear. */
+export const UpdateModuleSchema = z
+  .object({
+    programId: z.string().min(1).optional(),
+    name: z.string().min(1).optional(),
+    code: z.string().min(1).optional(),
+    semester: z.number().int().positive().optional(),
+    credits: z.number().nonnegative().optional(),
+    description: z.string().min(1).nullable().optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), {
+    message: 'at least one field is required',
+  });
+export type UpdateModuleDto = z.infer<typeof UpdateModuleSchema>;
+
+/** List filter — optional search over name/code + program/semester filter + pagination. */
+export const GetModulesSchema = z.object({
+  search: z.string().min(1).optional(),
+  programId: z.string().min(1).optional(),
+  semester: z.number().int().positive().optional(),
+  limit: z.number().int().positive().max(500).optional(),
+  offset: z.number().int().nonnegative().optional(),
+});
+export type GetModulesDto = z.infer<typeof GetModulesSchema>;
+
+/** All modules belonging to one program. */
+export const GetModulesByProgramSchema = z.object({
+  programId: z.string().min(1),
+});
+export type GetModulesByProgramDto = z.infer<typeof GetModulesByProgramSchema>;
+
+/** A module as returned by the plugin, with program name + course count resolved over the bus. */
+export interface ModuleResponse {
+  id: string;
+  programId: string;
+  programName: string | null;
+  name: string;
+  code: string;
+  semester: number;
+  credits: number;
+  description: string | null;
+  courseCount: number;
+  createdAt: string;
+  updatedAt: string;
+}

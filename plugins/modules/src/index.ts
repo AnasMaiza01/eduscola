@@ -1,0 +1,272 @@
+import {
+  PluginModule,
+  PluginRegistration,
+  PluginExecutionContext,
+  PluginTransaction,
+  ModuleResponse,
+  CreateModuleSchema,
+  UpdateModuleSchema,
+  GetModulesSchema,
+  GetModulesByProgramSchema,
+} from '@eduscola/contracts';
+
+/**
+ * Modules (Unités d'Enseignement) — groups of courses within a program. They
+ * structure the curriculum hierarchically: Program → Modules → Courses → Classes.
+ *
+ * A module REQUIRES a program: `program_id` is stored as a plain TEXT column (NO
+ * DB FK) and its existence is validated over the bus at write time (modules →
+ * programs.getById → 404 if missing). On every read, `programName` is resolved
+ * from the Programs plugin and `courseCount` from the Courses plugin
+ * (courses.getCountByModule) — all over the bus, no direct imports. `code` is
+ * unique per tenant. Isolation is by SCHEMA: rows live in t_<tenant>.modules__module.
+ */
+
+interface ModuleRow {
+  id: string;
+  program_id: string;
+  name: string;
+  code: string;
+  semester: number;
+  credits: number;
+  description: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const COLUMNS =
+  'id, program_id, name, code, semester::int AS semester, credits::float8 AS credits, description, created_at, updated_at';
+
+/** Resolve a program's name over the bus. Best-effort: null if unresolvable. */
+async function resolveProgramName(ctx: PluginExecutionContext, programId: string): Promise<string | null> {
+  const res = await ctx.request('programs', 'getById', 1, { id: programId });
+  if (!res.ok) return null;
+  const program = (res.payload as { program?: { name?: string } | null } | undefined)?.program;
+  return program?.name ?? null;
+}
+
+/** Count the courses linked to a module over the bus. Best-effort: 0 if unresolvable. */
+async function resolveCourseCount(ctx: PluginExecutionContext, moduleId: string): Promise<number> {
+  const res = await ctx.request('courses', 'getCountByModule', 1, { moduleId });
+  if (!res.ok) return 0;
+  const count = (res.payload as { count?: unknown }).count;
+  return typeof count === 'number' ? count : 0;
+}
+
+async function toResponse(ctx: PluginExecutionContext, row: ModuleRow): Promise<ModuleResponse> {
+  const [programName, courseCount] = await Promise.all([
+    resolveProgramName(ctx, row.program_id),
+    resolveCourseCount(ctx, row.id),
+  ]);
+  return {
+    id: row.id,
+    programId: row.program_id,
+    programName,
+    name: row.name,
+    code: row.code,
+    semester: row.semester,
+    credits: row.credits,
+    description: row.description,
+    courseCount,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+/** List of rows → responses, resolving each unique program name once (courseCount per row). */
+async function toResponses(ctx: PluginExecutionContext, rows: ModuleRow[]): Promise<ModuleResponse[]> {
+  const names = new Map<string, string | null>();
+  for (const pid of new Set(rows.map((r) => r.program_id))) {
+    names.set(pid, await resolveProgramName(ctx, pid));
+  }
+  return Promise.all(
+    rows.map(async (row) => ({
+      id: row.id,
+      programId: row.program_id,
+      programName: names.get(row.program_id) ?? null,
+      name: row.name,
+      code: row.code,
+      semester: row.semester,
+      credits: row.credits,
+      description: row.description,
+      courseCount: await resolveCourseCount(ctx, row.id),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    })),
+  );
+}
+
+/** Validate over the bus that a program exists; throws 'program not found' (→ 404). */
+async function assertProgramExists(ctx: PluginExecutionContext, programId: string): Promise<void> {
+  const res = await ctx.request('programs', 'getById', 1, { id: programId });
+  const program = res.ok ? (res.payload as { program?: unknown }).program : null;
+  if (!program) throw new Error('program not found');
+}
+
+const modules: PluginModule = {
+  manifest: {
+    id: 'modules',
+    name: 'Modules',
+    version: '0.1.0',
+    dependencies: [], // programs/courses are resolved best-effort over the bus, not required
+    data: { namespace: 'modules' },
+    publishes: [
+      { type: 'modules.module.created', version: 1 },
+      { type: 'modules.module.updated', version: 1 },
+      { type: 'modules.module.deleted', version: 1 },
+    ],
+    subscribes: ['modules.module.created.v1'],
+    rpc: [
+      { operation: 'list', version: 1 },
+      { operation: 'create', version: 1 },
+      { operation: 'getById', version: 1 },
+      { operation: 'update', version: 1 },
+      { operation: 'delete', version: 1 },
+      { operation: 'getByProgram', version: 1 },
+    ],
+    entitlement: 'modules',
+    migrations: [
+      {
+        id: '0001_module',
+        up: `CREATE TABLE IF NOT EXISTS modules__module (
+               id          BIGSERIAL PRIMARY KEY,
+               program_id  TEXT NOT NULL,
+               name        TEXT NOT NULL,
+               code        TEXT NOT NULL UNIQUE,
+               semester    INTEGER NOT NULL,
+               credits     NUMERIC NOT NULL DEFAULT 0,
+               description TEXT,
+               created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+               updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+             );`,
+      },
+    ],
+  },
+
+  register(reg: PluginRegistration): void {
+    const fetchRow = (ctx: PluginExecutionContext, id: string) =>
+      ctx.db.query<ModuleRow>(`SELECT ${COLUMNS} FROM modules__module WHERE id = $1`, [id]).then((r) => r[0] ?? null);
+
+    const codeTaken = async (t: PluginTransaction, code: string, excludeId?: string): Promise<boolean> => {
+      const rows = await t.query(
+        `SELECT 1 FROM modules__module WHERE code = $1 ${excludeId ? 'AND id <> $2' : ''}`,
+        excludeId ? [code, excludeId] : [code],
+      );
+      return rows.length > 0;
+    };
+
+    reg.onRequest('create', 1, async (payload, ctx) => {
+      const parsed = CreateModuleSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('programId, name, code and semester are required');
+      const m = parsed.data;
+      // Validate the referenced program exists (over the bus) BEFORE opening the tx.
+      await assertProgramExists(ctx, m.programId);
+      const id = await ctx.tx(async (t) => {
+        if (await codeTaken(t, m.code.trim())) throw new Error(`a module with code "${m.code}" already exists`);
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO modules__module (program_id, name, code, semester, credits, description)
+           VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+          [m.programId, m.name.trim(), m.code.trim(), m.semester, m.credits, m.description?.trim() ?? null],
+        );
+        t.emit('modules.module.created', 1, { id: rows[0].id, code: m.code, programId: m.programId });
+        return rows[0].id;
+      });
+      ctx.logger.info('module created', { id, code: m.code });
+      return { module: await toResponse(ctx, (await fetchRow(ctx, id))!) };
+    });
+
+    reg.onRequest('list', 1, async (payload, ctx) => {
+      const parsed = GetModulesSchema.safeParse(payload ?? {});
+      const f = parsed.success ? parsed.data : {};
+      const params: unknown[] = [];
+      const clauses: string[] = [];
+      if (f.search) {
+        params.push(`%${f.search}%`);
+        clauses.push(`(name ILIKE $${params.length} OR code ILIKE $${params.length})`);
+      }
+      if (f.programId) {
+        params.push(f.programId);
+        clauses.push(`program_id = $${params.length}`);
+      }
+      if (f.semester !== undefined) {
+        params.push(f.semester);
+        clauses.push(`semester = $${params.length}`);
+      }
+      const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+      let sql = `SELECT ${COLUMNS} FROM modules__module ${where} ORDER BY semester ASC, id DESC`;
+      if (f.limit !== undefined) { params.push(f.limit); sql += ` LIMIT $${params.length}`; }
+      if (f.offset !== undefined) { params.push(f.offset); sql += ` OFFSET $${params.length}`; }
+      const rows = await ctx.db.query<ModuleRow>(sql, params);
+      return { modules: await toResponses(ctx, rows) };
+    });
+
+    reg.onRequest('getByProgram', 1, async (payload, ctx) => {
+      const parsed = GetModulesByProgramSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('programId is required');
+      const rows = await ctx.db.query<ModuleRow>(
+        `SELECT ${COLUMNS} FROM modules__module WHERE program_id = $1 ORDER BY semester ASC, id DESC`,
+        [parsed.data.programId],
+      );
+      return { modules: await toResponses(ctx, rows) };
+    });
+
+    reg.onRequest('getById', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const row = await fetchRow(ctx, id);
+      if (!row) return { module: null };
+      return { module: await toResponse(ctx, row) };
+    });
+
+    reg.onRequest('update', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const parsed = UpdateModuleSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('at least one field is required');
+      const m = parsed.data;
+      // If the program is being reassigned, validate the new one exists (over the bus).
+      if (m.programId !== undefined) await assertProgramExists(ctx, m.programId);
+      await ctx.tx(async (t) => {
+        if (m.code !== undefined && (await codeTaken(t, m.code.trim(), id))) {
+          throw new Error(`a module with code "${m.code}" already exists`);
+        }
+        const rows = await t.query<{ id: string }>(
+          `UPDATE modules__module
+              SET program_id  = COALESCE($2, program_id),
+                  name        = COALESCE($3, name),
+                  code        = COALESCE($4, code),
+                  semester    = COALESCE($5, semester),
+                  credits     = COALESCE($6, credits),
+                  description = CASE WHEN $7::boolean THEN $8 ELSE description END,
+                  updated_at  = now()
+            WHERE id = $1
+          RETURNING id`,
+          [id, m.programId ?? null, m.name ?? null, m.code?.trim() ?? null, m.semester ?? null, m.credits ?? null, m.description !== undefined, m.description ?? null],
+        );
+        if (!rows[0]) throw new Error('module not found');
+        t.emit('modules.module.updated', 1, { id });
+      });
+      ctx.logger.info('module updated', { id });
+      return { module: await toResponse(ctx, (await fetchRow(ctx, id))!) };
+    });
+
+    reg.onRequest('delete', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const deletedId = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>('DELETE FROM modules__module WHERE id = $1 RETURNING id', [id]);
+        if (!rows[0]) throw new Error('module not found');
+        t.emit('modules.module.deleted', 1, { id: rows[0].id });
+        return rows[0].id;
+      });
+      ctx.logger.info('module deleted', { id: deletedId });
+      return { id: deletedId, deleted: true };
+    });
+
+    reg.onEvent('modules.module.created', 1, async (payload, ctx) => {
+      ctx.logger.info('event received: module.created', { id: (payload as { id?: unknown }).id });
+    });
+  },
+};
+
+export default modules;

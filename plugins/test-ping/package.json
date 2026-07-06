@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-test-ping",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Minimal non-business test plugin. Proves the plugin runtime end-to-end: manifest contract, per-tenant migration, event consumption, and request/reply. Contains NO real business logic.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

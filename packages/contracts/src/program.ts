@@ -1,0 +1,50 @@
+import { z } from 'zod';
+
+/**
+ * Program (Filière) contracts — a major academic track (e.g. "Bachelor in CS").
+ *
+ * studentCount / courseCount are NOT stored: they are resolved at read time over
+ * the bus (programs → students.getCountByProgram, programs → courses.getCountByProgram),
+ * so Programs holds no DB FK to either. `code` is unique per tenant.
+ */
+
+export const CreateProgramSchema = z.object({
+  name: z.string().min(1),
+  code: z.string().min(1),
+  description: z.string().min(1).optional(),
+  durationYears: z.number().int().positive().default(3),
+});
+export type CreateProgramDto = z.infer<typeof CreateProgramSchema>;
+
+export const UpdateProgramSchema = z
+  .object({
+    name: z.string().min(1).optional(),
+    code: z.string().min(1).optional(),
+    description: z.string().min(1).nullable().optional(),
+    durationYears: z.number().int().positive().optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), {
+    message: 'at least one field is required',
+  });
+export type UpdateProgramDto = z.infer<typeof UpdateProgramSchema>;
+
+/** List filter — optional search over name/code + pagination. */
+export const GetProgramsSchema = z.object({
+  search: z.string().min(1).optional(),
+  limit: z.number().int().positive().max(500).optional(),
+  offset: z.number().int().nonnegative().optional(),
+});
+export type GetProgramsDto = z.infer<typeof GetProgramsSchema>;
+
+/** A program as returned by the plugin, with counts resolved over the bus. */
+export interface ProgramResponse {
+  id: string;
+  name: string;
+  code: string;
+  description: string | null;
+  durationYears: number;
+  studentCount: number;
+  courseCount: number;
+  createdAt: string;
+  updatedAt: string;
+}

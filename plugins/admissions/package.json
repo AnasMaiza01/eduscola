@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-admissions",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Admissions business plugin. Prospective-student applications: public submission, admin review, document verification, and conversion into an enrolled Student. Resolves programName over the bus. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

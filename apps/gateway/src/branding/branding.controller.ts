@@ -1,0 +1,67 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  NotFoundException,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
+import { RequestContextService } from '@eduscola/bus';
+import { BrandingResponse, UpdateBrandingSchema } from '@eduscola/contracts';
+import { AuthGuard } from '../auth/auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
+import { CoreClient, TenantRecord } from '../core-client.service';
+
+/**
+ * Tenant branding (white-label). Every route requires a valid token (AuthGuard).
+ * READING branding is open to any authenticated member of the tenant — the shell
+ * needs the logo + favicon to render. WRITING is Admin-only (RolesGuard) so only
+ * an org admin can change how the platform looks for everyone in their org.
+ *
+ * Assets are resolved from the CORE service over the bus (CoreClient); the
+ * gateway holds no database.
+ */
+@Controller('branding')
+@UseGuards(AuthGuard)
+export class BrandingController {
+  constructor(
+    private readonly core: CoreClient,
+    private readonly context: RequestContextService,
+  ) {}
+
+  private tenant(): string {
+    return this.context.get().tenantId;
+  }
+
+  private toResponse(t: TenantRecord): BrandingResponse {
+    return {
+      tenantId: t.id,
+      name: t.name,
+      logoUrl: t.logo_url ?? null,
+      faviconUrl: t.favicon_url ?? null,
+    };
+  }
+
+  /** GET /branding — this tenant's logo + favicon (any authenticated member). */
+  @Get()
+  async get() {
+    const tenant = await this.core.getTenantBranding(this.tenant());
+    if (!tenant) throw new NotFoundException('tenant not found');
+    return { branding: this.toResponse(tenant) };
+  }
+
+  /** PUT /branding — upload/clear logo and/or favicon (Admin only). */
+  @Put()
+  @UseGuards(RolesGuard)
+  @Roles('Admin')
+  async update(@Body() body: unknown) {
+    const parsed = UpdateBrandingSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid branding payload');
+    }
+    const tenant = await this.core.updateTenantBranding(this.tenant(), parsed.data);
+    return { branding: this.toResponse(tenant) };
+  }
+}

@@ -1,0 +1,398 @@
+import {
+  PluginModule,
+  PluginRegistration,
+  PluginExecutionContext,
+  TeacherRateResponse,
+  TeacherPaymentResponse,
+  TeacherPaymentStatus,
+  CreateTeacherRateSchema,
+  UpdateTeacherRateSchema,
+  GetCurrentRateSchema,
+  CalculatePaymentSchema,
+  CreateTeacherPaymentSchema,
+  UpdateTeacherPaymentSchema,
+  MarkTeacherPaymentSchema,
+  GetTeacherPaymentsByPeriodSchema,
+  GetTeacherPaymentSummarySchema,
+} from '@eduscola/contracts';
+
+/**
+ * Teacher Payments — teacher honoraria (offline recording).
+ *
+ * Owns two tables in each tenant schema:
+ *  - teacher_payments__rate    : a teacher's hourly rate, effective from a date
+ *                                (history kept; upsert on (teacher_id, date)).
+ *  - teacher_payments__payment : a recorded honorarium for a period.
+ *
+ * The amount can be auto-computed: total teaching hours (summed by the Classes
+ * plugin over the bus, via getTotalHoursByTeacher) × the teacher's current rate.
+ * teacherName is resolved at read time over the bus (teachers.getById, deduped).
+ * NO other plugin is imported and there is NO cross-plugin DB FK.
+ *
+ * NB: the plugin id is kebab-case ('teacher-payments') and event-type segments
+ * are hyphen-only per the manifest contract — hence 'teacher-payments.rate.set'
+ * and 'teacher-payments.payment.marked-paid' (not underscores). The data
+ * namespace is snake_case ('teacher_payments'), so tables are teacher_payments__*.
+ */
+
+interface RateRow {
+  id: string;
+  teacher_id: string;
+  rate_per_hour: number;
+  effective_date: string;
+  created_at: string;
+  updated_at: string;
+}
+interface PaymentRow {
+  id: string;
+  teacher_id: string;
+  amount: number;
+  period_start: string;
+  period_end: string;
+  total_hours: number;
+  description: string | null;
+  status: TeacherPaymentStatus;
+  payment_date: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const RATE_COLUMNS = `id, teacher_id, rate_per_hour::float8 AS rate_per_hour,
+  effective_date::text AS effective_date, created_at, updated_at`;
+const PAYMENT_COLUMNS = `id, teacher_id, amount::float8 AS amount,
+  period_start::text AS period_start, period_end::text AS period_end,
+  total_hours::float8 AS total_hours, description, status,
+  payment_date::text AS payment_date, created_at, updated_at`;
+
+/** Resolve teacher names for a set of ids over the bus (teachers.getById, deduped). */
+async function teacherNameMap(ctx: PluginExecutionContext, ids: string[]): Promise<Map<string, string | null>> {
+  const names = new Map<string, string | null>();
+  for (const id of new Set(ids.filter((x) => !!x))) {
+    const res = await ctx.request('teachers', 'getById', 1, { id });
+    names.set(id, res.ok ? ((res.payload as { teacher?: { name?: string } }).teacher?.name ?? null) : null);
+  }
+  return names;
+}
+
+async function resolveRates(ctx: PluginExecutionContext, rows: RateRow[]): Promise<TeacherRateResponse[]> {
+  const names = await teacherNameMap(ctx, rows.map((r) => r.teacher_id));
+  return rows.map((r) => ({
+    id: r.id,
+    teacherId: r.teacher_id,
+    teacherName: names.get(r.teacher_id) ?? null,
+    ratePerHour: r.rate_per_hour,
+    effectiveDate: r.effective_date,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  }));
+}
+
+async function resolvePayments(ctx: PluginExecutionContext, rows: PaymentRow[]): Promise<TeacherPaymentResponse[]> {
+  const names = await teacherNameMap(ctx, rows.map((r) => r.teacher_id));
+  return rows.map((r) => ({
+    id: r.id,
+    teacherId: r.teacher_id,
+    teacherName: names.get(r.teacher_id) ?? null,
+    amount: r.amount,
+    periodStart: r.period_start,
+    periodEnd: r.period_end,
+    totalHours: r.total_hours,
+    description: r.description,
+    status: r.status,
+    paymentDate: r.payment_date,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  }));
+}
+
+const teacherPayments: PluginModule = {
+  manifest: {
+    id: 'teacher-payments',
+    name: 'Teacher Payments',
+    version: '0.1.0',
+    dependencies: [],
+    data: { namespace: 'teacher_payments' },
+    publishes: [
+      { type: 'teacher-payments.rate.set', version: 1 },
+      { type: 'teacher-payments.payment.created', version: 1 },
+      { type: 'teacher-payments.payment.updated', version: 1 },
+      { type: 'teacher-payments.payment.marked-paid', version: 1 },
+    ],
+    subscribes: ['teacher-payments.payment.created.v1'],
+    rpc: [
+      { operation: 'setRate', version: 1 },
+      { operation: 'getCurrentRate', version: 1 },
+      { operation: 'getRatesHistory', version: 1 },
+      { operation: 'calculateForPeriod', version: 1 },
+      { operation: 'list', version: 1 },
+      { operation: 'create', version: 1 },
+      { operation: 'getById', version: 1 },
+      { operation: 'update', version: 1 },
+      { operation: 'delete', version: 1 },
+      { operation: 'markPaid', version: 1 },
+      { operation: 'getPending', version: 1 },
+      { operation: 'getByPeriod', version: 1 },
+      { operation: 'getSummary', version: 1 },
+    ],
+    entitlement: 'teacher-payments',
+    migrations: [
+      {
+        id: '0001_teacher_payments',
+        up: `
+          CREATE TABLE IF NOT EXISTS teacher_payments__rate (
+            id            BIGSERIAL PRIMARY KEY,
+            teacher_id    TEXT NOT NULL,
+            rate_per_hour NUMERIC NOT NULL,
+            effective_date DATE NOT NULL,
+            created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+            UNIQUE (teacher_id, effective_date)
+          );
+          CREATE TABLE IF NOT EXISTS teacher_payments__payment (
+            id           BIGSERIAL PRIMARY KEY,
+            teacher_id   TEXT NOT NULL,
+            amount       NUMERIC NOT NULL,
+            period_start DATE NOT NULL,
+            period_end   DATE NOT NULL,
+            total_hours  NUMERIC NOT NULL DEFAULT 0,
+            description  TEXT,
+            status       TEXT NOT NULL DEFAULT 'unpaid',
+            payment_date DATE,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+          );`,
+      },
+    ],
+  },
+
+  register(reg: PluginRegistration): void {
+    const fetchPayment = (ctx: PluginExecutionContext, id: string) =>
+      ctx.db.query<PaymentRow>(`SELECT ${PAYMENT_COLUMNS} FROM teacher_payments__payment WHERE id = $1`, [id]).then((r) => r[0] ?? null);
+
+    // The rate currently in effect for a teacher (latest effective_date <= today).
+    const currentRateRow = (ctx: PluginExecutionContext, teacherId: string) =>
+      ctx.db
+        .query<RateRow>(
+          `SELECT ${RATE_COLUMNS} FROM teacher_payments__rate
+            WHERE teacher_id = $1 AND effective_date <= CURRENT_DATE
+            ORDER BY effective_date DESC, id DESC LIMIT 1`,
+          [teacherId],
+        )
+        .then((r) => r[0] ?? null);
+
+    // --- rates ---------------------------------------------------------------
+
+    // Upsert a rate: a new effective_date adds a history row; the same date updates it.
+    reg.onRequest('setRate', 1, async (payload, ctx) => {
+      const parsed = CreateTeacherRateSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('teacherId, a positive ratePerHour and effectiveDate are required');
+      const r = parsed.data;
+      const id = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO teacher_payments__rate (teacher_id, rate_per_hour, effective_date)
+           VALUES ($1,$2,$3::date)
+           ON CONFLICT (teacher_id, effective_date)
+           DO UPDATE SET rate_per_hour = EXCLUDED.rate_per_hour, updated_at = now()
+           RETURNING id`,
+          [r.teacherId, r.ratePerHour, r.effectiveDate],
+        );
+        t.emit('teacher-payments.rate.set', 1, { id: rows[0].id, teacherId: r.teacherId, ratePerHour: r.ratePerHour });
+        return rows[0].id;
+      });
+      const row = (await ctx.db.query<RateRow>(`SELECT ${RATE_COLUMNS} FROM teacher_payments__rate WHERE id = $1`, [id]))[0];
+      ctx.logger.info('teacher rate set', { id, teacherId: r.teacherId });
+      return { rate: (await resolveRates(ctx, [row]))[0] };
+    });
+
+    reg.onRequest('getCurrentRate', 1, async (payload, ctx) => {
+      const parsed = GetCurrentRateSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('teacherId is required');
+      const row = await currentRateRow(ctx, parsed.data.teacherId);
+      if (!row) return { rate: null };
+      return { rate: (await resolveRates(ctx, [row]))[0] };
+    });
+
+    reg.onRequest('getRatesHistory', 1, async (payload, ctx) => {
+      const teacherId = String((payload as { teacherId?: unknown }).teacherId ?? '').trim();
+      if (!teacherId) throw new Error('teacherId is required');
+      const rows = await ctx.db.query<RateRow>(
+        `SELECT ${RATE_COLUMNS} FROM teacher_payments__rate WHERE teacher_id = $1 ORDER BY effective_date DESC, id DESC`,
+        [teacherId],
+      );
+      return { rates: await resolveRates(ctx, rows) };
+    });
+
+    // --- calculation ---------------------------------------------------------
+
+    // total hours (from Classes over the bus) × the teacher's current rate.
+    reg.onRequest('calculateForPeriod', 1, async (payload, ctx) => {
+      const parsed = CalculatePaymentSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('teacherId, periodStart and periodEnd are required (periodStart before periodEnd)');
+      const { teacherId, periodStart, periodEnd } = parsed.data;
+      const rate = await currentRateRow(ctx, teacherId);
+      const ratePerHour = rate?.rate_per_hour ?? 0;
+      const hoursRes = await ctx.request('classes', 'getTotalHoursByTeacher', 1, { teacherId, from: periodStart, to: periodEnd });
+      const totalHours = hoursRes.ok ? Number((hoursRes.payload as { totalHours?: number }).totalHours ?? 0) : 0;
+      const amount = Math.round(ratePerHour * totalHours * 100) / 100;
+      return { calculation: { teacherId, periodStart, periodEnd, totalHours, ratePerHour, amount } };
+    });
+
+    // --- payments ------------------------------------------------------------
+
+    reg.onRequest('create', 1, async (payload, ctx) => {
+      const parsed = CreateTeacherPaymentSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('teacherId, a positive amount, period (start before end) and totalHours are required');
+      const p = parsed.data;
+      const id = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO teacher_payments__payment (teacher_id, amount, period_start, period_end, total_hours, description, status)
+           VALUES ($1,$2,$3::date,$4::date,$5,$6,$7) RETURNING id`,
+          [p.teacherId, p.amount, p.periodStart, p.periodEnd, p.totalHours, p.description?.trim() ?? null, p.status],
+        );
+        t.emit('teacher-payments.payment.created', 1, { id: rows[0].id, teacherId: p.teacherId, amount: p.amount });
+        return rows[0].id;
+      });
+      const row = await fetchPayment(ctx, id);
+      ctx.logger.info('teacher payment created', { id, teacherId: p.teacherId });
+      return { payment: (await resolvePayments(ctx, [row!]))[0] };
+    });
+
+    // list (optionally filtered by status / teacherId), soonest period-end first.
+    reg.onRequest('list', 1, async (payload, ctx) => {
+      const status = (payload as { status?: unknown }).status;
+      const teacherId = (payload as { teacherId?: unknown }).teacherId;
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (typeof status === 'string' && status) { params.push(status); where.push(`status = $${params.length}`); }
+      if (typeof teacherId === 'string' && teacherId) { params.push(teacherId); where.push(`teacher_id = $${params.length}`); }
+      const sql = `SELECT ${PAYMENT_COLUMNS} FROM teacher_payments__payment ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY period_end DESC, id DESC`;
+      return { payments: await resolvePayments(ctx, await ctx.db.query<PaymentRow>(sql, params)) };
+    });
+
+    reg.onRequest('getById', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const row = await fetchPayment(ctx, id);
+      if (!row) return { payment: null };
+      return { payment: (await resolvePayments(ctx, [row]))[0] };
+    });
+
+    reg.onRequest('getByPeriod', 1, async (payload, ctx) => {
+      const parsed = GetTeacherPaymentsByPeriodSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('teacherId, from and to are required');
+      const { teacherId, from, to } = parsed.data;
+      const rows = await ctx.db.query<PaymentRow>(
+        `SELECT ${PAYMENT_COLUMNS} FROM teacher_payments__payment
+          WHERE teacher_id = $1 AND period_start <= $3::date AND period_end >= $2::date
+          ORDER BY period_end DESC, id DESC`,
+        [teacherId, from, to],
+      );
+      return { payments: await resolvePayments(ctx, rows) };
+    });
+
+    reg.onRequest('getPending', 1, async (_payload, ctx) => {
+      const rows = await ctx.db.query<PaymentRow>(
+        `SELECT ${PAYMENT_COLUMNS} FROM teacher_payments__payment WHERE status = 'unpaid' ORDER BY period_end ASC, id DESC`,
+      );
+      return { payments: await resolvePayments(ctx, rows) };
+    });
+
+    reg.onRequest('getSummary', 1, async (payload, ctx) => {
+      const parsed = GetTeacherPaymentSummarySchema.safeParse(payload ?? {});
+      const teacherId = parsed.success ? parsed.data.teacherId : undefined;
+      const params: unknown[] = [];
+      let where = '';
+      if (teacherId) { params.push(teacherId); where = `WHERE teacher_id = $1`; }
+      const rows = await ctx.db.query<{ total_unpaid: number; total_paid: number; pending_count: number }>(
+        `SELECT
+           COALESCE(SUM(amount) FILTER (WHERE status = 'unpaid'), 0)::float8 AS total_unpaid,
+           COALESCE(SUM(amount) FILTER (WHERE status = 'paid'), 0)::float8   AS total_paid,
+           COUNT(*) FILTER (WHERE status = 'unpaid')::int AS pending_count
+         FROM teacher_payments__payment ${where}`,
+        params,
+      );
+      const r = rows[0];
+      return { summary: { totalUnpaid: r?.total_unpaid ?? 0, totalPaid: r?.total_paid ?? 0, pendingCount: r?.pending_count ?? 0 } };
+    });
+
+    reg.onRequest('update', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const parsed = UpdateTeacherPaymentSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('at least one field is required (amount > 0, periodStart before periodEnd)');
+      const p = parsed.data;
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE teacher_payments__payment
+              SET teacher_id   = COALESCE($2, teacher_id),
+                  amount       = COALESCE($3, amount),
+                  period_start = COALESCE($4::date, period_start),
+                  period_end   = COALESCE($5::date, period_end),
+                  total_hours  = COALESCE($6, total_hours),
+                  description  = CASE WHEN $7::boolean THEN $8 ELSE description END,
+                  status       = COALESCE($9, status),
+                  payment_date = CASE WHEN $10::boolean THEN $11::date ELSE payment_date END,
+                  updated_at   = now()
+            WHERE id = $1
+          RETURNING id`,
+          [
+            id,
+            p.teacherId ?? null,
+            p.amount ?? null,
+            p.periodStart ?? null,
+            p.periodEnd ?? null,
+            p.totalHours ?? null,
+            p.description !== undefined,
+            p.description ?? null,
+            p.status ?? null,
+            p.paymentDate !== undefined,
+            p.paymentDate ?? null,
+          ],
+        );
+        if (!rows[0]) throw new Error('payment not found');
+        t.emit('teacher-payments.payment.updated', 1, { id });
+      });
+      const row = await fetchPayment(ctx, id);
+      ctx.logger.info('teacher payment updated', { id });
+      return { payment: (await resolvePayments(ctx, [row!]))[0] };
+    });
+
+    reg.onRequest('markPaid', 1, async (payload, ctx) => {
+      const parsed = MarkTeacherPaymentSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('paymentId is required');
+      const { paymentId, paymentDate } = parsed.data;
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE teacher_payments__payment
+              SET status = 'paid', payment_date = COALESCE($2::date, CURRENT_DATE), updated_at = now()
+            WHERE id = $1
+          RETURNING id`,
+          [paymentId, paymentDate ?? null],
+        );
+        if (!rows[0]) throw new Error('payment not found');
+        t.emit('teacher-payments.payment.marked-paid', 1, { id: paymentId });
+      });
+      const row = await fetchPayment(ctx, paymentId);
+      ctx.logger.info('teacher payment marked paid', { id: paymentId });
+      return { payment: (await resolvePayments(ctx, [row!]))[0] };
+    });
+
+    reg.onRequest('delete', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const deletedId = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>('DELETE FROM teacher_payments__payment WHERE id = $1 RETURNING id', [id]);
+        if (!rows[0]) throw new Error('payment not found');
+        return rows[0].id;
+      });
+      ctx.logger.info('teacher payment deleted', { id: deletedId });
+      return { id: deletedId, deleted: true };
+    });
+
+    reg.onEvent('teacher-payments.payment.created', 1, async (payload, ctx) => {
+      ctx.logger.info('event received: teacher-payment.created', { id: (payload as { id?: unknown }).id });
+    });
+  },
+};
+
+export default teacherPayments;

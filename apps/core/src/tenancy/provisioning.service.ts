@@ -1,0 +1,111 @@
+import { Injectable } from '@nestjs/common';
+import { Database } from '../database/database.service';
+import { ControlPlaneRepo } from '../control-plane/control-plane.repo';
+import { PluginRuntime } from '../plugins/plugin-runtime.service';
+import { LoggerService } from '@eduscola/bus';
+
+/**
+ * Tenant provisioning — the birth of an isolated tenant. Creating a tenant
+ * creates a dedicated Postgres schema; that physical boundary IS the isolation.
+ * Teardown drops the schema, which makes right-to-erasure a single operation.
+ */
+@Injectable()
+export class ProvisioningService {
+  private readonly log;
+
+  constructor(
+    private readonly db: Database,
+    private readonly repo: ControlPlaneRepo,
+    private readonly runtime: PluginRuntime,
+    logger: LoggerService,
+  ) {
+    this.log = logger.forComponent('provisioning');
+  }
+
+  async provisionTenant(id: string, name: string): Promise<{ id: string; schema: string }> {
+    const schema = this.db.schemaFor(id); // validates the id shape
+    await this.db.withClient(async (client) => {
+      await client.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
+    });
+    await this.repo.insertTenant(id, name, schema);
+    // Seed the four default RBAC roles (Admin/Manager/Teacher/Student) for the
+    // new tenant. Idempotent, so a re-provision or boot-time re-seed is safe.
+    await this.repo.seedDefaultRoles(id);
+    this.log.info('tenant provisioned', { tenantId: id, schema });
+    return { id, schema };
+  }
+
+  /**
+   * Self-service tenant creation: provision a brand-new organization AND its first
+   * Admin user in one flow. Atomic by COMPENSATION — a Postgres schema can't be
+   * created inside a rollback-able transaction, so on ANY failure we deprovision
+   * the tenant (drop schema + delete the tenant row, which cascades roles,
+   * entitlements, installations and the user). No partial state is left behind.
+   *
+   * `tenantCode` becomes the tenant id + schema slug (t_<code>) + JWT tenantId —
+   * the same identifier model the existing tenants use. Password hashing stays in
+   * the gateway; this receives the already-hashed value.
+   */
+  async createTenantWithAdmin(params: {
+    tenantName: string;
+    tenantCode: string;
+    email: string;
+    passwordHash: string;
+    userId: string;
+    userFullName?: string;
+    timezone?: string;
+  }): Promise<{ tenantId: string; userId: string; role: string }> {
+    const code = params.tenantCode.trim().toLowerCase();
+    this.db.schemaFor(code); // validates the code shape up front → throws on a bad code
+
+    // Fail-fast uniqueness checks BEFORE provisioning anything (no rollback needed).
+    if (await this.repo.getTenant(code)) throw new Error(`a school with code "${code}" already exists`);
+    if (await this.repo.getUserByEmail(params.email)) throw new Error('a user with that email already exists');
+
+    try {
+      // 1. tenant row + dedicated schema + the four default roles.
+      await this.provisionTenant(code, params.tenantName.trim());
+      await this.db.controlQuery(`UPDATE tenants SET timezone = $1 WHERE id = $2`, [params.timezone ?? 'UTC', code]);
+
+      // 2. enable every registered plugin for the new tenant — this runs each
+      //    plugin's migrations INTO t_<code>, so the org is usable immediately.
+      for (const manifest of this.runtime.registeredPlugins()) {
+        await this.repo.grantEntitlement(code, manifest.entitlement);
+        await this.runtime.enableForTenant(code, manifest.id);
+      }
+
+      // 3. create the admin user bound to the new tenant (crypto done gateway-side).
+      await this.repo.insertUser(params.userId, params.email, params.passwordHash, code);
+      const created = await this.repo.getUserById(params.userId);
+      if (!created) throw new Error('user creation failed');
+      if (params.userFullName) {
+        await this.db.controlQuery(`UPDATE users SET full_name = $1 WHERE id = $2`, [params.userFullName, params.userId]);
+      }
+
+      // 4. make them the Admin (role seeded in step 1).
+      await this.repo.assignRoleByName(code, params.userId, 'Admin');
+
+      this.log.info('tenant + admin created (self-service)', { tenantId: code, userId: params.userId });
+      return { tenantId: code, userId: params.userId, role: 'Admin' };
+    } catch (err) {
+      this.log.error('tenant creation failed — rolling back', { tenantId: code, error: (err as Error).message });
+      await this.deprovisionTenant(code).catch((e) =>
+        this.log.error('rollback failed', { tenantId: code, error: (e as Error).message }),
+      );
+      throw err;
+    }
+  }
+
+  /** Irreversible teardown — drops the tenant's entire schema (GDPR erasure). */
+  async deprovisionTenant(id: string): Promise<void> {
+    const schema = this.db.schemaFor(id);
+    await this.db.withClient(async (client) => {
+      await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    });
+    // Dropping the schema must also clear that tenant's migration ledger, so a
+    // future re-provision re-applies migrations against the fresh schema.
+    await this.db.controlQuery(`DELETE FROM migration_ledger WHERE scope=$1`, [id]);
+    await this.db.controlQuery(`DELETE FROM tenants WHERE id=$1`, [id]); // cascades installations + entitlements
+    this.log.warn('tenant deprovisioned (schema dropped)', { tenantId: id, schema });
+  }
+}
