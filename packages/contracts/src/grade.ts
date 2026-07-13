@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+/** Grade categories (iteam parity): continuous control, final exam, makeup, project. */
+export const GRADE_CATEGORIES = ['cc', 'exam', 'rattrapage', 'project'] as const;
+export type GradeCategory = (typeof GRADE_CATEGORIES)[number];
+
 /**
  * Grade contracts — a grade is a numeric mark for one student in one class.
  *
@@ -13,6 +17,7 @@ export const CreateGradeSchema = z.object({
   studentId: z.string().min(1),
   value: z.number(),
   type: z.string().min(1).optional(),
+  category: z.enum(GRADE_CATEGORIES).optional(),
   coefficient: z.number().positive().optional(),
   date: z.string().min(1).optional(),
   teacherId: z.string().min(1).optional(),
@@ -25,6 +30,7 @@ export const UpdateGradeSchema = z
     studentId: z.string().min(1).optional(),
     value: z.number().optional(),
     type: z.string().min(1).nullable().optional(),
+    category: z.enum(GRADE_CATEGORIES).optional(),
     coefficient: z.number().positive().optional(),
     date: z.string().min(1).optional(),
     teacherId: z.string().min(1).nullable().optional(),
@@ -38,6 +44,7 @@ export type UpdateGradeDto = z.infer<typeof UpdateGradeSchema>;
 export const BulkGradeSchema = z.object({
   classId: z.string().min(1),
   type: z.string().min(1).optional(),
+  category: z.enum(GRADE_CATEGORIES).optional(),
   teacherId: z.string().min(1).optional(),
   grades: z
     .array(
@@ -64,6 +71,7 @@ export interface GradeResponse {
   student_id: string;
   value: number;
   type: string | null;
+  category: GradeCategory;
   coefficient: number;
   date: string;
   teacher_id: string | null;

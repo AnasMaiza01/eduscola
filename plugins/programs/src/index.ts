@@ -25,11 +25,12 @@ interface ProgramRow {
   code: string;
   description: string | null;
   duration_years: number;
+  grade_formula: string;
   created_at: string;
   updated_at: string;
 }
 
-const COLUMNS = 'id, name, code, description, duration_years::int AS duration_years, created_at, updated_at';
+const COLUMNS = 'id, name, code, description, duration_years::int AS duration_years, grade_formula, created_at, updated_at';
 
 async function countFrom(ctx: PluginExecutionContext, plugin: string, programId: string): Promise<number> {
   const res = await ctx.request(plugin, 'getCountByProgram', 1, { programId });
@@ -49,6 +50,7 @@ async function toResponse(ctx: PluginExecutionContext, row: ProgramRow): Promise
     code: row.code,
     description: row.description,
     durationYears: row.duration_years,
+    gradeFormula: row.grade_formula,
     studentCount,
     courseCount,
     createdAt: row.created_at,
@@ -73,6 +75,7 @@ const programs: PluginModule = {
       { operation: 'list', version: 1 },
       { operation: 'create', version: 1 },
       { operation: 'getById', version: 1 },
+      { operation: 'getByCode', version: 1 },
       { operation: 'update', version: 1 },
       { operation: 'delete', version: 1 },
     ],
@@ -89,6 +92,11 @@ const programs: PluginModule = {
                created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
                updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
              );`,
+      },
+      {
+        id: '0002_program_grade_formula',
+        up: `ALTER TABLE programs__program ADD COLUMN IF NOT EXISTS grade_formula TEXT NOT NULL DEFAULT 'CC_40_EX_60';`,
+        down: `ALTER TABLE programs__program DROP COLUMN IF EXISTS grade_formula;`,
       },
     ],
   },
@@ -112,9 +120,9 @@ const programs: PluginModule = {
       const id = await ctx.tx(async (t) => {
         if (await codeTaken(t, p.code.trim())) throw new Error(`a program with code "${p.code}" already exists`);
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO programs__program (name, code, description, duration_years)
-           VALUES ($1,$2,$3,$4) RETURNING id`,
-          [p.name.trim(), p.code.trim(), p.description?.trim() ?? null, p.durationYears],
+          `INSERT INTO programs__program (name, code, description, duration_years, grade_formula)
+           VALUES ($1,$2,$3,$4,COALESCE($5,'CC_40_EX_60')) RETURNING id`,
+          [p.name.trim(), p.code.trim(), p.description?.trim() ?? null, p.durationYears, p.gradeFormula ?? null],
         );
         t.emit('programs.program.created', 1, { id: rows[0].id, code: p.code });
         return rows[0].id;
@@ -148,6 +156,16 @@ const programs: PluginModule = {
       return { program: await toResponse(ctx, row) };
     });
 
+    reg.onRequest('getByCode', 1, async (payload, ctx) => {
+      const code = String((payload as { code?: unknown }).code ?? '').trim();
+      if (!code) throw new Error('code is required');
+      const row = await ctx.db
+        .query<ProgramRow>(`SELECT ${COLUMNS} FROM programs__program WHERE code = $1`, [code])
+        .then((r) => r[0] ?? null);
+      if (!row) return { program: null };
+      return { program: await toResponse(ctx, row) };
+    });
+
     reg.onRequest('update', 1, async (payload, ctx) => {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
@@ -164,10 +182,11 @@ const programs: PluginModule = {
                   code           = COALESCE($3, code),
                   description    = CASE WHEN $4::boolean THEN $5 ELSE description END,
                   duration_years = COALESCE($6, duration_years),
+                  grade_formula  = COALESCE($7, grade_formula),
                   updated_at     = now()
             WHERE id = $1
           RETURNING id`,
-          [id, p.name ?? null, p.code?.trim() ?? null, p.description !== undefined, p.description ?? null, p.durationYears ?? null],
+          [id, p.name ?? null, p.code?.trim() ?? null, p.description !== undefined, p.description ?? null, p.durationYears ?? null, p.gradeFormula ?? null],
         );
         if (!rows[0]) throw new Error('program not found');
         t.emit('programs.program.updated', 1, { id });

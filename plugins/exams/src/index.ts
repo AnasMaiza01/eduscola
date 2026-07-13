@@ -28,6 +28,8 @@ interface ExamRow {
   start_time: string;
   end_time: string;
   room: string | null;
+  room_id: string | null;
+  invigilators: string[];
   coefficient: number;
   description: string | null;
   created_at: string;
@@ -36,9 +38,9 @@ interface ExamRow {
 
 const COLUMNS = `id, class_id, name, date::text AS date,
   to_char(start_time, 'HH24:MI') AS start_time, to_char(end_time, 'HH24:MI') AS end_time,
-  room, coefficient::float8 AS coefficient, description, created_at, updated_at`;
+  room, room_id, invigilators, coefficient::float8 AS coefficient, description, created_at, updated_at`;
 
-/** Resolve class/course/teacher names for a set of exams (deduped per class). */
+/** Resolve class/course/teacher/invigilator/room names for a set of exams (deduped). */
 async function resolveExams(ctx: PluginExecutionContext, rows: ExamRow[]): Promise<ExamResponse[]> {
   const classInfo = new Map<string, { className: string | null; courseName: string | null; teacherName: string | null }>();
   for (const cid of new Set(rows.map((r) => r.class_id))) {
@@ -46,8 +48,21 @@ async function resolveExams(ctx: PluginExecutionContext, rows: ExamRow[]): Promi
     const cls = res.ok ? (res.payload as { class?: { name?: string; course_name?: string | null; teacher_name?: string | null } }).class : null;
     classInfo.set(cid, { className: cls?.name ?? null, courseName: cls?.course_name ?? null, teacherName: cls?.teacher_name ?? null });
   }
+  const invigilatorNames = new Map<string, string>();
+  for (const tid of new Set(rows.flatMap((r) => (Array.isArray(r.invigilators) ? r.invigilators : [])))) {
+    const res = await ctx.request('teachers', 'getById', 1, { id: tid });
+    const t = res.ok ? (res.payload as { teacher?: { name?: string } }).teacher : null;
+    if (t?.name) invigilatorNames.set(tid, t.name);
+  }
+  const roomNames = new Map<string, string>();
+  for (const rid of new Set(rows.map((r) => r.room_id).filter((x): x is string => !!x))) {
+    const res = await ctx.request('scheduling', 'getRoom', 1, { id: rid });
+    const room = res.ok ? (res.payload as { room?: { name?: string } }).room : null;
+    if (room?.name) roomNames.set(rid, room.name);
+  }
   return rows.map((r) => {
     const info = classInfo.get(r.class_id);
+    const invigilators = Array.isArray(r.invigilators) ? r.invigilators : [];
     return {
       id: r.id,
       classId: r.class_id,
@@ -59,6 +74,10 @@ async function resolveExams(ctx: PluginExecutionContext, rows: ExamRow[]): Promi
       startTime: r.start_time,
       endTime: r.end_time,
       room: r.room,
+      roomId: r.room_id,
+      roomName: r.room_id ? (roomNames.get(r.room_id) ?? null) : null,
+      invigilators,
+      invigilatorNames: invigilators.map((tid) => invigilatorNames.get(tid)).filter((n): n is string => !!n),
       coefficient: r.coefficient,
       description: r.description,
       createdAt: r.created_at,
@@ -78,6 +97,7 @@ const exams: PluginModule = {
       { type: 'exams.exam.created', version: 1 },
       { type: 'exams.exam.updated', version: 1 },
       { type: 'exams.exam.deleted', version: 1 },
+      { type: 'exams.seating.generated', version: 1 },
     ],
     subscribes: ['exams.exam.created.v1'],
     rpc: [
@@ -88,6 +108,8 @@ const exams: PluginModule = {
       { operation: 'delete', version: 1 },
       { operation: 'getByClass', version: 1 },
       { operation: 'getByDate', version: 1 },
+      { operation: 'generateSeating', version: 1 },
+      { operation: 'getSeating', version: 1 },
     ],
     entitlement: 'exams',
     migrations: [
@@ -106,6 +128,24 @@ const exams: PluginModule = {
                created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
                updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
              );`,
+      },
+      // ADDITIVE (iteam parity): invigilators, an optional scheduling-room link,
+      // and the generated seating plan (in-plugin FK, cascades with the exam).
+      {
+        id: '0002_exam_v2',
+        up: `
+          ALTER TABLE exams__exam ADD COLUMN IF NOT EXISTS room_id TEXT;
+          ALTER TABLE exams__exam ADD COLUMN IF NOT EXISTS invigilators JSONB NOT NULL DEFAULT '[]';
+          CREATE TABLE IF NOT EXISTS exams__seating (
+            exam_id     BIGINT NOT NULL REFERENCES exams__exam(id) ON DELETE CASCADE,
+            student_id  TEXT NOT NULL,
+            seat_number INTEGER NOT NULL,
+            created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (exam_id, student_id)
+          );`,
+        down: `DROP TABLE IF EXISTS exams__seating;
+               ALTER TABLE exams__exam DROP COLUMN IF EXISTS invigilators;
+               ALTER TABLE exams__exam DROP COLUMN IF EXISTS room_id;`,
       },
     ],
   },
@@ -141,9 +181,9 @@ const exams: PluginModule = {
           throw new Error('exam overlaps an existing exam for this class on this date');
         }
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO exams__exam (class_id, name, date, start_time, end_time, room, coefficient, description)
-           VALUES ($1,$2,$3::date,$4::time,$5::time,$6,$7,$8) RETURNING id`,
-          [e.classId, e.name.trim(), e.date, e.startTime, e.endTime, e.room?.trim() ?? null, e.coefficient, e.description?.trim() ?? null],
+          `INSERT INTO exams__exam (class_id, name, date, start_time, end_time, room, room_id, invigilators, coefficient, description)
+           VALUES ($1,$2,$3::date,$4::time,$5::time,$6,$7,$8::jsonb,$9,$10) RETURNING id`,
+          [e.classId, e.name.trim(), e.date, e.startTime, e.endTime, e.room?.trim() ?? null, e.roomId ?? null, JSON.stringify(e.invigilators ?? []), e.coefficient, e.description?.trim() ?? null],
         );
         t.emit('exams.exam.created', 1, { id: rows[0].id, classId: e.classId, name: e.name });
         return rows[0].id;
@@ -183,6 +223,8 @@ const exams: PluginModule = {
                   room        = CASE WHEN $7::boolean THEN $8 ELSE room END,
                   coefficient = COALESCE($9, coefficient),
                   description = CASE WHEN $10::boolean THEN $11 ELSE description END,
+                  room_id     = CASE WHEN $12::boolean THEN $13 ELSE room_id END,
+                  invigilators = COALESCE($14::jsonb, invigilators),
                   updated_at  = now()
             WHERE id = $1
           RETURNING id`,
@@ -198,6 +240,9 @@ const exams: PluginModule = {
             p.coefficient ?? null,
             p.description !== undefined,
             p.description ?? null,
+            p.roomId !== undefined,
+            p.roomId ?? null,
+            p.invigilators !== undefined ? JSON.stringify(p.invigilators) : null,
           ],
         );
         if (!rows[0]) throw new Error('exam not found');
@@ -266,6 +311,89 @@ const exams: PluginModule = {
       );
       return { exams: await resolveExams(ctx, rows) };
     });
+
+    // Deterministic seating plan: the class roster (over the bus) shuffled with
+    // a seeded LCG (same seed → same plan), seat numbers 1..N. If the exam is
+    // linked to a scheduling room, the roster must fit its capacity.
+    reg.onRequest('generateSeating', 1, async (payload, ctx) => {
+      const examId = String((payload as { examId?: unknown }).examId ?? '').trim();
+      if (!examId) throw new Error('examId is required');
+      const seedRaw = Number((payload as { seed?: unknown }).seed);
+      const exam = await fetchRow(ctx, examId);
+      if (!exam) throw new Error('exam not found');
+
+      const rosterRes = await ctx.request('classes', 'getStudents', 1, { id: exam.class_id });
+      const roster = rosterRes.ok
+        ? (((rosterRes.payload as { students?: Array<{ id: string }> }).students) ?? [])
+        : [];
+      if (!roster.length) throw new Error('the class has no enrolled students');
+
+      if (exam.room_id) {
+        const roomRes = await ctx.request('scheduling', 'getRoom', 1, { id: exam.room_id });
+        const capacity = roomRes.ok ? Number((roomRes.payload as { room?: { capacity?: number } }).room?.capacity ?? 0) : 0;
+        if (capacity > 0 && roster.length > capacity) {
+          throw new Error(`the roster (${roster.length}) exceeds the room capacity (${capacity})`);
+        }
+      }
+
+      // Seeded LCG shuffle — reproducible for a given (exam, seed).
+      let state = (Number.isFinite(seedRaw) && seedRaw > 0 ? seedRaw : Number(examId)) >>> 0 || 1;
+      const rand = () => {
+        state = (state * 1664525 + 1013904223) >>> 0;
+        return state / 0x100000000;
+      };
+      const shuffled = roster.map((s) => String(s.id));
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+
+      await ctx.tx(async (t) => {
+        await t.query('DELETE FROM exams__seating WHERE exam_id = $1', [examId]);
+        for (let i = 0; i < shuffled.length; i++) {
+          await t.query(
+            'INSERT INTO exams__seating (exam_id, student_id, seat_number) VALUES ($1,$2,$3)',
+            [examId, shuffled[i], i + 1],
+          );
+        }
+        t.emit('exams.seating.generated', 1, { examId, seats: shuffled.length });
+      });
+      ctx.logger.info('exam seating generated', { examId, seats: shuffled.length });
+      return reg_getSeating(ctx, examId);
+    });
+
+    reg.onRequest('getSeating', 1, async (payload, ctx) => {
+      const examId = String((payload as { examId?: unknown }).examId ?? '').trim();
+      if (!examId) throw new Error('examId is required');
+      const exam = await fetchRow(ctx, examId);
+      if (!exam) throw new Error('exam not found');
+      return reg_getSeating(ctx, examId);
+    });
+
+    /** Seating rows with student names (students.list once). */
+    async function reg_getSeating(ctx: PluginExecutionContext, examId: string) {
+      const rows = await ctx.db.query<{ exam_id: string; student_id: string; seat_number: number }>(
+        'SELECT exam_id, student_id, seat_number::int AS seat_number FROM exams__seating WHERE exam_id = $1 ORDER BY seat_number',
+        [examId],
+      );
+      const names = new Map<string, string>();
+      if (rows.length) {
+        const sres = await ctx.request('students', 'list', 1, {});
+        if (sres.ok) {
+          for (const s of ((sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? [])) {
+            names.set(String(s.id), s.name);
+          }
+        }
+      }
+      return {
+        seating: rows.map((r) => ({
+          examId: r.exam_id,
+          studentId: r.student_id,
+          studentName: names.get(String(r.student_id)) ?? null,
+          seatNumber: r.seat_number,
+        })),
+      };
+    }
 
     reg.onEvent('exams.exam.created', 1, async (payload, ctx) => {
       ctx.logger.info('event received: exam.created', { id: (payload as { id?: unknown }).id });

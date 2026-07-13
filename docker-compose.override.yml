@@ -1,0 +1,27 @@
+# LOCAL development overrides — auto-applied by `docker compose up` (no -f needed).
+# Publishes the gateway and web directly to the host so you can test WITHOUT a
+# domain or TLS, and disables the Caddy edge. Test subdomains with:
+#   http://localhost:8080            → landing / apex
+#   http://iteam.localhost:8080      → the "iteam" tenant (dev subdomain)
+# (the gateway resolves `{code}.localhost` subdomains natively).
+#
+# For production, deploy WITHOUT this file:
+#   docker compose -f docker-compose.yml --env-file .env.production up -d
+services:
+  gateway:
+    environment:
+      PUBLIC_DOMAIN: ""              # dev: fall back to WEB_ORIGIN CORS
+      WEB_ORIGIN: http://localhost:8080
+    ports:
+      - "4010:4010"
+
+  web:
+    build:
+      args:
+        VITE_GATEWAY_URL: http://localhost:4010
+        VITE_PUBLIC_DOMAIN: ""       # dev: no cross-subdomain redirect
+    ports:
+      - "8080:80"
+
+  caddy:
+    profiles: ["disabled"]           # not used locally

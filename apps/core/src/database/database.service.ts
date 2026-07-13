@@ -1,6 +1,7 @@
-import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, Optional } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
 import { ConfigService } from '@eduscola/bus';
+import { TenantConnectionPoolService } from './tenant-connection-pool.service';
 
 const TENANT_ID_RE = /^[a-z][a-z0-9_]*$/;
 
@@ -15,9 +16,22 @@ export class Database implements OnModuleDestroy {
   private readonly pool: Pool;
   readonly controlSchema: string;
 
-  constructor(config: ConfigService) {
+  constructor(
+    config: ConfigService,
+    @Optional() private readonly tenantPools?: TenantConnectionPoolService,
+  ) {
     this.pool = new Pool({ connectionString: config.databaseUrl, max: 10 });
     this.controlSchema = config.controlPlaneSchema;
+  }
+
+  /**
+   * Client source for tenant-scoped work: the tenant's dedicated pool when
+   * per-tenant pooling is enabled (TENANT_POOLING=true), the shared pool
+   * otherwise. Same client contract either way — callers can't tell.
+   */
+  private connectFor(tenantId: string): Promise<PoolClient> {
+    if (this.tenantPools?.enabled) return this.tenantPools.connect(tenantId);
+    return this.pool.connect();
   }
 
   /** Deterministic schema name for a tenant. tenantId doubles as the slug. */
@@ -47,7 +61,7 @@ export class Database implements OnModuleDestroy {
     params: unknown[] = [],
   ): Promise<T[]> {
     const schema = this.schemaFor(tenantId);
-    const client = await this.pool.connect();
+    const client = await this.connectFor(tenantId);
     try {
       await client.query(`SET search_path TO "${schema}"`);
       const res = await client.query(sql, params);
@@ -60,7 +74,7 @@ export class Database implements OnModuleDestroy {
   /** Transactional unit of work inside a tenant schema (for outbox + writes). */
   async withTenantTx<T>(tenantId: string, fn: (client: PoolClient) => Promise<T>): Promise<T> {
     const schema = this.schemaFor(tenantId);
-    const client = await this.pool.connect();
+    const client = await this.connectFor(tenantId);
     try {
       await client.query(`SET search_path TO "${schema}", "${this.controlSchema}"`);
       await client.query('BEGIN');

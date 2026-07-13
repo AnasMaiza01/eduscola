@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Get,
   InternalServerErrorException,
@@ -9,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { CoreClient } from '../core-client.service';
 
 /**
  * Students routes. This controller contains NO business logic — it only forwards
@@ -21,6 +23,7 @@ export class StudentsController {
   constructor(
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
+    private readonly core: CoreClient,
   ) {}
 
   @Get()
@@ -42,6 +45,11 @@ export class StudentsController {
   @Post()
   async create(@Body() body: { name?: string; email?: string; programId?: string }) {
     const ctx = this.context.get();
+    // Subscription usage cap: block new students once the tier's max is reached.
+    const limits = await this.core.checkLimits(ctx.tenantId);
+    if (limits.maxStudents !== null && limits.studentCount >= limits.maxStudents) {
+      throw new ConflictException('Upgrade your subscription to add more students');
+    }
     const res = await this.bus.request({
       targetPlugin: 'students',
       operation: 'create',

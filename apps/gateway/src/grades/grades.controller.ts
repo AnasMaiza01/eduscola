@@ -13,6 +13,8 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 
 /**
  * Grades routes — CRUD plus bulk entry and the by-class / by-student lookups
@@ -23,7 +25,8 @@ import { AuthGuard } from '../auth/auth.guard';
  * the dynamic `:id` so they win the route match.
  */
 @Controller('grades')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('grades')
 export class GradesController {
   constructor(
     private readonly bus: EventBus,

@@ -1,9 +1,10 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import { RequestEnvelope, ResponseEnvelope } from '@eduscola/contracts';
+import { RequestEnvelope, ResponseEnvelope, SubscriptionTier } from '@eduscola/contracts';
 import { EventBus, LoggerService } from '@eduscola/bus';
 import { v4 as uuid } from 'uuid';
 import { ControlPlaneRepo } from './control-plane.repo';
 import { ProvisioningService } from '../tenancy/provisioning.service';
+import { CACHE_TTL, TenantCacheService } from '../cache/cache.service';
 
 /**
  * Control-plane RPC surface (microservices seam).
@@ -30,6 +31,7 @@ export class ControlPlaneRpc implements OnModuleInit {
     private readonly bus: EventBus,
     private readonly repo: ControlPlaneRepo,
     private readonly provisioning: ProvisioningService,
+    private readonly cache: TenantCacheService,
     logger: LoggerService,
   ) {
     this.log = logger.forComponent('control-plane-rpc');
@@ -42,8 +44,16 @@ export class ControlPlaneRpc implements OnModuleInit {
     await this.bus.respond('core', 'getUserById', 1, (req) =>
       this.handle(req, async (p) => ({ user: await this.repo.getUserById(String(p.id)) })),
     );
+    // Tenant config (name/timezone/branding/tier row) — cached 5 min. A null
+    // row is NEVER cached: pre-registration lookups must not mask a tenant
+    // created moments later.
     await this.bus.respond('core', 'getTenantById', 1, (req) =>
-      this.handle(req, async (p) => ({ tenant: await this.repo.getTenant(String(p.id)) })),
+      this.handle(req, async (p) => ({
+        tenant:
+          (await this.cache.getOrSet(String(p.id), 'tenant', CACHE_TTL.tenantConfig, async () =>
+            (await this.repo.getTenant(String(p.id))) ?? undefined,
+          )) ?? null,
+      })),
     );
     await this.bus.respond('core', 'insertUser', 1, (req) =>
       this.handle(req, async (p) => {
@@ -108,10 +118,16 @@ export class ControlPlaneRpc implements OnModuleInit {
 
     // --- branding (white-label), tenant-scoped by the caller's tenantId ------
     await this.bus.respond('core', 'getTenantBranding', 1, (req) =>
-      this.handle(req, async () => ({ tenant: await this.repo.getTenant(req.tenantId) })),
+      this.handle(req, async () => ({
+        tenant:
+          (await this.cache.getOrSet(req.tenantId, 'tenant', CACHE_TTL.tenantConfig, async () =>
+            (await this.repo.getTenant(req.tenantId)) ?? undefined,
+          )) ?? null,
+      })),
     );
     await this.bus.respond('core', 'updateTenantBranding', 1, (req) =>
       this.handle(req, async (p) => ({
+        // Cache invalidation happens inside the repo (single write path).
         tenant: await this.repo.updateTenantBranding(req.tenantId, {
           logoUrl: p.logoUrl !== undefined ? (p.logoUrl === null ? null : String(p.logoUrl)) : undefined,
           faviconUrl: p.faviconUrl !== undefined ? (p.faviconUrl === null ? null : String(p.faviconUrl)) : undefined,
@@ -119,7 +135,41 @@ export class ControlPlaneRpc implements OnModuleInit {
       })),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 14 });
+    // --- subscriptions, tenant-scoped by the caller's tenantId ---------------
+    // getSubscription/checkFeature are hot-path reads of rarely-changing data →
+    // served through the tenant cache; every subscription WRITE flushes the
+    // tenant's entries so the next read is fresh. checkLimits is deliberately
+    // NOT cached: it embeds live usage counts used to enforce caps.
+    await this.bus.respond('core', 'getSubscription', 1, (req) =>
+      this.handle(req, async () => ({
+        subscription: await this.cache.getOrSet(req.tenantId, 'subscription', CACHE_TTL.subscription, () =>
+          this.repo.getSubscription(req.tenantId),
+        ),
+      })),
+    );
+    await this.bus.respond('core', 'updateSubscription', 1, (req) =>
+      this.handle(req, async (p) => ({
+        // Cache invalidation happens inside the repo (single write path).
+        tenant: await this.repo.updateSubscription(req.tenantId, String(p.tier) as SubscriptionTier),
+      })),
+    );
+    await this.bus.respond('core', 'checkFeature', 1, (req) =>
+      this.handle(req, async (p) => ({
+        allowed: await this.cache.getOrSet(req.tenantId, `feature:${String(p.feature)}`, CACHE_TTL.feature, () =>
+          this.repo.checkFeature(req.tenantId, String(p.feature)),
+        ),
+      })),
+    );
+    await this.bus.respond('core', 'checkLimits', 1, (req) =>
+      this.handle(req, async () => ({ limits: await this.repo.checkLimits(req.tenantId) })),
+    );
+
+    // Health probe (used by the gateway /health readiness check).
+    await this.bus.respond('core', 'health', 1, (req) =>
+      this.handle(req, async () => ({ db: (await this.repo.ping()) ? 'ok' : 'down' })),
+    );
+
+    this.log.info('control-plane RPC responders registered', { operations: 19 });
   }
 
   /** Uniform envelope + error handling for every responder. */

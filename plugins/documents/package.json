@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-documents",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Documents business plugin. Administrative document types + student document requests (requested → ready → delivered / rejected) with optional parent e-signature. PDFs are rendered by the gateway; this plugin owns only the workflow data. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

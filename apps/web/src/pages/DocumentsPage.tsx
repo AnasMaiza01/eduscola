@@ -1,0 +1,412 @@
+import { useEffect, useState, FormEvent } from 'react';
+import { FileText, FileSignature, FileDown, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import {
+  apiCreateDocumentType,
+  apiDeleteDocumentType,
+  apiListDocumentRequests,
+  apiListDocumentTypes,
+  apiListStudents,
+  apiOpenDocumentPdf,
+  apiRequestDocument,
+  apiUpdateDocumentRequestStatus,
+  apiUpdateDocumentType,
+  DocumentPdfKind,
+  DocumentRequest,
+  DocumentRequestStatus,
+  DocumentType,
+  Student,
+} from '../api';
+
+/**
+ * Documents administration (/dashboard/documents) — two tabs:
+ *  - Requests: student document requests moving through requested → ready →
+ *    delivered (or rejected), with per-request PDF generation when the type
+ *    maps to a server-rendered template, and the parent e-signature state.
+ *  - Types: the document-type catalogue (name, signature requirement, PDF template).
+ */
+
+const PDF_KINDS: DocumentPdfKind[] = ['enrollment-certificate', 'success-attestation', 'transcript', 'payment-receipt', 'attendance-report'];
+const STATUS_CLS: Record<DocumentRequestStatus, string> = {
+  requested: 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
+  ready: 'bg-brand-100 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300',
+  delivered: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
+  rejected: 'bg-red-100 text-red-700 dark:bg-red-500/10 dark:text-red-300',
+};
+const NEXT_STATUS: Record<DocumentRequestStatus, DocumentRequestStatus[]> = {
+  requested: ['ready', 'rejected'],
+  ready: ['delivered', 'rejected'],
+  delivered: [],
+  rejected: [],
+};
+
+export function DocumentsPage() {
+  const [tab, setTab] = useState<'requests' | 'types'>('requests');
+  return (
+    <div className="flex flex-col gap-4 p-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Documents</h1>
+        <p className="text-sm text-surface-500">Administrative documents — requests, delivery workflow, e-signatures and PDF generation.</p>
+      </div>
+      <div className="flex gap-2">
+        {(['requests', 'types'] as const).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className={
+              'rounded-full px-4 py-1.5 text-sm font-semibold transition ' +
+              (tab === t ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')
+            }
+          >
+            {t === 'requests' ? 'Requests' : 'Document types'}
+          </button>
+        ))}
+      </div>
+      {tab === 'requests' ? <RequestsTab /> : <TypesTab />}
+    </div>
+  );
+}
+
+function RequestsTab() {
+  const [requests, setRequests] = useState<DocumentRequest[]>([]);
+  const [filter, setFilter] = useState<DocumentRequestStatus | 'all'>('all');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  async function reload() {
+    setLoading(true);
+    setError(null);
+    try {
+      setRequests(await apiListDocumentRequests(filter === 'all' ? undefined : { status: filter }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => {
+    reload();
+  }, [filter]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function setStatus(r: DocumentRequest, status: DocumentRequestStatus) {
+    try {
+      await apiUpdateDocumentRequestStatus(r.id, status);
+      reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between">
+        <div className="flex gap-2">
+          {(['all', 'requested', 'ready', 'delivered', 'rejected'] as const).map((s) => (
+            <button
+              key={s}
+              onClick={() => setFilter(s)}
+              className={
+                'rounded-full px-3 py-1 text-xs font-semibold transition ' +
+                (filter === s ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')
+              }
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+        <button onClick={() => setCreating(true)} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+          <Plus size={16} /> New request
+        </button>
+      </div>
+
+      {error && <p className="text-sm text-red-600">{error}</p>}
+
+      <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
+        {loading ? (
+          <div className="grid h-32 place-items-center text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
+        ) : requests.length === 0 ? (
+          <div className="grid h-32 place-items-center text-sm text-surface-400">
+            <span className="flex items-center gap-2"><FileText size={16} /> No document requests</span>
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                <th className="px-4 py-3">Student</th>
+                <th className="px-4 py-3">Document</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Signature</th>
+                <th className="px-4 py-3">Requested</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+              {requests.map((r) => (
+                <tr key={r.id}>
+                  <td className="px-4 py-3 font-medium">{r.studentName ?? r.studentId}</td>
+                  <td className="px-4 py-3">
+                    <p>{r.typeName}</p>
+                    {r.notes && <p className="text-xs text-surface-400">{r.notes}</p>}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[r.status]}`}>{r.status}</span>
+                  </td>
+                  <td className="px-4 py-3 text-xs">
+                    {!r.requiresSignature ? (
+                      <span className="text-surface-400">not required</span>
+                    ) : r.signedBy ? (
+                      <span className="flex items-center gap-1 font-medium text-emerald-600"><FileSignature size={13} /> {r.signedBy}</span>
+                    ) : (
+                      <span className="font-medium text-amber-600">awaiting parent signature</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-surface-400">{new Date(r.createdAt).toLocaleDateString()}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex justify-end gap-1.5">
+                      {r.pdfKind && (
+                        <button
+                          onClick={() => apiOpenDocumentPdf(r.pdfKind!, { studentId: r.studentId }).catch((e) => setError((e as Error).message))}
+                          title="Generate PDF"
+                          className="flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
+                        >
+                          <FileDown size={13} /> PDF
+                        </button>
+                      )}
+                      {NEXT_STATUS[r.status].map((s) => (
+                        <button
+                          key={s}
+                          onClick={() => setStatus(r, s)}
+                          className={
+                            'rounded-lg px-2.5 py-1 text-xs font-semibold ' +
+                            (s === 'rejected'
+                              ? 'text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10'
+                              : 'bg-brand-600 text-white hover:bg-brand-700')
+                          }
+                        >
+                          {s === 'ready' ? 'Mark ready' : s === 'delivered' ? 'Mark delivered' : 'Reject'}
+                        </button>
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {creating && <NewRequestModal onClose={() => setCreating(false)} onSaved={() => { setCreating(false); reload(); }} />}
+    </div>
+  );
+}
+
+function NewRequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const [students, setStudents] = useState<Student[]>([]);
+  const [types, setTypes] = useState<DocumentType[]>([]);
+  const [studentId, setStudentId] = useState('');
+  const [typeId, setTypeId] = useState('');
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiListStudents().then(setStudents).catch(() => undefined);
+    apiListDocumentTypes().then(setTypes).catch(() => undefined);
+  }, []);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      await apiRequestDocument({ studentId, typeId, notes: notes || undefined });
+      onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+      setSaving(false);
+    }
+  }
+
+  const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800';
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
+      <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="flex w-full max-w-md flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold">New document request</h2>
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><X size={18} /></button>
+        </div>
+        <label className="text-sm font-medium">
+          Student
+          <select value={studentId} onChange={(e) => setStudentId(e.target.value)} required className={input}>
+            <option value="">Select a student…</option>
+            {students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-medium">
+          Document type
+          <select value={typeId} onChange={(e) => setTypeId(e.target.value)} required className={input}>
+            <option value="">Select a type…</option>
+            {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-medium">
+          Notes
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className={input} />
+        </label>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">Cancel</button>
+          <button type="submit" disabled={saving} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
+            {saving && <Loader2 size={14} className="animate-spin" />} Create
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function TypesTab() {
+  const [types, setTypes] = useState<DocumentType[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<DocumentType | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  async function reload() {
+    setLoading(true);
+    setError(null);
+    try {
+      setTypes(await apiListDocumentTypes());
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => {
+    reload();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function onDelete(t: DocumentType) {
+    if (!window.confirm(`Delete document type "${t.name}"? Its requests will be removed too.`)) return;
+    try {
+      await apiDeleteDocumentType(t.id);
+      reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex justify-end">
+        <button onClick={() => setCreating(true)} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+          <Plus size={16} /> New type
+        </button>
+      </div>
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
+        {loading ? (
+          <div className="grid h-32 place-items-center text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
+        ) : types.length === 0 ? (
+          <div className="grid h-32 place-items-center text-sm text-surface-400">No document types yet — create one (e.g. “Certificat de scolarité”).</div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                <th className="px-4 py-3">Name</th>
+                <th className="px-4 py-3">Description</th>
+                <th className="px-4 py-3">Signature</th>
+                <th className="px-4 py-3">PDF template</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+              {types.map((t) => (
+                <tr key={t.id}>
+                  <td className="px-4 py-3 font-medium">{t.name}</td>
+                  <td className="px-4 py-3 text-surface-500">{t.description ?? '—'}</td>
+                  <td className="px-4 py-3 text-xs">{t.requiresSignature ? 'parent signature required' : '—'}</td>
+                  <td className="px-4 py-3 text-xs">{t.pdfKind ?? 'manual'}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex justify-end gap-1">
+                      <button onClick={() => setEditing(t)} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><Pencil size={14} /></button>
+                      <button onClick={() => onDelete(t)} className="rounded-lg p-1.5 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"><Trash2 size={14} /></button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      {(creating || editing) && (
+        <TypeModal type={editing} onClose={() => { setCreating(false); setEditing(null); }} onSaved={() => { setCreating(false); setEditing(null); reload(); }} />
+      )}
+    </div>
+  );
+}
+
+function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(type?.name ?? '');
+  const [description, setDescription] = useState(type?.description ?? '');
+  const [requiresSignature, setRequiresSignature] = useState(type?.requiresSignature ?? false);
+  const [pdfKind, setPdfKind] = useState<DocumentPdfKind | ''>(type?.pdfKind ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      if (type) {
+        await apiUpdateDocumentType(type.id, { name, description: description || null, requiresSignature, pdfKind: pdfKind || null });
+      } else {
+        await apiCreateDocumentType({ name, description: description || undefined, requiresSignature, pdfKind: pdfKind || undefined });
+      }
+      onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+      setSaving(false);
+    }
+  }
+
+  const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800';
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
+      <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="flex w-full max-w-md flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold">{type ? 'Edit document type' : 'New document type'}</h2>
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><X size={18} /></button>
+        </div>
+        <label className="text-sm font-medium">
+          Name
+          <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="e.g. Certificat de scolarité" className={input} />
+        </label>
+        <label className="text-sm font-medium">
+          Description
+          <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className={input} />
+        </label>
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input type="checkbox" checked={requiresSignature} onChange={(e) => setRequiresSignature(e.target.checked)} className="rounded" />
+          Requires parent e-signature
+        </label>
+        <label className="text-sm font-medium">
+          PDF template (optional — enables one-click generation)
+          <select value={pdfKind} onChange={(e) => setPdfKind(e.target.value as DocumentPdfKind | '')} className={input}>
+            <option value="">manual document</option>
+            {PDF_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+          </select>
+        </label>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">Cancel</button>
+          <button type="submit" disabled={saving} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
+            {saving && <Loader2 size={14} className="animate-spin" />} Save
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

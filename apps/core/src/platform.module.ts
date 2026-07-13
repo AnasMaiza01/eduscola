@@ -1,13 +1,21 @@
 import { Global, Module } from '@nestjs/common';
+import { join } from 'path';
 import { BusModule } from '@eduscola/bus';
+import { ConfigModule } from 'nestjs-config';
+import { TenancyModule } from './tenancy/tenancy.module';
+import { TenantSettingsService } from './config/tenant-settings.service';
+import { MailService, NotificationsService } from './mail/mail.service';
 import { Database } from './database/database.service';
 import { TenantDbService } from './database/tenant-db.service';
+import { TenantConnectionPoolService } from './database/tenant-connection-pool.service';
 import { ControlPlaneRepo } from './control-plane/control-plane.repo';
 import { ControlPlaneRpc } from './control-plane/control-plane.rpc';
 import { MigrationRunner } from './migrations/migration-runner.service';
+import { MigrationService } from './migrations/migration.service';
 import { ProvisioningService } from './tenancy/provisioning.service';
 import { OutboxService } from './events/outbox.service';
 import { PluginRuntime } from './plugins/plugin-runtime.service';
+import { TenantCacheService } from './cache/cache.service';
 
 /**
  * The platform — the CORE service's providers. Everything here is horizontal
@@ -22,26 +30,46 @@ import { PluginRuntime } from './plugins/plugin-runtime.service';
  */
 @Global()
 @Module({
-  imports: [BusModule],
+  imports: [
+    BusModule,
+    TenancyModule,
+    // Environment-based tenant configuration (nestjs-config): loads the
+    // config/ dir at the repo root (tenant-config.ts → YAML defaults+overrides).
+    // An empty/missing dir yields an empty config; TenantSettingsService then
+    // falls back to hard defaults, so every host boots regardless.
+    ConfigModule.load(join(process.cwd(), 'config', '**/!(*.d).{ts,js}')),
+  ],
   providers: [
+    TenantConnectionPoolService,
     Database,
     TenantDbService,
     ControlPlaneRepo,
     ControlPlaneRpc,
     MigrationRunner,
+    MigrationService,
     ProvisioningService,
     OutboxService,
     PluginRuntime,
+    TenantCacheService,
+    TenantSettingsService,
+    MailService,
+    NotificationsService,
   ],
   exports: [
     Database,
     TenantDbService,
+    TenantConnectionPoolService,
     ControlPlaneRepo,
     MigrationRunner,
+    MigrationService,
     ProvisioningService,
     OutboxService,
     PluginRuntime,
+    TenantCacheService,
+    TenantSettingsService,
+    MailService,
     BusModule,
+    TenancyModule,
   ],
 })
 export class PlatformModule {}

@@ -15,13 +15,16 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 
 /**
  * Programs (Filières) routes. Forwards to the Programs plugin over the bus, which
  * resolves student/course counts and enforces per-tenant code uniqueness.
  */
 @Controller('programs')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('programs')
 export class ProgramsController {
   constructor(
     private readonly bus: EventBus,

@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { PluginManifest, DEFAULT_ROLE_NAMES } from '@eduscola/contracts';
+import { PluginManifest, DEFAULT_ROLE_NAMES, SubscriptionTier, TIER_LIMITS, FEATURES_MAP } from '@eduscola/contracts';
 import { v4 as uuid } from 'uuid';
 import { Database } from '../database/database.service';
+import { TenantCacheService } from '../cache/cache.service';
 
 export interface TenantRow {
   id: string;
@@ -11,6 +12,12 @@ export interface TenantRow {
   /** White-label branding (data: URIs); null until an Admin uploads one. */
   logo_url: string | null;
   favicon_url: string | null;
+  /** Subscription tier + usage caps (null cap = unlimited / enterprise). */
+  subscription_tier: SubscriptionTier;
+  max_students: number | null;
+  max_teachers: number | null;
+  max_classes: number | null;
+  subscription_expires_at: string | null;
 }
 export interface PluginRow {
   id: string;
@@ -46,7 +53,10 @@ export interface RoleRow {
  */
 @Injectable()
 export class ControlPlaneRepo {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly cache: TenantCacheService,
+  ) {}
 
   // --- tenants -------------------------------------------------------------
   async insertTenant(id: string, name: string, schemaName: string): Promise<void> {
@@ -62,6 +72,16 @@ export class ControlPlaneRepo {
   }
   async listTenants(): Promise<TenantRow[]> {
     return this.db.controlQuery<TenantRow>(`SELECT * FROM tenants ORDER BY created_at`);
+  }
+
+  /** Liveness ping — confirms the control-plane database is reachable. */
+  async ping(): Promise<boolean> {
+    try {
+      await this.db.controlQuery('SELECT 1');
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -88,7 +108,94 @@ export class ControlPlaneRepo {
       ],
     );
     if (!rows[0]) throw new Error('tenant not found');
+    // Invalidate HERE, at the single write path, so both RPC and in-process
+    // callers flush the cached tenant row.
+    this.cache.invalidateAll(tenantId);
     return rows[0];
+  }
+
+  // --- subscriptions (control-plane, per-tenant) ---------------------------
+
+  /** The tenant's tier + limits + unlocked feature list. */
+  async getSubscription(tenantId: string): Promise<{
+    tier: SubscriptionTier;
+    features: string[];
+    limits: { maxStudents: number | null; maxTeachers: number | null; maxClasses: number | null };
+    expiresAt: string | null;
+  }> {
+    const t = await this.getTenant(tenantId);
+    if (!t) throw new Error('tenant not found');
+    const tier = (t.subscription_tier ?? 'starter') as SubscriptionTier;
+    return {
+      tier,
+      features: FEATURES_MAP[tier] ?? [],
+      limits: { maxStudents: t.max_students, maxTeachers: t.max_teachers, maxClasses: t.max_classes },
+      expiresAt: t.subscription_expires_at,
+    };
+  }
+
+  /** Set a tenant's tier; the usage limits are reset to that tier's defaults. */
+  async updateSubscription(tenantId: string, tier: SubscriptionTier): Promise<TenantRow> {
+    const limits = TIER_LIMITS[tier];
+    const rows = await this.db.controlQuery<TenantRow>(
+      `UPDATE tenants
+          SET subscription_tier = $2, max_students = $3, max_teachers = $4, max_classes = $5
+        WHERE id = $1
+      RETURNING *`,
+      [tenantId, tier, limits.maxStudents, limits.maxTeachers, limits.maxClasses],
+    );
+    if (!rows[0]) throw new Error('tenant not found');
+    // Tier changes what getSubscription/checkFeature return — flush the
+    // tenant's cache at the write path (covers RPC AND direct repo callers,
+    // e.g. the e2e suites and seed scripts).
+    this.cache.invalidateAll(tenantId);
+    return rows[0];
+  }
+
+  /** Whether `feature` is unlocked for the tenant's current tier. */
+  async checkFeature(tenantId: string, feature: string): Promise<boolean> {
+    const t = await this.getTenant(tenantId);
+    const tier = (t?.subscription_tier ?? 'starter') as SubscriptionTier;
+    return (FEATURES_MAP[tier] ?? []).includes(feature);
+  }
+
+  /** Count rows in one of the tenant's schema tables (0 if the table is absent). */
+  private async countTenant(tenantId: string, table: string): Promise<number> {
+    try {
+      const rows = await this.db.tenantQuery<{ c: number }>(tenantId, `SELECT count(*)::int AS c FROM ${table}`);
+      return rows[0]?.c ?? 0;
+    } catch {
+      return 0; // table not present (plugin not enabled in this tenant) → no usage
+    }
+  }
+
+  /** Current usage (students/teachers/classes) vs. the tenant's limits. */
+  async checkLimits(tenantId: string): Promise<{
+    studentCount: number;
+    teacherCount: number;
+    classCount: number;
+    maxStudents: number | null;
+    maxTeachers: number | null;
+    maxClasses: number | null;
+    withinLimits: boolean;
+  }> {
+    const t = await this.getTenant(tenantId);
+    if (!t) throw new Error('tenant not found');
+    const [studentCount, teacherCount, classCount] = await Promise.all([
+      this.countTenant(tenantId, 'students__student'),
+      this.countTenant(tenantId, 'teachers__teacher'),
+      this.countTenant(tenantId, 'classes__class'),
+    ]);
+    const within = (count: number, max: number | null) => max === null || count <= max;
+    return {
+      studentCount,
+      teacherCount,
+      classCount,
+      maxStudents: t.max_students,
+      maxTeachers: t.max_teachers,
+      maxClasses: t.max_classes,
+      withinLimits: within(studentCount, t.max_students) && within(teacherCount, t.max_teachers) && within(classCount, t.max_classes),
+    };
   }
 
   // --- plugin registry -----------------------------------------------------

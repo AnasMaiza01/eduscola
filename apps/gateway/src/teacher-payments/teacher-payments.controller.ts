@@ -15,6 +15,8 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 
 /**
  * Teacher Payments routes: hourly-rate config (+ history), auto-calculation, and
@@ -24,7 +26,8 @@ import { AuthGuard } from '../auth/auth.guard';
  * `:id` so they win route matching.
  */
 @Controller('teacher-payments')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('teacher-payments')
 export class TeacherPaymentsController {
   constructor(
     private readonly bus: EventBus,
@@ -77,6 +80,14 @@ export class TeacherPaymentsController {
   @Post('calculate')
   async calculate(@Body() body: Record<string, unknown>) {
     const res = await this.call('calculateForPeriod', { ...body });
+    if (!res.ok) return this.fail(res.error?.message ?? 'calculate failed');
+    return res.payload; // { calculation }
+  }
+
+  /** Same calculation, but from ACTUAL clocked hours (teacher-sessions plugin). */
+  @Post('calculate-from-sessions')
+  async calculateFromSessions(@Body() body: Record<string, unknown>) {
+    const res = await this.call('calculateFromSessions', { ...body });
     if (!res.ok) return this.fail(res.error?.message ?? 'calculate failed');
     return res.payload; // { calculation }
   }

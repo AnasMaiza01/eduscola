@@ -18,8 +18,26 @@ async function bootstrap(): Promise<void> {
   loadDotenv(process.cwd());
 
   const app = await NestFactory.create(GatewayModule, { logger: ['error', 'warn', 'log'], bodyParser: false });
-  // Allow ONLY the configured frontend origin (not every site) to call this door.
-  app.enableCors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:5180' });
+  // CORS. In production the frontend lives on the apex + every tenant subdomain,
+  // so when PUBLIC_DOMAIN is set we allow the apex and any `*.PUBLIC_DOMAIN`
+  // origin. Otherwise (dev) we fall back to the single configured WEB_ORIGIN.
+  const publicDomain = process.env.PUBLIC_DOMAIN?.trim();
+  const corsOrigin = publicDomain
+    ? (origin: string | undefined, cb: (err: Error | null, allow?: boolean) => void) => {
+        if (!origin) return cb(null, true); // curl / server-to-server / same-origin
+        try {
+          const host = new URL(origin).hostname;
+          return cb(null, host === publicDomain || host.endsWith(`.${publicDomain}`));
+        } catch {
+          return cb(null, false);
+        }
+      }
+    : process.env.WEB_ORIGIN ?? 'http://localhost:5180';
+  app.enableCors({
+    origin: corsOrigin,
+    credentials: true,
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Correlation-Id'],
+  });
   // Raise the JSON limit above Express's 100 kB default so base64 branding
   // uploads fit (still bounded by the branding contract's per-asset size caps).
   app.use(json({ limit: '5mb' }));

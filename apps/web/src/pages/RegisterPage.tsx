@@ -1,6 +1,7 @@
 import { useState, FormEvent } from 'react';
 import { useNavigate, Navigate, Link } from 'react-router-dom';
 import { useAuth } from '../auth';
+import { subdomainRedirectUrl } from '../api';
 import { AuthShell } from '../components/AuthShell';
 import { Button } from '../components/ui/Button';
 
@@ -44,14 +45,19 @@ export function RegisterPage() {
     setError(null);
     setBusy(true);
     try {
+      const code = tenantCode.trim().toLowerCase();
       await register({
         email: email.trim(),
         password,
         tenantName: tenantName.trim(),
-        tenantCode: tenantCode.trim().toLowerCase(),
+        tenantCode: code,
         userFullName: fullName.trim() || undefined,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
       });
+      // In production, move the new session onto the tenant's own subdomain
+      // ({code}.eduscola.com). In dev (no VITE_PUBLIC_DOMAIN) this is null → stay put.
+      const url = subdomainRedirectUrl(code, '/dashboard');
+      if (url) { window.location.href = url; return; }
       navigate('/dashboard', { replace: true });
     } catch (err) {
       setError((err as Error).message);

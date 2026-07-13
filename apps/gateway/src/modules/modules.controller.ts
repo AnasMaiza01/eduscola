@@ -15,6 +15,8 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 
 /**
  * Modules (UE) routes. Forwards to the Modules plugin over the bus, which resolves
@@ -22,7 +24,8 @@ import { AuthGuard } from '../auth/auth.guard';
  * enforces per-tenant code uniqueness.
  */
 @Controller('modules')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('modules')
 export class ModulesController {
   constructor(
     private readonly bus: EventBus,

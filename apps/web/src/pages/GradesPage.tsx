@@ -12,6 +12,7 @@ import {
   ClassItem,
   RosterStudent,
   Grade,
+  GradeCategory,
 } from '../api';
 
 const fmt = (n: number | null) => (n === null ? '—' : n.toFixed(2));
@@ -31,6 +32,7 @@ export function GradesPage() {
   const [roster, setRoster] = useState<RosterStudent[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
   const [batchType, setBatchType] = useState('exam');
+  const [batchCategory, setBatchCategory] = useState<GradeCategory>('cc');
   const [inputs, setInputs] = useState<Record<string, { value: string; coef: string }>>({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -112,6 +114,7 @@ export function GradesPage() {
       await apiBulkCreateGrades({
         classId: selected,
         type: batchType.trim() || undefined,
+        category: batchCategory,
         teacherId: myTeacherId ?? undefined,
         grades: items,
       });
@@ -150,6 +153,15 @@ export function GradesPage() {
         <div className="w-40">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Type</label>
           <input className="field" value={batchType} onChange={(e) => setBatchType(e.target.value)} placeholder="exam, CC…" />
+        </div>
+        <div className="w-40">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Category</label>
+          <select className="field" value={batchCategory} onChange={(e) => setBatchCategory(e.target.value as GradeCategory)}>
+            <option value="cc">CC (contrôle continu)</option>
+            <option value="exam">Exam</option>
+            <option value="rattrapage">Rattrapage</option>
+            <option value="project">Project</option>
+          </select>
         </div>
         <button className="btn-primary" onClick={saveAll} disabled={!selected || saving}>
           {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={16} className="mr-1.5" />}

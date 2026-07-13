@@ -12,6 +12,8 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 
 /**
  * Transcripts routes: generate + list (all / by student) + view + delete.
@@ -19,7 +21,8 @@ import { AuthGuard } from '../auth/auth.guard';
  * `student/:id` is declared BEFORE the dynamic `:id` so it wins the match.
  */
 @Controller('transcripts')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('transcripts')
 export class TranscriptsController {
   constructor(
     private readonly bus: EventBus,

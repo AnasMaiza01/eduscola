@@ -29,11 +29,12 @@ interface GradeRow {
   coefficient: number;
   date: string;
   teacher_id: string | null;
+  category: 'cc' | 'exam' | 'rattrapage' | 'project';
   created_at: string;
   updated_at: string;
 }
 
-const COLUMNS = `id, class_id, student_id, value::float8 AS value, type,
+const COLUMNS = `id, class_id, student_id, value::float8 AS value, type, category,
   coefficient::float8 AS coefficient, date::text AS date, teacher_id, created_at, updated_at`;
 
 /**
@@ -68,6 +69,7 @@ async function resolveGrades(ctx: PluginExecutionContext, rows: GradeRow[]): Pro
     student_id: r.student_id,
     value: r.value,
     type: r.type,
+    category: r.category,
     coefficient: r.coefficient,
     date: r.date,
     teacher_id: r.teacher_id,
@@ -105,6 +107,7 @@ const grades: PluginModule = {
     ],
     entitlement: 'grades',
     migrations: [
+      // 0002 below is ADDITIVE (never edit an applied migration).
       {
         id: '0001_grade',
         up: `CREATE TABLE IF NOT EXISTS grades__grade (
@@ -120,6 +123,11 @@ const grades: PluginModule = {
                updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
              );`,
       },
+      {
+        id: '0002_grade_category',
+        up: `ALTER TABLE grades__grade ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'cc';`,
+        down: `ALTER TABLE grades__grade DROP COLUMN IF EXISTS category;`,
+      },
     ],
   },
 
@@ -133,9 +141,9 @@ const grades: PluginModule = {
       const g = parsed.data;
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO grades__grade (class_id, student_id, value, type, coefficient, date, teacher_id)
-           VALUES ($1,$2,$3,$4,COALESCE($5,1),COALESCE($6::timestamptz, now()),$7) RETURNING id`,
-          [g.classId, g.studentId, g.value, g.type ?? null, g.coefficient ?? null, g.date ?? null, g.teacherId ?? null],
+          `INSERT INTO grades__grade (class_id, student_id, value, type, category, coefficient, date, teacher_id)
+           VALUES ($1,$2,$3,$4,COALESCE($5,'cc'),COALESCE($6,1),COALESCE($7::timestamptz, now()),$8) RETURNING id`,
+          [g.classId, g.studentId, g.value, g.type ?? null, g.category ?? null, g.coefficient ?? null, g.date ?? null, g.teacherId ?? null],
         );
         t.emit('grades.grade.created', 1, { id: rows[0].id, classId: g.classId, studentId: g.studentId });
         return rows[0].id;
@@ -154,9 +162,9 @@ const grades: PluginModule = {
         const out: string[] = [];
         for (const item of b.grades) {
           const rows = await t.query<{ id: string }>(
-            `INSERT INTO grades__grade (class_id, student_id, value, type, coefficient, teacher_id)
-             VALUES ($1,$2,$3,$4,COALESCE($5,1),$6) RETURNING id`,
-            [b.classId, item.studentId, item.value, b.type ?? null, item.coefficient ?? null, b.teacherId ?? null],
+            `INSERT INTO grades__grade (class_id, student_id, value, type, category, coefficient, teacher_id)
+             VALUES ($1,$2,$3,$4,COALESCE($5,'cc'),COALESCE($6,1),$7) RETURNING id`,
+            [b.classId, item.studentId, item.value, b.type ?? null, b.category ?? null, item.coefficient ?? null, b.teacherId ?? null],
           );
           t.emit('grades.grade.created', 1, { id: rows[0].id, classId: b.classId, studentId: item.studentId });
           out.push(rows[0].id);
@@ -213,6 +221,7 @@ const grades: PluginModule = {
                   coefficient = COALESCE($7, coefficient),
                   date        = COALESCE($8::timestamptz, date),
                   teacher_id  = CASE WHEN $9::boolean THEN $10 ELSE teacher_id END,
+                  category    = COALESCE($11, category),
                   updated_at  = now()
             WHERE id = $1
           RETURNING id`,
@@ -227,6 +236,7 @@ const grades: PluginModule = {
             p.date ?? null,
             p.teacherId !== undefined,
             p.teacherId ?? null,
+            p.category ?? null,
           ],
         );
         if (!rows[0]) throw new Error('grade not found');

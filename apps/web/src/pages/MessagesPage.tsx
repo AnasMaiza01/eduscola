@@ -1,0 +1,414 @@
+import { useEffect, useMemo, useRef, useState, FormEvent } from 'react';
+import { Archive, ArchiveRestore, Inbox, Loader2, Mail, MailOpen, Paperclip, PenSquare, Reply, Send, Star, Trash2, X } from 'lucide-react';
+import {
+  apiArchiveMessage,
+  apiAuthMe,
+  apiDeleteMessage,
+  apiInbox,
+  apiMarkMessageRead,
+  apiMessageDirectory,
+  apiMessageThread,
+  apiSendMessage,
+  apiSentMessages,
+  apiStarMessage,
+  Message,
+  MessageAttachment,
+  MessageDirectoryEntry,
+} from '../api';
+
+/**
+ * Internal messaging (/dashboard/messages) — every authenticated user has a
+ * mailbox keyed by their login email. Folders: Inbox / Starred / Sent /
+ * Archived. Compose picks a recipient from the directory (teachers, students,
+ * parents) or a free email; replies chain into threads. Attachments are small
+ * inline files (max 3 × 512KB) stored as data URIs.
+ */
+
+type Folder = 'inbox' | 'starred' | 'sent' | 'archived';
+const FOLDERS: { key: Folder; label: string; icon: typeof Inbox }[] = [
+  { key: 'inbox', label: 'Inbox', icon: Inbox },
+  { key: 'starred', label: 'Starred', icon: Star },
+  { key: 'sent', label: 'Sent', icon: Send },
+  { key: 'archived', label: 'Archived', icon: Archive },
+];
+
+const MAX_ATTACHMENT_BYTES = 512 * 1024;
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function displayName(m: Message, side: 'sender' | 'recipient'): string {
+  return side === 'sender' ? (m.senderName ?? m.senderEmail) : (m.recipientName ?? m.recipientEmail);
+}
+
+export function MessagesPage() {
+  const [folder, setFolder] = useState<Folder>('inbox');
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [myEmail, setMyEmail] = useState('');
+  const [open, setOpen] = useState<Message | null>(null);
+  const [thread, setThread] = useState<Message[]>([]);
+  const [composing, setComposing] = useState(false);
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+
+  useEffect(() => {
+    apiAuthMe().then((me) => setMyEmail(me.email.toLowerCase())).catch(() => undefined);
+  }, []);
+
+  async function reload(f: Folder = folder) {
+    setLoading(true);
+    setError(null);
+    try {
+      setMessages(f === 'sent' ? await apiSentMessages() : await apiInbox(f === 'inbox' ? 'inbox' : f));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    setOpen(null);
+    reload(folder);
+  }, [folder]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function openMessage(m: Message) {
+    setOpen(m);
+    setThread([]);
+    if (!m.isRead && m.recipientEmail === myEmail) {
+      apiMarkMessageRead(m.id).catch(() => undefined);
+      setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, isRead: true } : x)));
+      window.dispatchEvent(new Event('messages:changed'));
+    }
+    try {
+      const t = await apiMessageThread(m.id);
+      if (t.length > 1) setThread(t);
+    } catch {
+      /* thread view is best-effort */
+    }
+  }
+
+  async function toggleStar(m: Message) {
+    await apiStarMessage(m.id, !m.starred).catch(() => undefined);
+    setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, starred: !m.starred } : x)));
+    if (open?.id === m.id) setOpen({ ...m, starred: !m.starred });
+    if (folder === 'starred' && m.starred) setMessages((list) => list.filter((x) => x.id !== m.id));
+  }
+
+  async function toggleArchive(m: Message) {
+    await apiArchiveMessage(m.id, !m.archived).catch(() => undefined);
+    setMessages((list) => list.filter((x) => x.id !== m.id));
+    setOpen(null);
+  }
+
+  async function remove(m: Message) {
+    if (!window.confirm('Delete this message from your mailbox?')) return;
+    await apiDeleteMessage(m.id).catch(() => undefined);
+    setMessages((list) => list.filter((x) => x.id !== m.id));
+    setOpen(null);
+  }
+
+  const unread = useMemo(() => messages.filter((m) => !m.isRead && m.recipientEmail === myEmail).length, [messages, myEmail]);
+
+  return (
+    <div className="flex h-full flex-col gap-4 p-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Messages</h1>
+          <p className="text-sm text-surface-500">Internal mail between staff, teachers, students and parents.</p>
+        </div>
+        <button
+          onClick={() => { setReplyTo(null); setComposing(true); }}
+          className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
+        >
+          <PenSquare size={16} /> New message
+        </button>
+      </div>
+
+      <div className="flex min-h-0 flex-1 gap-4">
+        {/* Folder rail */}
+        <div className="flex w-40 shrink-0 flex-col gap-1">
+          {FOLDERS.map((f) => (
+            <button
+              key={f.key}
+              onClick={() => setFolder(f.key)}
+              className={
+                'flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ' +
+                (folder === f.key
+                  ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300'
+                  : 'text-surface-600 hover:bg-surface-100 dark:text-surface-400 dark:hover:bg-surface-800')
+              }
+            >
+              <f.icon size={16} /> {f.label}
+              {f.key === 'inbox' && unread > 0 && (
+                <span className="ml-auto rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{unread}</span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        {/* Message list */}
+        <div className="w-80 shrink-0 overflow-y-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
+          {loading ? (
+            <div className="grid h-32 place-items-center text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
+          ) : error ? (
+            <p className="p-4 text-sm text-red-600">{error}</p>
+          ) : messages.length === 0 ? (
+            <div className="grid h-32 place-items-center text-sm text-surface-400">No messages</div>
+          ) : (
+            <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+              {messages.map((m) => {
+                const mine = folder === 'sent';
+                const unreadRow = !m.isRead && !mine && m.recipientEmail === myEmail;
+                return (
+                  <li key={m.id}>
+                    <button
+                      onClick={() => openMessage(m)}
+                      className={
+                        'flex w-full flex-col gap-0.5 px-4 py-3 text-left transition hover:bg-surface-50 dark:hover:bg-surface-800 ' +
+                        (open?.id === m.id ? 'bg-brand-50/60 dark:bg-brand-500/5' : '')
+                      }
+                    >
+                      <div className="flex items-center gap-2">
+                        {unreadRow ? <Mail size={14} className="shrink-0 text-brand-600" /> : <MailOpen size={14} className="shrink-0 text-surface-300" />}
+                        <span className={'truncate text-sm ' + (unreadRow ? 'font-bold' : 'font-medium text-surface-600 dark:text-surface-300')}>
+                          {mine ? `To: ${displayName(m, 'recipient')}` : displayName(m, 'sender')}
+                        </span>
+                        {m.starred && <Star size={12} className="shrink-0 fill-amber-400 text-amber-400" />}
+                        {m.attachments.length > 0 && <Paperclip size={12} className="shrink-0 text-surface-400" />}
+                      </div>
+                      <span className={'truncate text-sm ' + (unreadRow ? 'font-semibold' : 'text-surface-500')}>{m.subject}</span>
+                      <span className="text-xs text-surface-400">{formatDate(m.createdAt)}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        {/* Reading pane */}
+        <div className="min-w-0 flex-1 overflow-y-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
+          {!open ? (
+            <div className="grid h-full place-items-center text-sm text-surface-400">Select a message to read it</div>
+          ) : (
+            <div className="flex flex-col gap-4 p-6">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-lg font-bold">{open.subject}</h2>
+                  <p className="text-sm text-surface-500">
+                    From <span className="font-medium text-surface-700 dark:text-surface-300">{displayName(open, 'sender')}</span> to{' '}
+                    <span className="font-medium text-surface-700 dark:text-surface-300">{displayName(open, 'recipient')}</span>
+                    <span className="ml-2 text-xs text-surface-400">{formatDate(open.createdAt)}</span>
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button title={open.starred ? 'Unstar' : 'Star'} onClick={() => toggleStar(open)} className="rounded-lg p-2 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800">
+                    <Star size={16} className={open.starred ? 'fill-amber-400 text-amber-400' : ''} />
+                  </button>
+                  <button title={open.archived ? 'Unarchive' : 'Archive'} onClick={() => toggleArchive(open)} className="rounded-lg p-2 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800">
+                    {open.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
+                  </button>
+                  <button title="Delete" onClick={() => remove(open)} className="rounded-lg p-2 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10">
+                    <Trash2 size={16} />
+                  </button>
+                  <button
+                    onClick={() => { setReplyTo(open); setComposing(true); }}
+                    className="ml-2 flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-sm font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
+                  >
+                    <Reply size={14} /> Reply
+                  </button>
+                </div>
+              </div>
+
+              {/* Earlier messages in the thread */}
+              {thread.filter((t) => t.id !== open.id).map((t) => (
+                <div key={t.id} className="rounded-lg border border-surface-100 bg-surface-50 p-3 text-sm dark:border-surface-800 dark:bg-surface-800/50">
+                  <p className="mb-1 text-xs text-surface-400">
+                    {displayName(t, 'sender')} — {formatDate(t.createdAt)}
+                  </p>
+                  <p className="whitespace-pre-wrap text-surface-600 dark:text-surface-300">{t.body}</p>
+                </div>
+              ))}
+
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-surface-700 dark:text-surface-200">{open.body}</p>
+
+              {open.attachments.length > 0 && (
+                <div className="flex flex-wrap gap-2 border-t border-surface-100 pt-3 dark:border-surface-800">
+                  {open.attachments.map((a, i) => (
+                    <a
+                      key={i}
+                      href={a.dataUri}
+                      download={a.name}
+                      className="flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
+                    >
+                      <Paperclip size={12} /> {a.name} <span className="text-surface-400">({Math.ceil(a.size / 1024)} KB)</span>
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {composing && (
+        <ComposeModal
+          replyTo={replyTo}
+          onClose={() => setComposing(false)}
+          onSent={() => {
+            setComposing(false);
+            if (folder === 'sent') reload();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; onClose: () => void; onSent: () => void }) {
+  const [directory, setDirectory] = useState<MessageDirectoryEntry[]>([]);
+  const [myEmail, setMyEmail] = useState('');
+  const [recipient, setRecipient] = useState('');
+  const [subject, setSubject] = useState(replyTo ? (replyTo.subject.startsWith('Re: ') ? replyTo.subject : `Re: ${replyTo.subject}`) : '');
+  const [body, setBody] = useState('');
+  const [attachments, setAttachments] = useState<MessageAttachment[]>([]);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    apiAuthMe().then((me) => {
+      const mine = me.email.toLowerCase();
+      setMyEmail(mine);
+      if (replyTo) {
+        // Reply to whichever party isn't me.
+        setRecipient(replyTo.senderEmail === mine ? replyTo.recipientEmail : replyTo.senderEmail);
+      }
+    }).catch(() => undefined);
+    apiMessageDirectory().then(setDirectory).catch(() => undefined);
+  }, [replyTo]);
+
+  function onPickFiles(files: FileList | null) {
+    if (!files) return;
+    setError(null);
+    for (const file of Array.from(files)) {
+      if (attachments.length >= 3) { setError('Maximum 3 attachments'); break; }
+      if (file.size > MAX_ATTACHMENT_BYTES) { setError(`${file.name} is larger than 512KB`); continue; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        setAttachments((list) =>
+          list.length >= 3 ? list : [...list, { name: file.name, type: file.type || 'application/octet-stream', size: file.size, dataUri: String(reader.result) }],
+        );
+      };
+      reader.readAsDataURL(file);
+    }
+    if (fileRef.current) fileRef.current.value = '';
+  }
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSending(true);
+    setError(null);
+    try {
+      const entry = directory.find((d) => d.email === recipient.toLowerCase());
+      await apiSendMessage({
+        recipientEmail: recipient.trim().toLowerCase(),
+        recipientName: entry?.name,
+        subject: subject.trim(),
+        body,
+        parentMessageId: replyTo?.id,
+        attachments: attachments.length ? attachments : undefined,
+      });
+      onSent();
+    } catch (err) {
+      setError((err as Error).message);
+      setSending(false);
+    }
+  }
+
+  const options = directory.filter((d) => d.email !== myEmail);
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
+      <form
+        onSubmit={onSubmit}
+        onClick={(e) => e.stopPropagation()}
+        className="flex w-full max-w-xl flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold">{replyTo ? 'Reply' : 'New message'}</h2>
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><X size={18} /></button>
+        </div>
+
+        <label className="text-sm font-medium">
+          To
+          <input
+            list="messages-directory"
+            value={recipient}
+            onChange={(e) => setRecipient(e.target.value)}
+            required
+            placeholder="Pick a person or type an email…"
+            className="mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"
+          />
+          <datalist id="messages-directory">
+            {options.map((d) => (
+              <option key={d.email} value={d.email}>{`${d.name} (${d.kind})`}</option>
+            ))}
+          </datalist>
+        </label>
+
+        <label className="text-sm font-medium">
+          Subject
+          <input
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            required
+            className="mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"
+          />
+        </label>
+
+        <label className="text-sm font-medium">
+          Message
+          <textarea
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            required
+            rows={6}
+            className="mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"
+          />
+        </label>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
+          >
+            <Paperclip size={12} /> Attach (max 3 × 512KB)
+          </button>
+          <input ref={fileRef} type="file" multiple hidden onChange={(e) => onPickFiles(e.target.files)} />
+          {attachments.map((a, i) => (
+            <span key={i} className="flex items-center gap-1 rounded-full bg-surface-100 px-2.5 py-1 text-xs dark:bg-surface-800">
+              {a.name}
+              <button type="button" onClick={() => setAttachments((list) => list.filter((_, j) => j !== i))} className="text-surface-400 hover:text-red-600"><X size={12} /></button>
+            </span>
+          ))}
+        </div>
+
+        {error && <p className="text-sm text-red-600">{error}</p>}
+
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">
+            Cancel
+          </button>
+          <button type="submit" disabled={sending} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
+            {sending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Send
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

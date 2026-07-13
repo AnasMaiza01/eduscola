@@ -25,6 +25,21 @@ import payments from '@eduscola/plugin-payments';
 import teacherPayments from '@eduscola/plugin-teacher-payments';
 import admissions from '@eduscola/plugin-admissions';
 import scheduling from '@eduscola/plugin-scheduling';
+import parents from '@eduscola/plugin-parents';
+import search from '@eduscola/plugin-search';
+import analytics from '@eduscola/plugin-analytics';
+import aiAssistant from '@eduscola/plugin-ai-assistant';
+import isoCompetency from '@eduscola/plugin-iso-competency';
+import blog from '@eduscola/plugin-blog';
+import contact from '@eduscola/plugin-contact';
+import feedback from '@eduscola/plugin-feedback';
+import messages from '@eduscola/plugin-messages';
+import internships from '@eduscola/plugin-internships';
+import documents from '@eduscola/plugin-documents';
+import teacherSessions from '@eduscola/plugin-teacher-sessions';
+import deliberation from '@eduscola/plugin-deliberation';
+import audit from '@eduscola/plugin-audit';
+import lms from '@eduscola/plugin-lms';
 import { v4 as uuid } from 'uuid';
 import { json, urlencoded } from 'express';
 import { GatewayModule } from '../../gateway/src/gateway.module';
@@ -40,7 +55,7 @@ import { AuthService } from '../../gateway/src/auth/auth.service';
  * NATS) run here in one process. For a real two-process run, use
  * `EVENT_TRANSPORT=nats npm run core` + `EVENT_TRANSPORT=nats npm run gateway`.
  */
-const LOADED_PLUGINS: PluginModule[] = [students, teachers, courses, classes, grades, transcripts, attendance, exams, programs, modules, payments, teacherPayments, admissions, scheduling];
+const LOADED_PLUGINS: PluginModule[] = [students, teachers, courses, classes, grades, transcripts, attendance, exams, programs, modules, payments, teacherPayments, admissions, scheduling, parents, search, analytics, aiAssistant, isoCompetency, blog, contact, feedback, messages, internships, documents, teacherSessions, deliberation, audit, lms];
 
 @Module({ imports: [PlatformModule, GatewayModule] })
 class DevModule {}

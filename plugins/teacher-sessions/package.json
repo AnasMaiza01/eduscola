@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-teacher-sessions",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Teacher sessions business plugin. Live teaching-session tracking (start/end clock, actual hours for hourly pay) + per-day teacher attendance with justification. Resolves teacher/class names over the bus. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

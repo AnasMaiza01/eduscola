@@ -15,6 +15,8 @@ export const CreateExamSchema = z
     startTime: z.string().min(1),
     endTime: z.string().min(1),
     room: z.string().min(1).optional(),
+    roomId: z.string().min(1).optional(), // optional link to a scheduling room (no DB FK)
+    invigilators: z.array(z.string().min(1)).max(10).optional(), // teacher ids
     coefficient: z.number().positive().default(1),
     description: z.string().min(1).optional(),
   })
@@ -29,6 +31,8 @@ export const UpdateExamSchema = z
     startTime: z.string().min(1).optional(),
     endTime: z.string().min(1).optional(),
     room: z.string().min(1).nullable().optional(),
+    roomId: z.string().min(1).nullable().optional(),
+    invigilators: z.array(z.string().min(1)).max(10).optional(),
     coefficient: z.number().positive().optional(),
     description: z.string().min(1).nullable().optional(),
   })
@@ -61,8 +65,20 @@ export interface ExamResponse {
   startTime: string;
   endTime: string;
   room: string | null;
+  roomId: string | null;
+  roomName: string | null;
+  invigilators: string[]; // teacher ids
+  invigilatorNames: string[]; // resolved over the bus, best-effort
   coefficient: number;
   description: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** One seat in a generated exam seating plan. */
+export interface ExamSeatResponse {
+  examId: string;
+  studentId: string;
+  studentName: string | null;
+  seatNumber: number;
 }

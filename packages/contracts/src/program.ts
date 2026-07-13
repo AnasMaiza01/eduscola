@@ -13,6 +13,7 @@ export const CreateProgramSchema = z.object({
   code: z.string().min(1),
   description: z.string().min(1).optional(),
   durationYears: z.number().int().positive().default(3),
+  gradeFormula: z.string().regex(/^CC_\d{1,2}_EX_\d{1,2}$/).optional(),
 });
 export type CreateProgramDto = z.infer<typeof CreateProgramSchema>;
 
@@ -22,6 +23,7 @@ export const UpdateProgramSchema = z
     code: z.string().min(1).optional(),
     description: z.string().min(1).nullable().optional(),
     durationYears: z.number().int().positive().optional(),
+    gradeFormula: z.string().regex(/^CC_\d{1,2}_EX_\d{1,2}$/).optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: 'at least one field is required',
@@ -43,6 +45,8 @@ export interface ProgramResponse {
   code: string;
   description: string | null;
   durationYears: number;
+  /** e.g. 'CC_40_EX_60' — continuous control 40%, final exam 60%. */
+  gradeFormula: string;
   studentCount: number;
   courseCount: number;
   createdAt: string;

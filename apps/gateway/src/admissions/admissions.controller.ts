@@ -20,6 +20,8 @@ import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { Public } from '../auth/public.decorator';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 
 /**
  * Admissions routes. The application-submission endpoint is PUBLIC (prospective
@@ -28,8 +30,9 @@ import { Public } from '../auth/public.decorator';
  * other route is Admin-only. All forward to the admissions plugin over the bus.
  */
 @Controller('applicants')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, FeatureGuard)
 @Roles('Admin')
+@Feature('admissions')
 export class AdmissionsController {
   constructor(
     private readonly bus: EventBus,

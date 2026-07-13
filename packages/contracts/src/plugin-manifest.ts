@@ -17,6 +17,12 @@ export const PluginMigrationSchema = z.object({
   id: z.string().min(1),
   /** Forward SQL. Tables MUST be namespaced with the plugin's data.namespace prefix. */
   up: z.string().min(1),
+  /**
+   * Optional rollback SQL (emergency use via the umzug-backed MigrationService).
+   * Additive: existing manifests without `down` stay valid; down() on a
+   * migration that has none fails loudly instead of guessing.
+   */
+  down: z.string().min(1).optional(),
 });
 export type PluginMigration = z.infer<typeof PluginMigrationSchema>;
 

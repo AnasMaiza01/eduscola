@@ -1,0 +1,265 @@
+import { useEffect, useState } from 'react';
+import { AlertTriangle, Loader2, ScrollText, Trash2 } from 'lucide-react';
+import {
+  apiAuditStats,
+  apiCleanupErrors,
+  apiErrorStats,
+  apiListAuditLogs,
+  apiListErrorLogs,
+  AuditLog,
+  ErrorLog,
+  ErrorSeverity,
+} from '../api';
+
+/**
+ * Audit & errors (/dashboard/audit, Admin-only) — the audit trail written
+ * automatically by the gateway on every mutating request, plus the error-log
+ * inbox (client + server reports) with stats and age-based cleanup.
+ */
+
+export function AuditLogsPage() {
+  const [tab, setTab] = useState<'audit' | 'errors'>('audit');
+  return (
+    <div className="flex flex-col gap-4 p-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Audit & Errors</h1>
+        <p className="text-sm text-surface-500">Who changed what (recorded automatically) and reported application errors.</p>
+      </div>
+      <div className="flex gap-2">
+        {(['audit', 'errors'] as const).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className={
+              'rounded-full px-4 py-1.5 text-sm font-semibold transition ' +
+              (tab === t ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')
+            }
+          >
+            {t === 'audit' ? 'Audit trail' : 'Error logs'}
+          </button>
+        ))}
+      </div>
+      {tab === 'audit' ? <AuditTab /> : <ErrorsTab />}
+    </div>
+  );
+}
+
+function AuditTab() {
+  const [logs, setLogs] = useState<AuditLog[]>([]);
+  const [total, setTotal] = useState(0);
+  const [stats, setStats] = useState<{ total: number; byAction: Record<string, number> } | null>(null);
+  const [entityType, setEntityType] = useState('');
+  const [action, setAction] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  async function reload() {
+    setLoading(true);
+    setError(null);
+    try {
+      const [res, s] = await Promise.all([
+        apiListAuditLogs({ entityType: entityType || undefined, action: action || undefined, limit: 100 }),
+        apiAuditStats(),
+      ]);
+      setLogs(res.logs);
+      setTotal(res.total);
+      setStats(s);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => {
+    reload();
+  }, [entityType, action]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div className="flex flex-col gap-3">
+      {stats && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <StatCard label="Total actions" value={stats.total} />
+          <StatCard label="Creates" value={stats.byAction.create ?? 0} />
+          <StatCard label="Updates" value={stats.byAction.update ?? 0} />
+          <StatCard label="Deletes" value={stats.byAction.delete ?? 0} />
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <input
+          value={entityType}
+          onChange={(e) => setEntityType(e.target.value)}
+          placeholder="Filter by entity (e.g. students)"
+          className="rounded-lg border border-surface-200 px-3 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800"
+        />
+        <select value={action} onChange={(e) => setAction(e.target.value)} className="rounded-lg border border-surface-200 px-3 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800">
+          <option value="">All actions</option>
+          <option value="create">create</option>
+          <option value="update">update</option>
+          <option value="delete">delete</option>
+        </select>
+        <span className="self-center text-xs text-surface-400">{total} record{total === 1 ? '' : 's'}</span>
+      </div>
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
+        {loading ? (
+          <div className="grid h-32 place-items-center text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
+        ) : logs.length === 0 ? (
+          <div className="grid h-32 place-items-center text-sm text-surface-400">
+            <span className="flex items-center gap-2"><ScrollText size={16} /> No audit records yet</span>
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                <th className="px-4 py-3">When</th>
+                <th className="px-4 py-3">User</th>
+                <th className="px-4 py-3">Action</th>
+                <th className="px-4 py-3">Entity</th>
+                <th className="px-4 py-3">Detail</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+              {logs.map((l) => (
+                <tr key={l.id}>
+                  <td className="px-4 py-2.5 text-xs text-surface-400">{new Date(l.createdAt).toLocaleString()}</td>
+                  <td className="px-4 py-2.5">{l.userEmail ?? '—'}</td>
+                  <td className="px-4 py-2.5">
+                    <span className={
+                      'rounded-full px-2 py-0.5 text-xs font-semibold ' +
+                      (l.action === 'delete'
+                        ? 'bg-red-100 text-red-700 dark:bg-red-500/10 dark:text-red-300'
+                        : l.action === 'create'
+                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+                          : 'bg-brand-100 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300')
+                    }>{l.action}</span>
+                  </td>
+                  <td className="px-4 py-2.5 font-medium">{l.entityType}{l.entityId ? ` #${l.entityId}` : ''}</td>
+                  <td className="px-4 py-2.5 text-xs text-surface-400">{(l.details as any)?.method} {(l.details as any)?.path}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ErrorsTab() {
+  const [errors, setErrors] = useState<ErrorLog[]>([]);
+  const [stats, setStats] = useState<{ error: number; warning: number; info: number; last24h: number } | null>(null);
+  const [severity, setSeverity] = useState<ErrorSeverity | ''>('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<ErrorLog | null>(null);
+
+  async function reload() {
+    setLoading(true);
+    setError(null);
+    try {
+      const [res, s] = await Promise.all([apiListErrorLogs(severity || undefined), apiErrorStats()]);
+      setErrors(res.errors);
+      setStats(s);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => {
+    reload();
+  }, [severity]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function cleanup() {
+    if (!window.confirm('Delete error logs older than 30 days?')) return;
+    try {
+      await apiCleanupErrors(30);
+      reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {stats && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <StatCard label="Errors" value={stats.error} />
+          <StatCard label="Warnings" value={stats.warning} />
+          <StatCard label="Info" value={stats.info} />
+          <StatCard label="Last 24h" value={stats.last24h} />
+        </div>
+      )}
+      <div className="flex items-center justify-between">
+        <select value={severity} onChange={(e) => setSeverity(e.target.value as ErrorSeverity | '')} className="rounded-lg border border-surface-200 px-3 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800">
+          <option value="">All severities</option>
+          <option value="error">error</option>
+          <option value="warning">warning</option>
+          <option value="info">info</option>
+        </select>
+        <button onClick={cleanup} className="flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800">
+          <Trash2 size={13} /> Clean up (&gt; 30 days)
+        </button>
+      </div>
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
+        {loading ? (
+          <div className="grid h-32 place-items-center text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
+        ) : errors.length === 0 ? (
+          <div className="grid h-32 place-items-center text-sm text-surface-400">
+            <span className="flex items-center gap-2"><AlertTriangle size={16} /> No errors reported</span>
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                <th className="px-4 py-3">When</th>
+                <th className="px-4 py-3">Severity</th>
+                <th className="px-4 py-3">Message</th>
+                <th className="px-4 py-3">User</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+              {errors.map((e) => (
+                <tr key={e.id} onClick={() => setOpen(e)} className="cursor-pointer hover:bg-surface-50 dark:hover:bg-surface-800/50">
+                  <td className="px-4 py-2.5 text-xs text-surface-400">{new Date(e.createdAt).toLocaleString()}</td>
+                  <td className="px-4 py-2.5">
+                    <span className={
+                      'rounded-full px-2 py-0.5 text-xs font-semibold ' +
+                      (e.severity === 'error'
+                        ? 'bg-red-100 text-red-700 dark:bg-red-500/10 dark:text-red-300'
+                        : e.severity === 'warning'
+                          ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
+                          : 'bg-surface-100 text-surface-500 dark:bg-surface-800')
+                    }>{e.severity}</span>
+                  </td>
+                  <td className="max-w-md truncate px-4 py-2.5">{e.message}</td>
+                  <td className="px-4 py-2.5 text-xs">{e.userEmail ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {open && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={() => setOpen(null)}>
+          <div onClick={(e) => e.stopPropagation()} className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+            <h2 className="mb-2 text-lg font-bold">{open.message}</h2>
+            <p className="mb-3 text-xs text-surface-400">{open.url} — {new Date(open.createdAt).toLocaleString()}</p>
+            <pre className="overflow-x-auto rounded-lg bg-surface-50 p-3 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300">{open.stack ?? 'no stack trace'}</pre>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StatCard({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
+      <p className="text-xs font-medium uppercase tracking-wide text-surface-400">{label}</p>
+      <p className="text-2xl font-bold">{value}</p>
+    </div>
+  );
+}

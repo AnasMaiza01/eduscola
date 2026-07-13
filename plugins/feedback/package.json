@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-feedback",
+  "version": "0.1.0",
+  "private": true,
+  "description": "In-app user feedback plugin (bug/feature/improvement + screenshot) with an AI-fix lifecycle. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

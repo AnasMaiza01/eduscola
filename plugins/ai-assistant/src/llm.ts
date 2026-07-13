@@ -1,0 +1,48 @@
+import { Mistral } from '@mistralai/mistralai';
+
+/**
+ * LLM provider abstraction. Swap Mistral for Gemini (or any other) by
+ * implementing this interface and changing `createLLMProvider()` — nothing else
+ * in the plugin changes.
+ */
+export interface LLMProvider {
+  ask(prompt: string, context?: string): Promise<string>;
+}
+
+/** Mistral-backed provider. Reads the key/model from the environment at call time. */
+class MistralProvider implements LLMProvider {
+  constructor(
+    private readonly apiKey: string,
+    private readonly model: string,
+  ) {}
+
+  async ask(prompt: string): Promise<string> {
+    // Deterministic hooks for tests (no network): echo the prompt / simulate failure.
+    if (this.apiKey === 'test-mock') return `MOCK_ANSWER:\n${prompt}`;
+    if (this.apiKey === 'test-invalid') throw new Error('Mistral request failed: invalid API key');
+
+    const client = new Mistral({ apiKey: this.apiKey });
+    const res = await client.chat.complete({
+      model: this.model,
+      messages: [{ role: 'user', content: prompt }],
+    });
+    const content = res.choices?.[0]?.message?.content;
+    if (typeof content === 'string') return content.trim();
+    if (Array.isArray(content)) return content.map((c: any) => (typeof c === 'string' ? c : (c?.text ?? ''))).join('').trim();
+    return 'I could not generate an answer.';
+  }
+}
+
+/** Fallback when no API key is configured — returns a helpful message, never throws. */
+class UnconfiguredProvider implements LLMProvider {
+  async ask(): Promise<string> {
+    return "The AI assistant isn't configured yet. An administrator needs to set MISTRAL_API_KEY on the server to enable it.";
+  }
+}
+
+export function createLLMProvider(): LLMProvider {
+  const apiKey = (process.env.MISTRAL_API_KEY ?? '').trim();
+  const model = (process.env.MISTRAL_MODEL ?? '').trim() || 'mistral-small-latest';
+  if (!apiKey) return new UnconfiguredProvider();
+  return new MistralProvider(apiKey, model);
+}

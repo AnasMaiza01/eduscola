@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+#
+# Fan out the Prisma tenant migrations (prisma/tenant/migrations) to every
+# tenant schema. Reads the tenant list from control_plane.tenants and runs
+# `prisma migrate deploy` once per schema — the ?schema= connection parameter
+# (via PRISMA_TENANT_SCHEMA, see prisma/env.ts) pins each run to one tenant.
+#
+# Usage: scripts/prisma-migrate-tenants.sh [tenant_id ...]
+#   With no arguments, migrates every active tenant.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+if [[ -z "${DATABASE_URL:-}" && -f .env ]]; then
+  DATABASE_URL="$(grep -E '^DATABASE_URL=' .env | tail -1 | cut -d= -f2-)"
+fi
+: "${DATABASE_URL:?DATABASE_URL not set (env or .env)}"
+
+if [[ $# -gt 0 ]]; then
+  schemas=()
+  for t in "$@"; do schemas+=("t_${t}"); done
+else
+  mapfile -t schemas < <(psql "$DATABASE_URL" -Atc \
+    "SELECT schema_name FROM control_plane.tenants WHERE status = 'active' ORDER BY id")
+fi
+
+if [[ ${#schemas[@]} -eq 0 ]]; then
+  echo "No tenant schemas to migrate."
+  exit 0
+fi
+
+for schema in "${schemas[@]}"; do
+  # Tenants provisioned (or re-provisioned by the e2e suites) through the
+  # runtime plugin-manifest path have some/all tables but no _prisma_migrations
+  # ledger. Align them to the template additively, then record the baseline —
+  # a bare `migrate deploy` would fail trying to re-create existing tables.
+  needs_baseline=$(psql "$DATABASE_URL" -Atc "
+    SELECT (EXISTS (SELECT 1 FROM information_schema.tables
+                    WHERE table_schema = '${schema}' AND table_name <> '_prisma_migrations')
+       AND NOT EXISTS (SELECT 1 FROM information_schema.tables
+                    WHERE table_schema = '${schema}' AND table_name = '_prisma_migrations'))::int")
+  if [[ "$needs_baseline" == "1" ]]; then
+    echo "==> aligning ${schema} to the tenant template (no Prisma ledger found)"
+    align_sql=$(mktemp)
+    PRISMA_TENANT_SCHEMA="$schema" npx prisma migrate diff \
+      --config prisma/tenant/prisma.config.ts \
+      --from-config-datasource --to-schema prisma/tenant/schema.prisma \
+      --script -o "$align_sql"
+    if grep -qiE '^\s*(DROP|ALTER TABLE .* DROP)' "$align_sql"; then
+      echo "!!  ${schema} has objects not in the template; refusing to auto-align." >&2
+      echo "!!  Review: ${align_sql}" >&2
+      exit 1
+    fi
+    PRISMA_TENANT_SCHEMA="$schema" npx prisma db execute \
+      --config prisma/tenant/prisma.config.ts --file "$align_sql"
+    rm -f "$align_sql"
+    PRISMA_TENANT_SCHEMA="$schema" npx prisma migrate resolve --applied 0_init \
+      --config prisma/tenant/prisma.config.ts
+  fi
+  echo "==> prisma migrate deploy → ${schema}"
+  PRISMA_TENANT_SCHEMA="$schema" npx prisma migrate deploy --config prisma/tenant/prisma.config.ts
+done
+
+echo "✓ Prisma tenant migrations deployed to ${#schemas[@]} schema(s)."

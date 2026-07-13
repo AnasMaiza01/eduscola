@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { CoreClient } from '../core-client.service';
 
 /**
  * Classes routes — CRUD plus the roster sub-resource:
@@ -30,6 +31,7 @@ export class ClassesController {
   constructor(
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
+    private readonly core: CoreClient,
   ) {}
 
   private call(operation: string, payload: Record<string, unknown>) {
@@ -75,6 +77,10 @@ export class ClassesController {
       hoursPerWeek?: number;
     },
   ) {
+    const limits = await this.core.checkLimits(this.context.get().tenantId);
+    if (limits.maxClasses !== null && limits.classCount >= limits.maxClasses) {
+      throw new ConflictException('Upgrade your subscription to add more classes');
+    }
     const res = await this.call('create', { ...body });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'create failed');
     return res.payload; // { class }

@@ -16,6 +16,8 @@ import {
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { ResponseEnvelope } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 
 /**
  * Scheduling HTTP surface — three thin controllers (Rooms, Calendar events,
@@ -45,7 +47,7 @@ abstract class SchedulingBase {
 
   protected fail(msg: string): never {
     if (msg.includes('not found')) throw new NotFoundException(msg);
-    if (msg.includes('already exists')) throw new ConflictException(msg);
+    if (msg.includes('already exists') || msg.includes('conflict')) throw new ConflictException(msg);
     throw new BadRequestException(msg);
   }
 }
@@ -198,6 +200,88 @@ export class AcademicYearsController extends SchedulingBase {
   @Delete(':id')
   async remove(@Param('id') id: string) {
     const res = await this.call('deleteYear', { id });
+    if (!res.ok) return this.fail(res.error?.message ?? 'delete failed');
+    return res.payload; // { id, deleted: true }
+  }
+}
+
+// -------------------------------------------------------------- timetable ----
+@Controller('timetable')
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('timetabling')
+export class TimetableController extends SchedulingBase {
+  constructor(bus: EventBus, context: RequestContextService) {
+    super(bus, context);
+  }
+
+  @Get()
+  async list() {
+    const res = await this.call('listSlots', {});
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
+    return res.payload; // { slots, days }
+  }
+
+  /** Day sheet for one calendar date (parity-aware, holiday-aware). */
+  @Get('daily')
+  async daily(@Query('date') date?: string) {
+    const res = await this.call('dailyPlanning', { date });
+    if (!res.ok) return this.fail(res.error?.message ?? 'daily planning failed');
+    return res.payload; // { date, dayOfWeek, isoWeek, weekParity, holiday, events, slots }
+  }
+
+  @Get('class/:classId')
+  async byClass(@Param('classId') classId: string, @Query('term') term?: string) {
+    const res = await this.call('slotsByClass', { classId, ...(term ? { term } : {}) });
+    if (!res.ok) return this.fail(res.error?.message ?? 'byClass failed');
+    return res.payload; // { slots, days }
+  }
+
+  @Get('teacher/:teacherId')
+  async byTeacher(@Param('teacherId') teacherId: string, @Query('term') term?: string) {
+    const res = await this.call('slotsByTeacher', { teacherId, ...(term ? { term } : {}) });
+    if (!res.ok) return this.fail(res.error?.message ?? 'byTeacher failed');
+    return res.payload; // { slots, days }
+  }
+
+  @Get('room/:roomId')
+  async byRoom(@Param('roomId') roomId: string, @Query('term') term?: string) {
+    const res = await this.call('slotsByRoom', { roomId, ...(term ? { term } : {}) });
+    if (!res.ok) return this.fail(res.error?.message ?? 'byRoom failed');
+    return res.payload; // { slots, days }
+  }
+
+  @Post('check-conflicts')
+  async checkConflicts(@Body() body: Record<string, unknown>) {
+    const res = await this.call('checkConflicts', { ...body });
+    if (!res.ok) return this.fail(res.error?.message ?? 'checkConflicts failed');
+    return res.payload; // { hasConflict, conflicts }
+  }
+
+  @Get(':id')
+  async getById(@Param('id') id: string) {
+    const res = await this.call('getSlot', { id });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
+    if (!(res.payload as { slot?: unknown }).slot) throw new NotFoundException('slot not found');
+    return res.payload; // { slot }
+  }
+
+  @Post()
+  async create(@Body() body: Record<string, unknown>) {
+    const res = await this.call('createSlot', { ...body });
+    if (!res.ok) return this.fail(res.error?.message ?? 'create failed');
+    return res.payload; // { slot }
+  }
+
+  @Patch(':id')
+  async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const res = await this.call('updateSlot', { ...body, id });
+    if (!res.ok) return this.fail(res.error?.message ?? 'update failed');
+    return res.payload; // { slot }
+  }
+
+  @Delete(':id')
+  async remove(@Param('id') id: string) {
+    const res = await this.call('deleteSlot', { id });
     if (!res.ok) return this.fail(res.error?.message ?? 'delete failed');
     return res.payload; // { id, deleted: true }
   }

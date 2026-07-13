@@ -124,6 +124,7 @@ const teacherPayments: PluginModule = {
       { operation: 'getCurrentRate', version: 1 },
       { operation: 'getRatesHistory', version: 1 },
       { operation: 'calculateForPeriod', version: 1 },
+      { operation: 'calculateFromSessions', version: 1 },
       { operation: 'list', version: 1 },
       { operation: 'create', version: 1 },
       { operation: 'getById', version: 1 },
@@ -235,6 +236,21 @@ const teacherPayments: PluginModule = {
       const totalHours = hoursRes.ok ? Number((hoursRes.payload as { totalHours?: number }).totalHours ?? 0) : 0;
       const amount = Math.round(ratePerHour * totalHours * 100) / 100;
       return { calculation: { teacherId, periodStart, periodEnd, totalHours, ratePerHour, amount } };
+    });
+
+    // Like calculateForPeriod, but from ACTUAL clocked hours (completed sessions
+    // in the teacher-sessions plugin) instead of the weekly plan on classes.
+    reg.onRequest('calculateFromSessions', 1, async (payload, ctx) => {
+      const parsed = CalculatePaymentSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('teacherId, periodStart and periodEnd are required (periodStart before periodEnd)');
+      const { teacherId, periodStart, periodEnd } = parsed.data;
+      const rate = await currentRateRow(ctx, teacherId);
+      const ratePerHour = rate?.rate_per_hour ?? 0;
+      const hoursRes = await ctx.request('teacher-sessions', 'getHoursSummary', 1, { teacherId, from: periodStart, to: periodEnd });
+      const totalHours = hoursRes.ok ? Number((hoursRes.payload as { totalHours?: number }).totalHours ?? 0) : 0;
+      const sessionCount = hoursRes.ok ? Number((hoursRes.payload as { sessionCount?: number }).sessionCount ?? 0) : 0;
+      const amount = Math.round(ratePerHour * totalHours * 100) / 100;
+      return { calculation: { teacherId, periodStart, periodEnd, totalHours, sessionCount, ratePerHour, amount } };
     });
 
     // --- payments ------------------------------------------------------------

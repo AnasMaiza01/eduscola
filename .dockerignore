@@ -1,0 +1,16 @@
+# Never ship these into the build context / image.
+node_modules
+**/node_modules
+dist
+**/dist
+apps/web/dist
+.git
+.github
+.env
+.env.*
+!.env.example
+*.log
+npm-debug.log*
+.DS_Store
+DEPLOYMENT.md
+README.md

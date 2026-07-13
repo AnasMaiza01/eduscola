@@ -1,0 +1,110 @@
+import 'reflect-metadata';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { PlatformModule, loadDotenv, MigrationRunner, ProvisioningService, ControlPlaneRepo, PluginRuntime, Database } from '@eduscola/core';
+import teachersPlugin from '@eduscola/plugin-teachers';
+import coursesPlugin from '@eduscola/plugin-courses';
+import classesPlugin from '@eduscola/plugin-classes';
+import studentsPlugin from '@eduscola/plugin-students';
+import aiPlugin from '@eduscola/plugin-ai-assistant';
+import * as jwt from 'jsonwebtoken';
+import { GatewayModule } from '../../gateway/src/gateway.module';
+
+/* eslint-disable no-console */
+/**
+ * AI Assistant e2e. Runs OFFLINE: the plugin's Mistral provider has deterministic
+ * hooks — MISTRAL_API_KEY='test-mock' echoes the prompt (so we can assert what
+ * data was included), 'test-invalid' simulates an API failure (→ 500). No network.
+ */
+@Module({ imports: [PlatformModule, GatewayModule] })
+class TestBackendModule {}
+
+const results: Record<string, boolean> = {};
+const check = (c: string, ok: boolean) => { results[c] = ok; console.log(`${ok ? '✓ PASS' : '✗ FAIL'}  ${c}`); };
+const banner = (t: string) => console.log('\n' + '─'.repeat(72) + `\n▶ ${t}\n` + '─'.repeat(72));
+
+async function main(): Promise<void> {
+  loadDotenv(process.cwd());
+  const secret = process.env.AUTH_SECRET;
+  if (!secret) throw new Error('AUTH_SECRET must be set');
+  process.env.MISTRAL_API_KEY = 'test-mock'; // deterministic, offline (overrides .env)
+
+  const app = await NestFactory.create(TestBackendModule, { logger: false });
+  const migrations = app.get(MigrationRunner);
+  const repo = app.get(ControlPlaneRepo);
+  const provisioning = app.get(ProvisioningService);
+  const runtime = app.get(PluginRuntime);
+  const db = app.get(Database);
+
+  await migrations.runControlPlane();
+  for (const [id, name] of [['acme', 'Acme'], ['globex', 'Globex']] as const) {
+    if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
+  }
+  const plugins = [teachersPlugin, coursesPlugin, classesPlugin, studentsPlugin, aiPlugin];
+  for (const p of plugins) await runtime.register(p);
+  for (const t of ['acme', 'globex']) {
+    for (const p of plugins) { await repo.grantEntitlement(t, p.manifest.entitlement); await runtime.enableForTenant(t, p.manifest.id); }
+    await repo.updateSubscription(t, 'enterprise'); // AI is @Feature('ai')
+    for (const tbl of ['classes__class_student', 'classes__class', 'courses__course', 'students__student', 'teachers__teacher']) {
+      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+    }
+  }
+
+  const token = (tenantId: string) => jwt.sign({ userId: `u-${tenantId}`, email: `${tenantId}@e2e.test`, tenantId, role: 'Admin' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
+  const acme = token('acme');
+  const globex = token('globex');
+
+  const PORT = Number(process.env.E2E_AI_PORT ?? 4106);
+  await app.listen(PORT);
+  const B = `http://localhost:${PORT}`;
+  const send = async (method: string, path: string, tok?: string, body?: unknown) => {
+    const r = await fetch(`${B}${path}`, { method, headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: `Bearer ${tok}` } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+    return { status: r.status, ok: r.ok, body: (await r.json().catch(() => ({}))) as any };
+  };
+
+  // Fixtures
+  await send('POST', '/students', acme, { name: 'Alan Turing', email: 'alan@acme.test' });
+  await send('POST', '/students', acme, { name: 'Grace Hopper', email: 'grace@acme.test' });
+  await send('POST', '/teachers', acme, { name: 'Ada Lovelace', email: 'ada@acme.test', subject: 'Math' });
+  await send('POST', '/students', globex, { name: 'Gina Globex', email: 'gina@globex.test' });
+
+  banner('1. Answers a question (mock provider, offline)');
+  const r1 = await send('POST', '/ai/ask', acme, { question: 'How many students do we have?', context: 'general' });
+  check('ask → 200 + non-empty answer', r1.status === 200 && typeof r1.body.answer === 'string' && r1.body.answer.length > 0);
+  check('answer echoes the question (prompt built)', r1.body.answer.includes('How many students'));
+  check('sources reflect the context', Array.isArray(r1.body.sources) && r1.body.sources.includes('general'));
+  check('missing question → 400', (await send('POST', '/ai/ask', acme, { context: 'general' })).status === 400);
+
+  banner('2. Context filtering (students → only student data in the prompt)');
+  const st = (await send('POST', '/ai/ask', acme, { question: 'List students', context: 'students' })).body.answer as string;
+  check('students context includes the student data', st.includes('Alan Turing') && st.includes('Students ('));
+  check('students context does NOT include the Teachers section', !st.includes('Teachers ('));
+
+  banner('3. Empty data handled gracefully');
+  const empty = await send('POST', '/ai/ask', globex, { question: 'Any grades?', context: 'grades' });
+  check('empty data → still 200 with an answer', empty.status === 200 && typeof empty.body.answer === 'string');
+
+  banner('4. Tenant isolation (data scoped)');
+  const acmeAns = (await send('POST', '/ai/ask', acme, { question: 'students', context: 'students' })).body.answer as string;
+  const globexAns = (await send('POST', '/ai/ask', globex, { question: 'students', context: 'students' })).body.answer as string;
+  check('acme prompt has acme students, not globex', acmeAns.includes('Alan Turing') && !acmeAns.includes('Gina Globex'));
+  check('globex prompt has globex students, not acme', globexAns.includes('Gina Globex') && !globexAns.includes('Alan Turing'));
+
+  banner('5. Auth + feature gating + error handling');
+  check('no token → 401', (await send('POST', '/ai/ask', undefined, { question: 'hi' })).status === 401);
+  await repo.updateSubscription('acme', 'professional'); // no ai feature
+  check('non-enterprise tenant → 403 (feature gated)', (await send('POST', '/ai/ask', acme, { question: 'hi' })).status === 403);
+  await repo.updateSubscription('acme', 'enterprise');
+  process.env.MISTRAL_API_KEY = 'test-invalid';
+  check('invalid API key → 500', (await send('POST', '/ai/ask', acme, { question: 'hi' })).status === 500);
+  process.env.MISTRAL_API_KEY = 'test-mock';
+
+  banner('AI Assistant — E2E');
+  const allPass = Object.values(results).every(Boolean);
+  for (const [k, v] of Object.entries(results)) console.log(`  ${v ? '✓' : '✗'} ${k}`);
+  console.log(`\n${allPass ? '✅ AI ASSISTANT E2E VERIFIED' : '❌ SOME CHECKS FAILED'}\n`);
+  await app.close();
+  process.exit(allPass ? 0 : 1);
+}
+
+main().catch((err) => { console.error(err); process.exit(1); });

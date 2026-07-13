@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import {
   apiListTeacherPayments, apiCreateTeacherPayment, apiUpdateTeacherPayment, apiDeleteTeacherPayment,
-  apiMarkTeacherPaymentPaid, apiTeacherPaymentSummary, apiCalculateTeacherPayment,
+  apiMarkTeacherPaymentPaid, apiTeacherPaymentSummary, apiCalculateTeacherPayment, apiCalculateTeacherPaymentFromSessions,
   apiSetTeacherRate, apiTeacherCurrentRate, apiTeacherRateHistory,
   apiListTeachers,
   TeacherPayment, TeacherPaymentInput, TeacherPaymentStatus, TeacherPaymentSummary, TeacherRate, Teacher,
@@ -269,17 +269,19 @@ function PaymentModal({ payment, teachers, onClose, onSaved }: { payment: Teache
   const [hint, setHint] = useState<string | null>(null);
   const set = <K extends keyof TeacherPaymentInput>(k: K, v: TeacherPaymentInput[K]) => setForm((f) => ({ ...f, [k]: v }));
 
-  async function autoCalc() {
+  async function autoCalc(source: 'plan' | 'sessions' = 'plan') {
     setError(null);
     setHint(null);
     if (!form.teacherId) { setError('Select a teacher first'); return; }
     if (!(form.periodStart < form.periodEnd)) { setError('Period start must be before period end'); return; }
     setCalculating(true);
     try {
-      const calc = await apiCalculateTeacherPayment({ teacherId: form.teacherId, periodStart: form.periodStart, periodEnd: form.periodEnd });
+      const calc = source === 'sessions'
+        ? await apiCalculateTeacherPaymentFromSessions(form.teacherId, form.periodStart, form.periodEnd)
+        : await apiCalculateTeacherPayment({ teacherId: form.teacherId, periodStart: form.periodStart, periodEnd: form.periodEnd });
       setForm((f) => ({ ...f, totalHours: calc.totalHours, amount: calc.amount }));
       setHint(calc.ratePerHour > 0
-        ? `${calc.totalHours} h × ${money(calc.ratePerHour)}/h = ${money(calc.amount)}`
+        ? `${calc.totalHours} h${source === 'sessions' ? ' (clocked)' : ''} × ${money(calc.ratePerHour)}/h = ${money(calc.amount)}`
         : 'No current rate set for this teacher — set one in the Rates tab.');
     } catch (e) {
       setError((e as Error).message);
@@ -340,8 +342,11 @@ function PaymentModal({ payment, teachers, onClose, onSaved }: { payment: Teache
             <input className="field" type="date" value={form.periodEnd} onChange={(e) => set('periodEnd', e.target.value)} required />
           </div>
           <div className="sm:col-span-2">
-            <button type="button" className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-100 disabled:opacity-60 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300" onClick={autoCalc} disabled={calculating}>
+            <button type="button" className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-100 disabled:opacity-60 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300" onClick={() => autoCalc('plan')} disabled={calculating}>
               {calculating ? <Loader2 size={15} className="animate-spin" /> : <Calculator size={15} />} Auto-calculate from hours × rate
+            </button>
+            <button type="button" className="ml-2 inline-flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium text-surface-600 hover:bg-surface-50 disabled:opacity-60 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800" onClick={() => autoCalc('sessions')} disabled={calculating}>
+              {calculating ? <Loader2 size={15} className="animate-spin" /> : <Calculator size={15} />} From clocked sessions
             </button>
             {hint && <p className="mt-1.5 text-xs text-surface-500">{hint}</p>}
           </div>

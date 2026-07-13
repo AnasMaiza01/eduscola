@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-parents",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Parents business plugin. Parents/guardians linked to students (many-to-many); matched to a login by email for the Parent Portal. Resolves child names over the bus. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-lms",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LMS (Moodle) integration plugin. Owns local↔Moodle user mappings + sync state; the gateway performs the actual Moodle web-service calls when configured. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

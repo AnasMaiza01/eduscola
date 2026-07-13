@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/ai-fixer-automation",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI Fixer automation — standalone watcher (the AutoFeed pattern) that polls the gateway for pending feedback and runs the Claude CLI headlessly to fix it. Plain Node.js, run under PM2.",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  }
+}

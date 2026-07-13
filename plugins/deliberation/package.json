@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-deliberation",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Deliberation business plugin. Jury deliberation per class: category averages × program grade formula, rattrapage handling, decisions + mentions, PV validation snapshots, and module debts. Pure bus aggregation + JSONB snapshots. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

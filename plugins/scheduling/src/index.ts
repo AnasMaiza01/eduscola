@@ -6,6 +6,7 @@ import {
   CalendarEventResponse,
   CalendarEventType,
   AcademicYearResponse,
+  TimetableSlotResponse,
   CreateRoomSchema,
   UpdateRoomSchema,
   CreateCalendarEventSchema,
@@ -13,6 +14,14 @@ import {
   GetCalendarEventsSchema,
   AcademicYearSchema,
   UpdateAcademicYearSchema,
+  CreateTimetableSlotSchema,
+  DailyPlanningSchema,
+  UpdateTimetableSlotSchema,
+  GetTimetableByClassSchema,
+  GetTimetableByTeacherSchema,
+  GetTimetableByRoomSchema,
+  CheckConflictSchema,
+  TIMETABLE_DAYS,
 } from '@eduscola/contracts';
 
 /**
@@ -101,6 +110,123 @@ const toYear = (r: YearRow): AcademicYearResponse => ({
   updatedAt: r.updated_at,
 });
 
+// ------------------------------------------------------------- timetable ----
+interface SlotRow {
+  id: string;
+  class_id: string;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  room_id: string | null;
+  term: string | null;
+  week_parity: 'all' | 'even' | 'odd';
+  created_at: string;
+  updated_at: string;
+}
+const SLOT_COLUMNS = `id, class_id, day_of_week,
+  to_char(start_time, 'HH24:MI') AS start_time, to_char(end_time, 'HH24:MI') AS end_time,
+  room_id, term, week_parity, created_at, updated_at`;
+
+/** Class info (name/course/teacher) resolved from the Classes plugin over the bus. */
+interface ClassInfo {
+  className: string | null;
+  courseName: string | null;
+  teacherName: string | null;
+  teacherId: string | null;
+}
+
+/** Resolve class info for a set of class ids over the bus (classes.getById, deduped). */
+async function classInfoMap(ctx: PluginExecutionContext, classIds: string[]): Promise<Map<string, ClassInfo>> {
+  const map = new Map<string, ClassInfo>();
+  for (const id of new Set(classIds.filter((x) => !!x))) {
+    const res = await ctx.request('classes', 'getById', 1, { id });
+    const cls = res.ok
+      ? (res.payload as { class?: { name?: string; course_name?: string | null; teacher_name?: string | null; teacher_id?: string | null } }).class
+      : null;
+    map.set(id, {
+      className: cls?.name ?? null,
+      courseName: cls?.course_name ?? null,
+      teacherName: cls?.teacher_name ?? null,
+      teacherId: cls?.teacher_id ?? null,
+    });
+  }
+  return map;
+}
+
+/** Resolve room names from THIS plugin's own scheduling__room table (same plugin — a plain query). */
+async function roomNameMap(ctx: PluginExecutionContext, roomIds: Array<string | null>): Promise<Map<string, string>> {
+  const ids = [...new Set(roomIds.filter((x): x is string => !!x))];
+  const map = new Map<string, string>();
+  if (!ids.length) return map;
+  const rows = await ctx.db.query<{ id: string; name: string }>(
+    `SELECT id::text AS id, name FROM scheduling__room WHERE id::text = ANY($1::text[])`,
+    [ids],
+  );
+  for (const r of rows) map.set(String(r.id), r.name);
+  return map;
+}
+
+async function resolveSlots(ctx: PluginExecutionContext, rows: SlotRow[]): Promise<TimetableSlotResponse[]> {
+  const classes = await classInfoMap(ctx, rows.map((r) => r.class_id));
+  const rooms = await roomNameMap(ctx, rows.map((r) => r.room_id));
+  return rows.map((r) => {
+    const info = classes.get(r.class_id);
+    return {
+      id: r.id,
+      classId: r.class_id,
+      className: info?.className ?? null,
+      courseName: info?.courseName ?? null,
+      teacherName: info?.teacherName ?? null,
+      dayOfWeek: r.day_of_week,
+      startTime: r.start_time,
+      endTime: r.end_time,
+      roomId: r.room_id,
+      roomName: r.room_id ? rooms.get(String(r.room_id)) ?? null : null,
+      term: r.term,
+      weekParity: r.week_parity,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    };
+  });
+}
+
+const fetchSlot = (ctx: PluginExecutionContext, id: string) =>
+  ctx.db.query<SlotRow>(`SELECT ${SLOT_COLUMNS} FROM scheduling__timetable_slot WHERE id = $1`, [id]).then((r) => r[0] ?? null);
+
+/**
+ * Find existing slots that CONFLICT with a proposed slot — i.e. overlap it on the
+ * same day (existing.start < new.end AND existing.end > new.start; adjacent/touching
+ * is NOT a conflict) AND share the same class, teacher, or room. The teacher is
+ * derived from each slot's class over the bus (deduped). `excludeSlotId` omits a
+ * slot (used when editing it).
+ */
+async function findConflicts(
+  ctx: PluginExecutionContext,
+  args: { classId?: string; teacherId?: string; roomId?: string; dayOfWeek: number; startTime: string; endTime: string; weekParity?: 'all' | 'even' | 'odd'; excludeSlotId?: string },
+): Promise<SlotRow[]> {
+  let candidates = await ctx.db.query<SlotRow>(
+    `SELECT ${SLOT_COLUMNS} FROM scheduling__timetable_slot
+      WHERE day_of_week = $1 AND start_time < $3::time AND end_time > $2::time
+        ${args.excludeSlotId ? 'AND id <> $4' : ''}`,
+    args.excludeSlotId ? [args.dayOfWeek, args.startTime, args.endTime, args.excludeSlotId] : [args.dayOfWeek, args.startTime, args.endTime],
+  );
+  // Week parity: an 'even' and an 'odd' slot never meet — only same-parity or
+  // 'all' (every week) slots can actually clash.
+  const parity = args.weekParity ?? 'all';
+  if (parity !== 'all') candidates = candidates.filter((c) => c.week_parity === 'all' || c.week_parity === parity);
+  if (!candidates.length) return [];
+  // Resolve the teacher of the proposed class + every candidate class (deduped).
+  const classIds = [...(args.classId ? [args.classId] : []), ...candidates.map((c) => c.class_id)];
+  const classes = await classInfoMap(ctx, classIds);
+  const proposedTeacher = args.teacherId ?? (args.classId ? classes.get(args.classId)?.teacherId ?? null : null);
+  return candidates.filter((c) => {
+    if (args.classId && c.class_id === args.classId) return true; // same class
+    if (args.roomId && c.room_id && String(c.room_id) === String(args.roomId)) return true; // same room
+    const ct = classes.get(c.class_id)?.teacherId ?? null;
+    return !!(proposedTeacher && ct && String(ct) === String(proposedTeacher)); // same teacher
+  });
+}
+
 const scheduling: PluginModule = {
   manifest: {
     id: 'scheduling',
@@ -118,6 +244,10 @@ const scheduling: PluginModule = {
       { type: 'scheduling.calendar-event.updated', version: 1 },
       { type: 'scheduling.calendar-event.deleted', version: 1 },
       { type: 'scheduling.academic-year.set-active', version: 1 },
+      // 3-segment rule again: 'timetable-slot', not dotted 'timetable.slot'.
+      { type: 'scheduling.timetable-slot.created', version: 1 },
+      { type: 'scheduling.timetable-slot.updated', version: 1 },
+      { type: 'scheduling.timetable-slot.deleted', version: 1 },
     ],
     subscribes: ['scheduling.room.created.v1'],
     rpc: [
@@ -137,6 +267,16 @@ const scheduling: PluginModule = {
       { operation: 'updateYear', version: 1 },
       { operation: 'deleteYear', version: 1 },
       { operation: 'getActiveYear', version: 1 },
+      { operation: 'createSlot', version: 1 },
+      { operation: 'listSlots', version: 1 },
+      { operation: 'getSlot', version: 1 },
+      { operation: 'updateSlot', version: 1 },
+      { operation: 'deleteSlot', version: 1 },
+      { operation: 'slotsByClass', version: 1 },
+      { operation: 'slotsByTeacher', version: 1 },
+      { operation: 'slotsByRoom', version: 1 },
+      { operation: 'checkConflicts', version: 1 },
+      { operation: 'dailyPlanning', version: 1 },
     ],
     entitlement: 'scheduling',
     migrations: [
@@ -175,6 +315,29 @@ const scheduling: PluginModule = {
             created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
           );`,
+      },
+      {
+        // Timetable slots (Phase 8 Step 2). class_id/room_id are references stored
+        // as plain strings — room_id points at this plugin's own scheduling__room,
+        // class_id at the Classes plugin (resolved over the bus). No DB FK.
+        id: '0002_timetable_slot',
+        up: `
+          CREATE TABLE IF NOT EXISTS scheduling__timetable_slot (
+            id          BIGSERIAL PRIMARY KEY,
+            class_id    TEXT NOT NULL,
+            day_of_week INTEGER NOT NULL,
+            start_time  TIME NOT NULL,
+            end_time    TIME NOT NULL,
+            room_id     TEXT,
+            term        TEXT,
+            created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+          );`,
+      },
+      {
+        id: '0003_slot_week_parity',
+        up: `ALTER TABLE scheduling__timetable_slot ADD COLUMN IF NOT EXISTS week_parity TEXT NOT NULL DEFAULT 'all';`,
+        down: `ALTER TABLE scheduling__timetable_slot DROP COLUMN IF EXISTS week_parity;`,
       },
     ],
   },
@@ -471,6 +634,220 @@ const scheduling: PluginModule = {
         return rows[0].id;
       });
       ctx.logger.info('academic year deleted', { id: deletedId });
+      return { id: deletedId, deleted: true };
+    });
+
+    // =====================================================================
+    // Timetable slots (with class/teacher/room conflict prevention)
+    // =====================================================================
+    const DAYS = [...TIMETABLE_DAYS];
+
+    reg.onRequest('createSlot', 1, async (payload, ctx) => {
+      const parsed = CreateTimetableSlotSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('classId, dayOfWeek (0-6), startTime and endTime (start before end) are required');
+      const s = parsed.data;
+      // Referenced entities must exist: class over the bus, room in our own table.
+      const clsRes = await ctx.request('classes', 'getById', 1, { id: s.classId });
+      if (!(clsRes.ok && (clsRes.payload as { class?: unknown }).class)) throw new Error('class not found');
+      if (s.roomId && !(await ctx.db.query('SELECT 1 FROM scheduling__room WHERE id = $1', [s.roomId])).length) {
+        throw new Error('room not found');
+      }
+      // Conflict check (bus calls happen here — BEFORE opening the tx).
+      const conflicts = await findConflicts(ctx, { classId: s.classId, roomId: s.roomId, dayOfWeek: s.dayOfWeek, startTime: s.startTime, endTime: s.endTime, weekParity: s.weekParity });
+      if (conflicts.length) throw new Error(`conflict: overlaps ${conflicts.length} existing slot(s) for the same class, teacher or room`);
+
+      const id = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO scheduling__timetable_slot (class_id, day_of_week, start_time, end_time, room_id, term, week_parity)
+           VALUES ($1,$2,$3::time,$4::time,$5,$6,$7) RETURNING id`,
+          [s.classId, s.dayOfWeek, s.startTime, s.endTime, s.roomId ?? null, s.term ?? null, s.weekParity],
+        );
+        t.emit('scheduling.timetable-slot.created', 1, { id: rows[0].id, classId: s.classId });
+        return rows[0].id;
+      });
+      ctx.logger.info('timetable slot created', { id });
+      return { slot: (await resolveSlots(ctx, [(await fetchSlot(ctx, id))!]))[0] };
+    });
+
+    reg.onRequest('listSlots', 1, async (_payload, ctx) => {
+      const rows = await ctx.db.query<SlotRow>(`SELECT ${SLOT_COLUMNS} FROM scheduling__timetable_slot ORDER BY day_of_week ASC, start_time ASC, id ASC`);
+      return { slots: await resolveSlots(ctx, rows), days: DAYS };
+    });
+
+    reg.onRequest('getSlot', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const row = await fetchSlot(ctx, id);
+      return { slot: row ? (await resolveSlots(ctx, [row]))[0] : null };
+    });
+
+    reg.onRequest('slotsByClass', 1, async (payload, ctx) => {
+      const parsed = GetTimetableByClassSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('classId is required');
+      const { classId, term } = parsed.data;
+      const params: unknown[] = [classId];
+      let extra = '';
+      if (term) { params.push(term); extra = ` AND term = $${params.length}`; }
+      const rows = await ctx.db.query<SlotRow>(
+        `SELECT ${SLOT_COLUMNS} FROM scheduling__timetable_slot WHERE class_id = $1${extra} ORDER BY day_of_week ASC, start_time ASC`,
+        params,
+      );
+      return { slots: await resolveSlots(ctx, rows), days: DAYS };
+    });
+
+    reg.onRequest('slotsByRoom', 1, async (payload, ctx) => {
+      const parsed = GetTimetableByRoomSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('roomId is required');
+      const { roomId, term } = parsed.data;
+      const params: unknown[] = [roomId];
+      let extra = '';
+      if (term) { params.push(term); extra = ` AND term = $${params.length}`; }
+      const rows = await ctx.db.query<SlotRow>(
+        `SELECT ${SLOT_COLUMNS} FROM scheduling__timetable_slot WHERE room_id = $1${extra} ORDER BY day_of_week ASC, start_time ASC`,
+        params,
+      );
+      return { slots: await resolveSlots(ctx, rows), days: DAYS };
+    });
+
+    // Teacher's timetable: resolve which classes the teacher teaches (over the bus),
+    // then return the slots for those classes.
+    reg.onRequest('slotsByTeacher', 1, async (payload, ctx) => {
+      const parsed = GetTimetableByTeacherSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('teacherId is required');
+      const { teacherId, term } = parsed.data;
+      const listRes = await ctx.request('classes', 'list', 1, {});
+      const classes = listRes.ok ? (listRes.payload as { classes?: Array<{ id: string; teacher_id: string }> }).classes ?? [] : [];
+      const classIds = classes.filter((c) => String(c.teacher_id) === String(teacherId)).map((c) => String(c.id));
+      if (!classIds.length) return { slots: [], days: DAYS };
+      const params: unknown[] = [classIds];
+      let extra = '';
+      if (term) { params.push(term); extra = ` AND term = $${params.length}`; }
+      const rows = await ctx.db.query<SlotRow>(
+        `SELECT ${SLOT_COLUMNS} FROM scheduling__timetable_slot WHERE class_id = ANY($1::text[])${extra} ORDER BY day_of_week ASC, start_time ASC`,
+        params,
+      );
+      return { slots: await resolveSlots(ctx, rows), days: DAYS };
+    });
+
+    reg.onRequest('checkConflicts', 1, async (payload, ctx) => {
+      const parsed = CheckConflictSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('dayOfWeek (0-6), startTime and endTime (start before end) are required');
+      const c = parsed.data;
+      const conflicts = await findConflicts(ctx, {
+        classId: c.classId,
+        teacherId: c.teacherId,
+        roomId: c.roomId,
+        dayOfWeek: c.dayOfWeek,
+        startTime: c.startTime,
+        endTime: c.endTime,
+        excludeSlotId: c.excludeSlotId,
+      });
+      return { hasConflict: conflicts.length > 0, conflicts: await resolveSlots(ctx, conflicts) };
+    });
+
+    // Daily planning ("cahier de texte" day sheet): the slots that actually run
+    // on one calendar DATE — day-of-week + ISO-week parity filtered — plus any
+    // calendar events covering that date (a holiday empties the day).
+    reg.onRequest('dailyPlanning', 1, async (payload, ctx) => {
+      const parsed = DailyPlanningSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('date (YYYY-MM-DD) is required');
+      const { date } = parsed.data;
+      const d = new Date(`${date}T00:00:00Z`);
+      if (Number.isNaN(d.getTime())) throw new Error('invalid date');
+      const dayOfWeek = (d.getUTCDay() + 6) % 7; // Mon=0 … Sun=6, matching the timetable
+      // ISO 8601 week number → parity ("semaine paire / impaire").
+      const target = new Date(d);
+      target.setUTCDate(target.getUTCDate() + 3 - ((target.getUTCDay() + 6) % 7));
+      const firstThursday = new Date(Date.UTC(target.getUTCFullYear(), 0, 4));
+      firstThursday.setUTCDate(firstThursday.getUTCDate() + 3 - ((firstThursday.getUTCDay() + 6) % 7));
+      const isoWeek = 1 + Math.round((target.getTime() - firstThursday.getTime()) / (7 * 24 * 3600 * 1000));
+      const weekParity: 'even' | 'odd' = isoWeek % 2 === 0 ? 'even' : 'odd';
+
+      const events = await ctx.db.query<{ id: string; title: string; type: string }>(
+        `SELECT id, title, type FROM scheduling__calendar_event WHERE date = $1::date ORDER BY id`,
+        [date],
+      );
+      const holiday = events.find((e) => e.type === 'holiday' || e.type === 'break') ?? null;
+
+      const rows = holiday
+        ? []
+        : await ctx.db.query<SlotRow>(
+            `SELECT ${SLOT_COLUMNS} FROM scheduling__timetable_slot
+              WHERE day_of_week = $1 AND (week_parity = 'all' OR week_parity = $2)
+              ORDER BY start_time ASC, id ASC`,
+            [dayOfWeek, weekParity],
+          );
+      return {
+        date,
+        dayOfWeek,
+        isoWeek,
+        weekParity,
+        holiday: holiday ? { id: holiday.id, title: holiday.title, type: holiday.type } : null,
+        events,
+        slots: await resolveSlots(ctx, rows),
+      };
+    });
+
+    reg.onRequest('updateSlot', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const parsed = UpdateTimetableSlotSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('at least one field is required (startTime before endTime)');
+      const p = parsed.data;
+      const cur = await fetchSlot(ctx, id);
+      if (!cur) throw new Error('slot not found');
+
+      // Effective values after the patch (roomId may be explicitly set to null to clear).
+      const classId = p.classId ?? cur.class_id;
+      const dayOfWeek = p.dayOfWeek ?? cur.day_of_week;
+      const startTime = p.startTime ?? cur.start_time;
+      const endTime = p.endTime ?? cur.end_time;
+      const roomId = p.roomId !== undefined ? p.roomId : cur.room_id;
+      const weekParity = p.weekParity ?? cur.week_parity;
+      if (startTime >= endTime) throw new Error('startTime must be before endTime');
+
+      if (p.classId !== undefined) {
+        const clsRes = await ctx.request('classes', 'getById', 1, { id: classId });
+        if (!(clsRes.ok && (clsRes.payload as { class?: unknown }).class)) throw new Error('class not found');
+      }
+      if (p.roomId && !(await ctx.db.query('SELECT 1 FROM scheduling__room WHERE id = $1', [p.roomId])).length) {
+        throw new Error('room not found');
+      }
+      const conflicts = await findConflicts(ctx, { classId, roomId: roomId ?? undefined, dayOfWeek, startTime, endTime, weekParity, excludeSlotId: id });
+      if (conflicts.length) throw new Error(`conflict: overlaps ${conflicts.length} existing slot(s) for the same class, teacher or room`);
+
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE scheduling__timetable_slot
+              SET class_id    = COALESCE($2, class_id),
+                  day_of_week = COALESCE($3, day_of_week),
+                  start_time  = COALESCE($4::time, start_time),
+                  end_time    = COALESCE($5::time, end_time),
+                  room_id     = CASE WHEN $6::boolean THEN $7 ELSE room_id END,
+                  term        = CASE WHEN $8::boolean THEN $9 ELSE term END,
+                  week_parity = COALESCE($10, week_parity),
+                  updated_at  = now()
+            WHERE id = $1
+          RETURNING id`,
+          [id, p.classId ?? null, p.dayOfWeek ?? null, p.startTime ?? null, p.endTime ?? null, p.roomId !== undefined, p.roomId ?? null, p.term !== undefined, p.term ?? null, p.weekParity ?? null],
+        );
+        if (!rows[0]) throw new Error('slot not found');
+        t.emit('scheduling.timetable-slot.updated', 1, { id });
+      });
+      ctx.logger.info('timetable slot updated', { id });
+      return { slot: (await resolveSlots(ctx, [(await fetchSlot(ctx, id))!]))[0] };
+    });
+
+    reg.onRequest('deleteSlot', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const deletedId = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>('DELETE FROM scheduling__timetable_slot WHERE id = $1 RETURNING id', [id]);
+        if (!rows[0]) throw new Error('slot not found');
+        t.emit('scheduling.timetable-slot.deleted', 1, { id: rows[0].id });
+        return rows[0].id;
+      });
+      ctx.logger.info('timetable slot deleted', { id: deletedId });
       return { id: deletedId, deleted: true };
     });
 

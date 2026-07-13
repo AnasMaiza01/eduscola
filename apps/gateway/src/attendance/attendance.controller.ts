@@ -14,6 +14,8 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 
 /**
  * Attendance routes. Forwards to the Attendance plugin over the bus. Sessions +
@@ -21,7 +23,8 @@ import { AuthGuard } from '../auth/auth.guard';
  * Static `sessions/today` is declared before the dynamic `sessions/:id`.
  */
 @Controller('attendance')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('attendance')
 export class AttendanceController {
   constructor(
     private readonly bus: EventBus,

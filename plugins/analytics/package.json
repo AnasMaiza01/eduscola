@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-analytics",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Analytics plugin. Rolls up counts, trends, attendance, grade distribution and finance across the platform, aggregated over the bus (no cross-plugin DB). Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

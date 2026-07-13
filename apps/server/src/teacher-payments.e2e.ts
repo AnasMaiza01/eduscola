@@ -71,6 +71,8 @@ async function main(): Promise<void> {
   }
   const plugins = [teachersPlugin, coursesPlugin, classesPlugin, teacherPaymentsPlugin];
   for (const p of plugins) await runtime.register(p);
+  // Subscription: these suites exercise Professional/Enterprise features — upgrade the tenants.
+  for (const t of ['acme', 'globex']) await repo.updateSubscription(t, 'enterprise');
   for (const t of ['acme', 'globex']) {
     for (const p of plugins) {
       await repo.grantEntitlement(t, p.manifest.entitlement);

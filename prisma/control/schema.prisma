@@ -1,0 +1,115 @@
+generator client {
+  provider        = "prisma-client"
+  output          = "../generated/control"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Entitlement {
+  tenant_id   String
+  entitlement String
+  tenants     Tenant @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([tenant_id, entitlement])
+  @@map("entitlements")
+}
+
+model MigrationLedger {
+  scope        String
+  plugin_id    String
+  migration_id String
+  applied_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([scope, plugin_id, migration_id])
+  @@map("migration_ledger")
+}
+
+model Outbox {
+  id         String    @id @db.Uuid
+  subject    String
+  envelope   Json
+  status     String    @default("pending")
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  relayed_at DateTime? @db.Timestamptz(6)
+
+  @@index([created_at], map: "outbox_pending_idx", where: raw("(status = 'pending'::text)"))
+  @@map("outbox")
+}
+
+model PluginInstallation {
+  tenant_id  String
+  plugin_id  String
+  status     String   @default("enabled")
+  enabled_at DateTime @default(now()) @db.Timestamptz(6)
+  plugins    Plugin   @relation(fields: [plugin_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  tenants    Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([tenant_id, plugin_id])
+  @@map("plugin_installations")
+}
+
+model Plugin {
+  id                  String               @id
+  name                String
+  version             String
+  manifest            Json
+  registered_at       DateTime             @default(now()) @db.Timestamptz(6)
+  pluginInstallations PluginInstallation[]
+
+  @@map("plugins")
+}
+
+model Role {
+  id          String   @id @db.Uuid
+  tenant_id   String
+  name        String
+  description String?
+  is_default  Boolean  @default(false)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+  tenants     Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users       User[]
+
+  @@unique([tenant_id, name])
+  @@map("roles")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model Tenant {
+  id                      String               @id
+  name                    String
+  schema_name             String
+  status                  String               @default("active")
+  created_at              DateTime             @default(now()) @db.Timestamptz(6)
+  timezone                String               @default("UTC")
+  logo_url                String?
+  favicon_url             String?
+  subscription_tier       String               @default("starter")
+  max_students            Int?                 @default(200)
+  max_teachers            Int?                 @default(20)
+  max_classes             Int?                 @default(50)
+  subscription_expires_at DateTime?            @db.Timestamptz(6)
+  entitlements            Entitlement[]
+  pluginInstallations     PluginInstallation[]
+  roles                   Role[]
+  users                   User[]
+
+  @@map("tenants")
+}
+
+model User {
+  id            String   @id @db.Uuid
+  email         String   @unique
+  password_hash String
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  tenant_id     String?
+  role_id       String?  @db.Uuid
+  full_name     String?
+  roles         Role?    @relation(fields: [role_id], references: [id], onUpdate: NoAction)
+  tenants       Tenant?  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("users")
+}

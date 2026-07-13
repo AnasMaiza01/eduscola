@@ -14,6 +14,8 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 
 /**
  * Payments routes: CRUD + mark-paid + by-student / overdue / summary lookups.
@@ -22,7 +24,8 @@ import { AuthGuard } from '../auth/auth.guard';
  * student/:id) are declared BEFORE the dynamic `:id` so they win route matching.
  */
 @Controller('payments')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('student-payments')
 export class PaymentsController {
   constructor(
     private readonly bus: EventBus,

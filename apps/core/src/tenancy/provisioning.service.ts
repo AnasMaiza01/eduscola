@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { Database } from '../database/database.service';
 import { ControlPlaneRepo } from '../control-plane/control-plane.repo';
 import { PluginRuntime } from '../plugins/plugin-runtime.service';
+import { TenantCacheService } from '../cache/cache.service';
+import { TenantConnectionPoolService } from '../database/tenant-connection-pool.service';
+import { TenantSettingsService } from '../config/tenant-settings.service';
 import { LoggerService } from '@eduscola/bus';
 
 /**
@@ -17,6 +20,9 @@ export class ProvisioningService {
     private readonly db: Database,
     private readonly repo: ControlPlaneRepo,
     private readonly runtime: PluginRuntime,
+    private readonly cache: TenantCacheService,
+    private readonly pools: TenantConnectionPoolService,
+    private readonly settings: TenantSettingsService,
     logger: LoggerService,
   ) {
     this.log = logger.forComponent('provisioning');
@@ -63,9 +69,14 @@ export class ProvisioningService {
     if (await this.repo.getUserByEmail(params.email)) throw new Error('a user with that email already exists');
 
     try {
-      // 1. tenant row + dedicated schema + the four default roles.
+      // 1. tenant row + dedicated schema + the four default roles. Timezone
+      //    resolution: explicit request value > config/tenant-overrides.yml for
+      //    this code > config/tenant-defaults.yml > 'UTC'.
       await this.provisionTenant(code, params.tenantName.trim());
-      await this.db.controlQuery(`UPDATE tenants SET timezone = $1 WHERE id = $2`, [params.timezone ?? 'UTC', code]);
+      await this.db.controlQuery(`UPDATE tenants SET timezone = $1 WHERE id = $2`, [
+        params.timezone ?? this.settings.timezoneFor(code),
+        code,
+      ]);
 
       // 2. enable every registered plugin for the new tenant — this runs each
       //    plugin's migrations INTO t_<code>, so the org is usable immediately.
@@ -106,6 +117,10 @@ export class ProvisioningService {
     // future re-provision re-applies migrations against the fresh schema.
     await this.db.controlQuery(`DELETE FROM migration_ledger WHERE scope=$1`, [id]);
     await this.db.controlQuery(`DELETE FROM tenants WHERE id=$1`, [id]); // cascades installations + entitlements
+    // Stale metadata (subscription/config) must not outlive the tenant, and a
+    // deleted tenant's dedicated pool (if pooling is on) must be drained.
+    this.cache.invalidateAll(id);
+    await this.pools.close(id);
     this.log.warn('tenant deprovisioned (schema dropped)', { tenantId: id, schema });
   }
 }

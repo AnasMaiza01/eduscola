@@ -1,0 +1,5 @@
+# Settings every NEW tenant starts from (see config/tenant-config.ts).
+# Applied at provisioning time; an explicit value in the registration request
+# always wins over these.
+timezone: UTC
+locale: en

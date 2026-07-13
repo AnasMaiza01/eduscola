@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-messages",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Messages business plugin. Internal user-to-user mail: inbox/sent folders, threads, per-side read/star/archive/delete flags, small inline attachments. Users identified by login email. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

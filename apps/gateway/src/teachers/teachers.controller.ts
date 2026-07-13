@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Delete,
   Get,
@@ -13,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { CoreClient } from '../core-client.service';
 
 /**
  * Teachers routes. Like StudentsController, this contains NO business logic — it
@@ -26,6 +28,7 @@ export class TeachersController {
   constructor(
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
+    private readonly core: CoreClient,
   ) {}
 
   private call(operation: string, payload: Record<string, unknown>) {
@@ -58,6 +61,10 @@ export class TeachersController {
 
   @Post()
   async create(@Body() body: { name?: string; email?: string; subject?: string }) {
+    const limits = await this.core.checkLimits(this.context.get().tenantId);
+    if (limits.maxTeachers !== null && limits.teacherCount >= limits.maxTeachers) {
+      throw new ConflictException('Upgrade your subscription to add more teachers');
+    }
     const res = await this.call('create', { name: body.name, email: body.email, subject: body.subject });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'create failed');
     return res.payload; // { teacher }

@@ -1,0 +1,249 @@
+# eduscola2 — Deployment Guide
+
+Production deployment of the eduscola2 multi-tenant education ERP: Dockerized
+services (Gateway ↔ Core over NATS + Postgres), a static React frontend, Caddy
+edge with automatic HTTPS, and per-tenant custom subdomains.
+
+- **Main site:** `eduscola.com` (landing, sign-up)
+- **API:** `api.eduscola.com` (the Gateway)
+- **Each tenant:** `{code}.eduscola.com` (e.g. `iteam.eduscola.com`)
+
+---
+
+## 1. Architecture
+
+```
+                    ┌──────────────── Caddy (:80/:443, auto-TLS) ────────────────┐
+  Browser ───────▶  │  api.eduscola.com → gateway   │   *.eduscola.com → web      │
+                    └──────┬───────────────────────────────────┬─────────────────┘
+                           │ HTTP                               │ static SPA
+                     ┌─────▼──────┐   RPC over NATS      ┌──────▼─────┐
+                     │  gateway   │◀───────────────────▶ │    core    │──▶ Postgres
+                     │ (HTTP door)│      (JetStream)      │ (DB+plugins)│
+                     └────────────┘                       └────────────┘
+```
+
+Only **Caddy** publishes ports. Everything else is on an internal Docker network.
+The Gateway holds no database — it talks to Core over NATS. Core owns Postgres,
+migrations, the plugin runtime and the control plane.
+
+---
+
+## 2. Prerequisites
+
+- A VPS (2 vCPU / 4 GB RAM is comfortable) with **Docker** + **Docker Compose v2**.
+- SSH access.
+- A domain with DNS you control. Create these records → server IP:
+  - `A  eduscola.com          → <IP>`
+  - `A  www.eduscola.com      → <IP>`
+  - `A  api.eduscola.com      → <IP>`
+  - `A  *.eduscola.com        → <IP>`   ← **wildcard, required for tenant subdomains**
+- Ports **80** and **443** open to the internet (Caddy needs 80 for ACME challenges).
+
+---
+
+## 3. Environment variables
+
+Copy `.env.production` to the server and fill it in. Every variable:
+
+| Variable | Required | Description |
+|---|---|---|
+| `PUBLIC_DOMAIN` | ✅ | Base domain. Drives subdomain URLs, CORS (`*.PUBLIC_DOMAIN`) and TLS. |
+| `ACME_EMAIL` | ✅ | Email for Let's Encrypt registration. |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | ✅ | Database credentials (strong password!). |
+| `AUTH_SECRET` | ✅ | JWT signing secret. `openssl rand -hex 32`. The app refuses to boot without it. |
+| `JWT_EXPIRY` | – | Token lifetime (seconds). Default `28800` (8h). |
+| `VITE_GATEWAY_URL` | ✅ | API base URL baked into the web build. Usually `https://api.PUBLIC_DOMAIN`. |
+| `MISTRAL_API_KEY` / `MISTRAL_MODEL` | – | AI Assistant (Enterprise `@Feature('ai')`). Empty → assistant shows a "not configured" message. |
+| `REGISTRY` / `TAG` | – | Image registry + tag (set by CI). |
+| `LOG_LEVEL` | – | Pino level. `info` in prod (structured JSON to stdout). |
+
+> **Secrets** are injected as environment variables — never baked into images or
+> committed. Keep `.env.production` on the server only (it's gitignored).
+
+---
+
+## 4. Deploy (single command)
+
+```bash
+git clone <repo> /opt/eduscola2 && cd /opt/eduscola2
+cp .env.production .env.production.local   # then edit secrets
+docker compose -f docker-compose.yml --env-file .env.production up -d
+```
+
+That brings up **postgres → nats → core (runs migrations on boot) → gateway → web → caddy**.
+`depends_on` health conditions order the boot; Core applies control-plane + plugin
+migrations automatically on startup. First run also seeds the demo `admin/admin`.
+
+Check it:
+```bash
+docker compose ps
+curl -s https://api.eduscola.com/health | jq   # {"ok":true,"status":"ok","services":{...}}
+```
+
+### Local testing without a domain
+A bare `docker compose up -d` auto-applies `docker-compose.override.yml`: it
+publishes the gateway on `:4010` and the web on `:8080`, and disables Caddy. Test
+subdomains with `http://iteam.localhost:8080` (the gateway resolves `{code}.localhost`).
+For just Postgres+NATS + the ts-node dev workflow, use `docker-compose.dev.yml`.
+
+---
+
+## 5. Multi-tenant subdomains — how it works
+
+1. **DNS:** the wildcard `*.eduscola.com` sends every subdomain to the server.
+2. **TLS:** Caddy issues a certificate per subdomain **on demand** (first hit),
+   gated by the gateway's `GET /internal/tls-check?domain=…` which only says "yes"
+   for the apex/api and hosts whose subdomain is a real tenant — so certs aren't
+   minted for random hostnames. (Alternative: one wildcard cert via DNS-01 — see
+   the commented block in `deploy/Caddyfile` / `deploy/nginx.conf`.)
+3. **Routing:** `api.` → gateway; apex/`www`/`*.` → the SPA.
+4. **Tenant resolution:** `SubdomainTenantResolver` reads the subdomain from the
+   `Host` header (or the SPA's `X-Tenant-Code`) into `req.tenantCode`.
+   `ContextMiddleware` then enforces that the JWT belongs to that tenant — a token
+   for tenant A returns **403** on tenant B's subdomain. Requests with no subdomain
+   are unchanged (tenant comes from the JWT).
+5. **New tenants:** self-service registration at `eduscola.com/register` creates the
+   org + schema and redirects the new admin to `{code}.eduscola.com/dashboard`
+   (the session is handed off in a URL fragment across the origin). **No manual DNS
+   per tenant** — the wildcard covers it. `code` is DNS-validated by `TENANT_CODE_RE`.
+
+---
+
+## 6. Monitoring & observability
+
+- **Health:** `GET /health` → `{ ok, status: ok|degraded, services: { gateway, nats, core, database } }`.
+  `ok` = liveness (process up); `status` = readiness (Core + DB reachable over the bus).
+  Use `ok` for liveness probes and `status==ok` for readiness/LB checks.
+- **NATS:** monitoring UI at `nats:8222` (JetStream stats, connections).
+- **Logs:** Pino structured JSON to stdout (`LOG_PRETTY=false` in prod). Collect with
+  `docker logs` / a driver (Loki, Datadog, ELK) or `journald` + logrotate.
+- **Metrics / Error tracking (roadmap):** expose `/metrics` (Prometheus) on
+  gateway+core and add Sentry DSNs (`SENTRY_DSN`) to gateway + frontend. Grafana
+  dashboards: API latency, error rate, NATS queue depth, DB connections.
+
+---
+
+## 7. Backups & recovery
+
+`scripts/backup.sh` runs `pg_dump` with daily/weekly/monthly rotation (keeps 7/4/12),
+optionally uploading to S3 (`S3_BUCKET`). Schedule via cron:
+
+```cron
+0 2 * * *  cd /opt/eduscola2 && ./scripts/backup.sh >> /var/log/eduscola-backup.log 2>&1
+```
+
+**Restore:**
+```bash
+gunzip -c /var/backups/eduscola/daily/eduscola-YYYYMMDD-HHMMSS.sql.gz \
+  | docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+```
+The Postgres data lives in the named volume `pgdata` — snapshot it too if you use
+volume-level backups.
+
+---
+
+## 8. Scaling
+
+The app is **stateless** behind the JWT and the bus, so it scales horizontally:
+
+```bash
+docker compose -f docker-compose.yml up -d --scale gateway=3 --scale core=2
+```
+
+- Multiple **gateways** sit behind Caddy (add them to the upstream / use Docker's
+  built-in DNS round-robin, or a dedicated LB).
+- Multiple **core** instances share the NATS queue group, so RPCs load-balance
+  across them automatically; JetStream gives at-least-once event delivery.
+- **Postgres** is the one stateful component — scale it with a managed service or
+  streaming replicas + PgBouncer when needed.
+
+---
+
+## 9. CI/CD
+
+- `.github/workflows/ci.yml` — typecheck + boundaries + e2e (in-memory bus,
+  throwaway Postgres) on every push/PR.
+- `.github/workflows/deploy.yml` — on push to `main`: gates → build & push the
+  `gateway`/`core`/`web` images to GHCR → SSH to the VPS → `docker compose pull && up -d`.
+  Requires repo secrets: `SSH_HOST`, `SSH_USER`, `SSH_KEY`, `DEPLOY_DIR`.
+
+---
+
+## 10. Post-deploy verification
+
+```bash
+# 1. TLS + health on the API subdomain
+curl -s https://api.eduscola.com/health | jq '.status'      # "ok"
+
+# 2. Subdomain routing → the SPA loads on a tenant subdomain
+curl -sI https://iteam.eduscola.com | grep -i '200\|content-type'
+
+# 3. Tenant isolation via subdomain (a token for tenant A on B's subdomain → 403)
+#    (exercised by `npm run e2e:subdomain` locally)
+
+# 4. Point the e2e suite at a dedicated test tenant / staging URL and run it.
+```
+
+---
+
+## 11. Multi-tenant infrastructure libraries
+
+Phase 15 layered proven libraries over the tenancy core. Everything here is
+additive: default behavior is identical to before, and plugins still depend
+only on `@eduscola/contracts`.
+
+### Tenant configuration (nestjs-config)
+
+Per-tenant provisioning settings live in YAML, loaded at startup by
+`nestjs-config` (namespace `tenant-config`, loader `config/tenant-config.ts`):
+
+- `config/tenant-defaults.yml` — settings every NEW tenant starts from
+  (`timezone`, `locale`, optional `dbHost` hint for ops).
+- `config/tenant-overrides.yml` — per-tenant-code overrides, merged over the
+  defaults (e.g. `sunrise_academy: { timezone: America/New_York }`).
+
+Resolution at registration: explicit request value → override → default → UTC.
+Values are PERSISTED onto the control-plane tenant row at provisioning time;
+editing YAML later affects only future tenants. Ship the `config/` directory
+with the core image (it is read from the process working directory).
+
+### Migrations (umzug + Prisma)
+
+Two complementary tracks:
+
+- **Plugin-manifest migrations** now run through the umzug-backed
+  `MigrationService` (`up`/`down`/`pending`/`executed`), storing history in the
+  SAME `control_plane.migration_ledger` as before — `MigrationRunner` is a
+  stable façade over it, so provisioning and plugin enablement are unchanged.
+  Manifest migrations MAY now declare `down` SQL for emergency rollback
+  (`migrations.down(tenantId, manifest)` reverts the last applied one; a
+  migration without `down` refuses loudly). Verified by `npm run e2e:migrations`.
+- **Prisma migrations** remain the schema source of truth + fan-out mechanism
+  (`npm run prisma:migrate`, see `prisma/README.md`). The two share no state:
+  Prisma tracks per-schema `_prisma_migrations`, umzug tracks the plugin ledger.
+
+### Tenant metadata caching (node-cache)
+
+`TenantCacheService` (core) fronts the hottest control-plane RPCs:
+
+| Cached                              | TTL  | Invalidated by                       |
+|-------------------------------------|------|--------------------------------------|
+| `getSubscription` (tier/limits/features) | 60s  | `updateSubscription` (tenant-wide flush) |
+| `checkFeature` verdicts             | 60s  | `updateSubscription`                 |
+| tenant row (`getTenantById`/branding) | 5min | `updateTenantBranding`, deprovision |
+
+`checkLimits` is deliberately NOT cached — it embeds live usage counts that
+enforce plan caps. Null tenant rows are never cached. The cache is per-process;
+in a multi-replica core deployment TTLs bound staleness at 60s/5min for reads
+served by a replica that didn't take the write (writes themselves are always
+consistent — they go to the DB). Verified (incl. >80% hit ratio) by
+`npm run e2e:cache`.
+
+### Per-tenant connection pooling (pg-pool) — opt-in
+
+`TENANT_POOLING=true` gives each tenant a dedicated pool of
+`TENANT_POOL_MAX` (default 5) connections, created lazily and closed on
+deprovision/shutdown. Leave it OFF (default, shared pool) unless you run many
+(~100+) concurrently active tenants, and size
+`tenants × TENANT_POOL_MAX < max_connections` on Postgres.

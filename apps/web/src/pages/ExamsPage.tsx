@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { FileSpreadsheet, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, Exam, ExamInput, ClassItem } from '../api';
+import { Armchair, FileSpreadsheet, Plus, Loader2, Pencil, Printer, Trash2, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, apiListTeachers, apiListRooms, apiGenerateExamSeating, apiGetExamSeating, Exam, ExamInput, ExamSeat, ClassItem, Teacher, Room } from '../api';
 
 const PAGE_SIZE = 6;
 
@@ -23,6 +23,7 @@ export function ExamsPage() {
 
   const [editing, setEditing] = useState<{ exam: Exam | null } | null>(null);
   const [deleting, setDeleting] = useState<Exam | null>(null);
+  const [seatingFor, setSeatingFor] = useState<Exam | null>(null);
 
   useEffect(() => {
     apiListClasses().then(setClasses).catch(() => setClasses([]));
@@ -159,6 +160,13 @@ export function ExamsPage() {
                             <Pencil size={15} />
                           </button>
                           <button
+                            className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                            title="Seating plan"
+                            onClick={() => setSeatingFor(e)}
+                          >
+                            <Armchair size={15} />
+                          </button>
+                          <button
                             className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
                             title="Delete"
                             onClick={() => setDeleting(e)}
@@ -211,6 +219,7 @@ export function ExamsPage() {
       )}
 
       {deleting && <ConfirmDelete exam={deleting} onCancel={() => setDeleting(null)} onConfirm={onDeleteConfirmed} />}
+      {seatingFor && <SeatingModal exam={seatingFor} onClose={() => setSeatingFor(null)} />}
     </div>
   );
 }
@@ -233,9 +242,17 @@ function ExamModal({
     startTime: exam?.startTime ?? '09:00',
     endTime: exam?.endTime ?? '11:00',
     room: exam?.room ?? '',
+    roomId: exam?.roomId ?? undefined,
+    invigilators: exam?.invigilators ?? [],
     coefficient: exam?.coefficient ?? 1,
     description: exam?.description ?? '',
   });
+  const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [rooms, setRooms] = useState<Room[]>([]);
+  useEffect(() => {
+    apiListTeachers().then(setTeachers).catch(() => undefined);
+    apiListRooms().then(setRooms).catch(() => undefined);
+  }, []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof ExamInput>(k: K, v: ExamInput[K]) => setForm((f) => ({ ...f, [k]: v }));
@@ -249,11 +266,13 @@ function ExamModal({
         ...form,
         name: form.name.trim(),
         room: (form.room ?? '').toString().trim() || null,
+        roomId: form.roomId || null,
+        invigilators: form.invigilators ?? [],
         description: (form.description ?? '').toString().trim() || null,
         coefficient: Number(form.coefficient) || 1,
       };
       if (exam) await apiUpdateExam(exam.id, payload);
-      else await apiCreateExam({ ...payload, room: payload.room ?? undefined, description: payload.description ?? undefined });
+      else await apiCreateExam({ ...payload, room: payload.room ?? undefined, roomId: payload.roomId ?? undefined, description: payload.description ?? undefined });
       await onSaved();
     } catch (err) {
       setError((err as Error).message);
@@ -307,6 +326,37 @@ function ExamModal({
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Coefficient</label>
             <input className="field" type="number" min={0} step="0.5" value={form.coefficient} onChange={(e) => set('coefficient', Number(e.target.value))} />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Exam room <span className="text-surface-400">(for seating capacity)</span></label>
+            <select className="field" value={form.roomId ?? ''} onChange={(e) => set('roomId', e.target.value || null)}>
+              <option value="">—</option>
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id}>{r.name} ({r.capacity} seats)</option>
+              ))}
+            </select>
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Invigilators <span className="text-surface-400">(surveillants)</span></label>
+            <div className="flex flex-wrap gap-2">
+              {teachers.map((t) => {
+                const sel = (form.invigilators ?? []).includes(t.id);
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => set('invigilators', sel ? (form.invigilators ?? []).filter((x) => x !== t.id) : [...(form.invigilators ?? []), t.id])}
+                    className={
+                      'rounded-full px-3 py-1 text-xs font-medium transition ' +
+                      (sel ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')
+                    }
+                  >
+                    {t.name}
+                  </button>
+                );
+              })}
+              {teachers.length === 0 && <span className="text-xs text-surface-400">No teachers yet</span>}
+            </div>
           </div>
         </div>
         <div>
@@ -370,5 +420,76 @@ function Overlay({ children, onClose }: { children: React.ReactNode; onClose: ()
     >
       {children}
     </div>
+  );
+}
+
+/** Seating plan: generate (deterministic shuffle) + printable list. */
+function SeatingModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
+  const [seats, setSeats] = useState<ExamSeat[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    apiGetExamSeating(exam.id).then(setSeats).catch(() => setSeats([]));
+  }, [exam.id]);
+  async function generate() {
+    setBusy(true);
+    setError(null);
+    try {
+      setSeats(await apiGenerateExamSeating(exam.id));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Overlay onClose={onClose}>
+      <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">Seating — {exam.name}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+        </div>
+        <p className="text-sm text-surface-500">
+          {exam.className ?? ''} · {exam.date} · {exam.roomName ?? exam.room ?? 'no room'}
+          {exam.invigilatorNames.length > 0 && <span className="block text-xs">Invigilators: {exam.invigilatorNames.join(', ')}</span>}
+        </p>
+        <div className="flex gap-2">
+          <button onClick={generate} disabled={busy} className="btn-primary">
+            {busy ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <Armchair size={15} className="mr-1.5" />}
+            {seats && seats.length ? 'Regenerate' : 'Generate seating'}
+          </button>
+          {seats && seats.length > 0 && (
+            <button onClick={() => window.print()} className="flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
+              <Printer size={15} /> Print
+            </button>
+          )}
+        </div>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="max-h-80 overflow-y-auto rounded-lg border border-surface-200 dark:border-surface-800">
+          {seats === null ? (
+            <div className="grid h-24 place-items-center text-surface-400"><Loader2 size={18} className="animate-spin" /></div>
+          ) : seats.length === 0 ? (
+            <div className="grid h-24 place-items-center text-sm text-surface-400">No seating generated yet.</div>
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-xs uppercase text-surface-400 dark:border-surface-800">
+                  <th className="px-4 py-2">Seat</th>
+                  <th className="px-4 py-2">Student</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                {seats.map((s) => (
+                  <tr key={s.studentId}>
+                    <td className="px-4 py-2 font-bold">{s.seatNumber}</td>
+                    <td className="px-4 py-2">{s.studentName ?? s.studentId}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </Overlay>
   );
 }

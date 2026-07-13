@@ -1,28 +1,42 @@
-import { useState, FormEvent } from 'react';
+import { useEffect, useState, FormEvent } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { GraduationCap, Loader2, CheckCircle2, Send } from 'lucide-react';
-import { apiSubmitApplication, PublicApplicantInput } from '../api';
+import { apiSubmitApplication, apiGetPrograms, Program, PublicApplicantInput } from '../api';
 import { Logo } from '../components/Logo';
+import { Seo } from '../components/Seo';
 
 /**
  * PUBLIC application form (route "/apply", no auth). A prospective student
- * submits an application to an institution identified by its code (prefillable
- * via ?org=<code>). Posts to the public admissions endpoint. Program is entered
- * by code/id (the public form has no authenticated Programs list to populate a
- * dropdown); an admin sees the resolved program name once reviewing.
+ * submits an application to an institution. The program field is populated from
+ * the public Programs API (a dropdown of codes) when available — and prefillable
+ * via ?program=<code> (e.g. the "Apply Now" button on a program page) and
+ * ?org=<code> for the institution. Falls back to a free-text code input if the
+ * public catalogue can't be resolved. Posts to the public admissions endpoint.
  */
 export function ApplyPage() {
   const [params] = useSearchParams();
+  const [programs, setPrograms] = useState<Program[]>([]);
   const [form, setForm] = useState<PublicApplicantInput>({
     tenantId: params.get('org') ?? '',
     firstName: '',
     lastName: '',
     email: '',
     phone: '',
-    programId: '',
+    programId: params.get('program') ?? '',
     preferredStartDate: '',
     notes: '',
   });
+
+  // Populate the program dropdown from the public catalogue (best-effort).
+  useEffect(() => {
+    let alive = true;
+    apiGetPrograms()
+      .then((p) => alive && setPrograms(p))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [docName, setDocName] = useState('');
   const [docUrl, setDocUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -58,6 +72,7 @@ export function ApplyPage() {
 
   return (
     <div className="min-h-full bg-surface-50 dark:bg-surface-950">
+      <Seo title="Apply" description="Apply for admission — submit your application in a few minutes." url="/apply" />
       <div className="mx-auto flex min-h-full max-w-2xl flex-col px-4 py-10">
         <div className="mb-8 flex items-center justify-between">
           <Logo />
@@ -110,8 +125,17 @@ export function ApplyPage() {
                   <input className="field" value={form.phone ?? ''} onChange={(e) => set('phone', e.target.value)} />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Program code</label>
-                  <input className="field" value={form.programId} onChange={(e) => set('programId', e.target.value)} placeholder="e.g. CS" required />
+                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Program</label>
+                  {programs.length > 0 ? (
+                    <select className="field" value={form.programId} onChange={(e) => set('programId', e.target.value)} required>
+                      <option value="" disabled>Select a program…</option>
+                      {programs.map((p) => (
+                        <option key={p.id} value={p.code}>{p.name} ({p.code})</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input className="field" value={form.programId} onChange={(e) => set('programId', e.target.value)} placeholder="e.g. CS" required />
+                  )}
                 </div>
                 <div>
                   <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Preferred start <span className="text-surface-400">(optional)</span></label>

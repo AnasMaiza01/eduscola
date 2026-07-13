@@ -104,6 +104,8 @@ const classes: PluginModule = {
       { operation: 'unenroll', version: 1 },
       { operation: 'getStudents', version: 1 },
       { operation: 'getTotalHoursByTeacher', version: 1 },
+      { operation: 'getByTeacher', version: 1 },
+      { operation: 'getByStudent', version: 1 },
     ],
     entitlement: 'classes',
     migrations: [
@@ -187,6 +189,35 @@ const classes: PluginModule = {
       const row = await fetchRow(ctx, id);
       if (!row) return { class: null };
       return { class: await resolved(ctx, row) };
+    });
+
+    // Resolve course/teacher names for a set of class rows (deduped) — used by the
+    // teacher/student "my classes" views.
+    const resolveMany = async (ctx: PluginExecutionContext, rows: ClassRow[]): Promise<ClassResponse[]> => {
+      const courseNames = new Map<string, string | null>();
+      const teacherNames = new Map<string, string | null>();
+      for (const cid of new Set(rows.map((r) => r.course_id))) courseNames.set(cid, await resolveName(ctx, 'courses', cid, 'course'));
+      for (const tid of new Set(rows.map((r) => r.teacher_id))) teacherNames.set(tid, await resolveName(ctx, 'teachers', tid, 'teacher'));
+      return rows.map((r) => toResponse(r, courseNames.get(r.course_id) ?? null, teacherNames.get(r.teacher_id) ?? null));
+    };
+
+    // Classes taught by a teacher (teacher portal / My Classes).
+    reg.onRequest('getByTeacher', 1, async (payload, ctx) => {
+      const teacherId = String((payload as { teacherId?: unknown }).teacherId ?? '').trim();
+      if (!teacherId) throw new Error('teacherId is required');
+      const rows = await ctx.db.query<ClassRow>(`${SELECT_CLASS} WHERE c.teacher_id = $1 ORDER BY c.id DESC`, [teacherId]);
+      return { classes: await resolveMany(ctx, rows) };
+    });
+
+    // Classes a student is enrolled in (student portal / My Classes).
+    reg.onRequest('getByStudent', 1, async (payload, ctx) => {
+      const studentId = String((payload as { studentId?: unknown }).studentId ?? '').trim();
+      if (!studentId) throw new Error('studentId is required');
+      const rows = await ctx.db.query<ClassRow>(
+        `${SELECT_CLASS} WHERE c.id IN (SELECT class_id FROM classes__class_student WHERE student_id = $1) ORDER BY c.id DESC`,
+        [studentId],
+      );
+      return { classes: await resolveMany(ctx, rows) };
     });
 
     reg.onRequest('update', 1, async (payload, ctx) => {

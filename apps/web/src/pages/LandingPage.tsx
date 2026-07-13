@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, Component, ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useState, Component, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -14,10 +14,14 @@ import {
   ArrowRight,
   Menu,
   X,
+  Newspaper,
 } from 'lucide-react';
 import { Logo } from '../components/Logo';
 import { Button } from '../components/ui/Button';
 import { useMediaQuery } from '../hooks/useMediaQuery';
+import { Seo } from '../components/Seo';
+import { ProgramCard } from '../components/ProgramCard';
+import { apiGetPrograms, apiGetBlogPosts, Program, BlogPost } from '../api';
 
 /**
  * Public marketing landing page (route "/") — no auth required. A faithful
@@ -41,12 +45,19 @@ const fadeUp = {
 export function LandingPage() {
   return (
     <div className="min-h-full bg-white text-surface-900">
+      <Seo
+        title="eduscola — Teaching and learning, beautifully organized"
+        description="The all-in-one learning management system: courses, students, admissions, and analytics in one platform."
+        url="/"
+      />
       <MarketingNav />
       <main>
         <Hero />
         <Features />
+        <FeaturedPrograms />
         <HowItWorks />
         <Audiences />
+        <LatestPosts />
         <Pricing />
         <Testimonials />
         <FAQ />
@@ -58,11 +69,14 @@ export function LandingPage() {
 }
 
 // ── Navbar ──────────────────────────────────────────────────────────────────
-const NAV = [
-  { href: '#features', label: 'Features' },
-  { href: '#how', label: 'How it works' },
+// A mix of in-page anchors (marketing sections) and route links (the public
+// marketing pages). Items with `to` render as <Link>; `href` as an anchor.
+const NAV: { to?: string; href?: string; label: string }[] = [
+  { to: '/programs', label: 'Programs' },
+  { to: '/blog', label: 'Blog' },
   { href: '#pricing', label: 'Pricing' },
-  { href: '#faq', label: 'FAQ' },
+  { to: '/contact', label: 'Contact' },
+  { to: '/apply', label: 'Apply' },
 ];
 
 function MarketingNav() {
@@ -72,11 +86,18 @@ function MarketingNav() {
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 lg:px-6">
         <Logo />
         <nav className="hidden items-center gap-7 md:flex">
-          {NAV.map((n) => (
-            <a key={n.href} href={n.href} className="text-sm text-surface-600 hover:text-surface-900">
-              {n.label}
-            </a>
-          ))}
+          <Link to="/" className="text-sm text-surface-600 hover:text-surface-900">Home</Link>
+          {NAV.map((n) =>
+            n.to ? (
+              <Link key={n.label} to={n.to} className="text-sm text-surface-600 hover:text-surface-900">
+                {n.label}
+              </Link>
+            ) : (
+              <a key={n.label} href={n.href} className="text-sm text-surface-600 hover:text-surface-900">
+                {n.label}
+              </a>
+            ),
+          )}
         </nav>
         <div className="flex items-center gap-2 sm:gap-3">
           <Link to="/login" className="hidden md:block">
@@ -110,16 +131,27 @@ function MarketingNav() {
             className="overflow-hidden border-t border-surface-200 bg-white md:hidden"
           >
             <nav className="mx-auto max-w-6xl space-y-1 px-4 py-3">
-              {NAV.map((n) => (
-                <a
-                  key={n.href}
-                  href={n.href}
-                  onClick={() => setMenuOpen(false)}
-                  className="block rounded-lg px-3 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-100"
-                >
-                  {n.label}
-                </a>
-              ))}
+              {NAV.map((n) =>
+                n.to ? (
+                  <Link
+                    key={n.label}
+                    to={n.to}
+                    onClick={() => setMenuOpen(false)}
+                    className="block rounded-lg px-3 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-100"
+                  >
+                    {n.label}
+                  </Link>
+                ) : (
+                  <a
+                    key={n.label}
+                    href={n.href}
+                    onClick={() => setMenuOpen(false)}
+                    className="block rounded-lg px-3 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-100"
+                  >
+                    {n.label}
+                  </a>
+                ),
+              )}
               <div className="my-2 h-px bg-surface-200" />
               <Link to="/login" className="block" onClick={() => setMenuOpen(false)}>
                 <Button variant="outline" className="w-full">
@@ -134,6 +166,117 @@ function MarketingNav() {
         )}
       </AnimatePresence>
     </header>
+  );
+}
+
+// ── Featured programs (live from the API) ────────────────────────────────────
+function FeaturedPrograms() {
+  const [programs, setPrograms] = useState<Program[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    apiGetPrograms()
+      .then((p) => alive && setPrograms(p.slice(0, 4)))
+      .catch(() => undefined)
+      .finally(() => alive && setLoaded(true));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Hide the whole section until we actually have programs to show (keeps the
+  // homepage clean on tenants without a public catalogue yet).
+  if (!loaded || programs.length === 0) return null;
+
+  return (
+    <section className="border-t border-surface-200 bg-surface-50">
+      <div className="mx-auto max-w-6xl px-4 py-20 lg:px-6">
+        <motion.div {...fadeUp} className="flex items-end justify-between gap-4">
+          <div>
+            <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Explore our programs</h2>
+            <p className="mt-2 max-w-lg text-surface-500">Find the academic track that fits your goals.</p>
+          </div>
+          <Link to="/programs" className="hidden shrink-0 items-center gap-1 text-sm font-medium text-brand-600 hover:gap-2 sm:inline-flex">
+            View all <ArrowRight className="h-4 w-4" />
+          </Link>
+        </motion.div>
+        <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          {programs.map((p) => (
+            <ProgramCard key={p.id} program={p} />
+          ))}
+        </div>
+        <div className="mt-8 text-center sm:hidden">
+          <Link to="/programs" className="inline-flex items-center gap-1 text-sm font-medium text-brand-600">
+            View all programs <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ── Latest blog posts (live from the API) ────────────────────────────────────
+function LatestPosts() {
+  const [posts, setPosts] = useState<BlogPost[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    apiGetBlogPosts({ limit: 3 })
+      .then((p) => alive && setPosts(p.slice(0, 3)))
+      .catch(() => undefined)
+      .finally(() => alive && setLoaded(true));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (!loaded || posts.length === 0) return null;
+
+  return (
+    <section className="border-t border-surface-200">
+      <div className="mx-auto max-w-6xl px-4 py-20 lg:px-6">
+        <motion.div {...fadeUp} className="flex items-end justify-between gap-4">
+          <div>
+            <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">From our blog</h2>
+            <p className="mt-2 max-w-lg text-surface-500">News, stories, and updates from our community.</p>
+          </div>
+          <Link to="/blog" className="hidden shrink-0 items-center gap-1 text-sm font-medium text-brand-600 hover:gap-2 sm:inline-flex">
+            Read more <ArrowRight className="h-4 w-4" />
+          </Link>
+        </motion.div>
+        <div className="mt-10 grid gap-8 md:grid-cols-3">
+          {posts.map((post) => (
+            <Link
+              key={post.id}
+              to={`/blog/${post.slug}`}
+              className="group flex flex-col overflow-hidden rounded-2xl border border-surface-200 bg-white transition hover:border-brand-300 hover:shadow-lg"
+            >
+              {post.coverImage ? (
+                <img src={post.coverImage} alt="" className="h-40 w-full object-cover" />
+              ) : (
+                <div className="grid h-40 w-full place-items-center bg-gradient-to-br from-brand-500 to-brand-700 text-white/90">
+                  <Newspaper className="h-8 w-8" />
+                </div>
+              )}
+              <div className="flex flex-1 flex-col p-5">
+                {post.publishedAt && (
+                  <span className="text-xs text-surface-400">
+                    {new Date(post.publishedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}
+                  </span>
+                )}
+                <h3 className="mt-1.5 text-lg font-semibold leading-snug tracking-tight">{post.title}</h3>
+                {post.excerpt && <p className="mt-2 line-clamp-2 flex-1 text-sm text-surface-500">{post.excerpt}</p>}
+                <span className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-brand-600 group-hover:gap-2">
+                  Read more <ArrowRight className="h-4 w-4" />
+                </span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 

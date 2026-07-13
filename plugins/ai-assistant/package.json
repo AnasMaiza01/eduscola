@@ -1,0 +1,12 @@
+{
+  "name": "@eduscola/plugin-ai-assistant",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI Assistant plugin. Answers natural-language questions using an LLM (Mistral by default, pluggable via LLMProvider). Fetches context data over the bus (read-only, never touches the DB). Depends on @eduscola/contracts + @mistralai/mistralai.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0",
+    "@mistralai/mistralai": "^1.15.1"
+  }
+}

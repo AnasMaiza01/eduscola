@@ -147,4 +147,36 @@ export class CoreClient {
   ): Promise<TenantRecord> {
     return (await this.callTenant('updateTenantBranding', tenantId, patch)).tenant as TenantRecord;
   }
+
+  // --- subscriptions — tenant-scoped ---------------------------------------
+  async getSubscription(tenantId: string): Promise<SubscriptionRecord> {
+    return (await this.callTenant('getSubscription', tenantId, {})).subscription as SubscriptionRecord;
+  }
+  async updateSubscription(tenantId: string, tier: string): Promise<TenantRecord> {
+    return (await this.callTenant('updateSubscription', tenantId, { tier })).tenant as TenantRecord;
+  }
+  async checkFeature(tenantId: string, feature: string): Promise<boolean> {
+    return Boolean((await this.callTenant('checkFeature', tenantId, { feature })).allowed);
+  }
+  async checkLimits(tenantId: string): Promise<LimitsRecord> {
+    return (await this.callTenant('checkLimits', tenantId, {})).limits as LimitsRecord;
+  }
+}
+
+/** Subscription shape returned by core.getSubscription (mirrors SubscriptionResponse). */
+export interface SubscriptionRecord {
+  tier: string;
+  features: string[];
+  limits: { maxStudents: number | null; maxTeachers: number | null; maxClasses: number | null };
+  expiresAt: string | null;
+}
+/** Usage-vs-limits shape returned by core.checkLimits. */
+export interface LimitsRecord {
+  studentCount: number;
+  teacherCount: number;
+  classCount: number;
+  maxStudents: number | null;
+  maxTeachers: number | null;
+  maxClasses: number | null;
+  withinLimits: boolean;
 }

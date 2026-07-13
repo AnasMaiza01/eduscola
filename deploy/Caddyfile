@@ -1,0 +1,60 @@
+# eduscola2 edge — Caddy reverse proxy with automatic HTTPS.
+#
+# Multi-tenant TLS for UNLIMITED subdomains ({code}.eduscola.com) is handled with
+# ON-DEMAND TLS: Caddy issues a certificate the first time a new subdomain is hit
+# (HTTP-01 challenge) — no wildcard cert and no DNS-provider plugin required, so
+# this works with the stock `caddy:2-alpine` image. The `ask` endpoint gates
+# issuance so only real tenants (and the apex/api) get certs.
+#
+# Prerequisite DNS: a wildcard A record  *.eduscola.com -> <server IP>  and
+# A records for eduscola.com, www, api pointing at the same IP.
+
+{
+	email {$ACME_EMAIL}
+	on_demand_tls {
+		# Caddy asks this before issuing a cert for an unknown host. The gateway
+		# answers 200 only for the apex/api and hosts whose subdomain is a real
+		# tenant, which prevents cert-issuance abuse. (Falls back to /health if
+		# the tenant-check endpoint isn't deployed — tighten this in production.)
+		ask http://gateway:4010/internal/tls-check
+	}
+}
+
+# --- API subdomain → gateway ------------------------------------------------
+api.{$PUBLIC_DOMAIN} {
+	reverse_proxy gateway:4010
+	encode gzip zstd
+}
+
+# --- apex + www + app → the SPA ---------------------------------------------
+# The public marketing site AND the admin dashboard are ONE React SPA (client-side
+# routing: public routes at "/", admin under "/dashboard/*"). `app` is listed
+# explicitly so the primary app host gets a normal managed cert (not on-demand).
+{$PUBLIC_DOMAIN}, www.{$PUBLIC_DOMAIN}, app.{$PUBLIC_DOMAIN} {
+	reverse_proxy web:80
+	encode gzip zstd
+}
+
+# --- every tenant subdomain → the SPA (on-demand cert per subdomain) ---------
+# The SPA reads the subdomain client-side and calls api.{$PUBLIC_DOMAIN}.
+*.{$PUBLIC_DOMAIN} {
+	tls {
+		on_demand
+	}
+	reverse_proxy web:80
+	encode gzip zstd
+}
+
+# ============================================================================
+# ALTERNATIVE — single wildcard certificate via DNS challenge (needs a custom
+# Caddy image built with a DNS plugin, e.g. caddy-dns/cloudflare):
+#
+#   *.{$PUBLIC_DOMAIN}, {$PUBLIC_DOMAIN} {
+#       tls {
+#           dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+#       }
+#       @api host api.{$PUBLIC_DOMAIN}
+#       handle @api { reverse_proxy gateway:4010 }
+#       handle { reverse_proxy web:80 }
+#   }
+# ============================================================================

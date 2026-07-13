@@ -1,0 +1,50 @@
+name: CI
+
+# Quality gates on every push / PR: typecheck, architectural boundaries, and the
+# end-to-end suites (in-memory bus, throwaway Postgres). Must be green to merge.
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: eduscola2_user
+          POSTGRES_PASSWORD: eduscola2_pass
+          POSTGRES_DB: eduscola2
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U eduscola2_user -d eduscola2"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      DATABASE_URL: postgres://eduscola2_user:eduscola2_pass@localhost:5432/eduscola2
+      AUTH_SECRET: ci-test-secret-not-for-production
+      EVENT_TRANSPORT: memory
+      MISTRAL_API_KEY: test-mock
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Typecheck (backend + web)
+        run: |
+          npm run typecheck
+          npx tsc -p apps/web/tsconfig.json
+      - name: Architecture boundaries
+        run: npm run boundaries
+      - name: E2E — foundation + representative suites
+        run: |
+          npm run e2e
+          npm run e2e:auth
+          npm run e2e:rbac
+          npm run e2e:subscription
+          npm run e2e:subdomain
+          npm run e2e:iso-competency
+          npm run e2e:ai-assistant

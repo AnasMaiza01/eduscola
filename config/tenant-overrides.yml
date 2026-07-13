@@ -1,0 +1,8 @@
+# Per-tenant overrides, keyed by tenant code (deep-merged over
+# tenant-defaults.yml at provisioning time). Example:
+#
+#   sunrise_academy:
+#     timezone: America/New_York
+#     locale: en
+#
+# (The example key is inert — no such tenant exists; add real codes as needed.)

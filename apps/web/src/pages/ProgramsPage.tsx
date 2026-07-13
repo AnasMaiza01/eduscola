@@ -166,6 +166,7 @@ function ProgramModal({
   const [code, setCode] = useState(program?.code ?? '');
   const [description, setDescription] = useState(program?.description ?? '');
   const [durationYears, setDurationYears] = useState(String(program?.durationYears ?? 3));
+  const [gradeFormula, setGradeFormula] = useState(program?.gradeFormula ?? 'CC_40_EX_60');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -179,6 +180,7 @@ function ProgramModal({
         code: code.trim(),
         description: description.trim() || null,
         durationYears: Number(durationYears) || 3,
+        gradeFormula: gradeFormula || undefined,
       };
       if (program) await apiUpdateProgram(program.id, payload);
       else await apiCreateProgram({ ...payload, description: payload.description ?? undefined });
@@ -211,6 +213,14 @@ function ProgramModal({
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Duration (years)</label>
             <input className="field" type="number" min={1} value={durationYears} onChange={(e) => setDurationYears(e.target.value)} required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Grade formula</label>
+            <select className="field" value={gradeFormula} onChange={(e) => setGradeFormula(e.target.value)}>
+              {['CC_40_EX_60', 'CC_50_EX_50', 'CC_30_EX_70', 'CC_60_EX_40', 'CC_20_EX_80'].map((f) => (
+                <option key={f} value={f}>{f.replace('CC_', 'CC ').replace('_EX_', '% / Exam ') + '%'}</option>
+              ))}
+            </select>
           </div>
         </div>
         <div>

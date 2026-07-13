@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-blog",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Blog / News plugin. Tenant-scoped articles for the public marketing site (published only) + an Admin CMS. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

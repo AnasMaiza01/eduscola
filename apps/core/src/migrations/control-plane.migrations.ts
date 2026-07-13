@@ -147,4 +147,20 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
       ALTER TABLE tenants ADD COLUMN IF NOT EXISTS logo_url    TEXT;
       ALTER TABLE tenants ADD COLUMN IF NOT EXISTS favicon_url TEXT;`,
   },
+  {
+    // Subscription tier + usage limits (additive, non-breaking). Existing tenants
+    // default to the 'starter' tier and its limits. NULL limit = unlimited
+    // (enterprise). Tier is CHECK-constrained to the three known tiers.
+    id: '0013_subscription',
+    up: `
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS subscription_tier TEXT NOT NULL DEFAULT 'starter';
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS max_students INTEGER DEFAULT 200;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS max_teachers INTEGER DEFAULT 20;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS max_classes  INTEGER DEFAULT 50;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS subscription_expires_at TIMESTAMPTZ;
+      DO $$ BEGIN
+        ALTER TABLE tenants ADD CONSTRAINT tenants_subscription_tier_chk
+          CHECK (subscription_tier IN ('starter','professional','enterprise'));
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;`,
+  },
 ];

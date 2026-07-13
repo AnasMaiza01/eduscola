@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-internships",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Internships business plugin. Student internships/stages: company, subject, supervising teacher, date range, lifecycle status, report submission and evaluation. Resolves student/teacher names over the bus. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

@@ -36,7 +36,22 @@
       "@eduscola/plugin-payments": ["plugins/payments/src/index.ts"],
       "@eduscola/plugin-teacher-payments": ["plugins/teacher-payments/src/index.ts"],
       "@eduscola/plugin-admissions": ["plugins/admissions/src/index.ts"],
-      "@eduscola/plugin-scheduling": ["plugins/scheduling/src/index.ts"]
+      "@eduscola/plugin-scheduling": ["plugins/scheduling/src/index.ts"],
+      "@eduscola/plugin-parents": ["plugins/parents/src/index.ts"],
+      "@eduscola/plugin-search": ["plugins/search/src/index.ts"],
+      "@eduscola/plugin-analytics": ["plugins/analytics/src/index.ts"],
+      "@eduscola/plugin-ai-assistant": ["plugins/ai-assistant/src/index.ts"],
+      "@eduscola/plugin-iso-competency": ["plugins/iso-competency/src/index.ts"],
+      "@eduscola/plugin-blog": ["plugins/blog/src/index.ts"],
+      "@eduscola/plugin-contact": ["plugins/contact/src/index.ts"],
+      "@eduscola/plugin-feedback": ["plugins/feedback/src/index.ts"],
+      "@eduscola/plugin-messages": ["plugins/messages/src/index.ts"],
+      "@eduscola/plugin-internships": ["plugins/internships/src/index.ts"],
+      "@eduscola/plugin-documents": ["plugins/documents/src/index.ts"],
+      "@eduscola/plugin-teacher-sessions": ["plugins/teacher-sessions/src/index.ts"],
+      "@eduscola/plugin-deliberation": ["plugins/deliberation/src/index.ts"],
+      "@eduscola/plugin-audit": ["plugins/audit/src/index.ts"],
+      "@eduscola/plugin-lms": ["plugins/lms/src/index.ts"]
     }
   }
 }

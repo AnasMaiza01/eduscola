@@ -15,6 +15,8 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 
 /**
  * Exams routes: CRUD + by-class / by-date lookups. Forwards to the Exams plugin
@@ -22,7 +24,8 @@ import { AuthGuard } from '../auth/auth.guard';
  * Static sub-paths (class/:id, date/:date) come before the dynamic `:id`.
  */
 @Controller('exams')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('exams')
 export class ExamsController {
   constructor(
     private readonly bus: EventBus,
@@ -101,5 +104,21 @@ export class ExamsController {
     const res = await this.call('delete', { id });
     if (!res.ok) return this.fail(res.error?.message ?? 'delete failed');
     return res.payload; // { id, deleted: true }
+  }
+
+  // --- seating plan (iteam parity) ------------------------------------------
+
+  @Post(':id/seating/generate')
+  async generateSeating(@Param('id') id: string, @Body() body: { seed?: number }) {
+    const res = await this.call('generateSeating', { examId: id, ...(body?.seed !== undefined ? { seed: body.seed } : {}) });
+    if (!res.ok) return this.fail(res.error?.message ?? 'seating generation failed');
+    return res.payload; // { seating }
+  }
+
+  @Get(':id/seating')
+  async getSeating(@Param('id') id: string) {
+    const res = await this.call('getSeating', { examId: id });
+    if (!res.ok) return this.fail(res.error?.message ?? 'seating lookup failed');
+    return res.payload; // { seating }
   }
 }

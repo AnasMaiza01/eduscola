@@ -1,0 +1,599 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/tenant"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model AuditLog {
+  id          BigInt   @id @default(autoincrement())
+  user_email  String?
+  action      String
+  entity_type String
+  entity_id   String?
+  details     Json?
+  ip          String?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([entity_type], map: "audit__log_entity_idx")
+  @@map("audit__log")
+}
+
+model AuditErrorLog {
+  id         BigInt   @id @default(autoincrement())
+  message    String
+  stack      String?
+  url        String?
+  severity   String   @default("error")
+  user_email String?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("audit__error_log")
+}
+
+model AdmissionsApplicant {
+  id                   BigInt    @id @default(autoincrement())
+  first_name           String
+  last_name            String
+  email                String    @unique
+  phone                String?
+  program_id           String
+  preferred_start_date DateTime? @db.Date
+  status               String    @default("submitted")
+  documents            Json      @default("[]")
+  notes                String?
+  created_at           DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("admissions__applicant")
+}
+
+model AttendanceRecord {
+  session_id        BigInt
+  student_id        String
+  status            String            @default("absent")
+  created_at        DateTime          @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime          @default(now()) @db.Timestamptz(6)
+  attendanceSession AttendanceSession @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([session_id, student_id])
+  @@map("attendance__record")
+}
+
+model AttendanceSession {
+  id               BigInt             @id @default(autoincrement())
+  class_id         String
+  date             DateTime           @db.Date
+  time             DateTime?          @db.Time(6)
+  teacher_id       String?
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime           @default(now()) @db.Timestamptz(6)
+  attendanceRecord AttendanceRecord[]
+
+  @@unique([class_id, date])
+  @@map("attendance__session")
+}
+
+model BlogPost {
+  id           BigInt    @id @default(autoincrement())
+  title        String
+  slug         String    @unique
+  content      String
+  excerpt      String?
+  cover_image  String?
+  published_at DateTime? @db.Timestamptz(6)
+  author       String?
+  tags         Json      @default("[]")
+  views        Int       @default(0)
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("blog__post")
+}
+
+model ClassesClass {
+  id                  BigInt                @id @default(autoincrement())
+  course_id           String
+  teacher_id          String
+  name                String
+  start_date          DateTime              @db.Date
+  end_date            DateTime              @db.Date
+  room                String
+  capacity            Int
+  schedule            String?
+  created_at          DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime              @default(now()) @db.Timestamptz(6)
+  hours_per_week      Decimal               @default(0) @db.Decimal
+  classesClassStudent ClassesClassStudent[]
+
+  @@map("classes__class")
+}
+
+model ClassesClassStudent {
+  class_id     BigInt
+  student_id   String
+  enrolled_at  DateTime     @default(now()) @db.Timestamptz(6)
+  classesClass ClassesClass @relation(fields: [class_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([class_id, student_id])
+  @@map("classes__class_student")
+}
+
+model ContactInquiry {
+  id         BigInt   @id @default(autoincrement())
+  name       String
+  email      String
+  phone      String?
+  subject    String?
+  message    String
+  status     String   @default("new")
+  reply      String?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("contact__inquiry")
+}
+
+model CoursesCourse {
+  id          BigInt   @id @default(autoincrement())
+  name        String
+  code        String
+  description String?
+  credits     Decimal  @default(0) @db.Decimal
+  teacher_id  String?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+  program_id  String?
+  module_id   String?
+
+  @@map("courses__course")
+}
+
+model DeliberationDeliberation {
+  id           BigInt   @id @default(autoincrement())
+  class_id     String
+  data         Json
+  pv_validated Boolean  @default(false)
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("deliberation__deliberation")
+}
+
+model DocumentsDocumentType {
+  id                 BigInt                     @id @default(autoincrement())
+  name               String                     @unique
+  description        String?
+  requires_signature Boolean                    @default(false)
+  pdf_kind           String?
+  created_at         DateTime                   @default(now()) @db.Timestamptz(6)
+  requests           DocumentsDocumentRequest[]
+
+  @@map("documents__document_type")
+}
+
+model DocumentsDocumentRequest {
+  id                 BigInt                @id @default(autoincrement())
+  student_id         String
+  type_id            BigInt
+  status             String                @default("requested")
+  notes              String?
+  requires_signature Boolean               @default(false)
+  signed_by          String?
+  signed_at          DateTime?             @db.Timestamptz(6)
+  created_at         DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime              @default(now()) @db.Timestamptz(6)
+  type               DocumentsDocumentType @relation(fields: [type_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("documents__document_request")
+}
+
+model ExamsExam {
+  id          BigInt   @id @default(autoincrement())
+  class_id    String
+  name        String
+  date        DateTime @db.Date
+  start_time  DateTime @db.Time(6)
+  end_time    DateTime @db.Time(6)
+  room        String?
+  room_id     String?
+  invigilators Json    @default("[]")
+  coefficient Decimal  @default(1) @db.Decimal
+  description String?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  seating     ExamsSeating[]
+
+  @@map("exams__exam")
+}
+
+model ExamsSeating {
+  exam_id     BigInt
+  student_id  String
+  seat_number Int
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+  exam        ExamsExam @relation(fields: [exam_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([exam_id, student_id])
+  @@map("exams__seating")
+}
+
+model FeedbackFeedback {
+  id             BigInt   @id @default(autoincrement())
+  user_id        String?
+  tenant_id      String
+  type           String
+  description    String
+  page_url       String?
+  screenshot_url String?
+  status         String   @default("pending")
+  resolution_log String?
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("feedback__feedback")
+}
+
+model GradesGrade {
+  id          BigInt   @id @default(autoincrement())
+  class_id    String
+  student_id  String
+  value       Decimal  @db.Decimal
+  type        String?
+  coefficient Decimal  @default(1) @db.Decimal
+  date        DateTime @default(now()) @db.Timestamptz(6)
+  teacher_id  String?
+  category    String   @default("cc")
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("grades__grade")
+}
+
+model InternshipsInternship {
+  id                    BigInt   @id @default(autoincrement())
+  student_id            String
+  supervisor_teacher_id String?
+  company               String
+  subject               String
+  description           String?
+  start_date            DateTime @db.Date
+  end_date              DateTime @db.Date
+  compensation          Decimal? @db.Decimal
+  status                String   @default("planned")
+  report_submitted      Boolean  @default(false)
+  evaluation_grade      Decimal? @db.Decimal
+  validated             Boolean  @default(false)
+  created_at            DateTime @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("internships__internship")
+}
+
+model IsoCompetencyAudit {
+  id                 BigInt   @id @default(autoincrement())
+  title              String
+  date               DateTime @db.Date
+  scope              String
+  findings           String?
+  status             String   @default("scheduled")
+  corrective_actions Json     @default("[]")
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("iso_competency__audit")
+}
+
+model IsoCompetencyCompetency {
+  id                             BigInt                           @id @default(autoincrement())
+  code                           String                           @unique
+  name                           String
+  description                    String?
+  level                          String?
+  category                       String?
+  created_at                     DateTime                         @default(now()) @db.Timestamptz(6)
+  updated_at                     DateTime                         @default(now()) @db.Timestamptz(6)
+  isoCompetencyCourseCompetency  IsoCompetencyCourseCompetency[]
+  isoCompetencyStudentCompetency IsoCompetencyStudentCompetency[]
+
+  @@map("iso_competency__competency")
+}
+
+model IsoCompetencyCourseCompetency {
+  competency_id           BigInt
+  course_id               String
+  weight                  Decimal?                @db.Decimal
+  isoCompetencyCompetency IsoCompetencyCompetency @relation(fields: [competency_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([competency_id, course_id])
+  @@map("iso_competency__course_competency")
+}
+
+model IsoCompetencyIsoRequirement {
+  id          BigInt   @id @default(autoincrement())
+  clause      String
+  title       String
+  description String?
+  status      String   @default("draft")
+  evidence    Json     @default("[]")
+  kpi         String?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("iso_competency__iso_requirement")
+}
+
+model IsoCompetencyStudentCompetency {
+  student_id              String
+  competency_id           BigInt
+  level                   String
+  assessed_by             String?
+  notes                   String?
+  assessed_at             DateTime                @default(now()) @db.Timestamptz(6)
+  isoCompetencyCompetency IsoCompetencyCompetency @relation(fields: [competency_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([student_id, competency_id])
+  @@map("iso_competency__student_competency")
+}
+
+model LmsUserMapping {
+  id              BigInt    @id @default(autoincrement())
+  local_email     String    @unique
+  role            String
+  moodle_user_id  String?
+  moodle_username String?
+  sync_status     String    @default("pending")
+  synced_at       DateTime? @db.Timestamptz(6)
+  error           String?
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("lms__user_mapping")
+}
+
+model MessagesMessage {
+  id                 BigInt            @id @default(autoincrement())
+  sender_email       String
+  sender_name        String?
+  recipient_email    String
+  recipient_name     String?
+  subject            String
+  body               String
+  parent_message_id  BigInt?
+  attachments        Json              @default("[]")
+  is_read            Boolean           @default(false)
+  recipient_starred  Boolean           @default(false)
+  recipient_archived Boolean           @default(false)
+  recipient_deleted  Boolean           @default(false)
+  sender_starred     Boolean           @default(false)
+  sender_archived    Boolean           @default(false)
+  sender_deleted     Boolean           @default(false)
+  created_at         DateTime          @default(now()) @db.Timestamptz(6)
+  parent             MessagesMessage?  @relation("MessagesThread", fields: [parent_message_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  replies            MessagesMessage[] @relation("MessagesThread")
+
+  @@index([recipient_email], map: "messages__message_recipient_idx")
+  @@index([sender_email], map: "messages__message_sender_idx")
+  @@map("messages__message")
+}
+
+model ModulesModule {
+  id          BigInt   @id @default(autoincrement())
+  program_id  String
+  name        String
+  code        String   @unique
+  semester    Int
+  credits     Decimal  @default(0) @db.Decimal
+  description String?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("modules__module")
+}
+
+model ParentsParent {
+  id                   BigInt                 @id @default(autoincrement())
+  name                 String
+  email                String                 @unique
+  phone                String?
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime               @default(now()) @db.Timestamptz(6)
+  parentsStudentParent ParentsStudentParent[]
+
+  @@map("parents__parent")
+}
+
+model ParentsStudentParent {
+  parent_id     BigInt
+  student_id    String
+  created_at    DateTime      @default(now()) @db.Timestamptz(6)
+  parentsParent ParentsParent @relation(fields: [parent_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([parent_id, student_id])
+  @@map("parents__student_parent")
+}
+
+model PaymentsPayment {
+  id           BigInt    @id @default(autoincrement())
+  student_id   String
+  amount       Decimal   @db.Decimal
+  due_date     DateTime  @db.Date
+  status       String    @default("unpaid")
+  payment_date DateTime? @db.Date
+  description  String?
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("payments__payment")
+}
+
+model ProgramsProgram {
+  id             BigInt   @id @default(autoincrement())
+  name           String
+  code           String   @unique
+  description    String?
+  duration_years Int      @default(3)
+  grade_formula  String   @default("CC_40_EX_60")
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("programs__program")
+}
+
+model SchedulingAcademicYear {
+  id         BigInt   @id @default(autoincrement())
+  name       String
+  start_date DateTime @db.Date
+  end_date   DateTime @db.Date
+  is_active  Boolean  @default(false)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("scheduling__academic_year")
+}
+
+model SchedulingCalendarEvent {
+  id          BigInt    @id @default(autoincrement())
+  title       String
+  date        DateTime  @db.Date
+  type        String
+  description String?
+  start_time  DateTime? @db.Time(6)
+  end_time    DateTime? @db.Time(6)
+  color       String?
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("scheduling__calendar_event")
+}
+
+model SchedulingRoom {
+  id          BigInt   @id @default(autoincrement())
+  name        String
+  code        String   @unique
+  capacity    Int
+  equipment   Json     @default("[]")
+  description String?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("scheduling__room")
+}
+
+model SchedulingTimetableSlot {
+  id          BigInt   @id @default(autoincrement())
+  class_id    String
+  day_of_week Int
+  start_time  DateTime @db.Time(6)
+  end_time    DateTime @db.Time(6)
+  room_id     String?
+  term        String?
+  week_parity String   @default("all")
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("scheduling__timetable_slot")
+}
+
+model StudentsStudent {
+  id           BigInt   @id @default(autoincrement())
+  name         String
+  email        String
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+  program_id   String?
+  applicant_id String?
+
+  @@map("students__student")
+}
+
+model TeacherPaymentsPayment {
+  id           BigInt    @id @default(autoincrement())
+  teacher_id   String
+  amount       Decimal   @db.Decimal
+  period_start DateTime  @db.Date
+  period_end   DateTime  @db.Date
+  total_hours  Decimal   @default(0) @db.Decimal
+  description  String?
+  status       String    @default("unpaid")
+  payment_date DateTime? @db.Date
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("teacher_payments__payment")
+}
+
+model TeacherPaymentsRate {
+  id             BigInt   @id @default(autoincrement())
+  teacher_id     String
+  rate_per_hour  Decimal  @db.Decimal
+  effective_date DateTime @db.Date
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([teacher_id, effective_date])
+  @@map("teacher_payments__rate")
+}
+
+model TeacherSessionsSession {
+  id            BigInt    @id @default(autoincrement())
+  teacher_id    String
+  class_id      String?
+  date          DateTime  @db.Date
+  planned_start DateTime? @db.Time(6)
+  planned_end   DateTime? @db.Time(6)
+  actual_start  DateTime? @db.Timestamptz(6)
+  actual_end    DateTime? @db.Timestamptz(6)
+  session_type  String    @default("course")
+  status        String    @default("planned")
+  actual_hours  Decimal?  @db.Decimal
+  notes         String?
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("teacher_sessions__session")
+}
+
+model TeacherSessionsAttendance {
+  id            BigInt   @id @default(autoincrement())
+  teacher_id    String
+  date          DateTime @db.Date
+  status        String   @default("present")
+  justification String?
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([teacher_id, date])
+  @@map("teacher_sessions__attendance")
+}
+
+model TeachersTeacher {
+  id         BigInt   @id @default(autoincrement())
+  name       String
+  email      String
+  subject    String?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("teachers__teacher")
+}
+
+model TestPingPingLog {
+  id         BigInt   @id @default(autoincrement())
+  message    String
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("test_ping__ping_log")
+}
+
+model TranscriptsTranscript {
+  id           BigInt   @id @default(autoincrement())
+  student_id   String
+  data         Json
+  generated_at DateTime @default(now()) @db.Timestamptz(6)
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("transcripts__transcript")
+}

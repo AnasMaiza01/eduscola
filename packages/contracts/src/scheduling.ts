@@ -138,3 +138,102 @@ export interface AcademicYearResponse {
   createdAt: string;
   updatedAt: string;
 }
+
+// --- timetable (Phase 8 Step 2) ---------------------------------------------
+
+/** Day labels, index 0 = Monday … 6 = Sunday (dayOfWeek stored 0-6). */
+export const TIMETABLE_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
+
+export const WEEK_PARITIES = ['all', 'even', 'odd'] as const;
+export type WeekParity = (typeof WEEK_PARITIES)[number];
+
+export const CreateTimetableSlotSchema = z
+  .object({
+    classId: z.string().min(1),
+    dayOfWeek: z.number().int().min(0).max(6),
+    startTime: z.string().min(1),
+    endTime: z.string().min(1),
+    roomId: z.string().min(1).optional(),
+    term: z.string().min(1).optional(),
+    weekParity: z.enum(WEEK_PARITIES).default('all'),
+  })
+  .refine((v) => v.startTime < v.endTime, { message: 'startTime must be before endTime', path: ['endTime'] });
+export type CreateTimetableSlotDto = z.infer<typeof CreateTimetableSlotSchema>;
+
+export const UpdateTimetableSlotSchema = z
+  .object({
+    classId: z.string().min(1).optional(),
+    dayOfWeek: z.number().int().min(0).max(6).optional(),
+    startTime: z.string().min(1).optional(),
+    endTime: z.string().min(1).optional(),
+    roomId: z.string().min(1).nullable().optional(),
+    term: z.string().min(1).nullable().optional(),
+    weekParity: z.enum(WEEK_PARITIES).optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' })
+  .refine((v) => v.startTime === undefined || v.endTime === undefined || v.startTime < v.endTime, {
+    message: 'startTime must be before endTime',
+    path: ['endTime'],
+  });
+export type UpdateTimetableSlotDto = z.infer<typeof UpdateTimetableSlotSchema>;
+
+/** A timetable slot, with class/course/teacher/room names resolved via the bus. */
+export interface TimetableSlotResponse {
+  id: string;
+  classId: string;
+  className: string | null;
+  courseName: string | null;
+  teacherName: string | null;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  roomId: string | null;
+  roomName: string | null;
+  term: string | null;
+  /** 'all' = every week; 'even'/'odd' = alternating weeks (semaine paire/impaire). */
+  weekParity: WeekParity;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Daily planning ("cahier de texte" day sheet) for one calendar date. */
+export const DailyPlanningSchema = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
+export type DailyPlanningDto = z.infer<typeof DailyPlanningSchema>;
+
+export const GetTimetableByClassSchema = z.object({ classId: z.string().min(1), term: z.string().optional() });
+export type GetTimetableByClassDto = z.infer<typeof GetTimetableByClassSchema>;
+
+export const GetTimetableByTeacherSchema = z.object({ teacherId: z.string().min(1), term: z.string().optional() });
+export type GetTimetableByTeacherDto = z.infer<typeof GetTimetableByTeacherSchema>;
+
+export const GetTimetableByRoomSchema = z.object({ roomId: z.string().min(1), term: z.string().optional() });
+export type GetTimetableByRoomDto = z.infer<typeof GetTimetableByRoomSchema>;
+
+/** A timetable payload plus the day labels for rendering a weekly grid. */
+export interface TimetableGridResponse {
+  slots: TimetableSlotResponse[];
+  days: string[];
+}
+
+/**
+ * Ask whether a proposed slot conflicts. Provide any of classId / teacherId /
+ * roomId (the dimensions to check) plus the day + time window. `excludeSlotId`
+ * omits a slot from the check (used when editing that slot).
+ */
+export const CheckConflictSchema = z
+  .object({
+    classId: z.string().min(1).optional(),
+    teacherId: z.string().min(1).optional(),
+    roomId: z.string().min(1).optional(),
+    dayOfWeek: z.number().int().min(0).max(6),
+    startTime: z.string().min(1),
+    endTime: z.string().min(1),
+    excludeSlotId: z.string().min(1).optional(),
+  })
+  .refine((v) => v.startTime < v.endTime, { message: 'startTime must be before endTime', path: ['endTime'] });
+export type CheckConflictDto = z.infer<typeof CheckConflictSchema>;
+
+export interface ConflictCheckResponse {
+  hasConflict: boolean;
+  conflicts: TimetableSlotResponse[];
+}

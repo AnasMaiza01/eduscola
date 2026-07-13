@@ -1,24 +1,115 @@
-# Optional local infrastructure for eduscola2.
-# The platform runs against Postgres + (optionally) NATS. In environments
-# without Docker, use a local Postgres and EVENT_TRANSPORT=memory.
+# eduscola2 — full production stack. A single command brings everything up:
+#   docker compose -f docker-compose.yml --env-file .env.production up -d
+#
+# Edge TLS + subdomain routing is handled by Caddy (automatic wildcard SSL). Only
+# Caddy publishes ports; core/gateway/web/postgres/nats live on an internal
+# network. For LOCAL testing without a domain, docker-compose.override.yml
+# (auto-applied by a bare `docker compose up`) publishes gateway/web to the host
+# and disables Caddy. (For just Postgres+NATS + ts-node, use docker-compose.dev.yml.)
 services:
   postgres:
-    image: postgres:16
+    image: postgres:16-alpine
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: eduscola2_user
-      POSTGRES_PASSWORD: eduscola2_pass
-      POSTGRES_DB: eduscola2
-    ports:
-      - "5432:5432"
+      POSTGRES_USER: ${POSTGRES_USER:-eduscola2_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-eduscola2}
     volumes:
-      - eduscola2_pg:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-eduscola2_user} -d ${POSTGRES_DB:-eduscola2}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [internal]
 
   nats:
-    image: nats:2.10
-    command: ["-js"] # enable JetStream
+    image: nats:2-alpine
+    restart: unless-stopped
+    command: ["-js", "-m", "8222"] # JetStream + monitoring endpoint on :8222
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8222/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [internal]
+
+  core:
+    build: { context: ., dockerfile: apps/core/Dockerfile }
+    image: ${REGISTRY:-eduscola}/core:${TAG:-latest}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      EVENT_TRANSPORT: nats
+      NATS_URL: nats://nats:4222
+      DATABASE_URL: postgres://${POSTGRES_USER:-eduscola2_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-eduscola2}
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET}
+      JWT_EXPIRY: ${JWT_EXPIRY:-28800}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      MISTRAL_MODEL: ${MISTRAL_MODEL:-mistral-small-latest}
+      # AI Fixer runs as a standalone watcher on the HOST (automation/ + PM2),
+      # not in this container — it needs the claude CLI and a repo checkout.
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_PRETTY: "false"
+    depends_on:
+      postgres: { condition: service_healthy }
+      nats: { condition: service_healthy }
+    networks: [internal]
+
+  gateway:
+    build: { context: ., dockerfile: apps/gateway/Dockerfile }
+    image: ${REGISTRY:-eduscola}/gateway:${TAG:-latest}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      EVENT_TRANSPORT: nats
+      NATS_URL: nats://nats:4222
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET}
+      JWT_EXPIRY: ${JWT_EXPIRY:-28800}
+      GATEWAY_PORT: 4010
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-eduscola.com}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_PRETTY: "false"
+    depends_on:
+      core: { condition: service_started }
+      nats: { condition: service_healthy }
+    expose: ["4010"]
+    networks: [internal]
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_GATEWAY_URL: ${VITE_GATEWAY_URL:-https://api.eduscola.com}
+        VITE_PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-eduscola.com}
+    image: ${REGISTRY:-eduscola}/web:${TAG:-latest}
+    restart: unless-stopped
+    expose: ["80"]
+    depends_on: [gateway]
+    networks: [internal]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
     ports:
-      - "4222:4222"
-      - "8222:8222"
+      - "80:80"
+      - "443:443"
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-eduscola.com}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@eduscola.com}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [gateway, web]
+    networks: [internal]
+
+networks:
+  internal:
+    driver: bridge
 
 volumes:
-  eduscola2_pg:
+  pgdata:
+  caddy_data:
+  caddy_config:
