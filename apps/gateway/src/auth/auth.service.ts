@@ -21,6 +21,10 @@ export interface UserClaims {
   email: string;
   tenantId: string; // which school this user belongs to
   role: string | null; // RBAC role name (null if unassigned)
+  // Email-verification state stamped at issue time. OPTIONAL for back-compat:
+  // tokens minted before this claim existed omit it, and the guard treats a
+  // missing value as verified so old sessions keep working.
+  emailVerified?: boolean;
   exp: number; // expiry, seconds since epoch (JWT standard)
   iat?: number; // issued-at, seconds since epoch
 }
@@ -31,6 +35,7 @@ export interface TokenSubject {
   email: string;
   tenantId: string;
   role: string | null;
+  emailVerified?: boolean;
 }
 
 // Argon2id with sensible, deliberately-costed defaults: ~64 MB memory, 3 passes,
@@ -85,7 +90,13 @@ export class AuthService {
   issueToken(subject: TokenSubject): string {
     // jsonwebtoken adds `iat` and `exp` (from expiresIn) itself.
     return jwt.sign(
-      { userId: subject.userId, email: subject.email, tenantId: subject.tenantId, role: subject.role ?? null },
+      {
+        userId: subject.userId,
+        email: subject.email,
+        tenantId: subject.tenantId,
+        role: subject.role ?? null,
+        ...(subject.emailVerified !== undefined ? { emailVerified: subject.emailVerified } : {}),
+      },
       this.secret,
       { algorithm: JWT_ALG, expiresIn: this.expirySeconds },
     );

@@ -24,4 +24,5 @@ export * from './events/outbox.service';
 export * from './cache/cache.service';
 export * from './config/tenant-settings.service';
 export * from './mail/mail.service';
+export * from './mail/email-verification.rpc';
 export * from './plugins/plugin-runtime.service';

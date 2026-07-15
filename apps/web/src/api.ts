@@ -24,6 +24,8 @@ export interface AuthMeResponse {
   email: string;
   tenantId: string;
   role: string | null;
+  /** Whether the account's email has been verified (see /auth/verify). */
+  emailVerified?: boolean;
 }
 
 export function getToken(): string | null {
@@ -81,8 +83,17 @@ export interface RegisterInput {
   timezone?: string;
 }
 
-/** POST /auth/register — provision a NEW organization + Admin user, returns a token + user. */
-export async function apiRegister(input: RegisterInput): Promise<{ token: string; user: SessionUser }> {
+/**
+ * Registration outcome. Normally a token + user (auto-login), but when email
+ * verification is enforced the server withholds the token and asks the new Admin
+ * to activate their account from the emailed link first.
+ */
+export type RegisterResult =
+  | { token: string; user: SessionUser }
+  | { verificationRequired: true; email: string };
+
+/** POST /auth/register — provision a NEW organization + Admin user. */
+export async function apiRegister(input: RegisterInput): Promise<RegisterResult> {
   let res: Response;
   try {
     res = await fetch(`${BASE}/auth/register`, {
@@ -99,6 +110,38 @@ export async function apiRegister(input: RegisterInput): Promise<{ token: string
     throw new Error(body.message ?? `Registration failed (${res.status})`);
   }
   return res.json();
+}
+
+/** POST /auth/verify — activate an account from the emailed token. */
+export async function apiVerifyEmail(token: string): Promise<{ result: 'verified' | 'expired' | 'invalid'; email?: string }> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/auth/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    });
+  } catch {
+    throw new Error('Cannot reach the server. Please try again.');
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(body.message ?? `Verification failed (${res.status})`);
+  }
+  return res.json();
+}
+
+/** POST /auth/resend-verification — request a fresh activation link (always 200). */
+export async function apiResendVerification(email: string): Promise<void> {
+  try {
+    await fetch(`${BASE}/auth/resend-verification`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+  } catch {
+    throw new Error('Cannot reach the server. Please try again.');
+  }
 }
 
 /**
@@ -171,6 +214,44 @@ function handleUnauthorized(res: Response): void {
   if (res.status === 401) {
     clearSession();
     if (window.location.pathname !== '/login') window.location.assign('/login');
+  }
+}
+
+/** POST /auth/change-password — rotate your OWN password (needs the current one). */
+export async function apiChangePassword(currentPassword: string, newPassword: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/auth/change-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeader() },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  } catch {
+    throw new Error('Cannot reach the server. Please try again.');
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { message?: string };
+    // A 401 here means "wrong CURRENT password", NOT a dead session — deliberately
+    // do NOT clear the token or redirect; just surface the message.
+    throw new Error(body.message ?? `Change failed (${res.status})`);
+  }
+}
+
+/** POST /auth/admin/reset-password — Admin sets another user's password (own tenant only). */
+export async function apiAdminResetPassword(email: string, newPassword: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/auth/admin/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeader() },
+      body: JSON.stringify({ email, newPassword }),
+    });
+  } catch {
+    throw new Error('Cannot reach the server. Please try again.');
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(body.message ?? `Reset failed (${res.status})`);
   }
 }
 
@@ -965,14 +1046,65 @@ export interface Role {
   name: string;
   description: string | null;
   isDefault: boolean;
+  /** Feature keys this role may access; null = unrestricted (all tier features). */
+  permissions: string[] | null;
   userCount: number;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface RoleInput {
-  name: string;
+  name?: string;
   description?: string | null;
+  permissions?: string[] | null;
+}
+
+/**
+ * Feature catalogue an Admin can grant/revoke per role. Mirrors
+ * `MANAGEABLE_FEATURES` in @eduscola/contracts (kept in sync manually; the web
+ * app doesn't import the contracts package).
+ */
+export const MANAGEABLE_FEATURES: { key: string; label: string; group: string }[] = [
+  { key: 'students', label: 'Students', group: 'Academics' },
+  { key: 'teachers', label: 'Teachers', group: 'Academics' },
+  { key: 'courses', label: 'Courses', group: 'Academics' },
+  { key: 'classes', label: 'Classes', group: 'Academics' },
+  { key: 'programs', label: 'Programs', group: 'Academics' },
+  { key: 'modules', label: 'Modules', group: 'Academics' },
+  { key: 'grades', label: 'Grades', group: 'Academics' },
+  { key: 'exams', label: 'Exams', group: 'Academics' },
+  { key: 'attendance', label: 'Attendance', group: 'Academics' },
+  { key: 'transcripts', label: 'Transcripts', group: 'Academics' },
+  { key: 'admissions', label: 'Admissions', group: 'People' },
+  { key: 'student-payments', label: 'Student Payments', group: 'Finance' },
+  { key: 'teacher-payments', label: 'Teacher Payments', group: 'Finance' },
+  { key: 'timetabling', label: 'Timetabling', group: 'Planning' },
+  { key: 'teacher-portal', label: 'Teacher Portal', group: 'Portals' },
+  { key: 'student-portal', label: 'Student Portal', group: 'Portals' },
+  { key: 'parent-portal', label: 'Parent Portal', group: 'Portals' },
+  { key: 'ai', label: 'AI & Analytics', group: 'Insights' },
+  { key: 'iso', label: 'ISO 21001', group: 'Insights' },
+  { key: 'competency', label: 'Competencies', group: 'Insights' },
+  { key: 'blog', label: 'Blog', group: 'Website' },
+  { key: 'contact', label: 'Contact Inbox', group: 'Website' },
+];
+
+/** POST /i18n/translate — machine-translate a batch of UI strings (LLM-backed, cached). */
+export async function apiTranslate(texts: string[], target: string): Promise<string[]> {
+  const res = await fetch(`${BASE}/i18n/translate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ texts, target }),
+  });
+  if (!res.ok) return texts; // fail open: keep originals
+  return ((await res.json()) as { translations: string[] }).translations ?? texts;
+}
+
+/** GET /auth/my-features — the caller's role feature permissions (null = unrestricted). */
+export async function apiMyFeatures(): Promise<string[] | null> {
+  const res = await fetch(`${BASE}/auth/my-features`, { headers: authHeader() });
+  if (!res.ok) return null; // fail open on the client; the server still enforces
+  return ((await res.json()) as { permissions: string[] | null }).permissions ?? null;
 }
 
 async function roleError(res: Response, fallback: string): Promise<never> {
@@ -2192,7 +2324,7 @@ export async function apiDeleteInquiry(id: string): Promise<void> {
 
 // --- Feedback + AI Fixer (Enterprise, @Feature('ai-fixer')) ------------------
 
-export type FeedbackType = 'bug' | 'feature' | 'improvement';
+export type FeedbackType = 'bug' | 'display' | 'other';
 export type FeedbackStatus = 'pending' | 'analyzing' | 'fixing' | 'resolved' | 'failed';
 
 export interface Feedback {

@@ -1,36 +1,54 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
 import { EventBus, LoggerService } from '@eduscola/bus';
-import { eventSubscriptionSubject } from '@eduscola/contracts';
+import { eventSubscriptionSubject, RequestEnvelope, ResponseEnvelope } from '@eduscola/contracts';
+import { v4 as uuid } from 'uuid';
 
 /**
- * Outbound email (iteam/Audexy parity: their nodemailer MailService).
+ * Outbound email (iteam/Audexy parity: their nodemailer MailService), now with a
+ * first-class Brevo (ex-Sendinblue) transactional-email transport.
  *
- * Configured entirely from the environment (MAIL_HOST / MAIL_PORT / MAIL_USER /
- * MAIL_PASS / MAIL_FROM). When MAIL_HOST is unset the service runs in LOG-ONLY
- * mode — every send is recorded in `sentLog` (capped) and logged, never
- * transported — so the platform boots and tests run without an SMTP server,
- * exactly like the source system's fallback.
+ * Transport precedence, chosen once at construction:
+ *   1. Brevo HTTP API  — when BREVO_API_KEY is set (uses BREVO_SENDER_EMAIL /
+ *      BREVO_SENDER_NAME, falling back to MAIL_FROM). Preferred: works even where
+ *      outbound SMTP ports are blocked, and carries HTML.
+ *   2. SMTP            — when MAIL_HOST is set (nodemailer; also drives Brevo's
+ *      smtp-relay.brevo.com if you point it there).
+ *   3. LOG-ONLY        — neither set: every send is recorded in `sentLog` and
+ *      logged, never transported, so the platform boots and tests run without
+ *      any mail provider.
  *
- * NotificationsService (below in this file's module) subscribes to selected
- * business events and turns them into emails; delivery is always best-effort.
+ * NotificationsService (below) turns selected business events into emails and
+ * the MailRpc (below) exposes `core.sendMail` so the DB-free gateway can send
+ * (e.g. an admin password-reset email). Delivery is always best-effort.
  */
 
 export interface OutgoingMail {
   to: string;
   subject: string;
   text: string;
+  /** Optional HTML body (Brevo API uses it; SMTP falls back to text). */
+  html?: string;
+  /** Optional Reply-To; defaults to BREVO_REPLY_TO. Useful when sending from an
+   *  unmonitored noreply@ address so recipients' replies reach a real inbox. */
+  replyTo?: string;
 }
+
+const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
 
 @Injectable()
 export class MailService {
   private readonly log;
   private transporter: nodemailer.Transporter | null = null;
+  private readonly brevoKey = process.env.BREVO_API_KEY?.trim() || null;
   /** Log-only record of attempted sends (newest last, capped at 100) — used by tests. */
   readonly sentLog: Array<OutgoingMail & { transported: boolean; at: string }> = [];
 
   constructor(logger: LoggerService) {
     this.log = logger.forComponent('mail');
+    if (this.brevoKey) {
+      this.log.info('Brevo API transport configured', { sender: this.senderEmail() });
+    }
     const host = process.env.MAIL_HOST;
     if (host) {
       this.transporter = nodemailer.createTransport({
@@ -40,25 +58,64 @@ export class MailService {
         auth: process.env.MAIL_USER ? { user: process.env.MAIL_USER, pass: process.env.MAIL_PASS ?? '' } : undefined,
       });
       this.log.info('SMTP transport configured', { host });
-    } else {
-      this.log.info('MAIL_HOST not set — mail runs in log-only mode');
+    }
+    if (!this.brevoKey && !host) {
+      this.log.info('no BREVO_API_KEY / MAIL_HOST — mail runs in log-only mode');
     }
   }
 
   get configured(): boolean {
-    return this.transporter !== null;
+    return this.brevoKey !== null || this.transporter !== null;
+  }
+
+  private senderEmail(): string {
+    return process.env.BREVO_SENDER_EMAIL || process.env.MAIL_FROM || 'noreply@eduscola.local';
+  }
+  private senderName(): string {
+    return process.env.BREVO_SENDER_NAME || 'eduscola';
+  }
+  private replyToFor(mail: OutgoingMail): string | undefined {
+    return mail.replyTo || process.env.BREVO_REPLY_TO || undefined;
+  }
+
+  /**
+   * Compose + send the account-activation email (FR, per iteam parity) carrying a
+   * 24h verification link. Best-effort like every other send. A plain-text
+   * fallback accompanies the HTML for non-HTML clients.
+   */
+  async sendVerificationEmail(userEmail: string, verificationLink: string, userName?: string): Promise<boolean> {
+    const name = userName?.trim() || userEmail;
+    const subject = 'Vérifiez votre adresse email – EduScola';
+    const text =
+      `Bonjour ${name},\n\n` +
+      `Cliquez sur le lien ci-dessous pour activer votre compte. Ce lien expire dans 24h.\n\n` +
+      `${verificationLink}\n\n` +
+      `Si vous n'êtes pas à l'origine de cette demande, ignorez simplement cet email.`;
+    const html =
+      `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:520px;margin:auto;color:#1f2937">` +
+      `<h2 style="margin:0 0 12px">Vérifiez votre adresse email</h2>` +
+      `<p>Bonjour <strong>${escapeHtml(name)}</strong>,</p>` +
+      `<p>Cliquez sur le bouton ci-dessous pour activer votre compte. Ce lien expire dans <strong>24h</strong>.</p>` +
+      `<p style="margin:20px 0"><a href="${escapeHtml(verificationLink)}" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Activer mon compte</a></p>` +
+      `<p style="color:#6b7280;font-size:13px">Ou copiez ce lien&nbsp;: <br><a href="${escapeHtml(verificationLink)}">${escapeHtml(verificationLink)}</a></p>` +
+      `<p style="color:#6b7280;font-size:13px">Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.</p></div>`;
+    return this.send({ to: userEmail, subject, text, html });
   }
 
   /** Best-effort send: never throws; returns whether the mail was actually transported. */
   async send(mail: OutgoingMail): Promise<boolean> {
     let transported = false;
-    if (this.transporter) {
+    if (this.brevoKey) {
+      transported = await this.sendViaBrevo(mail);
+    } else if (this.transporter) {
       try {
         await this.transporter.sendMail({
-          from: process.env.MAIL_FROM ?? 'noreply@eduscola.local',
+          from: process.env.MAIL_FROM ?? this.senderEmail(),
           to: mail.to,
           subject: mail.subject,
           text: mail.text,
+          html: mail.html,
+          replyTo: this.replyToFor(mail),
         });
         transported = true;
       } catch (e) {
@@ -70,6 +127,74 @@ export class MailService {
     this.sentLog.push({ ...mail, transported, at: new Date().toISOString() });
     if (this.sentLog.length > 100) this.sentLog.shift();
     return transported;
+  }
+
+  /** POST the message to Brevo's transactional-email API. Never throws. */
+  private async sendViaBrevo(mail: OutgoingMail): Promise<boolean> {
+    try {
+      const res = await fetch(BREVO_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'api-key': this.brevoKey as string,
+          'content-type': 'application/json',
+          accept: 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { email: this.senderEmail(), name: this.senderName() },
+          to: [{ email: mail.to }],
+          ...(this.replyToFor(mail) ? { replyTo: { email: this.replyToFor(mail) } } : {}),
+          subject: mail.subject,
+          htmlContent: mail.html ?? `<p>${escapeHtml(mail.text).replace(/\n/g, '<br>')}</p>`,
+          textContent: mail.text,
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        this.log.warn('Brevo send failed', { to: mail.to, status: res.status, body: body.slice(0, 300) });
+        return false;
+      }
+      return true;
+    } catch (e) {
+      this.log.warn('Brevo send error', { to: mail.to, error: (e as Error).message });
+      return false;
+    }
+  }
+}
+
+/** Minimal HTML escaping for wrapping plain text into an HTML body. */
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/**
+ * RPC seam: lets the database-free gateway dispatch an email through core's
+ * MailService (e.g. the admin password-reset email). Best-effort — a send that
+ * can't be transported still returns ok:true with transported:false so the
+ * caller's business operation never fails on mail.
+ */
+@Injectable()
+export class MailRpc implements OnModuleInit {
+  constructor(
+    private readonly bus: EventBus,
+    private readonly mail: MailService,
+  ) {}
+
+  async onModuleInit(): Promise<void> {
+    await this.bus.respond('core', 'sendMail', 1, async (req: RequestEnvelope): Promise<ResponseEnvelope> => {
+      const p = (req.payload ?? {}) as { to?: string; subject?: string; text?: string; html?: string };
+      try {
+        if (!p.to || !p.subject) throw new Error('sendMail requires "to" and "subject"');
+        const transported = await this.mail.send({ to: p.to, subject: p.subject, text: p.text ?? '', html: p.html });
+        return { id: uuid(), correlationId: req.correlationId, ok: true, payload: { transported } };
+      } catch (err) {
+        return {
+          id: uuid(),
+          correlationId: req.correlationId,
+          ok: false,
+          error: { code: 'MAIL_RPC_ERROR', message: (err as Error).message },
+        };
+      }
+    });
   }
 }
 

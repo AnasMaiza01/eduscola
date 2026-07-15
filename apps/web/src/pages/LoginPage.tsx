@@ -14,6 +14,8 @@ export function LoginPage() {
   const [email, setEmail] = useState('admin');
   const [password, setPassword] = useState('admin');
   const [error, setError] = useState<string | null>(null);
+  // Set when the server refuses an unverified account (it auto-resends the link).
+  const [needsVerify, setNeedsVerify] = useState(false);
   const [busy, setBusy] = useState(false);
 
   if (user) return <Navigate to="/dashboard" replace />;
@@ -21,12 +23,16 @@ export function LoginPage() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setNeedsVerify(false);
     setBusy(true);
     try {
       await login(email.trim(), password);
       navigate('/dashboard', { replace: true });
     } catch (err) {
-      setError((err as Error).message);
+      const msg = (err as Error).message;
+      // The email-verification refusal is a distinct, actionable state.
+      if (/verify your email/i.test(msg)) setNeedsVerify(true);
+      setError(msg);
     } finally {
       setBusy(false);
     }
@@ -69,9 +75,23 @@ export function LoginPage() {
         </div>
 
         {error && (
-          <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-inset ring-red-600/10 dark:bg-red-500/10 dark:text-red-300">
-            {error}
-          </p>
+          <div
+            className={
+              needsVerify
+                ? 'rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-inset ring-amber-600/10 dark:bg-amber-500/10 dark:text-amber-300'
+                : 'rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-inset ring-red-600/10 dark:bg-red-500/10 dark:text-red-300'
+            }
+          >
+            <p>{error}</p>
+            {needsVerify && (
+              <Link
+                to={`/verify?email=${encodeURIComponent(email.trim())}`}
+                className="mt-1 inline-block font-medium underline"
+              >
+                Resend verification link
+              </Link>
+            )}
+          </div>
         )}
 
         <Button type="submit" size="lg" className="w-full" loading={busy}>

@@ -33,6 +33,8 @@ export interface UserRow {
   role_id: string | null;
   /** Role NAME, resolved by a LEFT JOIN on roles (null if unassigned). */
   role: string | null;
+  /** Email verification state (see 0015 migration). */
+  email_verified: boolean;
   created_at: string;
 }
 export interface RoleRow {
@@ -41,6 +43,7 @@ export interface RoleRow {
   name: string;
   description: string | null;
   is_default: boolean;
+  permissions: string[] | null;
   user_count: number;
   created_at: string;
   updated_at: string;
@@ -268,7 +271,7 @@ export class ControlPlaneRepo {
   }
   // The role NAME is resolved by a LEFT JOIN so a login can stamp it into the JWT.
   private static readonly USER_SELECT =
-    `SELECT u.id, u.email, u.password_hash, u.tenant_id, u.role_id, u.created_at, r.name AS role
+    `SELECT u.id, u.email, u.password_hash, u.tenant_id, u.role_id, u.email_verified, u.created_at, r.name AS role
        FROM users u LEFT JOIN roles r ON r.id = u.role_id`;
   async getUserByEmail(email: string): Promise<UserRow | null> {
     const rows = await this.db.controlQuery<UserRow>(`${ControlPlaneRepo.USER_SELECT} WHERE u.email=$1`, [email]);
@@ -277,6 +280,60 @@ export class ControlPlaneRepo {
   async getUserById(id: string): Promise<UserRow | null> {
     const rows = await this.db.controlQuery<UserRow>(`${ControlPlaneRepo.USER_SELECT} WHERE u.id=$1`, [id]);
     return rows[0] ?? null;
+  }
+  /** Rotate a user's password hash. Returns false if no such user id. */
+  async updateUserPassword(id: string, passwordHash: string): Promise<boolean> {
+    const rows = await this.db.controlQuery<{ id: string }>(
+      `UPDATE users SET password_hash=$1 WHERE id=$2 RETURNING id`,
+      [passwordHash, id],
+    );
+    return rows.length > 0;
+  }
+
+  // --- email verification (0015) -------------------------------------------
+  // Tokens are opaque, single-use, and unique. A new token overwrites any prior
+  // one for the same user (re-request = rotate), and verifying clears it.
+
+  /** Store a fresh verification token + its expiry for a user; marks unverified. */
+  async setVerificationToken(userId: string, token: string, expiresAt: Date): Promise<void> {
+    await this.db.controlQuery(
+      `UPDATE users
+          SET verification_token = $2,
+              verification_token_expires_at = $3,
+              email_verified = false,
+              email_verified_at = NULL
+        WHERE id = $1`,
+      [userId, token, expiresAt.toISOString()],
+    );
+  }
+
+  /**
+   * Redeem a verification token. Returns:
+   *   'verified' — token was valid + unexpired; the user is now verified (cleared).
+   *   'expired'  — token exists but its 24h window has passed.
+   *   'invalid'  — no such token (never issued, already used, or wrong).
+   * The user's email is returned on success so the caller can confirm which
+   * account was activated.
+   */
+  async verifyEmailByToken(token: string): Promise<{ result: 'verified' | 'expired' | 'invalid'; email?: string }> {
+    const rows = await this.db.controlQuery<{ id: string; email: string; expired: boolean }>(
+      `SELECT id, email, (verification_token_expires_at < now()) AS expired
+         FROM users WHERE verification_token = $1`,
+      [token],
+    );
+    const row = rows[0];
+    if (!row) return { result: 'invalid' };
+    if (row.expired) return { result: 'expired', email: row.email };
+    await this.db.controlQuery(
+      `UPDATE users
+          SET email_verified = true,
+              email_verified_at = now(),
+              verification_token = NULL,
+              verification_token_expires_at = NULL
+        WHERE id = $1`,
+      [row.id],
+    );
+    return { result: 'verified', email: row.email };
   }
 
   // --- roles (RBAC) --------------------------------------------------------
@@ -298,7 +355,7 @@ export class ControlPlaneRepo {
   // Every role read carries userCount (users assigned) — resolved server-side so
   // the gateway gets it "over the bus" without a second round-trip.
   private static readonly ROLE_SELECT =
-    `SELECT r.id, r.tenant_id, r.name, r.description, r.is_default,
+    `SELECT r.id, r.tenant_id, r.name, r.description, r.is_default, r.permissions,
             (SELECT count(*)::int FROM users u WHERE u.role_id = r.id) AS user_count,
             r.created_at, r.updated_at
        FROM roles r`;
@@ -345,7 +402,7 @@ export class ControlPlaneRepo {
   async updateRole(
     tenantId: string,
     id: string,
-    patch: { name?: string; description?: string | null },
+    patch: { name?: string; description?: string | null; permissions?: string[] | null },
   ): Promise<RoleRow> {
     // Renaming to a name already used by ANOTHER role in this tenant → conflict.
     if (patch.name !== undefined) {
@@ -353,14 +410,20 @@ export class ControlPlaneRepo {
       if (clash && clash.id !== id) throw new Error(`a role named "${patch.name}" already exists`);
     }
     // is_default is deliberately NOT updatable here — the flag is protected.
+    // permissions: $6::boolean flags "provided", $7 is the JSONB value (null = unrestricted).
     const rows = await this.db.controlQuery<{ id: string }>(
       `UPDATE roles
           SET name        = COALESCE($3, name),
               description = CASE WHEN $4::boolean THEN $5 ELSE description END,
+              permissions = CASE WHEN $6::boolean THEN $7::jsonb ELSE permissions END,
               updated_at  = now()
         WHERE tenant_id=$1 AND id=$2
       RETURNING id`,
-      [tenantId, id, patch.name ?? null, patch.description !== undefined, patch.description ?? null],
+      [
+        tenantId, id, patch.name ?? null,
+        patch.description !== undefined, patch.description ?? null,
+        patch.permissions !== undefined, patch.permissions == null ? null : JSON.stringify(patch.permissions),
+      ],
     );
     if (!rows[0]) throw new Error('role not found');
     return (await this.getRoleById(tenantId, id))!;

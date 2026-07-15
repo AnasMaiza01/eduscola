@@ -1,4 +1,10 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { IS_PUBLIC_KEY } from './public.decorator';
 
@@ -23,6 +29,13 @@ export class AuthGuard implements CanActivate {
     const req = context.switchToHttp().getRequest();
     if (!req.user) {
       throw new UnauthorizedException('Missing or invalid token');
+    }
+    // Email-verification gate (defense in depth). Login already refuses unverified
+    // users when EMAIL_VERIFICATION_ENFORCED=true; this also catches any token
+    // minted while the flag was off but presented after it was turned on. A
+    // missing claim (older token) is treated as verified, so nothing breaks.
+    if (process.env.EMAIL_VERIFICATION_ENFORCED === 'true' && req.user.emailVerified === false) {
+      throw new ForbiddenException('Please verify your email before accessing this resource.');
     }
     return true;
   }

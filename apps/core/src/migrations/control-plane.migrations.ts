@@ -163,4 +163,32 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
           CHECK (subscription_tier IN ('starter','professional','enterprise'));
       EXCEPTION WHEN duplicate_object THEN NULL; END $$;`,
   },
+  {
+    // Per-role feature permissions (additive, non-breaking). NULL = unrestricted
+    // (the role may access every feature the tenant's tier unlocks) — so all
+    // existing roles keep full access until an Admin narrows them. A JSON array
+    // of feature keys restricts the role to exactly those features. The Admin
+    // role is always treated as unrestricted regardless of this value.
+    id: '0014_role_permissions',
+    up: `ALTER TABLE roles ADD COLUMN IF NOT EXISTS permissions JSONB;`,
+  },
+  {
+    // Email verification (additive, non-breaking). New accounts start unverified
+    // and must click a 24h token link before they can sign in (enforcement is
+    // opt-in via EMAIL_VERIFICATION_ENFORCED). CRITICAL for non-breakage: every
+    // account that ALREADY EXISTS at migration time is backfilled to verified, so
+    // no current login is ever interrupted — only accounts created afterwards go
+    // through the flow. The token is a partial-unique index (multiple NULLs OK).
+    id: '0015_email_verification',
+    up: `
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_token TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_token_expires_at TIMESTAMPTZ;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
+      -- Plain unique index (Postgres allows multiple NULLs), matching the
+      -- Prisma-generated users_verification_token_key so the two never drift.
+      CREATE UNIQUE INDEX IF NOT EXISTS users_verification_token_key
+        ON users (verification_token);
+      UPDATE users SET email_verified = true, email_verified_at = now() WHERE email_verified = false;`,
+  },
 ];

@@ -19,6 +19,7 @@ export interface UserRecord {
   tenant_id: string | null;
   role_id: string | null;
   role: string | null; // role NAME, resolved by core's LEFT JOIN
+  email_verified: boolean;
   created_at: string;
 }
 /** Row shape returned by the core roles table (mirrors core's RoleRow). */
@@ -28,6 +29,7 @@ export interface RoleRecord {
   name: string;
   description: string | null;
   is_default: boolean;
+  permissions: string[] | null;
   user_count: number;
   created_at: string;
   updated_at: string;
@@ -75,6 +77,31 @@ export class CoreClient {
   async insertUser(id: string, email: string, passwordHash: string, tenantId: string): Promise<void> {
     await this.call('insertUser', { id, email, passwordHash, tenantId });
   }
+  /** Rotate a user's password hash (control-plane). Returns false if id unknown. */
+  async updateUserPassword(id: string, passwordHash: string): Promise<boolean> {
+    return Boolean((await this.call('updateUserPassword', { id, passwordHash })).updated);
+  }
+  /** Dispatch an email through core's MailService (Brevo/SMTP/log). Returns whether transported. */
+  async sendMail(mail: { to: string; subject: string; text: string; html?: string }): Promise<boolean> {
+    return Boolean((await this.call('sendMail', { ...mail })).transported);
+  }
+
+  // --- email verification --------------------------------------------------
+  /** Mint a 24h token for a user and email the activation link. Returns whether sent. */
+  async requestEmailVerification(userId: string): Promise<boolean> {
+    return Boolean((await this.call('requestEmailVerification', { userId })).sent);
+  }
+  /** Redeem a verification token → 'verified' | 'expired' | 'invalid' (+ email on success). */
+  async verifyEmail(token: string): Promise<{ result: 'verified' | 'expired' | 'invalid'; email?: string }> {
+    return (await this.call('verifyEmail', { token })) as {
+      result: 'verified' | 'expired' | 'invalid';
+      email?: string;
+    };
+  }
+  /** Rotate + re-send a verification link (silent for unknown/verified accounts). */
+  async resendVerification(email: string): Promise<{ sent: boolean; alreadyVerified: boolean }> {
+    return (await this.call('resendVerification', { email })) as { sent: boolean; alreadyVerified: boolean };
+  }
 
   /** Self-service: create a new organization + its first Admin user (atomic in core). */
   async createTenantWithAdmin(params: {
@@ -116,13 +143,16 @@ export class CoreClient {
   async getRoleById(tenantId: string, id: string): Promise<RoleRecord | null> {
     return ((await this.callTenant('getRoleById', tenantId, { id })).role as RoleRecord | null) ?? null;
   }
+  async getRoleByName(tenantId: string, name: string): Promise<RoleRecord | null> {
+    return ((await this.callTenant('getRoleByName', tenantId, { name })).role as RoleRecord | null) ?? null;
+  }
   async createRole(tenantId: string, name: string, description: string | null): Promise<RoleRecord> {
     return (await this.callTenant('createRole', tenantId, { name, description })).role as RoleRecord;
   }
   async updateRole(
     tenantId: string,
     id: string,
-    patch: { name?: string; description?: string | null },
+    patch: { name?: string; description?: string | null; permissions?: string[] | null },
   ): Promise<RoleRecord> {
     return (await this.callTenant('updateRole', tenantId, { id, ...patch })).role as RoleRecord;
   }

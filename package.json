@@ -48,6 +48,7 @@
     "e2e:rbac": "ts-node -r tsconfig-paths/register apps/server/src/rbac.e2e.ts",
     "e2e:ai-fixer": "ts-node -r tsconfig-paths/register apps/server/src/ai-fixer.e2e.ts",
     "e2e:registration": "ts-node -r tsconfig-paths/register apps/server/src/registration.e2e.ts",
+    "e2e:verification": "ts-node -r tsconfig-paths/register apps/server/src/verification.e2e.ts",
     "e2e:cache": "ts-node -r tsconfig-paths/register apps/server/src/cache.e2e.ts",
     "e2e:migrations": "ts-node -r tsconfig-paths/register apps/server/src/migrations.e2e.ts",
     "e2e:messages": "ts-node -r tsconfig-paths/register apps/server/src/messages.e2e.ts",

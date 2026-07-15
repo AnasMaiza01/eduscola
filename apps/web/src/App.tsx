@@ -7,6 +7,7 @@ import { SubscriptionProvider, FeatureGate } from './subscription';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { I18nProvider } from './i18n';
 import { AcademicYearProvider } from './academic-year';
+import { ToastProvider } from './toast';
 
 /**
  * Route map. Two bundles, split via React.lazy():
@@ -20,6 +21,7 @@ import { AcademicYearProvider } from './academic-year';
 const LandingPage = lazy(() => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })));
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })));
+const VerifyPage = lazy(() => import('./pages/VerifyPage').then((m) => ({ default: m.VerifyPage })));
 const ApplyPage = lazy(() => import('./pages/ApplyPage').then((m) => ({ default: m.ApplyPage })));
 const ProgramsPublicPage = lazy(() => import('./pages/public/ProgramsPublicPage').then((m) => ({ default: m.ProgramsPublicPage })));
 const ProgramDetailPage = lazy(() => import('./pages/public/ProgramDetailPage').then((m) => ({ default: m.ProgramDetailPage })));
@@ -89,6 +91,7 @@ export default function App() {
   return (
     <AuthProvider>
       <I18nProvider>
+      <ToastProvider>
       <BrowserRouter>
         <Suspense fallback={<PageLoader />}>
           <Routes>
@@ -96,6 +99,7 @@ export default function App() {
             <Route path="/" element={<LandingPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            <Route path="/verify" element={<VerifyPage />} />
             <Route path="/apply" element={<ApplyPage />} />
             <Route path="/programs" element={<ProgramsPublicPage />} />
             <Route path="/programs/:code" element={<ProgramDetailPage />} />
@@ -130,7 +134,7 @@ export default function App() {
                 <Route path="parents" element={<AdminOnly><FeatureGate feature="parent-portal" title="Parents"><ParentsPage /></FeatureGate></AdminOnly>} />
                 <Route path="blog" element={<AdminOnly><FeatureGate feature="blog" title="Blog"><BlogAdminPage /></FeatureGate></AdminOnly>} />
                 <Route path="contact" element={<AdminOnly><FeatureGate feature="contact" title="Contact"><ContactInboxPage /></FeatureGate></AdminOnly>} />
-                <Route path="feedback" element={<AdminOnly><FeatureGate feature="ai-fixer" title="Feedback"><FeedbackAdminPage /></FeatureGate></AdminOnly>} />
+                <Route path="feedback" element={<AdminOnly><FeedbackAdminPage /></AdminOnly>} />
                 <Route path="roles" element={<AdminOnly><RolesPage /></AdminOnly>} />
                 <Route path="applicants" element={<AdminOnly><FeatureGate feature="admissions" title="Admissions"><ApplicantsPage /></FeatureGate></AdminOnly>} />
                 <Route path="messages" element={<MessagesPage />} />
@@ -153,6 +157,7 @@ export default function App() {
           </Routes>
         </Suspense>
       </BrowserRouter>
+      </ToastProvider>
       </I18nProvider>
     </AuthProvider>
   );

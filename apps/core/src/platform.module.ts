@@ -4,7 +4,8 @@ import { BusModule } from '@eduscola/bus';
 import { ConfigModule } from 'nestjs-config';
 import { TenancyModule } from './tenancy/tenancy.module';
 import { TenantSettingsService } from './config/tenant-settings.service';
-import { MailService, NotificationsService } from './mail/mail.service';
+import { MailService, NotificationsService, MailRpc } from './mail/mail.service';
+import { EmailVerificationRpc } from './mail/email-verification.rpc';
 import { Database } from './database/database.service';
 import { TenantDbService } from './database/tenant-db.service';
 import { TenantConnectionPoolService } from './database/tenant-connection-pool.service';
@@ -54,6 +55,8 @@ import { TenantCacheService } from './cache/cache.service';
     TenantSettingsService,
     MailService,
     NotificationsService,
+    MailRpc,
+    EmailVerificationRpc,
   ],
   exports: [
     Database,

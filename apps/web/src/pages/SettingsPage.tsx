@@ -1,7 +1,8 @@
-import { useRef, useState, ChangeEvent } from 'react';
-import { Image as ImageIcon, Upload, Trash2, Loader2, Check, GraduationCap, AlertCircle } from 'lucide-react';
-import { apiUpdateBranding } from '../api';
+import { useRef, useState, ChangeEvent, FormEvent } from 'react';
+import { Image as ImageIcon, Upload, Trash2, Loader2, Check, GraduationCap, AlertCircle, KeyRound, Mail } from 'lucide-react';
+import { apiUpdateBranding, apiAdminResetPassword, apiResendVerification } from '../api';
 import { useBranding } from '../branding';
+import { useToast } from '../toast';
 
 /**
  * Branding settings — Admin-only. Lets an org admin upload a logo (shown in the
@@ -28,6 +29,7 @@ type Staged = string | null | undefined;
 
 export function SettingsPage() {
   const { branding, setBranding } = useBranding();
+  const toast = useToast();
   const [logo, setLogo] = useState<Staged>(undefined);
   const [favicon, setFavicon] = useState<Staged>(undefined);
   const [saving, setSaving] = useState(false);
@@ -89,8 +91,10 @@ export function SettingsPage() {
       setLogo(undefined);
       setFavicon(undefined);
       setSaved(true);
+      toast('Branding saved');
     } catch (err) {
       setError((err as Error).message);
+      toast((err as Error).message, 'error');
     } finally {
       setSaving(false);
     }
@@ -207,6 +211,127 @@ export function SettingsPage() {
           </span>
         )}
       </div>
+
+      <AdminPasswordReset />
+      <AdminResendVerification />
     </div>
+  );
+}
+
+/**
+ * Admin-only: re-send an account-activation email to any user who hasn't verified
+ * yet. Uses the same public resend endpoint, which always answers success (it
+ * never reveals whether the address exists or was already verified).
+ */
+function AdminResendVerification() {
+  const toast = useToast();
+  const [email, setEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    setBusy(true);
+    try {
+      await apiResendVerification(email.trim());
+      toast(`Verification link sent to ${email.trim()}`);
+      setMsg({ ok: true, text: `If ${email.trim()} needs to verify, a new link is on its way.` });
+      setEmail('');
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card space-y-4">
+      <div>
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><Mail size={18} /> Resend a verification email</h2>
+        <p className="text-sm text-surface-500">
+          Send a fresh account-activation link to a user who hasn't verified their email yet. The link expires in 24 hours.
+        </p>
+      </div>
+      <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <label className="flex-1 text-sm">
+          <span className="mb-1 block font-medium text-surface-600 dark:text-surface-300">User email</span>
+          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="user@example.com" className="field w-full" />
+        </label>
+        <button type="submit" disabled={busy} className="btn-primary justify-center">
+          {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Mail size={16} className="mr-1.5" />} Send link
+        </button>
+      </form>
+      {msg && (
+        <p className={'rounded-lg px-3 py-2 text-sm ' + (msg.ok
+          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+          : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300')}>
+          {msg.text}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Admin-only: set a new password for any user in this organization — the way to
+ * unlock accounts that have no usable password (e.g. users imported from another
+ * system). The server enforces Admin role AND same-tenant scoping.
+ */
+function AdminPasswordReset() {
+  const toast = useToast();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    if (password.length < 6) return setMsg({ ok: false, text: 'Password must be at least 6 characters.' });
+    setBusy(true);
+    try {
+      await apiAdminResetPassword(email.trim(), password);
+      toast(`Password set for ${email.trim()}`);
+      setMsg({ ok: true, text: `Password set for ${email.trim()}.` });
+      setEmail('');
+      setPassword('');
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card space-y-4">
+      <div>
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><KeyRound size={18} /> Reset a user's password</h2>
+        <p className="text-sm text-surface-500">
+          Set a new password for any account in your organization. Give the new password to that user; they can change it
+          themselves afterwards from the key icon in the header.
+        </p>
+      </div>
+      <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <label className="flex-1 text-sm">
+          <span className="mb-1 block font-medium text-surface-600 dark:text-surface-300">User email</span>
+          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="user@example.com" className="field w-full" />
+        </label>
+        <label className="flex-1 text-sm">
+          <span className="mb-1 block font-medium text-surface-600 dark:text-surface-300">New password</span>
+          <input type="text" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="min 6 characters" className="field w-full" />
+        </label>
+        <button type="submit" disabled={busy} className="btn-primary justify-center">
+          {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <KeyRound size={16} className="mr-1.5" />} Set password
+        </button>
+      </form>
+      {msg && (
+        <p className={'rounded-lg px-3 py-2 text-sm ' + (msg.ok
+          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+          : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300')}>
+          {msg.text}
+        </p>
+      )}
+    </section>
   );
 }

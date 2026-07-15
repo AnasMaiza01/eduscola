@@ -31,8 +31,40 @@ export function RegisterPage() {
   const [codeEdited, setCodeEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Set when verification is enforced: the account exists but must be activated
+  // from the emailed link before first sign-in — we show a "check your inbox" card.
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
 
   if (user) return <Navigate to="/dashboard" replace />;
+
+  // Post-signup: organization created, awaiting email activation.
+  if (pendingEmail) {
+    return (
+      <AuthShell
+        title="Check your inbox"
+        subtitle="Your organization is ready — just one more step."
+        footer={
+          <Link to="/login" className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
+            Back to sign in
+          </Link>
+        }
+      >
+        <div className="space-y-4 text-sm text-surface-600 dark:text-surface-300">
+          <p>
+            We sent a verification link to <strong className="text-surface-900 dark:text-white">{pendingEmail}</strong>.
+            Click it to activate your account, then sign in. The link expires in 24&nbsp;hours.
+          </p>
+          <p className="text-surface-400">
+            Didn't get it? Check your spam folder, or{' '}
+            <Link to={`/verify?email=${encodeURIComponent(pendingEmail)}`} className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
+              request a new link
+            </Link>
+            .
+          </p>
+        </div>
+      </AuthShell>
+    );
+  }
 
   // Auto-suggest the org code from the org name until the user edits it directly.
   function onNameChange(v: string) {
@@ -46,7 +78,7 @@ export function RegisterPage() {
     setBusy(true);
     try {
       const code = tenantCode.trim().toLowerCase();
-      await register({
+      const result = await register({
         email: email.trim(),
         password,
         tenantName: tenantName.trim(),
@@ -54,6 +86,11 @@ export function RegisterPage() {
         userFullName: fullName.trim() || undefined,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
       });
+      // Verification enforced → no session yet; ask the user to check their inbox.
+      if ('verificationRequired' in result) {
+        setPendingEmail(result.email);
+        return;
+      }
       // In production, move the new session onto the tenant's own subdomain
       // ({code}.eduscola.com). In dev (no VITE_PUBLIC_DOMAIN) this is null → stay put.
       const url = subdomainRedirectUrl(code, '/dashboard');

@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, ReactNode } from 'react';
-import { apiLogin, apiRegister, RegisterInput, saveSession, clearSession, loadUser, getToken, consumeSessionFromHash, SessionUser } from './api';
+import { apiLogin, apiRegister, RegisterInput, RegisterResult, saveSession, clearSession, loadUser, getToken, consumeSessionFromHash, SessionUser } from './api';
 
 /**
  * The simplest possible auth state: remember the logged-in user and expose
@@ -9,7 +9,7 @@ import { apiLogin, apiRegister, RegisterInput, saveSession, clearSession, loadUs
 interface AuthValue {
   user: SessionUser | null;
   login: (username: string, password: string) => Promise<void>;
-  register: (input: RegisterInput) => Promise<void>;
+  register: (input: RegisterInput) => Promise<RegisterResult>;
   logout: () => void;
 }
 
@@ -29,10 +29,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(user);
   }
 
-  async function register(input: RegisterInput): Promise<void> {
-    const { token, user } = await apiRegister(input);
-    saveSession(token, user);
-    setUser(user);
+  async function register(input: RegisterInput): Promise<RegisterResult> {
+    const result = await apiRegister(input);
+    // When verification is enforced the server returns no token — the caller
+    // shows a "check your inbox" notice instead of entering the dashboard.
+    if ('token' in result) {
+      saveSession(result.token, result.user);
+      setUser(result.user);
+    }
+    return result;
   }
 
   function logout(): void {
