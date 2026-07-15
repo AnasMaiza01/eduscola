@@ -17,7 +17,10 @@ module.exports = {
         PROJECT_PATH: require('path').join(__dirname, '..'),
         POLL_INTERVAL: 10000,
         TENANTS: 'acme',
-        AUTO_FIX: 'true',
+        // SECURITY: keep auto-fix OFF. Feedback stays 'pending' until a tenant
+        // Admin explicitly triggers a fix (human review of untrusted text before
+        // the agent runs). Only set 'true' if you accept unattended agent runs.
+        AUTO_FIX: 'false',
         REDEPLOY: 'false',
       },
     },

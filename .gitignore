@@ -11,3 +11,6 @@ prisma/generated/
 # AI Fixer run artifacts (per-feedback prompts, logs, materialized screenshots).
 logs/
 .ai-fixer/
+
+# Personal Claude Code overrides (permissions etc.) — keep committed settings.json only
+.claude/settings.local.json

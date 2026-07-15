@@ -25,7 +25,7 @@ import { GatewayModule } from '../../gateway/src/gateway.module';
  * Boots core+gateway in-process, then spawns the REAL standalone watcher
  * (automation/src/index.js) as a child process with the Claude CLI mocked
  * (CLAUDE_BIN=test-mock / test-fail — no real spawn, no network):
- *  - Feature gate: feedback routes are ENTERPRISE (@Feature('ai-fixer')).
+ *  - Availability: feedback routes work on EVERY tier (no @Feature gate).
  *  - Any authenticated user submits feedback (201) and lists only their own.
  *  - Admin triage: /feedback/admin list, PATCH status, GET resolution log,
  *    GET next-pending (the watcher's poll target).
@@ -151,13 +151,11 @@ async function main(): Promise<void> {
   };
 
   // ==========================================================================
-  banner('1. Feature gate (enterprise) + auth');
+  banner('1. Available on EVERY tier + auth');
   check('no token: POST /feedback → 401', (await send('POST', '/feedback', { body: { type: 'bug', description: 'x' } })).status === 401);
-  check('starter acme: POST /feedback → 403', (await send('POST', '/feedback', { tok: acmeTeacher, body: { type: 'bug', description: 'x' } })).status === 403);
-  check('starter acme: GET /feedback/admin → 403', (await send('GET', '/feedback/admin', { tok: acmeAdmin })).status === 403);
-  await send('PUT', '/subscription', { tok: acmeAdmin, body: { tier: 'enterprise' } });
-  await send('PUT', '/subscription', { tok: globexAdmin, body: { tier: 'enterprise' } });
-  check('after upgrade: GET /feedback/admin → 200', (await send('GET', '/feedback/admin', { tok: acmeAdmin })).ok);
+  // Feedback is deliberately NOT feature-gated: even starter tenants can use it.
+  check('starter acme: GET /feedback → 200 (no tier gate)', (await send('GET', '/feedback', { tok: acmeTeacher })).ok);
+  check('starter acme: admin GET /feedback/admin → 200 (no tier gate)', (await send('GET', '/feedback/admin', { tok: acmeAdmin })).ok);
 
   // ==========================================================================
   banner('2. Submit + list (user-scoped) + admin triage');
@@ -171,6 +169,13 @@ async function main(): Promise<void> {
 
   check('bad type → 400', (await send('POST', '/feedback', { tok: acmeTeacher, body: { type: 'rant', description: 'x' } })).status === 400);
   check('missing description → 400', (await send('POST', '/feedback', { tok: acmeTeacher, body: { type: 'bug' } })).status === 400);
+
+  // --- input hardening against injection / SSRF (see SECURITY.md); all rejected, so nothing persists ---
+  check('screenshotUrl as external URL → 400', (await send('POST', '/feedback', { tok: acmeTeacher, body: { type: 'bug', description: 'x', screenshotUrl: 'https://attacker.example/x.png' } })).status === 400);
+  check('screenshotUrl as file path → 400', (await send('POST', '/feedback', { tok: acmeTeacher, body: { type: 'bug', description: 'x', screenshotUrl: '/root/eduscola2/.env' } })).status === 400);
+  check('screenshotUrl as data:text/html → 400', (await send('POST', '/feedback', { tok: acmeTeacher, body: { type: 'bug', description: 'x', screenshotUrl: 'data:text/html;base64,PHNjcmlwdD4=' } })).status === 400);
+  check('pageUrl with scheme/host → 400', (await send('POST', '/feedback', { tok: acmeTeacher, body: { type: 'bug', description: 'x', pageUrl: 'https://evil.example/steal' } })).status === 400);
+  check('description with control chars → 400', (await send('POST', '/feedback', { tok: acmeTeacher, body: { type: 'bug', description: 'a\u0007b' } })).status === 400);
 
   const mine = await send('GET', '/feedback', { tok: acmeTeacher });
   check('teacher GET /feedback → own 1', mine.ok && mine.body.feedbacks?.length === 1);
@@ -221,7 +226,7 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('5. AUTO_FIX watcher — fresh feedback resolves with no trigger');
   startWatcher({ CLAUDE_BIN: 'test-mock', AUTO_FIX: 'true' });
-  const auto = await send('POST', '/feedback', { tok: acmeTeacher, body: { type: 'improvement', description: 'Auto-fix me' } });
+  const auto = await send('POST', '/feedback', { tok: acmeTeacher, body: { type: 'bug', description: 'Auto-fix me' } });
   const autoId = auto.body.feedback?.id as string;
   const autoResolved = await waitForStatus(autoId, 'resolved');
   check('AUTO_FIX=true: new feedback auto-resolves', autoResolved !== null);

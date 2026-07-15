@@ -41,7 +41,7 @@ const watcher = new FeedbackWatcher({
   model: process.env.CLAUDE_MODEL || 'sonnet',
   timeoutMs: parseInt(process.env.TIMEOUT_MS) || 5 * 60 * 1000,
   maxRetries: parseInt(process.env.MAX_RETRIES) || 2,
-  autoFix: process.env.AUTO_FIX !== 'false',
+  autoFix: process.env.AUTO_FIX === 'true', // opt-in: default requires an Admin "Fix Now" (human reviews the text first)
   redeploy: process.env.REDEPLOY === 'true',
 });
 

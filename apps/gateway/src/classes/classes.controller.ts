@@ -14,6 +14,8 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 import { CoreClient } from '../core-client.service';
 
 /**
@@ -26,7 +28,8 @@ import { CoreClient } from '../core-client.service';
  * with the tenant from the request context.
  */
 @Controller('classes')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('classes')
 export class ClassesController {
   constructor(
     private readonly bus: EventBus,

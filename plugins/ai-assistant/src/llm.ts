@@ -6,7 +6,9 @@ import { Mistral } from '@mistralai/mistralai';
  * in the plugin changes.
  */
 export interface LLMProvider {
-  ask(prompt: string, context?: string): Promise<string>;
+  /** `userPrompt` carries the data + question; `systemPrompt` carries the role
+   *  and guardrails (sent as a system message so the model follows it strongly). */
+  ask(userPrompt: string, systemPrompt: string, context?: string): Promise<string>;
 }
 
 /** Mistral-backed provider. Reads the key/model from the environment at call time. */
@@ -16,15 +18,20 @@ class MistralProvider implements LLMProvider {
     private readonly model: string,
   ) {}
 
-  async ask(prompt: string): Promise<string> {
+  async ask(userPrompt: string, systemPrompt: string): Promise<string> {
     // Deterministic hooks for tests (no network): echo the prompt / simulate failure.
-    if (this.apiKey === 'test-mock') return `MOCK_ANSWER:\n${prompt}`;
+    if (this.apiKey === 'test-mock') return `MOCK_ANSWER:\n${systemPrompt}\n${userPrompt}`;
     if (this.apiKey === 'test-invalid') throw new Error('Mistral request failed: invalid API key');
 
     const client = new Mistral({ apiKey: this.apiKey });
     const res = await client.chat.complete({
       model: this.model,
-      messages: [{ role: 'user', content: prompt }],
+      // temperature 0.2: keep answers grounded in the provided data, not creative.
+      temperature: 0.2,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
     });
     const content = res.choices?.[0]?.message?.content;
     if (typeof content === 'string') return content.trim();
@@ -35,7 +42,7 @@ class MistralProvider implements LLMProvider {
 
 /** Fallback when no API key is configured — returns a helpful message, never throws. */
 class UnconfiguredProvider implements LLMProvider {
-  async ask(): Promise<string> {
+  async ask(_userPrompt: string, _systemPrompt: string): Promise<string> {
     return "The AI assistant isn't configured yet. An administrator needs to set MISTRAL_API_KEY on the server to enable it.";
   }
 }

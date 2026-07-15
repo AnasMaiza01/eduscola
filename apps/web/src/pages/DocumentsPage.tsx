@@ -1,5 +1,6 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { FileText, FileSignature, FileDown, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { useI18n } from '../i18n';
 import {
   apiCreateDocumentType,
   apiDeleteDocumentType,
@@ -40,24 +41,25 @@ const NEXT_STATUS: Record<DocumentRequestStatus, DocumentRequestStatus[]> = {
 };
 
 export function DocumentsPage() {
+  const { t } = useI18n();
   const [tab, setTab] = useState<'requests' | 'types'>('requests');
   return (
-    <div className="flex flex-col gap-4 p-6">
+    <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Documents</h1>
-        <p className="text-sm text-surface-500">Administrative documents — requests, delivery workflow, e-signatures and PDF generation.</p>
+        <h1 className="text-2xl font-bold tracking-tight">{t('Documents')}</h1>
+        <p className="text-sm text-surface-500">{t('Administrative documents — requests, delivery workflow, e-signatures and PDF generation.')}</p>
       </div>
       <div className="flex gap-2">
-        {(['requests', 'types'] as const).map((t) => (
+        {(['requests', 'types'] as const).map((tabKey) => (
           <button
-            key={t}
-            onClick={() => setTab(t)}
+            key={tabKey}
+            onClick={() => setTab(tabKey)}
             className={
               'rounded-full px-4 py-1.5 text-sm font-semibold transition ' +
-              (tab === t ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')
+              (tab === tabKey ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')
             }
           >
-            {t === 'requests' ? 'Requests' : 'Document types'}
+            {tabKey === 'requests' ? t('Requests') : t('Document types')}
           </button>
         ))}
       </div>
@@ -67,6 +69,7 @@ export function DocumentsPage() {
 }
 
 function RequestsTab() {
+  const { t } = useI18n();
   const [requests, setRequests] = useState<DocumentRequest[]>([]);
   const [filter, setFilter] = useState<DocumentRequestStatus | 'all'>('all');
   const [loading, setLoading] = useState(true);
@@ -110,12 +113,12 @@ function RequestsTab() {
                 (filter === s ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')
               }
             >
-              {s}
+              {t(s)}
             </button>
           ))}
         </div>
         <button onClick={() => setCreating(true)} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
-          <Plus size={16} /> New request
+          <Plus size={16} /> {t('New request')}
         </button>
       </div>
 
@@ -126,18 +129,18 @@ function RequestsTab() {
           <div className="grid h-32 place-items-center text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
         ) : requests.length === 0 ? (
           <div className="grid h-32 place-items-center text-sm text-surface-400">
-            <span className="flex items-center gap-2"><FileText size={16} /> No document requests</span>
+            <span className="flex items-center gap-2"><FileText size={16} /> {t('No document requests')}</span>
           </div>
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                <th className="px-4 py-3">Student</th>
-                <th className="px-4 py-3">Document</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Signature</th>
-                <th className="px-4 py-3">Requested</th>
-                <th className="px-4 py-3 text-right">Actions</th>
+                <th className="px-4 py-3">{t('Student')}</th>
+                <th className="px-4 py-3">{t('Document')}</th>
+                <th className="px-4 py-3">{t('Status')}</th>
+                <th className="px-4 py-3">{t('Signature')}</th>
+                <th className="px-4 py-3">{t('Requested')}</th>
+                <th className="px-4 py-3 text-right">{t('Actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
@@ -153,11 +156,11 @@ function RequestsTab() {
                   </td>
                   <td className="px-4 py-3 text-xs">
                     {!r.requiresSignature ? (
-                      <span className="text-surface-400">not required</span>
+                      <span className="text-surface-400">{t('not required')}</span>
                     ) : r.signedBy ? (
                       <span className="flex items-center gap-1 font-medium text-emerald-600"><FileSignature size={13} /> {r.signedBy}</span>
                     ) : (
-                      <span className="font-medium text-amber-600">awaiting parent signature</span>
+                      <span className="font-medium text-amber-600">{t('awaiting parent signature')}</span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-xs text-surface-400">{new Date(r.createdAt).toLocaleDateString()}</td>
@@ -166,10 +169,10 @@ function RequestsTab() {
                       {r.pdfKind && (
                         <button
                           onClick={() => apiOpenDocumentPdf(r.pdfKind!, { studentId: r.studentId }).catch((e) => setError((e as Error).message))}
-                          title="Generate PDF"
+                          title={t('Generate PDF')}
                           className="flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
                         >
-                          <FileDown size={13} /> PDF
+                          <FileDown size={13} /> {t('PDF')}
                         </button>
                       )}
                       {NEXT_STATUS[r.status].map((s) => (
@@ -183,7 +186,7 @@ function RequestsTab() {
                               : 'bg-brand-600 text-white hover:bg-brand-700')
                           }
                         >
-                          {s === 'ready' ? 'Mark ready' : s === 'delivered' ? 'Mark delivered' : 'Reject'}
+                          {s === 'ready' ? t('Mark ready') : s === 'delivered' ? t('Mark delivered') : t('Reject')}
                         </button>
                       ))}
                     </div>
@@ -201,6 +204,7 @@ function RequestsTab() {
 }
 
 function NewRequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const { t } = useI18n();
   const [students, setStudents] = useState<Student[]>([]);
   const [types, setTypes] = useState<DocumentType[]>([]);
   const [studentId, setStudentId] = useState('');
@@ -232,32 +236,32 @@ function NewRequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
       <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="flex w-full max-w-md flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold">New document request</h2>
+          <h2 className="text-lg font-bold">{t('New document request')}</h2>
           <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><X size={18} /></button>
         </div>
         <label className="text-sm font-medium">
-          Student
+          {t('Student')}
           <select value={studentId} onChange={(e) => setStudentId(e.target.value)} required className={input}>
-            <option value="">Select a student…</option>
+            <option value="">{t('Select a student…')}</option>
             {students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
         <label className="text-sm font-medium">
-          Document type
+          {t('Document type')}
           <select value={typeId} onChange={(e) => setTypeId(e.target.value)} required className={input}>
-            <option value="">Select a type…</option>
-            {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            <option value="">{t('Select a type…')}</option>
+            {types.map((dt) => <option key={dt.id} value={dt.id}>{dt.name}</option>)}
           </select>
         </label>
         <label className="text-sm font-medium">
-          Notes
+          {t('Notes')}
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className={input} />
         </label>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">Cancel</button>
+          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">{t('Cancel')}</button>
           <button type="submit" disabled={saving} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
-            {saving && <Loader2 size={14} className="animate-spin" />} Create
+            {saving && <Loader2 size={14} className="animate-spin" />} {t('Create')}
           </button>
         </div>
       </form>

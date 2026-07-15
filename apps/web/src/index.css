@@ -17,6 +17,50 @@ body {
   @apply bg-surface-950 text-surface-100;
 }
 
+/* Toast entrance. */
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Make native controls (scrollbars, form widgets) follow the theme. Without
+   this the browser draws light scrollbars even in dark mode. `color-scheme`
+   fixes it for both Firefox and Chromium/WebKit. */
+:root {
+  color-scheme: light;
+}
+.dark {
+  color-scheme: dark;
+}
+
+/* Slim, theme-aware scrollbars (WebKit/Blink); Firefox is handled by
+   `color-scheme` above. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  @apply rounded-full bg-surface-300;
+}
+::-webkit-scrollbar-thumb:hover {
+  @apply bg-surface-400;
+}
+.dark ::-webkit-scrollbar-thumb {
+  @apply bg-surface-700;
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  @apply bg-surface-600;
+}
+
 /* A couple of small reusable classes so pages stay tidy. */
 @layer components {
   .card {

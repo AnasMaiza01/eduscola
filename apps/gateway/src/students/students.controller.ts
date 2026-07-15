@@ -10,6 +10,8 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 import { CoreClient } from '../core-client.service';
 
 /**
@@ -18,7 +20,8 @@ import { CoreClient } from '../core-client.service';
  * the tenant from the request context. The plugin does all the real work.
  */
 @Controller('students')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('students')
 export class StudentsController {
   constructor(
     private readonly bus: EventBus,

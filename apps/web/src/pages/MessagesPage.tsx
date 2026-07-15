@@ -15,6 +15,7 @@ import {
   MessageAttachment,
   MessageDirectoryEntry,
 } from '../api';
+import { useI18n } from '../i18n';
 
 /**
  * Internal messaging (/dashboard/messages) — every authenticated user has a
@@ -43,6 +44,7 @@ function displayName(m: Message, side: 'sender' | 'recipient'): string {
 }
 
 export function MessagesPage() {
+  const { t } = useI18n();
   const [folder, setFolder] = useState<Folder>('inbox');
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
@@ -104,7 +106,7 @@ export function MessagesPage() {
   }
 
   async function remove(m: Message) {
-    if (!window.confirm('Delete this message from your mailbox?')) return;
+    if (!window.confirm(t('Delete this message from your mailbox?'))) return;
     await apiDeleteMessage(m.id).catch(() => undefined);
     setMessages((list) => list.filter((x) => x.id !== m.id));
     setOpen(null);
@@ -113,17 +115,17 @@ export function MessagesPage() {
   const unread = useMemo(() => messages.filter((m) => !m.isRead && m.recipientEmail === myEmail).length, [messages, myEmail]);
 
   return (
-    <div className="flex h-full flex-col gap-4 p-6">
+    <div className="mx-auto flex h-full w-full max-w-7xl flex-col gap-4">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Messages</h1>
-          <p className="text-sm text-surface-500">Internal mail between staff, teachers, students and parents.</p>
+          <h1 className="text-2xl font-bold tracking-tight">{t('Messages')}</h1>
+          <p className="text-sm text-surface-500">{t('Internal mail between staff, teachers, students and parents.')}</p>
         </div>
         <button
           onClick={() => { setReplyTo(null); setComposing(true); }}
           className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
         >
-          <PenSquare size={16} /> New message
+          <PenSquare size={16} /> {t('New message')}
         </button>
       </div>
 
@@ -141,7 +143,7 @@ export function MessagesPage() {
                   : 'text-surface-600 hover:bg-surface-100 dark:text-surface-400 dark:hover:bg-surface-800')
               }
             >
-              <f.icon size={16} /> {f.label}
+              <f.icon size={16} /> {t(f.label)}
               {f.key === 'inbox' && unread > 0 && (
                 <span className="ml-auto rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{unread}</span>
               )}
@@ -156,7 +158,7 @@ export function MessagesPage() {
           ) : error ? (
             <p className="p-4 text-sm text-red-600">{error}</p>
           ) : messages.length === 0 ? (
-            <div className="grid h-32 place-items-center text-sm text-surface-400">No messages</div>
+            <div className="grid h-32 place-items-center text-sm text-surface-400">{t('No messages')}</div>
           ) : (
             <ul className="divide-y divide-surface-100 dark:divide-surface-800">
               {messages.map((m) => {
@@ -174,7 +176,7 @@ export function MessagesPage() {
                       <div className="flex items-center gap-2">
                         {unreadRow ? <Mail size={14} className="shrink-0 text-brand-600" /> : <MailOpen size={14} className="shrink-0 text-surface-300" />}
                         <span className={'truncate text-sm ' + (unreadRow ? 'font-bold' : 'font-medium text-surface-600 dark:text-surface-300')}>
-                          {mine ? `To: ${displayName(m, 'recipient')}` : displayName(m, 'sender')}
+                          {mine ? `${t('To')}: ${displayName(m, 'recipient')}` : displayName(m, 'sender')}
                         </span>
                         {m.starred && <Star size={12} className="shrink-0 fill-amber-400 text-amber-400" />}
                         {m.attachments.length > 0 && <Paperclip size={12} className="shrink-0 text-surface-400" />}
@@ -192,33 +194,33 @@ export function MessagesPage() {
         {/* Reading pane */}
         <div className="min-w-0 flex-1 overflow-y-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
           {!open ? (
-            <div className="grid h-full place-items-center text-sm text-surface-400">Select a message to read it</div>
+            <div className="grid h-full place-items-center text-sm text-surface-400">{t('Select a message to read it')}</div>
           ) : (
             <div className="flex flex-col gap-4 p-6">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <h2 className="text-lg font-bold">{open.subject}</h2>
                   <p className="text-sm text-surface-500">
-                    From <span className="font-medium text-surface-700 dark:text-surface-300">{displayName(open, 'sender')}</span> to{' '}
+                    {t('From')} <span className="font-medium text-surface-700 dark:text-surface-300">{displayName(open, 'sender')}</span> {t('to')}{' '}
                     <span className="font-medium text-surface-700 dark:text-surface-300">{displayName(open, 'recipient')}</span>
                     <span className="ml-2 text-xs text-surface-400">{formatDate(open.createdAt)}</span>
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
-                  <button title={open.starred ? 'Unstar' : 'Star'} onClick={() => toggleStar(open)} className="rounded-lg p-2 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800">
+                  <button title={open.starred ? t('Unstar') : t('Star')} onClick={() => toggleStar(open)} className="rounded-lg p-2 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800">
                     <Star size={16} className={open.starred ? 'fill-amber-400 text-amber-400' : ''} />
                   </button>
-                  <button title={open.archived ? 'Unarchive' : 'Archive'} onClick={() => toggleArchive(open)} className="rounded-lg p-2 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800">
+                  <button title={open.archived ? t('Unarchive') : t('Archive')} onClick={() => toggleArchive(open)} className="rounded-lg p-2 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800">
                     {open.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
                   </button>
-                  <button title="Delete" onClick={() => remove(open)} className="rounded-lg p-2 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10">
+                  <button title={t('Delete')} onClick={() => remove(open)} className="rounded-lg p-2 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10">
                     <Trash2 size={16} />
                   </button>
                   <button
                     onClick={() => { setReplyTo(open); setComposing(true); }}
                     className="ml-2 flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-sm font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
                   >
-                    <Reply size={14} /> Reply
+                    <Reply size={14} /> {t('Reply')}
                   </button>
                 </div>
               </div>
@@ -269,6 +271,7 @@ export function MessagesPage() {
 }
 
 function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; onClose: () => void; onSent: () => void }) {
+  const { t } = useI18n();
   const [directory, setDirectory] = useState<MessageDirectoryEntry[]>([]);
   const [myEmail, setMyEmail] = useState('');
   const [recipient, setRecipient] = useState('');
@@ -295,8 +298,8 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
     if (!files) return;
     setError(null);
     for (const file of Array.from(files)) {
-      if (attachments.length >= 3) { setError('Maximum 3 attachments'); break; }
-      if (file.size > MAX_ATTACHMENT_BYTES) { setError(`${file.name} is larger than 512KB`); continue; }
+      if (attachments.length >= 3) { setError(t('Maximum 3 attachments')); break; }
+      if (file.size > MAX_ATTACHMENT_BYTES) { setError(`${file.name} ${t('is larger than 512KB')}`); continue; }
       const reader = new FileReader();
       reader.onload = () => {
         setAttachments((list) =>
@@ -339,18 +342,18 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
         className="flex w-full max-w-xl flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900"
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold">{replyTo ? 'Reply' : 'New message'}</h2>
+          <h2 className="text-lg font-bold">{replyTo ? t('Reply') : t('New message')}</h2>
           <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><X size={18} /></button>
         </div>
 
         <label className="text-sm font-medium">
-          To
+          {t('To')}
           <input
             list="messages-directory"
             value={recipient}
             onChange={(e) => setRecipient(e.target.value)}
             required
-            placeholder="Pick a person or type an email…"
+            placeholder={t('Pick a person or type an email…')}
             className="mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"
           />
           <datalist id="messages-directory">
@@ -361,7 +364,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
         </label>
 
         <label className="text-sm font-medium">
-          Subject
+          {t('Subject')}
           <input
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
@@ -371,7 +374,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
         </label>
 
         <label className="text-sm font-medium">
-          Message
+          {t('Message')}
           <textarea
             value={body}
             onChange={(e) => setBody(e.target.value)}
@@ -387,7 +390,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
             onClick={() => fileRef.current?.click()}
             className="flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
           >
-            <Paperclip size={12} /> Attach (max 3 × 512KB)
+            <Paperclip size={12} /> {t('Attach (max 3 × 512KB)')}
           </button>
           <input ref={fileRef} type="file" multiple hidden onChange={(e) => onPickFiles(e.target.files)} />
           {attachments.map((a, i) => (

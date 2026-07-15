@@ -5,6 +5,7 @@ import {
   apiStudentCompetencies, apiAssessStudent, apiListCourses, apiListStudents,
   Competency, CompetencyInput, CompetencyLevel, MappedCourse, StudentCompetency, StudentCompetencyLevel, Course, Student,
 } from '../api';
+import { useI18n } from '../i18n';
 
 const LEVELS: CompetencyLevel[] = ['beginner', 'intermediate', 'advanced', 'expert'];
 const SC_LEVELS: StudentCompetencyLevel[] = ['not-assessed', 'beginner', 'intermediate', 'advanced', 'expert'];
@@ -16,16 +17,17 @@ const LEVEL_CLS: Record<string, string> = {
 };
 
 export function CompetenciesPage() {
+  const { t } = useI18n();
   const [tab, setTab] = useState<'list' | 'assess'>('list');
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Competencies</h1>
-        <p className="mt-1 text-surface-500">Define competencies, map them to courses, and assess student levels (ISO 21001 clause 7.2).</p>
+        <h1 className="text-2xl font-bold tracking-tight">{t('Competencies')}</h1>
+        <p className="mt-1 text-surface-500">{t('Define competencies, map them to courses, and assess student levels (ISO 21001 clause 7.2).')}</p>
       </div>
       <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
-        <button onClick={() => setTab('list')} className={'flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium transition ' + (tab === 'list' ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}><Target size={16} /> Competencies</button>
-        <button onClick={() => setTab('assess')} className={'flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium transition ' + (tab === 'assess' ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}><ClipboardCheck size={16} /> Assess Students</button>
+        <button onClick={() => setTab('list')} className={'flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium transition ' + (tab === 'list' ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}><Target size={16} /> {t('Competencies')}</button>
+        <button onClick={() => setTab('assess')} className={'flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium transition ' + (tab === 'assess' ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}><ClipboardCheck size={16} /> {t('Assess Students')}</button>
       </div>
       {tab === 'list' ? <CompetencyList /> : <AssessTab />}
     </div>
@@ -33,6 +35,7 @@ export function CompetenciesPage() {
 }
 
 function CompetencyList() {
+  const { t } = useI18n();
   const [rows, setRows] = useState<Competency[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ comp: Competency | null } | null>(null);
@@ -43,24 +46,24 @@ function CompetencyList() {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end"><button className="btn-primary" onClick={() => setEditing({ comp: null })}><Plus size={16} className="mr-1.5" /> Add Competency</button></div>
+      <div className="flex justify-end"><button className="btn-primary" onClick={() => setEditing({ comp: null })}><Plus size={16} className="mr-1.5" /> {t('Add Competency')}</button></div>
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
       <div className="card p-0 overflow-hidden overflow-x-auto">
-        {rows === null ? <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
-          : rows.length === 0 ? <div className="flex flex-col items-center gap-2 py-12 text-center"><Target size={26} className="text-surface-400" /><p className="text-sm text-surface-500">No competencies.</p></div>
+        {rows === null ? <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
+          : rows.length === 0 ? <div className="flex flex-col items-center gap-2 py-12 text-center"><Target size={26} className="text-surface-400" /><p className="text-sm text-surface-500">{t('No competencies.')}</p></div>
           : (
             <table className="w-full text-sm">
-              <thead><tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800"><th className="px-4 py-3 font-medium">Code</th><th className="px-4 py-3 font-medium">Name</th><th className="px-4 py-3 font-medium">Level</th><th className="px-4 py-3 font-medium">Category</th><th className="px-4 py-3 font-medium">Courses</th><th className="px-4 py-3 font-medium text-right">Actions</th></tr></thead>
+              <thead><tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800"><th className="px-4 py-3 font-medium">{t('Code')}</th><th className="px-4 py-3 font-medium">{t('Name')}</th><th className="px-4 py-3 font-medium">{t('Level')}</th><th className="px-4 py-3 font-medium">{t('Category')}</th><th className="px-4 py-3 font-medium">{t('Courses')}</th><th className="px-4 py-3 font-medium text-right">{t('Actions')}</th></tr></thead>
               <tbody>
                 {rows.map((c) => (
                   <tr key={c.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                     <td className="px-4 py-3 font-mono font-medium">{c.code}</td>
                     <td className="px-4 py-3">{c.name}</td>
-                    <td className="px-4 py-3">{c.level ? <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${LEVEL_CLS[c.level]}`}>{c.level}</span> : <span className="text-surface-400">—</span>}</td>
+                    <td className="px-4 py-3">{c.level ? <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${LEVEL_CLS[c.level]}`}>{t(c.level)}</span> : <span className="text-surface-400">—</span>}</td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.category ?? '—'}</td>
                     <td className="px-4 py-3 text-surface-500"><span className="inline-flex items-center gap-1"><BookMarked size={14} />{c.courseCount}</span></td>
                     <td className="px-4 py-3"><div className="flex items-center justify-end gap-1">
-                      <button className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setMapping(c)}><Link2 size={13} /> Courses</button>
+                      <button className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setMapping(c)}><Link2 size={13} /> {t('Courses')}</button>
                       <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setEditing({ comp: c })}><Pencil size={15} /></button>
                       <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" onClick={async () => { await apiDeleteCompetency(c.id).catch((e) => setError((e as Error).message)); await reload(); }}><Trash2 size={15} /></button>
                     </div></td>

@@ -31,7 +31,7 @@ const DECISION_LABEL: Record<string, string> = { admis: 'Admis(e)', rattrapage: 
 export function DeliberationPage() {
   const [tab, setTab] = useState<'deliberation' | 'debts'>('deliberation');
   return (
-    <div className="flex flex-col gap-4 p-6">
+    <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Deliberation</h1>
         <p className="text-sm text-surface-500">Jury results per class — averages, decisions, mentions and PV validation.</p>

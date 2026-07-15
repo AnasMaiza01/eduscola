@@ -40,7 +40,7 @@ const ATT_STATUS_CLS: Record<TeacherAttendanceStatus, string> = {
 export function TeacherSessionsPage() {
   const [tab, setTab] = useState<'sessions' | 'attendance'>('sessions');
   return (
-    <div className="flex flex-col gap-4 p-6">
+    <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Teacher Sessions</h1>
         <p className="text-sm text-surface-500">Teaching-session clock (actual hours for pay) and teacher attendance.</p>

@@ -1,12 +1,16 @@
 import { Outlet, NavLink } from 'react-router-dom';
-import { Bell, LayoutDashboard, Users, GraduationCap, BookOpen, BookMarked, Briefcase, CalendarDays, ClipboardList, Gavel, FileText, FileUp, CalendarCheck, FileSignature, FileSpreadsheet, Wallet, Banknote, UserPlus, DoorOpen, CalendarRange, CalendarClock, Layers, Boxes, ScrollText, ShieldCheck, Settings, Timer, CreditCard, Heart, BarChart3, BadgeCheck, Target, Newspaper, Inbox, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, Loader2 } from 'lucide-react';
-import { Suspense, useEffect, useState } from 'react';
+import { LayoutDashboard, Users, GraduationCap, BookOpen, BookMarked, Briefcase, CalendarDays, ClipboardList, Gavel, FileText, FileUp, CalendarCheck, FileSignature, FileSpreadsheet, Wallet, Banknote, UserPlus, DoorOpen, CalendarRange, CalendarClock, Layers, Boxes, ScrollText, ShieldCheck, Settings, Timer, CreditCard, Heart, BarChart3, BadgeCheck, Target, Newspaper, Inbox, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X } from 'lucide-react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
 import { useSubscription } from '../subscription';
 import { GlobalSearch } from '../components/GlobalSearch';
 import { AiAssistant } from '../components/AiAssistant';
 import { FeedbackWidget } from '../components/FeedbackWidget';
+import { NotificationsMenu } from '../components/NotificationsMenu';
+import { ChangePasswordModal } from '../components/ChangePasswordModal';
+import { PageSkeleton } from '../components/Skeleton';
+import { startAutoTranslate } from '../autotranslate';
 import { useI18n, LanguageSwitcher } from '../i18n';
 import { AcademicYearSelector } from '../academic-year';
 import { apiAuthMe, apiPaymentSummary, apiTeacherPaymentSummary, apiUnreadCount, AuthMeResponse } from '../api';
@@ -20,7 +24,8 @@ export function AppShell() {
   const { user, logout } = useAuth();
   const { branding } = useBranding();
   const { hasFeature } = useSubscription();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const mainRef = useRef<HTMLElement>(null);
   const [dark, setDark] = useState(false);
   // Identity straight from the verified JWT (server-confirmed), shown in the header.
   // A 401 here auto-clears the session and redirects to /login (see api.ts).
@@ -30,6 +35,8 @@ export function AppShell() {
   const [pendingTeacher, setPendingTeacher] = useState(0);
   // Unread internal messages badge; refreshed when the Messages page signals a change.
   const [unreadMessages, setUnreadMessages] = useState(0);
+  const [showChangePw, setShowChangePw] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false); // slide-in drawer on mobile
   useEffect(() => {
     apiAuthMe().then(setMe).catch(() => undefined);
     apiPaymentSummary().then((s) => setOverdue(s.overdueCount)).catch(() => undefined);
@@ -40,11 +47,130 @@ export function AppShell() {
     return () => window.removeEventListener('messages:changed', refreshUnread);
   }, []);
 
+  // Whole-page auto-translation of the content area when the language isn't
+  // English (the shell nav/header is handled instantly by t()).
+  useEffect(() => startAutoTranslate(mainRef.current, lang), [lang]);
+
   function toggleTheme() {
     const next = !dark;
     setDark(next);
     document.documentElement.classList.toggle('dark', next);
   }
+
+  const role = me?.role ?? user?.role;
+  const isAdmin = role === 'Admin';
+
+  /**
+   * Grouped sidebar. `show` gates by subscription feature and/or role; a
+   * section with no visible items disappears entirely. Badges surface counts
+   * (unread messages, overdue payments, pending honoraria).
+   */
+  interface NavItem {
+    to: string;
+    icon: typeof LayoutDashboard;
+    label: string;
+    show?: boolean;
+    end?: boolean;
+    badge?: number;
+    badgeCls?: string;
+  }
+  const sections: Array<{ label?: string; items: NavItem[] }> = [
+    {
+      items: [{ to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', end: true }],
+    },
+    {
+      label: 'Academics',
+      items: [
+        { to: '/dashboard/programs', icon: Layers, label: 'Programs', show: hasFeature('programs') },
+        { to: '/dashboard/modules', icon: Boxes, label: 'Modules', show: hasFeature('modules') },
+        { to: '/dashboard/courses', icon: BookMarked, label: 'Courses', show: hasFeature('courses') },
+        { to: '/dashboard/classes', icon: CalendarDays, label: 'Classes', show: hasFeature('classes') },
+        { to: '/dashboard/grades', icon: ClipboardList, label: 'Grades', show: hasFeature('grades') },
+        { to: '/dashboard/deliberation', icon: Gavel, label: 'Deliberation', show: isAdmin && hasFeature('grades') },
+        { to: '/dashboard/transcripts', icon: FileText, label: 'Transcripts', show: hasFeature('transcripts') },
+        { to: '/dashboard/exams', icon: FileSpreadsheet, label: 'Exams', show: hasFeature('exams') },
+        { to: '/dashboard/attendance', icon: CalendarCheck, label: 'Attendance', show: hasFeature('attendance') },
+      ],
+    },
+    {
+      label: 'People',
+      items: [
+        { to: '/dashboard/students', icon: Users, label: 'Students', show: hasFeature('students') },
+        { to: '/dashboard/teachers', icon: BookOpen, label: 'Teachers', show: hasFeature('teachers') },
+        { to: '/dashboard/parents', icon: Heart, label: 'Parents', show: isAdmin && hasFeature('parent-portal') },
+        { to: '/dashboard/applicants', icon: UserPlus, label: 'Admissions', show: isAdmin && hasFeature('admissions') },
+        { to: '/dashboard/internships', icon: Briefcase, label: 'Internships' },
+      ],
+    },
+    {
+      label: 'Planning',
+      items: [
+        { to: '/dashboard/rooms', icon: DoorOpen, label: 'Rooms' },
+        { to: '/dashboard/calendar', icon: CalendarRange, label: 'Calendar' },
+        { to: '/dashboard/timetable', icon: CalendarClock, label: 'Timetable', show: hasFeature('timetabling') },
+        { to: '/dashboard/daily-planning', icon: CalendarDays, label: 'Daily Planning', show: hasFeature('timetabling') },
+        { to: '/dashboard/teacher-sessions', icon: Timer, label: 'Teacher Sessions' },
+      ],
+    },
+    {
+      label: 'Finance',
+      items: [
+        {
+          to: '/dashboard/payments', icon: Wallet, label: 'Payments', show: hasFeature('student-payments'),
+          badge: overdue, badgeCls: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300',
+        },
+        {
+          to: '/dashboard/teacher-payments', icon: Banknote, label: 'Teacher Pay', show: hasFeature('teacher-payments'),
+          badge: pendingTeacher, badgeCls: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+        },
+      ],
+    },
+    {
+      label: 'Communication',
+      items: [
+        {
+          to: '/dashboard/messages', icon: Mail, label: 'Messages',
+          badge: unreadMessages, badgeCls: 'bg-brand-100 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300',
+        },
+        { to: '/dashboard/documents', icon: FileSignature, label: 'Documents' },
+        { to: '/dashboard/lms', icon: MonitorPlay, label: 'E-Learning' },
+      ],
+    },
+    {
+      label: 'Insights',
+      items: [
+        { to: '/dashboard/analytics', icon: BarChart3, label: 'Analytics', show: hasFeature('ai') },
+        { to: '/dashboard/iso', icon: BadgeCheck, label: 'ISO 21001', show: isAdmin && hasFeature('iso') },
+        { to: '/dashboard/competencies', icon: Target, label: 'Competencies', show: isAdmin && hasFeature('iso') },
+      ],
+    },
+    {
+      label: 'Portals',
+      items: [
+        { to: '/dashboard/teacher', icon: GraduationCap, label: 'Teacher Portal', show: hasFeature('teacher-portal') },
+        { to: '/dashboard/student', icon: BookOpen, label: 'Student Portal', show: hasFeature('student-portal') },
+        { to: '/dashboard/parent', icon: Heart, label: 'Parent Portal', show: hasFeature('parent-portal') },
+      ],
+    },
+    {
+      label: 'Website',
+      items: [
+        { to: '/dashboard/blog', icon: Newspaper, label: 'Blog', show: isAdmin && hasFeature('blog') },
+        { to: '/dashboard/contact', icon: Inbox, label: 'Contact Inbox', show: isAdmin && hasFeature('contact') },
+        { to: '/dashboard/feedback', icon: MessagesSquare, label: 'Feedback', show: isAdmin },
+      ],
+    },
+    {
+      label: 'Administration',
+      items: [
+        { to: '/dashboard/import', icon: FileUp, label: 'Data Import', show: isAdmin },
+        { to: '/dashboard/audit', icon: ScrollText, label: 'Audit & Errors', show: isAdmin },
+        { to: '/dashboard/roles', icon: ShieldCheck, label: 'Roles', show: isAdmin },
+        { to: '/dashboard/subscription', icon: CreditCard, label: 'Subscription', show: isAdmin },
+        { to: '/dashboard/settings', icon: Settings, label: 'Settings', show: isAdmin },
+      ],
+    },
+  ];
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
     'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ' +
@@ -54,268 +180,120 @@ export function AppShell() {
 
   return (
     <div className="flex h-full">
-      {/* Sidebar */}
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900 sm:flex">
-        <div className="mb-6 flex h-9 items-center gap-2 px-2">
-          {branding?.logoUrl ? (
-            // The org's uploaded logo (Admin → Settings) replaces the default lockup.
-            <img
-              src={branding.logoUrl}
-              alt={branding.name}
-              className="h-9 w-auto max-w-[11rem] object-contain object-left"
-              draggable={false}
-            />
-          ) : (
-            <>
-              <div className="grid h-9 w-9 place-items-center rounded-lg bg-brand-600 text-white">
-                <GraduationCap size={20} />
-              </div>
-              <span className="truncate text-lg font-bold tracking-tight">{branding?.name ?? 'eduscola'}</span>
-            </>
-          )}
-        </div>
-        <nav className="flex flex-col gap-1">
-          <NavLink to="/dashboard" className={navClass}>
-            <LayoutDashboard size={18} /> {t('Dashboard')}
-          </NavLink>
-          {hasFeature('programs') && (
-            <NavLink to="/dashboard/programs" className={navClass}>
-              <Layers size={18} /> {t('Programs')}
-            </NavLink>
-          )}
-          {hasFeature('modules') && (
-            <NavLink to="/dashboard/modules" className={navClass}>
-              <Boxes size={18} /> {t('Modules')}
-            </NavLink>
-          )}
-          <NavLink to="/dashboard/students" className={navClass}>
-            <Users size={18} /> {t('Students')}
-          </NavLink>
-          <NavLink to="/dashboard/teachers" className={navClass}>
-            <BookOpen size={18} /> {t('Teachers')}
-          </NavLink>
-          <NavLink to="/dashboard/courses" className={navClass}>
-            <BookMarked size={18} /> {t('Courses')}
-          </NavLink>
-          <NavLink to="/dashboard/classes" className={navClass}>
-            <CalendarDays size={18} /> {t('Classes')}
-          </NavLink>
-          {hasFeature('grades') && (
-            <NavLink to="/dashboard/grades" className={navClass}>
-              <ClipboardList size={18} /> {t('Grades')}
-            </NavLink>
-          )}
-          {(me?.role ?? user?.role) === 'Admin' && hasFeature('grades') && (
-            <NavLink to="/dashboard/deliberation" className={navClass}>
-              <Gavel size={18} /> {t('Deliberation')}
-            </NavLink>
-          )}
-          {hasFeature('transcripts') && (
-            <NavLink to="/dashboard/transcripts" className={navClass}>
-              <FileText size={18} /> {t('Transcripts')}
-            </NavLink>
-          )}
-          {hasFeature('attendance') && (
-            <NavLink to="/dashboard/attendance" className={navClass}>
-              <CalendarCheck size={18} /> {t('Attendance')}
-            </NavLink>
-          )}
-          {hasFeature('exams') && (
-            <NavLink to="/dashboard/exams" className={navClass}>
-              <FileSpreadsheet size={18} /> {t('Exams')}
-            </NavLink>
-          )}
-          <NavLink to="/dashboard/rooms" className={navClass}>
-            <DoorOpen size={18} /> {t('Rooms')}
-          </NavLink>
-          <NavLink to="/dashboard/calendar" className={navClass}>
-            <CalendarRange size={18} /> {t('Calendar')}
-          </NavLink>
-          {hasFeature('timetabling') && (
-            <NavLink to="/dashboard/timetable" className={navClass}>
-              <CalendarClock size={18} /> {t('Timetable')}
-            </NavLink>
-          )}
-          {hasFeature('timetabling') && (
-            <NavLink to="/dashboard/daily-planning" className={navClass}>
-              <CalendarDays size={18} /> {t('Daily Planning')}
-            </NavLink>
-          )}
-          {hasFeature('ai') && (
-            <NavLink to="/dashboard/analytics" className={navClass}>
-              <BarChart3 size={18} /> {t('Analytics')}
-            </NavLink>
-          )}
-          <NavLink to="/dashboard/internships" className={navClass}>
-            <Briefcase size={18} /> {t('Internships')}
-          </NavLink>
-          <NavLink to="/dashboard/documents" className={navClass}>
-            <FileSignature size={18} /> {t('Documents')}
-          </NavLink>
-          <NavLink to="/dashboard/teacher-sessions" className={navClass}>
-            <Timer size={18} /> {t('Teacher Sessions')}
-          </NavLink>
-          <NavLink to="/dashboard/lms" className={navClass}>
-            <MonitorPlay size={18} /> {t('E-Learning')}
-          </NavLink>
-          <NavLink to="/dashboard/messages" className={navClass}>
-            <Mail size={18} /> <span className="flex-1">{t('Messages')}</span>
-            {unreadMessages > 0 && (
-              <span className="rounded-full bg-brand-100 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300" title={`${unreadMessages} unread`}>
-                {unreadMessages}
-              </span>
+      {/* Mobile/tablet nav backdrop */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setMobileNavOpen(false)} aria-hidden="true" />
+      )}
+      {/* Sidebar — a static column on ≥lg, a slide-in drawer below (mobile + tablet) */}
+      <aside
+        className={
+          'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-surface-200 bg-white p-4 transition-transform duration-200 dark:border-surface-800 dark:bg-surface-900 ' +
+          'lg:static lg:z-auto lg:w-60 lg:translate-x-0 ' +
+          (mobileNavOpen ? 'translate-x-0 shadow-elevated' : '-translate-x-full')
+        }
+      >
+        <div className="mb-6 flex h-9 items-center justify-between gap-2 px-2">
+          <div className="flex min-w-0 items-center gap-2">
+            {branding?.logoUrl ? (
+              // The org's uploaded logo (Admin → Settings) replaces the default lockup.
+              <img
+                src={branding.logoUrl}
+                alt={branding.name}
+                className="h-9 w-auto max-w-[11rem] object-contain object-left"
+                draggable={false}
+              />
+            ) : (
+              <>
+                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand-600 text-white">
+                  <GraduationCap size={20} />
+                </div>
+                <span className="truncate text-lg font-bold tracking-tight">{branding?.name ?? 'eduscola'}</span>
+              </>
             )}
-          </NavLink>
-          {hasFeature('student-payments') && (
-            <NavLink to="/dashboard/payments" className={navClass}>
-              <Wallet size={18} /> <span className="flex-1">{t('Payments')}</span>
-              {overdue > 0 && (
-                <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-500/15 dark:text-red-300" title={`${overdue} overdue`}>
-                  {overdue}
-                </span>
-              )}
-            </NavLink>
-          )}
-          {hasFeature('teacher-payments') && (
-            <NavLink to="/dashboard/teacher-payments" className={navClass}>
-              <Banknote size={18} /> <span className="flex-1">{t('Teacher Pay')}</span>
-              {pendingTeacher > 0 && (
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300" title={`${pendingTeacher} pending`}>
-                  {pendingTeacher}
-                </span>
-              )}
-            </NavLink>
-          )}
-          {/* Role portals (Enterprise). Shown when the tier unlocks them; the API
-              resolves the caller's identity by email. */}
-          {(hasFeature('teacher-portal') || hasFeature('student-portal') || hasFeature('parent-portal')) && (
-            <p className="mt-3 px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Portals')}</p>
-          )}
-          {hasFeature('teacher-portal') && (
-            <NavLink to="/dashboard/teacher" className={navClass}>
-              <GraduationCap size={18} /> {t('Teacher Portal')}
-            </NavLink>
-          )}
-          {hasFeature('student-portal') && (
-            <NavLink to="/dashboard/student" className={navClass}>
-              <BookOpen size={18} /> {t('Student Portal')}
-            </NavLink>
-          )}
-          {hasFeature('parent-portal') && (
-            <NavLink to="/dashboard/parent" className={navClass}>
-              <Heart size={18} /> {t('Parent Portal')}
-            </NavLink>
-          )}
-
-          {/* Admin-only. Admissions is additionally gated by the subscription tier. */}
-          {(me?.role ?? user?.role) === 'Admin' && hasFeature('parent-portal') && (
-            <NavLink to="/dashboard/parents" className={navClass}>
-              <Users size={18} /> {t('Parents')}
-            </NavLink>
-          )}
-          {(me?.role ?? user?.role) === 'Admin' && hasFeature('admissions') && (
-            <NavLink to="/dashboard/applicants" className={navClass}>
-              <UserPlus size={18} /> {t('Admissions')}
-            </NavLink>
-          )}
-          {/* Public website management (Enterprise). Blog CMS + contact inbox. */}
-          {(me?.role ?? user?.role) === 'Admin' && (hasFeature('blog') || hasFeature('contact')) && (
-            <p className="mt-3 px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Website')}</p>
-          )}
-          {(me?.role ?? user?.role) === 'Admin' && hasFeature('blog') && (
-            <NavLink to="/dashboard/blog" className={navClass}>
-              <Newspaper size={18} /> {t('Blog')}
-            </NavLink>
-          )}
-          {(me?.role ?? user?.role) === 'Admin' && hasFeature('contact') && (
-            <NavLink to="/dashboard/contact" className={navClass}>
-              <Inbox size={18} /> {t('Contact Inbox')}
-            </NavLink>
-          )}
-          {(me?.role ?? user?.role) === 'Admin' && hasFeature('ai-fixer') && (
-            <NavLink to="/dashboard/feedback" className={navClass}>
-              <MessagesSquare size={18} /> {t('Feedback')}
-            </NavLink>
-          )}
-          {(me?.role ?? user?.role) === 'Admin' && (
-            <NavLink to="/dashboard/audit" className={navClass}>
-              <ScrollText size={18} /> {t('Audit & Errors')}
-            </NavLink>
-          )}
-          {(me?.role ?? user?.role) === 'Admin' && (
-            <NavLink to="/dashboard/import" className={navClass}>
-              <FileUp size={18} /> {t('Data Import')}
-            </NavLink>
-          )}
-          {(me?.role ?? user?.role) === 'Admin' && hasFeature('iso') && (
-            <p className="mt-3 px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-surface-400">Quality</p>
-          )}
-          {(me?.role ?? user?.role) === 'Admin' && hasFeature('iso') && (
-            <NavLink to="/dashboard/iso" className={navClass}>
-              <BadgeCheck size={18} /> {t('ISO 21001')}
-            </NavLink>
-          )}
-          {(me?.role ?? user?.role) === 'Admin' && hasFeature('iso') && (
-            <NavLink to="/dashboard/competencies" className={navClass}>
-              <Target size={18} /> {t('Competencies')}
-            </NavLink>
-          )}
-          {(me?.role ?? user?.role) === 'Admin' && (
-            <NavLink to="/dashboard/roles" className={navClass}>
-              <ShieldCheck size={18} /> {t('Roles')}
-            </NavLink>
-          )}
-          {(me?.role ?? user?.role) === 'Admin' && (
-            <NavLink to="/dashboard/subscription" className={navClass}>
-              <CreditCard size={18} /> {t('Subscription')}
-            </NavLink>
-          )}
-          {(me?.role ?? user?.role) === 'Admin' && (
-            <NavLink to="/dashboard/settings" className={navClass}>
-              <Settings size={18} /> {t('Settings')}
-            </NavLink>
-          )}
+          </div>
+          <button
+            onClick={() => setMobileNavOpen(false)}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800 lg:hidden"
+            aria-label="Close menu"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        {/* Mobile/tablet-only: controls that live in the header on desktop (≥lg) */}
+        <div className="mb-4 flex items-center gap-2 lg:hidden">
+          <LanguageSwitcher />
+          <AcademicYearSelector />
+        </div>
+        <nav className="-mr-2 min-h-0 flex-1 space-y-4 overflow-y-auto pb-4 pr-2">
+          {sections.map((section, i) => {
+            const items = section.items.filter((item) => item.show !== false);
+            if (!items.length) return null;
+            return (
+              <div key={section.label ?? i}>
+                {section.label && (
+                  <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-surface-400">{t(section.label)}</p>
+                )}
+                <div className="flex flex-col gap-0.5">
+                  {items.map((item) => (
+                    <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={navClass}>
+                      <item.icon size={18} className="shrink-0" />
+                      <span className="flex-1 truncate">{t(item.label)}</span>
+                      {item.badge !== undefined && item.badge > 0 && (
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${item.badgeCls}`} title={`${item.badge}`}>
+                          {item.badge}
+                        </span>
+                      )}
+                    </NavLink>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </nav>
       </aside>
 
       {/* Main column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top bar */}
-        <header className="flex h-16 items-center justify-between border-b border-surface-200 bg-white px-6 dark:border-surface-800 dark:bg-surface-900">
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-surface-500">{t('School')}</span>
-            <span className="rounded-md bg-accent-50 px-2 py-0.5 text-sm font-semibold text-accent-700 dark:bg-accent-500/10 dark:text-accent-300">
+        <header className="flex h-16 items-center justify-between gap-2 border-b border-surface-200 bg-white px-4 dark:border-surface-800 dark:bg-surface-900 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 lg:shrink-0">
+            {/* Hamburger — opens the nav drawer on mobile + tablet (below lg) */}
+            <button
+              onClick={() => setMobileNavOpen(true)}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800 lg:hidden"
+              aria-label="Open menu"
+            >
+              <Menu size={20} />
+            </button>
+            <span className="hidden text-sm text-surface-500 lg:inline">{t('School')}</span>
+            <span className="truncate rounded-md bg-accent-50 px-2 py-0.5 text-sm font-semibold text-accent-700 dark:bg-accent-500/10 dark:text-accent-300">
               {user?.school ?? '—'}
             </span>
-            <span className="rounded-md bg-surface-100 px-2 py-0.5 font-mono text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-400">
+            <span className="hidden rounded-md bg-surface-100 px-2 py-0.5 font-mono text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-400 2xl:inline">
               {me?.tenantId ?? user?.tenantId ?? '—'}
             </span>
           </div>
-          <div className="flex items-center gap-3">
-            <AcademicYearSelector />
-            <LanguageSwitcher />
-            {hasFeature('ai') && <GlobalSearch />}
+          <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-3">
+            {/* Below lg these live in the nav drawer instead. */}
+            <div className="hidden lg:block"><AcademicYearSelector /></div>
+            <div className="hidden lg:block"><LanguageSwitcher /></div>
+            {hasFeature('ai') && <div className="hidden xl:block"><GlobalSearch /></div>}
             {/* Notification bell — unread internal messages. */}
-            <NavLink
-              to="/dashboard/messages"
-              className="relative grid h-9 w-9 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-              title={unreadMessages > 0 ? `${unreadMessages} unread message${unreadMessages === 1 ? '' : 's'}` : 'Messages'}
-            >
-              <Bell size={18} />
-              {unreadMessages > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
-                  {unreadMessages > 9 ? '9+' : unreadMessages}
-                </span>
-              )}
-            </NavLink>
+            <NotificationsMenu
+              unreadCount={unreadMessages}
+              overdue={overdue}
+              pendingTeacher={pendingTeacher}
+              showPayments={hasFeature('student-payments')}
+              showTeacherPay={hasFeature('teacher-payments')}
+            />
             <button
               onClick={toggleTheme}
-              className="grid h-9 w-9 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
               title="Toggle theme"
             >
               {dark ? <Sun size={18} /> : <Moon size={18} />}
             </button>
-            <span className="hidden items-center gap-2 text-sm text-surface-600 dark:text-surface-300 sm:inline-flex">
+            <span className="hidden items-center gap-2 text-sm text-surface-600 dark:text-surface-300 2xl:inline-flex">
               {(me?.role ?? user?.role) && (
                 <span className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
                   {me?.role ?? user?.role}
@@ -324,26 +302,29 @@ export function AppShell() {
               {me?.email ?? user?.userId ?? ''}
             </span>
             <button
-              onClick={logout}
-              className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800"
+              onClick={() => setShowChangePw(true)}
+              className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800 xl:grid"
+              title="Change password"
             >
-              <LogOut size={16} /> Logout
+              <KeyRound size={18} />
+            </button>
+            <button
+              onClick={logout}
+              className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800 sm:px-3"
+              title="Logout"
+            >
+              <LogOut size={16} /> <span className="hidden sm:inline">Logout</span>
             </button>
           </div>
         </header>
+        {showChangePw && <ChangePasswordModal onClose={() => setShowChangePw(false)} />}
 
         {/* Page content. The Suspense boundary HERE (not only at the app root)
             is what keeps navigation inside the shell: lazy page chunks suspend
             just this main area, so the sidebar/header stay mounted instead of
             the whole window being replaced by the root fallback. */}
-        <main className="flex-1 overflow-auto p-6">
-          <Suspense
-            fallback={
-              <div className="grid h-full place-items-center text-surface-400">
-                <Loader2 size={24} className="animate-spin" />
-              </div>
-            }
-          >
+        <main ref={mainRef} className="flex-1 overflow-auto p-4 sm:p-6">
+          <Suspense fallback={<PageSkeleton />}>
             <Outlet />
           </Suspense>
         </main>
@@ -351,8 +332,8 @@ export function AppShell() {
 
       {/* Floating AI assistant (Enterprise). */}
       {hasFeature('ai') && <AiAssistant />}
-      {/* Floating feedback widget (Enterprise) — feeds the AI Fixer pipeline. */}
-      {hasFeature('ai-fixer') && <FeedbackWidget />}
+      {/* Floating feedback widget (all tiers, all users) — feeds the AI Fixer pipeline. */}
+      <FeedbackWidget />
     </div>
   );
 }

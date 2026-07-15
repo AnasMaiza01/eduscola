@@ -16,6 +16,11 @@ model AuditLog {
   details     Json?
   ip          String?
   created_at  DateTime @default(now()) @db.Timestamptz(6)
+  // iteam fidelity
+  user_id    String?
+  user_agent String?
+  old_value  String?
+  new_value  String?
 
   @@index([entity_type], map: "audit__log_entity_idx")
   @@map("audit__log")
@@ -147,6 +152,18 @@ model CoursesCourse {
   updated_at  DateTime @default(now()) @db.Timestamptz(6)
   program_id  String?
   module_id   String?
+  // iteam fidelity
+  semester                 String?
+  level                    String?
+  hours_per_week           Decimal? @db.Decimal
+  type                     String?
+  heures_cours             Decimal? @db.Decimal
+  heures_tp                Decimal? @db.Decimal
+  heures_projet            Decimal? @db.Decimal
+  heures_travail_personnel Decimal? @db.Decimal
+  regime                   String?
+  coefficient              Decimal? @db.Decimal
+  deleted_at               DateTime? @db.Timestamptz(6)
 
   @@map("courses__course")
 }
@@ -185,6 +202,15 @@ model DocumentsDocumentRequest {
   created_at         DateTime              @default(now()) @db.Timestamptz(6)
   updated_at         DateTime              @default(now()) @db.Timestamptz(6)
   type               DocumentsDocumentType @relation(fields: [type_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  // iteam fidelity
+  document_type    String?
+  copies           Int?
+  reference        String?
+  rejection_reason String?
+  processed_by     String?
+  processed_date   DateTime? @db.Date
+  delivered_date   DateTime? @db.Date
+  deleted_at       DateTime? @db.Timestamptz(6)
 
   @@map("documents__document_request")
 }
@@ -205,6 +231,15 @@ model ExamsExam {
   updated_at  DateTime @default(now()) @db.Timestamptz(6)
 
   seating     ExamsSeating[]
+  // iteam fidelity
+  course_id        String?
+  session          String?
+  semester         String?
+  duration         Int?
+  status           String?
+  academic_year_id String?
+  group_label      String?
+  deleted_at       DateTime? @db.Timestamptz(6)
 
   @@map("exams__exam")
 }
@@ -232,6 +267,12 @@ model FeedbackFeedback {
   resolution_log String?
   created_at     DateTime @default(now()) @db.Timestamptz(6)
   updated_at     DateTime @default(now()) @db.Timestamptz(6)
+  // iteam fidelity
+  annotations  Json?
+  browser_info String?
+  response     String?
+  responded_by String?
+  responded_at DateTime? @db.Timestamptz(6)
 
   @@map("feedback__feedback")
 }
@@ -248,6 +289,22 @@ model GradesGrade {
   category    String   @default("cc")
   created_at  DateTime @default(now()) @db.Timestamptz(6)
   updated_at  DateTime @default(now()) @db.Timestamptz(6)
+  // iteam fidelity (cc/exam breakdown; class_id filled from student cohort)
+  course_id           String?
+  cc                  Decimal? @db.Decimal
+  exam                Decimal? @db.Decimal
+  average             Decimal? @db.Decimal
+  validated           Boolean?
+  cc_details          Json?
+  session             String?
+  semester            String?
+  academic_year_id    String?
+  ds_absent           Boolean?
+  ds_absence_reason   String?
+  ds_absence_date     DateTime? @db.Date
+  exam_absent         Boolean?
+  exam_absence_reason String?
+  deleted_at          DateTime? @db.Timestamptz(6)
 
   @@map("grades__grade")
 }
@@ -389,6 +446,19 @@ model ModulesModule {
   description String?
   created_at  DateTime @default(now()) @db.Timestamptz(6)
   updated_at  DateTime @default(now()) @db.Timestamptz(6)
+  // iteam fidelity (code_raw = original iteam code before uniqueness suffix)
+  level                    String?
+  display_order            Int?
+  coefficient              Decimal? @db.Decimal
+  heures_cours             Decimal? @db.Decimal
+  heures_tp                Decimal? @db.Decimal
+  heures_projet            Decimal? @db.Decimal
+  heures_travail_personnel Decimal? @db.Decimal
+  regime                   String?
+  module_group_id          String?
+  code_raw                 String?
+  semester_label           String?
+  deleted_at               DateTime? @db.Timestamptz(6)
 
   @@map("modules__module")
 }
@@ -438,6 +508,13 @@ model ProgramsProgram {
   grade_formula  String   @default("CC_40_EX_60")
   created_at     DateTime @default(now()) @db.Timestamptz(6)
   updated_at     DateTime @default(now()) @db.Timestamptz(6)
+  // iteam fidelity
+  level            String?
+  capacity         Int?
+  tuition          Decimal? @db.Decimal
+  short_code       String?
+  academic_year_id String?
+  deleted_at       DateTime? @db.Timestamptz(6)
 
   @@map("programs__program")
 }
@@ -465,6 +542,13 @@ model SchedulingCalendarEvent {
   color       String?
   created_at  DateTime  @default(now()) @db.Timestamptz(6)
   updated_at  DateTime  @default(now()) @db.Timestamptz(6)
+  // iteam fidelity
+  end_date         DateTime? @db.Date
+  is_active        Boolean?
+  semester         String?
+  program_ids      Json?
+  levels           Json?
+  academic_year_id String?
 
   @@map("scheduling__calendar_event")
 }
@@ -478,6 +562,11 @@ model SchedulingRoom {
   description String?
   created_at  DateTime @default(now()) @db.Timestamptz(6)
   updated_at  DateTime @default(now()) @db.Timestamptz(6)
+  // iteam fidelity
+  type       String?
+  building   String?
+  floor      Int?
+  deleted_at DateTime? @db.Timestamptz(6)
 
   @@map("scheduling__room")
 }
@@ -493,6 +582,21 @@ model SchedulingTimetableSlot {
   week_parity String   @default("all")
   created_at  DateTime @default(now()) @db.Timestamptz(6)
   updated_at  DateTime @default(now()) @db.Timestamptz(6)
+  // iteam fidelity
+  course_id        String?
+  teacher_id       String?
+  type             String?
+  schedule_type    String?
+  specific_date    DateTime? @db.Date
+  end_date         DateTime? @db.Date
+  description      String?
+  week_number      Int?
+  period_label     String?
+  academic_year_id String?
+  day_label        String?
+  valid_from       DateTime? @db.Date
+  valid_to         DateTime? @db.Date
+  student_ids      String?
 
   @@map("scheduling__timetable_slot")
 }
@@ -504,6 +608,45 @@ model StudentsStudent {
   created_at   DateTime @default(now()) @db.Timestamptz(6)
   program_id   String?
   applicant_id String?
+  // iteam fidelity — full applicant / enrolment record
+  class_id                  String?
+  first_name                String?
+  last_name                 String?
+  gender                    String?
+  nationality               String?
+  date_of_birth             DateTime? @db.Date
+  place_of_birth            String?
+  cin                       String?
+  passport                  String?
+  photo                     String?
+  year                      String?
+  is_definitive             Boolean?
+  is_scholarship            Boolean?
+  is_redoublant             Boolean?
+  has_professional_activity Boolean?
+  is_complete               Boolean?
+  phone1                    String?
+  phone2                    String?
+  address                   String?
+  parent_phone              String?
+  parent_email              String?
+  mother_name               String?
+  father_name               String?
+  arrival_date              DateTime? @db.Date
+  pre_registration_date     DateTime? @db.Date
+  bac_type                  String?
+  bac_year                  Int?
+  bac_mention               String?
+  total_due                 Decimal? @db.Decimal
+  total_paid                Decimal? @db.Decimal
+  academic_year_id          String?
+  email_pro                 String?
+  previous_school           String?
+  previous_program          String?
+  previous_level            String?
+  is_cancelled              Boolean?
+  updated_at                DateTime? @default(now()) @db.Timestamptz(6)
+  deleted_at                DateTime? @db.Timestamptz(6)
 
   @@map("students__student")
 }
@@ -575,8 +718,80 @@ model TeachersTeacher {
   subject    String?
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @db.Timestamptz(6)
+  // iteam fidelity
+  first_name     String?
+  last_name      String?
+  phone          String?
+  specialization String?
+  photo          String?
+  is_active      Boolean?
+  type           String?
+  title          String?
+  email_pro      String?
+  qualification  String?
+  program_id     String?
+  deleted_at     DateTime? @db.Timestamptz(6)
 
   @@map("teachers__teacher")
+}
+
+// --- iteam-specific concepts with no eduscola2 equivalent -------------------
+
+/// iteam cohort classes ("L1 Info A"). eduscola2's classes__class is a course
+/// section (a different concept), so cohorts get their own table. Students
+/// reference this via students__student.class_id.
+model ClassesCohort {
+  id               BigInt    @id
+  name             String
+  program_id       String?
+  level            String?
+  year             String?
+  capacity         Int?
+  academic_year_id String?
+  pv_validated     Boolean   @default(false)
+  created_at       DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime  @default(now()) @db.Timestamptz(6)
+  deleted_at       DateTime? @db.Timestamptz(6)
+
+  @@map("classes__cohort")
+}
+
+model ModulesModuleGroup {
+  id            BigInt    @id
+  name          String
+  code          String?
+  level         String?
+  semester      String?
+  program_id    String?
+  display_order Int?
+  description   String?
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime  @default(now()) @db.Timestamptz(6)
+  deleted_at    DateTime? @db.Timestamptz(6)
+
+  @@map("modules__module_group")
+}
+
+/// iteam class <-> course <-> teacher assignment.
+model ClassesClassCourseTeacher {
+  id         BigInt   @id
+  class_id   String?
+  course_id  String?
+  teacher_id String?
+  cc_formula String?
+  semester   String?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("classes__class_course_teacher")
+}
+
+/// iteam module <-> course many-to-many link.
+model CoursesModuleCourse {
+  module_id String
+  course_id String
+
+  @@id([module_id, course_id])
+  @@map("courses__module_course")
 }
 
 model TestPingPingLog {

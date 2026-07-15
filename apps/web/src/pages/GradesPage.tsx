@@ -14,6 +14,7 @@ import {
   Grade,
   GradeCategory,
 } from '../api';
+import { useI18n } from '../i18n';
 
 const fmt = (n: number | null) => (n === null ? '—' : n.toFixed(2));
 
@@ -26,6 +27,7 @@ const fmt = (n: number | null) => (n === null ? '—' : n.toFixed(2));
  * is filtered to that teacher's classes; otherwise all classes are shown.
  */
 export function GradesPage() {
+  const { t } = useI18n();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [myTeacherId, setMyTeacherId] = useState<string | null>(null);
   const [selected, setSelected] = useState('');
@@ -105,7 +107,7 @@ export function GradesPage() {
         coefficient: v.coef.trim() ? Number(v.coef) : undefined,
       }));
     if (items.length === 0) {
-      setError('Enter at least one grade value.');
+      setError(t('Enter at least one grade value.'));
       return;
     }
     setSaving(true);
@@ -131,17 +133,17 @@ export function GradesPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Grades</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{t('Grades')}</h1>
         <p className="mt-1 text-surface-500">
-          Select a class, then enter a grade for each student and save them all at once.
+          {t('Select a class, then enter a grade for each student and save them all at once.')}
         </p>
       </div>
 
       <div className="card flex flex-wrap items-end gap-4">
         <div className="min-w-[240px] flex-1">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Class</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Class')}</label>
           <select className="field" value={selected} onChange={(e) => loadClass(e.target.value)}>
-            <option value="">Select a class…</option>
+            <option value="">{t('Select a class…')}</option>
             {visibleClasses.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -151,21 +153,21 @@ export function GradesPage() {
           </select>
         </div>
         <div className="w-40">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Type</label>
-          <input className="field" value={batchType} onChange={(e) => setBatchType(e.target.value)} placeholder="exam, CC…" />
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Type')}</label>
+          <input className="field" value={batchType} onChange={(e) => setBatchType(e.target.value)} placeholder={t('exam, CC…')} />
         </div>
         <div className="w-40">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Category</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Category')}</label>
           <select className="field" value={batchCategory} onChange={(e) => setBatchCategory(e.target.value as GradeCategory)}>
             <option value="cc">CC (contrôle continu)</option>
-            <option value="exam">Exam</option>
-            <option value="rattrapage">Rattrapage</option>
-            <option value="project">Project</option>
+            <option value="exam">{t('Exam')}</option>
+            <option value="rattrapage">{t('Rattrapage')}</option>
+            <option value="project">{t('Project')}</option>
           </select>
         </div>
         <button className="btn-primary" onClick={saveAll} disabled={!selected || saving}>
           {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={16} className="mr-1.5" />}
-          Save all grades
+          {t('Save all grades')}
         </button>
       </div>
 
@@ -177,23 +179,23 @@ export function GradesPage() {
         {!selected ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <ClipboardList size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">Pick a class to enter grades.</p>
+            <p className="text-sm text-surface-500">{t('Pick a class to enter grades.')}</p>
           </div>
         ) : loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
-            <Loader2 size={18} className="animate-spin" /> Loading…
+            <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
           </div>
         ) : roster.length === 0 ? (
-          <div className="py-12 text-center text-sm text-surface-500">No students enrolled in this class.</div>
+          <div className="py-12 text-center text-sm text-surface-500">{t('No students enrolled in this class.')}</div>
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">Student</th>
-                <th className="px-4 py-3 font-medium">Existing grades</th>
-                <th className="px-4 py-3 font-medium">Avg</th>
-                <th className="px-4 py-3 font-medium">New value</th>
-                <th className="px-4 py-3 font-medium">Coef</th>
+                <th className="px-4 py-3 font-medium">{t('Student')}</th>
+                <th className="px-4 py-3 font-medium">{t('Existing grades')}</th>
+                <th className="px-4 py-3 font-medium">{t('Avg')}</th>
+                <th className="px-4 py-3 font-medium">{t('New value')}</th>
+                <th className="px-4 py-3 font-medium">{t('Coef')}</th>
                 <th className="px-4 py-3" />
               </tr>
             </thead>
@@ -245,7 +247,7 @@ export function GradesPage() {
                     <td className="px-4 py-3 text-right">
                       <button
                         className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                        title="Grade history"
+                        title={t('Grade history')}
                         onClick={() => setHistory(s)}
                       >
                         <History size={15} />
@@ -266,6 +268,7 @@ export function GradesPage() {
 
 /** Student Detail: every grade for a student (across classes) + overall average. */
 function StudentHistory({ student, onClose }: { student: RosterStudent; onClose: () => void }) {
+  const { t } = useI18n();
   const [grades, setGrades] = useState<Grade[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -287,8 +290,8 @@ function StudentHistory({ student, onClose }: { student: RosterStudent; onClose:
       <div className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-semibold">{student.name ?? `#${student.id}`} — grades</h2>
-            <p className="text-sm text-surface-500">Overall average: {fmt(avg)}</p>
+            <h2 className="text-lg font-semibold">{student.name ?? `#${student.id}`} — {t('grades')}</h2>
+            <p className="text-sm text-surface-500">{t('Overall average')}: {fmt(avg)}</p>
           </div>
           <button onClick={onClose} className="text-surface-400 hover:text-surface-600">
             <X size={18} />
@@ -298,18 +301,18 @@ function StudentHistory({ student, onClose }: { student: RosterStudent; onClose:
         <div className="max-h-72 overflow-auto rounded-lg border border-surface-200 dark:border-surface-800">
           {grades === null ? (
             <div className="flex items-center justify-center gap-2 py-8 text-surface-500">
-              <Loader2 size={16} className="animate-spin" /> Loading…
+              <Loader2 size={16} className="animate-spin" /> {t('Loading…')}
             </div>
           ) : grades.length === 0 ? (
-            <p className="py-8 text-center text-sm text-surface-500">No grades yet.</p>
+            <p className="py-8 text-center text-sm text-surface-500">{t('No grades yet.')}</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                  <th className="px-3 py-2 font-medium">Class</th>
-                  <th className="px-3 py-2 font-medium">Type</th>
-                  <th className="px-3 py-2 font-medium">Value</th>
-                  <th className="px-3 py-2 font-medium">Coef</th>
+                  <th className="px-3 py-2 font-medium">{t('Class')}</th>
+                  <th className="px-3 py-2 font-medium">{t('Type')}</th>
+                  <th className="px-3 py-2 font-medium">{t('Value')}</th>
+                  <th className="px-3 py-2 font-medium">{t('Coef')}</th>
                 </tr>
               </thead>
               <tbody>

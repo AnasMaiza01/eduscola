@@ -47,6 +47,7 @@ async function waitFor(pred: () => boolean, timeoutMs = 5000): Promise<boolean> 
 async function main(): Promise<void> {
   loadDotenv(process.cwd());
   delete process.env.MAIL_HOST; // force log-only mode regardless of local .env
+  delete process.env.BREVO_API_KEY; // …and ignore any configured Brevo key
   const secret = process.env.AUTH_SECRET;
   if (!secret) throw new Error('AUTH_SECRET must be set to run the mail e2e');
 

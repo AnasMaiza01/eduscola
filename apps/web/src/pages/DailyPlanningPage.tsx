@@ -26,7 +26,7 @@ export function DailyPlanningPage() {
   }, [date]);
 
   return (
-    <div className="flex flex-col gap-4 p-6">
+    <div className="mx-auto flex max-w-5xl flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Daily Planning</h1>

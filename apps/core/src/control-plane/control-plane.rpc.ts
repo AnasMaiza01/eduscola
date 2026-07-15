@@ -61,6 +61,11 @@ export class ControlPlaneRpc implements OnModuleInit {
         return {};
       }),
     );
+    await this.bus.respond('core', 'updateUserPassword', 1, (req) =>
+      this.handle(req, async (p) => ({
+        updated: await this.repo.updateUserPassword(String(p.id), String(p.passwordHash)),
+      })),
+    );
     // Self-service registration: create a NEW organization + its first Admin user,
     // atomically (rolls back on any failure). Control-plane op (tenant doesn't
     // exist yet), so the request tenantId is the 'platform' routing placeholder.
@@ -100,6 +105,8 @@ export class ControlPlaneRpc implements OnModuleInit {
         role: await this.repo.updateRole(req.tenantId, String(p.id), {
           name: p.name !== undefined ? String(p.name) : undefined,
           description: p.description !== undefined ? (p.description === null ? null : String(p.description)) : undefined,
+          permissions:
+            p.permissions !== undefined ? (p.permissions === null ? null : (p.permissions as string[])) : undefined,
         }),
       })),
     );

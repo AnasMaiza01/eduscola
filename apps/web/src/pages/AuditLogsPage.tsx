@@ -20,7 +20,7 @@ import {
 export function AuditLogsPage() {
   const [tab, setTab] = useState<'audit' | 'errors'>('audit');
   return (
-    <div className="flex flex-col gap-4 p-6">
+    <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Audit & Errors</h1>
         <p className="text-sm text-surface-500">Who changed what (recorded automatically) and reported application errors.</p>

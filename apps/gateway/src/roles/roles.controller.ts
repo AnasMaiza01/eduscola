@@ -45,6 +45,7 @@ export class RolesController {
       name: r.name,
       description: r.description,
       isDefault: r.is_default,
+      permissions: r.permissions ?? null,
       userCount: r.user_count,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
@@ -86,9 +87,10 @@ export class RolesController {
   async update(@Param('id') id: string, @Body() body: unknown) {
     const parsed = UpdateRoleSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('at least one field is required');
-    const patch: { name?: string; description?: string | null } = {};
+    const patch: { name?: string; description?: string | null; permissions?: string[] | null } = {};
     if (parsed.data.name !== undefined) patch.name = parsed.data.name.trim();
     if (parsed.data.description !== undefined) patch.description = parsed.data.description;
+    if (parsed.data.permissions !== undefined) patch.permissions = parsed.data.permissions;
     try {
       const role = await this.core.updateRole(this.tenant(), id, patch);
       return { role: this.toResponse(role) };

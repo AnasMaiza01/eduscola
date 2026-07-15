@@ -47,6 +47,38 @@ export const FEATURES_MAP: Record<SubscriptionTier, string[]> = {
   enterprise: [...ENTERPRISE_FEATURES],
 };
 
+/**
+ * Feature catalogue an Admin can grant/revoke per role (role permissions).
+ * `key` matches the @Feature()/hasFeature() key; `group` mirrors the sidebar
+ * sections. Effective access = tenant tier unlocks the feature AND the user's
+ * role is granted it (Admin is always granted everything).
+ */
+export const MANAGEABLE_FEATURES: { key: string; label: string; group: string }[] = [
+  { key: 'students', label: 'Students', group: 'Academics' },
+  { key: 'teachers', label: 'Teachers', group: 'Academics' },
+  { key: 'courses', label: 'Courses', group: 'Academics' },
+  { key: 'classes', label: 'Classes', group: 'Academics' },
+  { key: 'programs', label: 'Programs', group: 'Academics' },
+  { key: 'modules', label: 'Modules', group: 'Academics' },
+  { key: 'grades', label: 'Grades', group: 'Academics' },
+  { key: 'exams', label: 'Exams', group: 'Academics' },
+  { key: 'attendance', label: 'Attendance', group: 'Academics' },
+  { key: 'transcripts', label: 'Transcripts', group: 'Academics' },
+  { key: 'admissions', label: 'Admissions', group: 'People' },
+  { key: 'student-payments', label: 'Student Payments', group: 'Finance' },
+  { key: 'teacher-payments', label: 'Teacher Payments', group: 'Finance' },
+  { key: 'timetabling', label: 'Timetabling', group: 'Planning' },
+  { key: 'teacher-portal', label: 'Teacher Portal', group: 'Portals' },
+  { key: 'student-portal', label: 'Student Portal', group: 'Portals' },
+  { key: 'parent-portal', label: 'Parent Portal', group: 'Portals' },
+  { key: 'ai', label: 'AI & Analytics', group: 'Insights' },
+  { key: 'iso', label: 'ISO 21001', group: 'Insights' },
+  { key: 'competency', label: 'Competencies', group: 'Insights' },
+  { key: 'blog', label: 'Blog', group: 'Website' },
+  { key: 'contact', label: 'Contact Inbox', group: 'Website' },
+];
+export const MANAGEABLE_FEATURE_KEYS: string[] = MANAGEABLE_FEATURES.map((f) => f.key);
+
 /** Per-tier usage caps. `null` = unlimited (enterprise). */
 export const TIER_LIMITS: Record<SubscriptionTier, { maxStudents: number | null; maxTeachers: number | null; maxClasses: number | null }> = {
   starter: { maxStudents: 200, maxTeachers: 20, maxClasses: 50 },

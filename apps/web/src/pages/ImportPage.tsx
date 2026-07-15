@@ -74,7 +74,7 @@ export function ImportPage() {
   const input = 'rounded-lg border border-surface-200 px-3 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800';
 
   return (
-    <div className="flex flex-col gap-4 p-6">
+    <div className="mx-auto flex max-w-5xl flex-col gap-4">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Data Import</h1>
         <p className="text-sm text-surface-500">Upload a CSV or Excel file, review the column mapping, then import.</p>

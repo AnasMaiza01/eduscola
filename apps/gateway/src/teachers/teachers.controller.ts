@@ -14,6 +14,8 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 import { CoreClient } from '../core-client.service';
 
 /**
@@ -23,7 +25,8 @@ import { CoreClient } from '../core-client.service';
  * owns the data; the gateway never touches a database.
  */
 @Controller('teachers')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('teachers')
 export class TeachersController {
   constructor(
     private readonly bus: EventBus,

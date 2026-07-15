@@ -5,6 +5,7 @@ import {
   apiListPrograms,
   Applicant, ApplicantStats, ApplicantStatus, DocumentStatus, Program,
 } from '../api';
+import { useI18n } from '../i18n';
 
 const PAGE_SIZE = 8;
 
@@ -16,13 +17,14 @@ const NEXT: Record<ApplicantStatus, ApplicantStatus[]> = {
 };
 
 function StatusBadge({ status }: { status: ApplicantStatus }) {
+  const { t } = useI18n();
   const cls: Record<ApplicantStatus, string> = {
     submitted: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300',
     under_review: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
     accepted: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
     rejected: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
   };
-  return <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${cls[status]}`}>{STATUS_LABELS[status]}</span>;
+  return <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${cls[status]}`}>{t(STATUS_LABELS[status])}</span>;
 }
 
 /**
@@ -31,6 +33,7 @@ function StatusBadge({ status }: { status: ApplicantStatus }) {
  * verify documents, convert an accepted applicant into a Student, or delete.
  */
 export function ApplicantsPage() {
+  const { t } = useI18n();
   const [applicants, setApplicants] = useState<Applicant[]>([]);
   const [total, setTotal] = useState(0);
   const [stats, setStats] = useState<ApplicantStats | null>(null);
@@ -79,43 +82,43 @@ export function ApplicantsPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Admissions</h1>
-        <p className="mt-1 text-surface-500">Review applications, verify documents, and convert accepted applicants into students.</p>
+        <h1 className="text-2xl font-bold tracking-tight">{t('Admissions')}</h1>
+        <p className="mt-1 text-surface-500">{t('Review applications, verify documents, and convert accepted applicants into students.')}</p>
       </div>
 
       {/* Stats */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <StatCard label="Total" value={stats?.total ?? 0} tone="brand" />
-        <StatCard label="Submitted" value={stats?.byStatus.submitted ?? 0} tone="sky" />
-        <StatCard label="Under review" value={stats?.byStatus.underReview ?? 0} tone="amber" />
-        <StatCard label="Accepted" value={stats?.byStatus.accepted ?? 0} tone="green" />
-        <StatCard label="Rejected" value={stats?.byStatus.rejected ?? 0} tone="red" />
+        <StatCard label={t('Total')} value={stats?.total ?? 0} tone="brand" />
+        <StatCard label={t('Submitted')} value={stats?.byStatus.submitted ?? 0} tone="sky" />
+        <StatCard label={t('Under review')} value={stats?.byStatus.underReview ?? 0} tone="amber" />
+        <StatCard label={t('Accepted')} value={stats?.byStatus.accepted ?? 0} tone="green" />
+        <StatCard label={t('Rejected')} value={stats?.byStatus.rejected ?? 0} tone="red" />
       </div>
 
       {/* Filters */}
       <div className="card flex flex-wrap items-end gap-4">
         <div className="min-w-[200px] flex-1">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Search</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Search')}</label>
           <div className="relative">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
-            <input className="field pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or email" />
+            <input className="field pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('Name or email')} />
           </div>
         </div>
         <div className="min-w-[160px]">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Program</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Program')}</label>
           <select className="field" value={filterProgram} onChange={(e) => setFilterProgram(e.target.value)}>
-            <option value="">All programs</option>
+            <option value="">{t('All programs')}</option>
             {programs.map((p) => (<option key={p.id} value={p.id}>{p.name}</option>))}
           </select>
         </div>
         <div className="min-w-[150px]">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Status')}</label>
           <select className="field" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value as '' | ApplicantStatus)}>
-            <option value="">All statuses</option>
-            <option value="submitted">Submitted</option>
-            <option value="under_review">Under review</option>
-            <option value="accepted">Accepted</option>
-            <option value="rejected">Rejected</option>
+            <option value="">{t('All statuses')}</option>
+            <option value="submitted">{t('Submitted')}</option>
+            <option value="under_review">{t('Under review')}</option>
+            <option value="accepted">{t('Accepted')}</option>
+            <option value="rejected">{t('Rejected')}</option>
           </select>
         </div>
       </div>
@@ -124,20 +127,20 @@ export function ApplicantsPage() {
 
       <div className="card p-0 overflow-hidden">
         {loading ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
         ) : applicants.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-12 text-center"><UserPlus size={26} className="text-surface-400" /><p className="text-sm text-surface-500">No applicants.</p></div>
+          <div className="flex flex-col items-center gap-2 py-12 text-center"><UserPlus size={26} className="text-surface-400" /><p className="text-sm text-surface-500">{t('No applicants.')}</p></div>
         ) : (
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                    <th className="px-4 py-3 font-medium">Applicant</th>
-                    <th className="px-4 py-3 font-medium">Program</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 font-medium">Submitted</th>
-                    <th className="px-4 py-3 font-medium text-right">Docs</th>
+                    <th className="px-4 py-3 font-medium">{t('Applicant')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Program')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Status')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Submitted')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('Docs')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -157,7 +160,7 @@ export function ApplicantsPage() {
               </table>
             </div>
             <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
-              <span>{total} applicant{total === 1 ? '' : 's'} · page {page} of {pageCount}</span>
+              <span>{total} {t(total === 1 ? 'applicant' : 'applicants')} · {t('page')} {page} {t('of')} {pageCount}</span>
               <div className="flex items-center gap-1">
                 <button className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}><ChevronLeft size={16} /></button>
                 <button className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" disabled={page >= pageCount} onClick={() => setPage((p) => Math.min(pageCount, p + 1))}><ChevronRight size={16} /></button>
@@ -195,6 +198,7 @@ function StatCard({ label, value, tone }: { label: string; value: number; tone: 
 }
 
 function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: string; onClose: () => void; onChanged: () => void | Promise<void> }) {
+  const { t } = useI18n();
   const [applicant, setApplicant] = useState<Applicant | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -227,7 +231,7 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="h-full w-full max-w-md overflow-auto bg-white p-6 shadow-xl dark:bg-surface-900">
         {!applicant ? (
-          <div className="flex items-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+          <div className="flex items-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
         ) : (
           <div className="space-y-5">
             <div className="flex items-start justify-between">
@@ -240,17 +244,17 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
             </div>
 
             <dl className="grid grid-cols-2 gap-3 text-sm">
-              <div><dt className="text-surface-500">Program</dt><dd className="font-medium">{applicant.programName ?? `#${applicant.programId}`}</dd></div>
-              <div><dt className="text-surface-500">Preferred start</dt><dd className="font-medium">{applicant.preferredStartDate ?? '—'}</dd></div>
-              <div><dt className="text-surface-500">Submitted</dt><dd className="font-medium">{applicant.createdAt.slice(0, 10)}</dd></div>
+              <div><dt className="text-surface-500">{t('Program')}</dt><dd className="font-medium">{applicant.programName ?? `#${applicant.programId}`}</dd></div>
+              <div><dt className="text-surface-500">{t('Preferred start')}</dt><dd className="font-medium">{applicant.preferredStartDate ?? '—'}</dd></div>
+              <div><dt className="text-surface-500">{t('Submitted')}</dt><dd className="font-medium">{applicant.createdAt.slice(0, 10)}</dd></div>
             </dl>
             {applicant.notes && <p className="rounded-lg bg-surface-50 p-3 text-sm text-surface-600 dark:bg-surface-800 dark:text-surface-300">{applicant.notes}</p>}
 
             {/* Documents */}
             <div>
-              <h3 className="mb-2 text-sm font-semibold">Documents</h3>
+              <h3 className="mb-2 text-sm font-semibold">{t('Documents')}</h3>
               {applicant.documents.length === 0 ? (
-                <p className="text-sm text-surface-400">No documents submitted.</p>
+                <p className="text-sm text-surface-400">{t('No documents submitted.')}</p>
               ) : (
                 <ul className="space-y-2">
                   {applicant.documents.map((d) => (
@@ -262,8 +266,8 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
                         <DocStatus status={d.status} />
                       </div>
                       <div className="flex items-center gap-1">
-                        <button title="Verify" className="grid h-8 w-8 place-items-center rounded-lg text-emerald-600 hover:bg-emerald-50 disabled:opacity-40 dark:hover:bg-emerald-500/10" disabled={busy} onClick={() => run(() => apiVerifyDocument(applicant.id, d.name, 'verified'))}><FileCheck2 size={15} /></button>
-                        <button title="Reject" className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10" disabled={busy} onClick={() => run(() => apiVerifyDocument(applicant.id, d.name, 'rejected'))}><XCircle size={15} /></button>
+                        <button title={t('Verify')} className="grid h-8 w-8 place-items-center rounded-lg text-emerald-600 hover:bg-emerald-50 disabled:opacity-40 dark:hover:bg-emerald-500/10" disabled={busy} onClick={() => run(() => apiVerifyDocument(applicant.id, d.name, 'verified'))}><FileCheck2 size={15} /></button>
+                        <button title={t('Reject')} className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10" disabled={busy} onClick={() => run(() => apiVerifyDocument(applicant.id, d.name, 'rejected'))}><XCircle size={15} /></button>
                       </div>
                     </li>
                   ))}
@@ -273,12 +277,12 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
 
             {/* Status actions */}
             <div>
-              <h3 className="mb-2 text-sm font-semibold">Move status</h3>
+              <h3 className="mb-2 text-sm font-semibold">{t('Move status')}</h3>
               <div className="flex flex-wrap gap-2">
-                {NEXT[applicant.status].length === 0 && <span className="text-sm text-surface-400">No further transitions.</span>}
+                {NEXT[applicant.status].length === 0 && <span className="text-sm text-surface-400">{t('No further transitions.')}</span>}
                 {NEXT[applicant.status].map((s) => (
                   <button key={s} disabled={busy} className="rounded-lg border border-surface-300 px-3 py-1.5 text-sm font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800" onClick={() => run(() => apiUpdateApplicant(applicant.id, { status: s }))}>
-                    → {STATUS_LABELS[s]}
+                    → {t(STATUS_LABELS[s])}
                   </button>
                 ))}
               </div>
@@ -288,11 +292,11 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
 
             {/* Convert + delete */}
             <div className="flex items-center justify-between border-t border-surface-200 pt-4 dark:border-surface-800">
-              <button className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50" disabled={busy || applicant.status !== 'accepted'} title={applicant.status !== 'accepted' ? 'Accept the applicant first' : 'Create a student'} onClick={() => run(async () => { await apiConvertApplicant(applicant.id); })}>
-                <GraduationCap size={16} /> Convert to student
+              <button className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50" disabled={busy || applicant.status !== 'accepted'} title={applicant.status !== 'accepted' ? t('Accept the applicant first') : t('Create a student')} onClick={() => run(async () => { await apiConvertApplicant(applicant.id); })}>
+                <GraduationCap size={16} /> {t('Convert to student')}
               </button>
               <button className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10" disabled={busy} onClick={() => run(async () => { await apiDeleteApplicant(applicant.id); onClose(); })}>
-                <Trash2 size={16} /> Delete
+                <Trash2 size={16} /> {t('Delete')}
               </button>
             </div>
           </div>
@@ -303,10 +307,11 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
 }
 
 function DocStatus({ status }: { status: DocumentStatus }) {
+  const { t } = useI18n();
   const map: Record<DocumentStatus, { cls: string; label: string }> = {
-    pending: { cls: 'text-amber-600 dark:text-amber-400', label: 'Pending' },
-    verified: { cls: 'text-emerald-600 dark:text-emerald-400', label: 'Verified' },
-    rejected: { cls: 'text-red-600 dark:text-red-400', label: 'Rejected' },
+    pending: { cls: 'text-amber-600 dark:text-amber-400', label: t('Pending') },
+    verified: { cls: 'text-emerald-600 dark:text-emerald-400', label: t('Verified') },
+    rejected: { cls: 'text-red-600 dark:text-red-400', label: t('Rejected') },
   };
   const m = map[status];
   return <span className={`flex items-center gap-1 text-xs ${m.cls}`}>{status === 'verified' ? <CheckCircle2 size={12} /> : status === 'rejected' ? <XCircle size={12} /> : null}{m.label}</span>;

@@ -31,6 +31,16 @@ export class FeatureGuard implements CanActivate {
 
     const allowed = await this.core.checkFeature(user.tenantId, feature);
     if (!allowed) throw new ForbiddenException('Upgrade your subscription to access this feature');
+
+    // Role-level access (managed by an Admin). Admin is always unrestricted; any
+    // other role with a non-null `permissions` list may only reach listed features.
+    if (user.role && user.role !== 'Admin') {
+      const role = await this.core.getRoleByName(user.tenantId, user.role);
+      const perms = role?.permissions ?? null;
+      if (perms !== null && !perms.includes(feature)) {
+        throw new ForbiddenException('Your role does not have access to this feature');
+      }
+    }
     return true;
   }
 }

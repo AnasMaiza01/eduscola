@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bug, Image as ImageIcon, Lightbulb, Loader2, MessagesSquare, ScrollText, Wand2, Wrench, X } from 'lucide-react';
+import { Bug, Image as ImageIcon, Loader2, MessagesSquare, ScrollText, Wrench, X } from 'lucide-react';
 import { apiAdminListFeedback, apiTriggerFeedbackFix, apiUpdateFeedbackStatus, Feedback, FeedbackStatus, FeedbackType } from '../api';
 
 /**
@@ -18,10 +18,16 @@ const STATUS_META: Record<FeedbackStatus, { label: string; cls: string }> = {
 };
 const TYPE_META: Record<FeedbackType, { label: string; icon: typeof Bug }> = {
   bug: { label: 'Bug', icon: Bug },
-  feature: { label: 'Feature', icon: Lightbulb },
-  improvement: { label: 'Improvement', icon: Wand2 },
+  display: { label: 'Display issue', icon: ImageIcon },
+  other: { label: 'Other', icon: Wrench },
 };
-const FILTERS: (FeedbackStatus | 'all')[] = ['all', 'pending', 'analyzing', 'fixing', 'resolved', 'failed'];
+// Legacy rows may carry older type strings (e.g. 'feature'); render them safely.
+const typeMeta = (t: FeedbackType) => TYPE_META[t] ?? { label: String(t), icon: Wrench };
+// Per the owner's decision, the admin console mirrors the end-user widget: it
+// never surfaces un-triaged (pending) or won't-fix (failed) reports. New reports
+// are triaged/fixed out-of-band (the `fix next feedback` server workflow).
+const HIDDEN_STATUSES: FeedbackStatus[] = ['pending', 'failed'];
+const FILTERS: (FeedbackStatus | 'all')[] = ['all', 'analyzing', 'fixing', 'resolved'];
 const ACTIVE: FeedbackStatus[] = ['analyzing', 'fixing'];
 
 function formatDate(iso: string): string {
@@ -43,7 +49,9 @@ export function FeedbackAdminPage() {
     setError(null);
     try {
       const list = await apiAdminListFeedback(filter === 'all' ? undefined : filter);
-      setItems(list);
+      // Never show pending/failed here (owner decision); the tabs don't offer them,
+      // but a plain "all" fetch would still include them without this guard.
+      setItems(list.filter((f) => !HIDDEN_STATUSES.includes(f.status)));
       // Keep the drawer in sync while a fix is running.
       const cur = openRef.current;
       if (cur) setOpen(list.find((f) => f.id === cur.id) ?? cur);
@@ -92,7 +100,7 @@ export function FeedbackAdminPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Feedback</h1>
-        <p className="mt-1 text-surface-500">User feedback from the in-app widget — triage it or let the AI Fixer resolve it.</p>
+        <p className="mt-1 text-surface-500">User feedback from the in-app widget and its AI-fix status.</p>
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -130,7 +138,7 @@ export function FeedbackAdminPage() {
             </thead>
             <tbody>
               {items.map((f) => {
-                const TypeIcon = TYPE_META[f.type].icon;
+                const TypeIcon = typeMeta(f.type).icon;
                 const busy = ACTIVE.includes(f.status);
                 return (
                   <tr key={f.id} className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 dark:border-surface-800/60 dark:hover:bg-surface-800/40" onClick={() => setOpen(f)}>
@@ -139,7 +147,7 @@ export function FeedbackAdminPage() {
                       <div className="text-xs text-surface-400">{f.userId ?? 'unknown user'}{f.pageUrl ? ` · ${f.pageUrl}` : ''}</div>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="inline-flex items-center gap-1.5 text-surface-600 dark:text-surface-300"><TypeIcon size={14} /> {TYPE_META[f.type].label}</span>
+                      <span className="inline-flex items-center gap-1.5 text-surface-600 dark:text-surface-300"><TypeIcon size={14} /> {typeMeta(f.type).label}</span>
                     </td>
                     <td className="px-4 py-3 text-surface-500">{formatDate(f.createdAt)}</td>
                     <td className="px-4 py-3">
@@ -176,7 +184,7 @@ export function FeedbackAdminPage() {
             <div className="flex-1 space-y-4 overflow-auto p-5">
               <div className="flex items-center gap-2">
                 <span className={'rounded-full px-2 py-0.5 text-xs font-medium ' + STATUS_META[open.status].cls}>{STATUS_META[open.status].label}</span>
-                <span className="text-xs text-surface-400">{TYPE_META[open.type].label} · {open.userId ?? 'unknown user'} · {formatDate(open.createdAt)}</span>
+                <span className="text-xs text-surface-400">{typeMeta(open.type).label} · {open.userId ?? 'unknown user'} · {formatDate(open.createdAt)}</span>
               </div>
               <p className="whitespace-pre-wrap text-sm text-surface-700 dark:text-surface-200">{open.description}</p>
               {open.pageUrl && <p className="text-xs text-surface-400">Page: <span className="font-mono">{open.pageUrl}</span></p>}

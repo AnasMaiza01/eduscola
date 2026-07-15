@@ -55,8 +55,51 @@ const FR: Record<string, string> = {
   'Sign out': 'Déconnexion',
   'Toggle theme': 'Changer de thème',
   'Academic year': 'Année académique',
+  Academics: 'Académique',
+  People: 'Personnes',
+  Planning: 'Planification',
+  Finance: 'Finance',
+  Communication: 'Communication',
+  Insights: 'Analyses',
+  Administration: 'Administration',
   'ISO 21001': 'ISO 21001',
   Competencies: 'Compétences',
+  // Dashboard page
+  'Good morning': 'Bonjour',
+  'Good afternoon': 'Bon après-midi',
+  'Good evening': 'Bonsoir',
+  'You are signed in to': 'Vous êtes connecté à',
+  'Unread messages': 'Messages non lus',
+  'Quick actions': 'Actions rapides',
+  'Plan usage': 'Utilisation du forfait',
+  'View full calendar': 'Voir le calendrier complet',
+  'Previous month': 'Mois précédent',
+  'Next month': 'Mois suivant',
+  // Grades page
+  'Select a class, then enter a grade for each student and save them all at once.':
+    'Sélectionnez une classe, puis saisissez une note pour chaque étudiant et enregistrez-les toutes en une fois.',
+  Class: 'Classe',
+  Category: 'Catégorie',
+  'Select a class…': 'Sélectionner une classe…',
+  'exam, CC…': 'examen, CC…',
+  Exam: 'Examen',
+  Rattrapage: 'Rattrapage',
+  Project: 'Projet',
+  'Save all grades': 'Enregistrer toutes les notes',
+  'Enter at least one grade value.': 'Saisissez au moins une note.',
+  'Pick a class to enter grades.': 'Choisissez une classe pour saisir les notes.',
+  'Loading…': 'Chargement…',
+  'No students enrolled in this class.': 'Aucun étudiant inscrit dans cette classe.',
+  Student: 'Étudiant',
+  'Existing grades': 'Notes existantes',
+  Avg: 'Moy.',
+  'New value': 'Nouvelle note',
+  Coef: 'Coef.',
+  'Grade history': 'Historique des notes',
+  'Overall average': 'Moyenne générale',
+  'No grades yet.': 'Aucune note pour le moment.',
+  Value: 'Valeur',
+  grades: 'notes',
 };
 
 interface I18nContextValue {
@@ -71,6 +114,9 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const setLang = useCallback((l: Lang) => {
     setLangState(l);
     localStorage.setItem(LANG_KEY, l);
+    // Reload so the page re-renders from the English source and the whole-page
+    // auto-translator re-applies cleanly for the newly selected language.
+    window.location.reload();
   }, []);
   useEffect(() => {
     document.documentElement.lang = lang;

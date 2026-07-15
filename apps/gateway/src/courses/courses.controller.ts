@@ -13,6 +13,8 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 
 /**
  * Courses routes. Like the other module controllers, this holds NO business
@@ -21,7 +23,8 @@ import { AuthGuard } from '../auth/auth.guard';
  * teacher's name (over the bus) and owns the data.
  */
 @Controller('courses')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('courses')
 export class CoursesController {
   constructor(
     private readonly bus: EventBus,

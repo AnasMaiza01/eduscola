@@ -18,6 +18,7 @@ import {
   Teacher,
   Student,
 } from '../api';
+import { useI18n } from '../i18n';
 
 const PAGE_SIZE = 5;
 
@@ -27,6 +28,7 @@ const PAGE_SIZE = 5;
  * confirmation. Course/teacher/student names are resolved server-side over the bus.
  */
 export function ClassesPage() {
+  const { t } = useI18n();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -74,11 +76,11 @@ export function ClassesPage() {
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Classes</h1>
-          <p className="mt-1 text-surface-500">Course offerings with a teacher and a student roster.</p>
+          <h1 className="text-2xl font-bold tracking-tight">{t('Classes')}</h1>
+          <p className="mt-1 text-surface-500">{t('Course offerings with a teacher and a student roster.')}</p>
         </div>
         <button className="btn-primary" onClick={() => setEditing({ item: null })}>
-          <Plus size={16} className="mr-1.5" /> Add Class
+          <Plus size={16} className="mr-1.5" /> {t('Add Class')}
         </button>
       </div>
 
@@ -89,24 +91,24 @@ export function ClassesPage() {
       <div className="card p-0 overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
-            <Loader2 size={18} className="animate-spin" /> Loading…
+            <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
           </div>
         ) : classes.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <CalendarDays size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">No classes yet. Click “Add Class”.</p>
+            <p className="text-sm text-surface-500">{t('No classes yet. Click “Add Class”.')}</p>
           </div>
         ) : (
           <>
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                  <th className="px-4 py-3 font-medium">Class</th>
-                  <th className="px-4 py-3 font-medium">Course</th>
-                  <th className="px-4 py-3 font-medium">Teacher</th>
-                  <th className="px-4 py-3 font-medium">Room</th>
-                  <th className="px-4 py-3 font-medium">Roster</th>
-                  <th className="px-4 py-3 font-medium text-right">Actions</th>
+                  <th className="px-4 py-3 font-medium">{t('Class')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Course')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Teacher')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Room')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Roster')}</th>
+                  <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -123,21 +125,21 @@ export function ClassesPage() {
                       <div className="flex items-center justify-end gap-1">
                         <button
                           className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                          title="Roster"
+                          title={t('Roster')}
                           onClick={() => setRoster(c)}
                         >
                           <Users size={15} />
                         </button>
                         <button
                           className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                          title="Edit"
+                          title={t('Edit')}
                           onClick={() => setEditing({ item: c })}
                         >
                           <Pencil size={15} />
                         </button>
                         <button
                           className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                          title="Delete"
+                          title={t('Delete')}
                           onClick={() => setDeleting(c)}
                         >
                           <Trash2 size={15} />
@@ -151,7 +153,7 @@ export function ClassesPage() {
 
             <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
               <span>
-                {classes.length} class{classes.length === 1 ? '' : 'es'} · page {page} of {pageCount}
+                {classes.length} {classes.length === 1 ? t('class') : t('classes')} · {t('page')} {page} {t('of')} {pageCount}
               </span>
               <div className="flex items-center gap-1">
                 <button
@@ -207,6 +209,7 @@ function ClassModal({
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
+  const { t } = useI18n();
   const [form, setForm] = useState<ClassInput>({
     courseId: item?.course_id ?? '',
     teacherId: item?.teacher_id ?? '',
@@ -257,20 +260,20 @@ function ClassModal({
     <Overlay onClose={onClose}>
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{item ? 'Edit class' : 'Add class'}</h2>
+          <h2 className="text-lg font-semibold">{item ? t('Edit class') : t('Add class')}</h2>
           <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600">
             <X size={18} />
           </button>
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Name')}</label>
           <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Course</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Course')}</label>
             <select className="field" value={form.courseId} onChange={(e) => set('courseId', e.target.value)} required>
-              <option value="">Select a course…</option>
+              <option value="">{t('Select a course…')}</option>
               {courses.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.code} — {c.name}
@@ -279,51 +282,51 @@ function ClassModal({
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Teacher</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Teacher')}</label>
             <select className="field" value={form.teacherId} onChange={(e) => set('teacherId', e.target.value)} required>
-              <option value="">Select a teacher…</option>
-              {teachers.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
+              <option value="">{t('Select a teacher…')}</option>
+              {teachers.map((tc) => (
+                <option key={tc.id} value={tc.id}>
+                  {tc.name}
                 </option>
               ))}
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Start date</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Start date')}</label>
             <input className="field" type="date" value={form.startDate} onChange={(e) => set('startDate', e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">End date</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('End date')}</label>
             <input className="field" type="date" value={form.endDate} onChange={(e) => set('endDate', e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Room</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Room')}</label>
             <input className="field" value={form.room} onChange={(e) => set('room', e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Capacity</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Capacity')}</label>
             <input className="field" type="number" min={1} value={form.capacity} onChange={(e) => set('capacity', Number(e.target.value))} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours / week</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Hours / week')}</label>
             <input className="field" type="number" min={0} step="0.5" value={form.hoursPerWeek ?? 0} onChange={(e) => set('hoursPerWeek', Number(e.target.value))} />
           </div>
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Schedule <span className="text-surface-400">(optional)</span>
+            {t('Schedule')} <span className="text-surface-400">({t('optional')})</span>
           </label>
-          <input className="field" value={form.schedule ?? ''} onChange={(e) => set('schedule', e.target.value)} placeholder="e.g. Mon/Wed 10:00" />
+          <input className="field" value={form.schedule ?? ''} onChange={(e) => set('schedule', e.target.value)} placeholder={t('e.g. Mon/Wed 10:00')} />
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button type="submit" className="btn-primary" disabled={saving}>
             {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
-            {saving ? 'Saving…' : item ? 'Save changes' : 'Create class'}
+            {saving ? t('Saving…') : item ? t('Save changes') : t('Create class')}
           </button>
         </div>
       </form>
@@ -332,6 +335,7 @@ function ClassModal({
 }
 
 function RosterModal({ klass, onClose, onChanged }: { klass: ClassItem; onClose: () => void; onChanged: () => void | Promise<void> }) {
+  const { t } = useI18n();
   const [roster, setRoster] = useState<RosterStudent[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [pick, setPick] = useState('');
@@ -390,9 +394,9 @@ function RosterModal({ klass, onClose, onChanged }: { klass: ClassItem; onClose:
       <div className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-semibold">{klass.name} — roster</h2>
+            <h2 className="text-lg font-semibold">{klass.name} — {t('roster')}</h2>
             <p className="text-sm text-surface-500">
-              {roster.length}/{klass.capacity} enrolled
+              {roster.length}/{klass.capacity} {t('enrolled')}
             </p>
           </div>
           <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600">
@@ -402,7 +406,7 @@ function RosterModal({ klass, onClose, onChanged }: { klass: ClassItem; onClose:
 
         <div className="flex gap-2">
           <select className="field" value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">Add a student…</option>
+            <option value="">{t('Add a student…')}</option>
             {available.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -410,7 +414,7 @@ function RosterModal({ klass, onClose, onChanged }: { klass: ClassItem; onClose:
             ))}
           </select>
           <button className="btn-primary shrink-0" onClick={enroll} disabled={!pick || busy}>
-            <UserPlus size={16} className="mr-1.5" /> Enroll
+            <UserPlus size={16} className="mr-1.5" /> {t('Enroll')}
           </button>
         </div>
 
@@ -418,7 +422,7 @@ function RosterModal({ klass, onClose, onChanged }: { klass: ClassItem; onClose:
 
         <div className="max-h-64 overflow-auto rounded-lg border border-surface-200 dark:border-surface-800">
           {roster.length === 0 ? (
-            <p className="py-8 text-center text-sm text-surface-500">No students enrolled yet.</p>
+            <p className="py-8 text-center text-sm text-surface-500">{t('No students enrolled yet.')}</p>
           ) : (
             <ul className="divide-y divide-surface-100 dark:divide-surface-800/60">
               {roster.map((s) => (
@@ -432,7 +436,7 @@ function RosterModal({ klass, onClose, onChanged }: { klass: ClassItem; onClose:
                     onClick={() => unenroll(s.id)}
                     disabled={busy}
                   >
-                    Remove
+                    {t('Remove')}
                   </button>
                 </li>
               ))}
@@ -445,17 +449,18 @@ function RosterModal({ klass, onClose, onChanged }: { klass: ClassItem; onClose:
 }
 
 function ConfirmDelete({ klass, onCancel, onConfirm }: { klass: ClassItem; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   return (
     <Overlay onClose={onCancel}>
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <h2 className="text-lg font-semibold">Delete class?</h2>
+        <h2 className="text-lg font-semibold">{t('Delete class?')}</h2>
         <p className="text-sm text-surface-600 dark:text-surface-300">
-          This permanently removes <span className="font-medium">{klass.name}</span> and its enrollments. This cannot be undone.
+          {t('This permanently removes')} <span className="font-medium">{klass.name}</span> {t('and its enrollments. This cannot be undone.')}
         </p>
         <div className="flex justify-end gap-2 pt-2">
           <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel} disabled={busy}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
@@ -466,7 +471,7 @@ function ConfirmDelete({ klass, onCancel, onConfirm }: { klass: ClassItem; onCan
             disabled={busy}
           >
             {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />}
-            Delete
+            {t('Delete')}
           </button>
         </div>
       </div>

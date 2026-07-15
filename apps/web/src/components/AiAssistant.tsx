@@ -27,9 +27,19 @@ export function AiAssistant() {
   const [q, setQ] = useState('');
   const [context, setContext] = useState<AiContext>('general');
   const [loading, setLoading] = useState(false);
+  const [peerOpen, setPeerOpen] = useState(false); // is the feedback widget open?
   const scroller = useRef<HTMLDivElement>(null);
 
   useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight }); }, [msgs, loading]);
+
+  // Announce our open state, and hide our launcher while the feedback widget is
+  // open, so the two floating buttons never overlap each other's panels.
+  useEffect(() => { window.dispatchEvent(new CustomEvent('assistant:toggle', { detail: { open } })); }, [open]);
+  useEffect(() => {
+    const h = (e: Event) => setPeerOpen(Boolean((e as CustomEvent).detail?.open));
+    window.addEventListener('feedback:toggle', h);
+    return () => window.removeEventListener('feedback:toggle', h);
+  }, []);
 
   async function ask(e: FormEvent) {
     e.preventDefault();
@@ -50,7 +60,7 @@ export function AiAssistant() {
 
   return (
     <>
-      {!open && (
+      {!open && !peerOpen && (
         <button onClick={() => setOpen(true)} title="AI Assistant"
           className="fixed bottom-6 right-6 z-40 grid h-14 w-14 place-items-center rounded-full bg-brand-600 text-white shadow-elevated transition hover:bg-brand-700">
           <Sparkles size={24} />

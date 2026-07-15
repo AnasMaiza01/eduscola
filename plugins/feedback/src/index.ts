@@ -105,11 +105,24 @@ const feedback: PluginModule = {
     const fetchById = (ctx: PluginExecutionContext, id: string) =>
       ctx.db.query<FeedbackRow>(`SELECT ${COLUMNS} FROM feedback__feedback WHERE id = $1`, [id]).then((r) => r[0] ?? null);
 
+    // A single user may only have this many un-triaged (pending/analyzing) items
+    // at once — throttles queue-flooding / abuse of the AI-Fixer pipeline.
+    const MAX_OPEN_PER_USER = 20;
+
     reg.onRequest('create', 1, async (payload, ctx) => {
       const parsed = CreateFeedbackSchema.safeParse(payload);
       if (!parsed.success) throw new Error('type (bug|feature|improvement) and description are required');
       const f = parsed.data;
       const userId = typeof (payload as { userId?: unknown }).userId === 'string' ? String((payload as { userId?: unknown }).userId) : null;
+      if (userId) {
+        const open = await ctx.db.query<{ c: string }>(
+          `SELECT count(*)::int AS c FROM feedback__feedback WHERE user_id = $1 AND status IN ('pending','analyzing')`,
+          [userId],
+        );
+        if (Number(open[0]?.c ?? 0) >= MAX_OPEN_PER_USER) {
+          throw new Error('too many open feedback items — please wait for existing ones to be reviewed');
+        }
+      }
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
           `INSERT INTO feedback__feedback (user_id, tenant_id, type, description, page_url, screenshot_url)

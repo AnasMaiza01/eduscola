@@ -44,6 +44,7 @@ import { DeliberationController } from './deliberation/deliberation.controller';
 import { AuditController, ErrorsController } from './audit/audit.controller';
 import { ImportController } from './import/import.controller';
 import { LmsController } from './lms/lms.controller';
+import { I18nController } from './i18n/i18n.controller';
 import { AuditInterceptor } from './audit/audit.interceptor';
 import { CoreClient } from './core-client.service';
 import { ContextMiddleware } from './context/context.middleware';
@@ -109,6 +110,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     ErrorsController,
     ImportController,
     LmsController,
+    I18nController,
   ],
   providers: [AuthService, AuthGuard, RolesGuard, FeatureGuard, CoreClient, PdfService, { provide: APP_INTERCEPTOR, useClass: AuditInterceptor }],
 })

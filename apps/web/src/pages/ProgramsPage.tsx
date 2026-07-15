@@ -1,6 +1,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { GraduationCap, Plus, Loader2, Pencil, Trash2, Search, X, Users, BookMarked } from 'lucide-react';
 import { apiListPrograms, apiCreateProgram, apiUpdateProgram, apiDeleteProgram, Program, ProgramInput } from '../api';
+import { useI18n } from '../i18n';
 
 /**
  * Programs (Filières): academic tracks. Lists name/code/description/duration plus
@@ -9,6 +10,7 @@ import { apiListPrograms, apiCreateProgram, apiUpdateProgram, apiDeleteProgram, 
  * as an error).
  */
 export function ProgramsPage() {
+  const { t } = useI18n();
   const [programs, setPrograms] = useState<Program[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -49,11 +51,11 @@ export function ProgramsPage() {
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Programs</h1>
-          <p className="mt-1 text-surface-500">Academic tracks (filières) that group students and courses.</p>
+          <h1 className="text-2xl font-bold tracking-tight">{t('Programs')}</h1>
+          <p className="mt-1 text-surface-500">{t('Academic tracks (filières) that group students and courses.')}</p>
         </div>
         <button className="btn-primary" onClick={() => setEditing({ program: null })}>
-          <Plus size={16} className="mr-1.5" /> Add Program
+          <Plus size={16} className="mr-1.5" /> {t('Add Program')}
         </button>
       </div>
 
@@ -61,7 +63,7 @@ export function ProgramsPage() {
         <Search size={16} className="text-surface-400" />
         <input
           className="field border-0 bg-transparent p-0 focus:ring-0"
-          placeholder="Search programs by name or code…"
+          placeholder={t('Search programs by name or code…')}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -74,23 +76,23 @@ export function ProgramsPage() {
       <div className="card p-0 overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
-            <Loader2 size={18} className="animate-spin" /> Loading…
+            <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
           </div>
         ) : programs.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <GraduationCap size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">{search ? 'No programs match your search.' : 'No programs yet. Click “Add Program”.'}</p>
+            <p className="text-sm text-surface-500">{search ? t('No programs match your search.') : t('No programs yet. Click “Add Program”.')}</p>
           </div>
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">Code</th>
-                <th className="px-4 py-3 font-medium">Name</th>
-                <th className="px-4 py-3 font-medium">Duration</th>
-                <th className="px-4 py-3 font-medium">Students</th>
-                <th className="px-4 py-3 font-medium">Courses</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
+                <th className="px-4 py-3 font-medium">{t('Code')}</th>
+                <th className="px-4 py-3 font-medium">{t('Name')}</th>
+                <th className="px-4 py-3 font-medium">{t('Duration')}</th>
+                <th className="px-4 py-3 font-medium">{t('Students')}</th>
+                <th className="px-4 py-3 font-medium">{t('Courses')}</th>
+                <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -101,7 +103,7 @@ export function ProgramsPage() {
                     <div className="font-medium">{p.name}</div>
                     {p.description && <div className="text-xs text-surface-400">{p.description}</div>}
                   </td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.durationYears} yr</td>
+                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.durationYears} {t('yr')}</td>
                   <td className="px-4 py-3">
                     <span className="inline-flex items-center gap-1 text-surface-600 dark:text-surface-300">
                       <Users size={13} className="text-surface-400" /> {p.studentCount}
@@ -116,14 +118,14 @@ export function ProgramsPage() {
                     <div className="flex items-center justify-end gap-1">
                       <button
                         className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                        title="Edit"
+                        title={t('Edit')}
                         onClick={() => setEditing({ program: p })}
                       >
                         <Pencil size={15} />
                       </button>
                       <button
                         className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                        title="Delete"
+                        title={t('Delete')}
                         onClick={() => setDeleting(p)}
                       >
                         <Trash2 size={15} />
@@ -162,6 +164,7 @@ function ProgramModal({
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
+  const { t } = useI18n();
   const [name, setName] = useState(program?.name ?? '');
   const [code, setCode] = useState(program?.code ?? '');
   const [description, setDescription] = useState(program?.description ?? '');
@@ -196,26 +199,26 @@ function ProgramModal({
     <Overlay onClose={onClose}>
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{program ? 'Edit program' : 'Add program'}</h2>
+          <h2 className="text-lg font-semibold">{program ? t('Edit program') : t('Add program')}</h2>
           <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600">
             <X size={18} />
           </button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Name')}</label>
             <input className="field" value={name} onChange={(e) => setName(e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Code</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Code')}</label>
             <input className="field" value={code} onChange={(e) => setCode(e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Duration (years)</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Duration (years)')}</label>
             <input className="field" type="number" min={1} value={durationYears} onChange={(e) => setDurationYears(e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Grade formula</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Grade formula')}</label>
             <select className="field" value={gradeFormula} onChange={(e) => setGradeFormula(e.target.value)}>
               {['CC_40_EX_60', 'CC_50_EX_50', 'CC_30_EX_70', 'CC_60_EX_40', 'CC_20_EX_80'].map((f) => (
                 <option key={f} value={f}>{f.replace('CC_', 'CC ').replace('_EX_', '% / Exam ') + '%'}</option>
@@ -225,18 +228,18 @@ function ProgramModal({
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Description <span className="text-surface-400">(optional)</span>
+            {t('Description')} <span className="text-surface-400">({t('optional')})</span>
           </label>
           <textarea className="field min-h-[64px]" value={description} onChange={(e) => setDescription(e.target.value)} />
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button type="submit" className="btn-primary" disabled={saving}>
             {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
-            {saving ? 'Saving…' : program ? 'Save changes' : 'Create program'}
+            {saving ? t('Saving…') : program ? t('Save changes') : t('Create program')}
           </button>
         </div>
       </form>

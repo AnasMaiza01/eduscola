@@ -11,6 +11,7 @@ import {
   LmsPendingUser,
 } from '../api';
 import { useAuth } from '../auth';
+import { useI18n } from '../i18n';
 
 /**
  * LMS / e-learning (/dashboard/lms) — for every user: the embedded Moodle when
@@ -26,6 +27,7 @@ const STATUS_CLS: Record<string, string> = {
 };
 
 export function LmsPage() {
+  const { t } = useI18n();
   const { user } = useAuth();
   const isAdmin = user?.role === 'Admin';
   const [config, setConfig] = useState<{ configured: boolean; url: string | null } | null>(null);
@@ -35,10 +37,10 @@ export function LmsPage() {
   }, []);
 
   return (
-    <div className="flex flex-col gap-4 p-6">
+    <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">E-Learning (Moodle)</h1>
-        <p className="text-sm text-surface-500">Online courses via the connected Moodle platform.</p>
+        <h1 className="text-2xl font-bold tracking-tight">{t('E-Learning (Moodle)')}</h1>
+        <p className="text-sm text-surface-500">{t('Online courses via the connected Moodle platform.')}</p>
       </div>
 
       {config === null ? (
@@ -53,7 +55,7 @@ export function LmsPage() {
         <div className="grid h-40 place-items-center rounded-xl border border-dashed border-surface-300 text-surface-400 dark:border-surface-700">
           <span className="flex flex-col items-center gap-2 text-sm">
             <CloudOff size={22} />
-            No Moodle connected yet — set MOODLE_URL (and MOODLE_WS_TOKEN for user sync) on the server.
+            {t('No Moodle connected yet — set MOODLE_URL (and MOODLE_WS_TOKEN for user sync) on the server.')}
           </span>
         </div>
       )}
@@ -64,6 +66,7 @@ export function LmsPage() {
 }
 
 function AdminSyncPanel({ configured }: { configured: boolean }) {
+  const { t } = useI18n();
   const [pending, setPending] = useState<LmsPendingUser[]>([]);
   const [mappings, setMappings] = useState<LmsMapping[]>([]);
   const [busy, setBusy] = useState(false);
@@ -89,7 +92,7 @@ function AdminSyncPanel({ configured }: { configured: boolean }) {
     setInfo(null);
     try {
       const r = await apiLmsSync();
-      setInfo(`Synced ${r.synced}/${r.total}${r.failed.length ? ` — ${r.failed.length} failed` : ''}`);
+      setInfo(`${t('Synced')} ${r.synced}/${r.total}${r.failed.length ? ` — ${r.failed.length} ${t('failed')}` : ''}`);
       reload();
     } catch (e) {
       setError((e as Error).message);
@@ -108,7 +111,7 @@ function AdminSyncPanel({ configured }: { configured: boolean }) {
   }
 
   async function remove(m: LmsMapping) {
-    if (!window.confirm(`Remove the Moodle mapping for ${m.localEmail}?`)) return;
+    if (!window.confirm(`${t('Remove the Moodle mapping for')} ${m.localEmail}?`)) return;
     try {
       await apiLmsDeleteMapping(m.id);
       reload();
@@ -120,14 +123,14 @@ function AdminSyncPanel({ configured }: { configured: boolean }) {
   return (
     <div className="flex flex-col gap-4 rounded-xl border border-surface-200 bg-white p-5 dark:border-surface-800 dark:bg-surface-900">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-lg font-bold"><GraduationCap size={18} /> User provisioning</h2>
+        <h2 className="flex items-center gap-2 text-lg font-bold"><GraduationCap size={18} /> {t('User provisioning')}</h2>
         <button
           onClick={syncAll}
           disabled={!configured || busy}
-          title={configured ? 'Push pending users to Moodle' : 'Configure MOODLE_URL + MOODLE_WS_TOKEN first'}
+          title={configured ? t('Push pending users to Moodle') : t('Configure MOODLE_URL + MOODLE_WS_TOKEN first')}
           className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
         >
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} Sync all to Moodle
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} {t('Sync all to Moodle')}
         </button>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
@@ -135,10 +138,10 @@ function AdminSyncPanel({ configured }: { configured: boolean }) {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div>
-          <p className="mb-2 text-sm font-semibold text-surface-500">Not on Moodle yet ({pending.length})</p>
+          <p className="mb-2 text-sm font-semibold text-surface-500">{t('Not on Moodle yet')} ({pending.length})</p>
           <div className="max-h-72 overflow-y-auto rounded-lg border border-surface-100 dark:border-surface-800">
             {pending.length === 0 ? (
-              <p className="p-4 text-sm text-surface-400">Every teacher and student is mapped.</p>
+              <p className="p-4 text-sm text-surface-400">{t('Every teacher and student is mapped.')}</p>
             ) : (
               <ul className="divide-y divide-surface-100 text-sm dark:divide-surface-800">
                 {pending.map((u) => (
@@ -147,7 +150,7 @@ function AdminSyncPanel({ configured }: { configured: boolean }) {
                       {u.name} <span className="text-xs text-surface-400">({u.kind} · {u.email})</span>
                     </span>
                     <button onClick={() => prepare(u)} className="text-xs font-medium text-brand-600 hover:underline">
-                      Prepare mapping
+                      {t('Prepare mapping')}
                     </button>
                   </li>
                 ))}
@@ -157,10 +160,10 @@ function AdminSyncPanel({ configured }: { configured: boolean }) {
         </div>
 
         <div>
-          <p className="mb-2 text-sm font-semibold text-surface-500">Mappings ({mappings.length})</p>
+          <p className="mb-2 text-sm font-semibold text-surface-500">{t('Mappings')} ({mappings.length})</p>
           <div className="max-h-72 overflow-y-auto rounded-lg border border-surface-100 dark:border-surface-800">
             {mappings.length === 0 ? (
-              <p className="p-4 text-sm text-surface-400">No mappings yet.</p>
+              <p className="p-4 text-sm text-surface-400">{t('No mappings yet.')}</p>
             ) : (
               <table className="w-full text-sm">
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-800">

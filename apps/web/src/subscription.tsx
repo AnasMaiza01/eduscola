@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock } from 'lucide-react';
-import { apiGetSubscription, apiSubscriptionUsage, Subscription, SubscriptionUsage, getToken } from './api';
+import { apiGetSubscription, apiSubscriptionUsage, apiMyFeatures, Subscription, SubscriptionUsage, getToken } from './api';
 
 /**
  * Subscription context — loaded once the user is authenticated. Exposes the
@@ -22,6 +22,8 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [usage, setUsage] = useState<SubscriptionUsage | null>(null);
   const [loading, setLoading] = useState(true);
+  // The caller's role feature permissions: null = unrestricted (Admin / no limits).
+  const [rolePermissions, setRolePermissions] = useState<string[] | null>(null);
 
   const refresh = useCallback(async () => {
     if (!getToken()) {
@@ -29,9 +31,14 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
       return;
     }
     try {
-      const [sub, use] = await Promise.all([apiGetSubscription(), apiSubscriptionUsage().catch(() => null)]);
+      const [sub, use, perms] = await Promise.all([
+        apiGetSubscription(),
+        apiSubscriptionUsage().catch(() => null),
+        apiMyFeatures().catch(() => null),
+      ]);
       setSubscription(sub);
       setUsage(use);
+      setRolePermissions(perms);
     } catch {
       /* leave defaults — a missing subscription endpoint must not break the app */
     } finally {
@@ -43,11 +50,16 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
     refresh();
   }, [refresh]);
 
-  // Until the subscription loads, treat features as available so the UI doesn't
-  // flicker items away (the server still enforces access regardless).
+  // Effective access = the tenant's tier unlocks the feature AND the caller's
+  // role is granted it. Until the subscription loads, treat features as available
+  // so the UI doesn't flicker (the server enforces access regardless).
   const hasFeature = useCallback(
-    (feature: string) => (subscription ? subscription.features.includes(feature) : true),
-    [subscription],
+    (feature: string) => {
+      const tierHas = subscription ? subscription.features.includes(feature) : true;
+      const roleHas = rolePermissions === null || rolePermissions.includes(feature);
+      return tierHas && roleHas;
+    },
+    [subscription, rolePermissions],
   );
 
   return (
@@ -72,7 +84,25 @@ export function FeatureGate({ feature, title, children }: { feature: string; tit
   const { subscription, hasFeature } = useSubscription();
   // Don't judge until we know the tier.
   if (!subscription || hasFeature(feature)) return <>{children}</>;
+  // Tier unlocks it but the role doesn't → access denied (not an upgrade issue).
+  if (subscription.features.includes(feature)) return <AccessDenied title={title} />;
   return <UpgradePrompt title={title} />;
+}
+
+export function AccessDenied({ title }: { title: string }) {
+  return (
+    <div className="mx-auto max-w-lg">
+      <div className="card flex flex-col items-center gap-3 py-14 text-center">
+        <div className="grid h-14 w-14 place-items-center rounded-full bg-red-50 text-red-600 dark:bg-red-500/10">
+          <Lock size={28} />
+        </div>
+        <h1 className="text-xl font-bold tracking-tight">You don’t have access to {title}</h1>
+        <p className="max-w-sm text-surface-500">
+          Your role hasn’t been granted this feature. Ask an administrator to enable it for your role.
+        </p>
+      </div>
+    </div>
+  );
 }
 
 export function UpgradePrompt({ title }: { title: string }) {

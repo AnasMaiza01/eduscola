@@ -16,11 +16,9 @@ import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
-import { FeatureGuard } from '../auth/feature.guard';
-import { Feature } from '../auth/feature.decorator';
 
 /**
- * Feedback routes (@Feature('ai-fixer'), Enterprise).
+ * Feedback routes — available on EVERY subscription tier (no @Feature gate):
  *  - POST /feedback + GET /feedback are open to ANY authenticated user (no
  *    @Roles) — the dashboard widget submits and tracks the user's own feedback.
  *  - /feedback/admin, PATCH /:id/status, POST /:id/fix, GET /:id/log are
@@ -29,8 +27,7 @@ import { Feature } from '../auth/feature.decorator';
  * asynchronously in the ai-fixer plugin.
  */
 @Controller('feedback')
-@UseGuards(AuthGuard, RolesGuard, FeatureGuard)
-@Feature('ai-fixer')
+@UseGuards(AuthGuard, RolesGuard)
 export class FeedbackController {
   constructor(
     private readonly bus: EventBus,
