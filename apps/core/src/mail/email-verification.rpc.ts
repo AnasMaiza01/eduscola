@@ -1,6 +1,6 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { randomBytes } from 'crypto';
-import { RequestEnvelope, ResponseEnvelope } from '@eduscola/contracts';
+import { RequestEnvelope, ResponseEnvelope, decryptField } from '@eduscola/contracts';
 import { EventBus, LoggerService } from '@eduscola/bus';
 import { v4 as uuid } from 'uuid';
 import { ControlPlaneRepo } from '../control-plane/control-plane.repo';
@@ -73,7 +73,8 @@ export class EmailVerificationRpc implements OnModuleInit {
       `SELECT full_name FROM users WHERE id = $1`,
       [userId],
     );
-    return rows[0]?.full_name ?? undefined;
+    // Transparently decrypt PII (legacy plaintext rows pass through unchanged).
+    return decryptField(rows[0]?.full_name) ?? undefined;
   }
 
   /**

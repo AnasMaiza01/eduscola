@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, ReactNode } from 'react';
-import { apiLogin, apiRegister, RegisterInput, RegisterResult, saveSession, clearSession, loadUser, getToken, consumeSessionFromHash, SessionUser } from './api';
+import { apiLogin, apiRegister, apiLogout, RegisterInput, RegisterResult, LoginResult, saveSession, clearSession, loadUser, getToken, consumeSessionFromHash, SessionUser } from './api';
 
 /**
  * The simplest possible auth state: remember the logged-in user and expose
@@ -8,7 +8,10 @@ import { apiLogin, apiRegister, RegisterInput, RegisterResult, saveSession, clea
  */
 interface AuthValue {
   user: SessionUser | null;
-  login: (username: string, password: string) => Promise<void>;
+  /** Returns 'ok' on full login, or 'mfa' + the challenge token when MFA is required. */
+  login: (username: string, password: string) => Promise<{ status: 'ok' } | { status: 'mfa'; mfaToken: string }>;
+  /** Adopt a session obtained from the MFA second step. */
+  adoptSession: (token: string, user: SessionUser) => void;
   register: (input: RegisterInput) => Promise<RegisterResult>;
   logout: () => void;
 }
@@ -23,10 +26,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return getToken() ? loadUser() : null;
   });
 
-  async function login(username: string, password: string): Promise<void> {
-    const { token, user } = await apiLogin(username, password);
-    saveSession(token, user);
-    setUser(user);
+  async function login(
+    username: string,
+    password: string,
+  ): Promise<{ status: 'ok' } | { status: 'mfa'; mfaToken: string }> {
+    const result: LoginResult = await apiLogin(username, password);
+    if ('mfaRequired' in result) return { status: 'mfa', mfaToken: result.mfaToken };
+    saveSession(result.token, result.user);
+    setUser(result.user);
+    return { status: 'ok' };
+  }
+
+  /** Complete a login after the MFA second step (or any flow that yields a session). */
+  function adoptSession(token: string, u: SessionUser): void {
+    saveSession(token, u);
+    setUser(u);
   }
 
   async function register(input: RegisterInput): Promise<RegisterResult> {
@@ -41,11 +55,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function logout(): void {
+    void apiLogout(); // best-effort server-side revoke + cookie clear
     clearSession();
     setUser(null);
   }
 
-  return <AuthContext.Provider value={{ user, login, register, logout }}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={{ user, login, adoptSession, register, logout }}>{children}</AuthContext.Provider>
+  );
 }
 
 export function useAuth(): AuthValue {

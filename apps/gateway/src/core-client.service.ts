@@ -20,7 +20,17 @@ export interface UserRecord {
   role_id: string | null;
   role: string | null; // role NAME, resolved by core's LEFT JOIN
   email_verified: boolean;
+  mfa_enabled: boolean;
+  sessions_valid_after: string | null;
   created_at: string;
+}
+
+/** A trusted device entry (mirrors core's TrustedDevice). */
+export interface TrustedDevice {
+  id: string;
+  label?: string;
+  fp: string;
+  lastSeen: string;
 }
 /** Row shape returned by the core roles table (mirrors core's RoleRow). */
 export interface RoleRecord {
@@ -101,6 +111,53 @@ export class CoreClient {
   /** Rotate + re-send a verification link (silent for unknown/verified accounts). */
   async resendVerification(email: string): Promise<{ sent: boolean; alreadyVerified: boolean }> {
     return (await this.call('resendVerification', { email })) as { sent: boolean; alreadyVerified: boolean };
+  }
+
+  // --- MFA + sessions (Phase 2) --------------------------------------------
+  async setMfaSecret(userId: string, secret: string): Promise<void> {
+    await this.call('setMfaSecret', { userId, secret });
+  }
+  async getMfaSecret(userId: string): Promise<string | null> {
+    return ((await this.call('getMfaSecret', { userId })).secret as string | null) ?? null;
+  }
+  async enableMfa(userId: string, recoveryHashes: string[]): Promise<void> {
+    await this.call('enableMfa', { userId, recoveryHashes });
+  }
+  async disableMfa(userId: string): Promise<void> {
+    await this.call('disableMfa', { userId });
+  }
+  async getRecoveryHashes(userId: string): Promise<string[]> {
+    return ((await this.call('getRecoveryHashes', { userId })).hashes as string[]) ?? [];
+  }
+  async setRecoveryHashes(userId: string, hashes: string[]): Promise<void> {
+    await this.call('setRecoveryHashes', { userId, hashes });
+  }
+  async getTrustedDevices(userId: string): Promise<TrustedDevice[]> {
+    return ((await this.call('getTrustedDevices', { userId })).devices as TrustedDevice[]) ?? [];
+  }
+  async setTrustedDevices(userId: string, devices: TrustedDevice[]): Promise<void> {
+    await this.call('setTrustedDevices', { userId, devices });
+  }
+  async invalidateSessions(userId: string): Promise<void> {
+    await this.call('invalidateSessions', { userId });
+  }
+
+  // --- SSO identity (Phase 3) ----------------------------------------------
+  async getUserBySso(provider: string, ssoId: string): Promise<UserRecord | null> {
+    return ((await this.call('getUserBySso', { provider, ssoId })).user as UserRecord | null) ?? null;
+  }
+  async setSsoId(userId: string, provider: string, ssoId: string): Promise<void> {
+    await this.call('setSsoId', { userId, provider, ssoId });
+  }
+  async createSsoUser(
+    id: string,
+    email: string,
+    passwordHash: string,
+    tenantId: string,
+    provider: string,
+    ssoId: string,
+  ): Promise<void> {
+    await this.call('createSsoUser', { id, email, passwordHash, tenantId, provider, ssoId });
   }
 
   /** Self-service: create a new organization + its first Admin user (atomic in core). */

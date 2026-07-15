@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { PluginManifest, DEFAULT_ROLE_NAMES, SubscriptionTier, TIER_LIMITS, FEATURES_MAP } from '@eduscola/contracts';
+import { PluginManifest, DEFAULT_ROLE_NAMES, SubscriptionTier, TIER_LIMITS, FEATURES_MAP, encryptField, decryptField } from '@eduscola/contracts';
 import { v4 as uuid } from 'uuid';
 import { Database } from '../database/database.service';
 import { TenantCacheService } from '../cache/cache.service';
@@ -35,7 +35,19 @@ export interface UserRow {
   role: string | null;
   /** Email verification state (see 0015 migration). */
   email_verified: boolean;
+  /** MFA state (see 0016). The secret itself is fetched separately (sensitive). */
+  mfa_enabled: boolean;
+  /** Tokens issued before this instant are rejected (log-out-everywhere). */
+  sessions_valid_after: string | null;
   created_at: string;
+}
+
+/** A trusted device entry stored in users.trusted_devices (JSONB array). */
+export interface TrustedDevice {
+  id: string;
+  label?: string;
+  fp: string;
+  lastSeen: string;
 }
 export interface RoleRow {
   id: string;
@@ -271,7 +283,8 @@ export class ControlPlaneRepo {
   }
   // The role NAME is resolved by a LEFT JOIN so a login can stamp it into the JWT.
   private static readonly USER_SELECT =
-    `SELECT u.id, u.email, u.password_hash, u.tenant_id, u.role_id, u.email_verified, u.created_at, r.name AS role
+    `SELECT u.id, u.email, u.password_hash, u.tenant_id, u.role_id, u.email_verified,
+            u.mfa_enabled, u.sessions_valid_after, u.created_at, r.name AS role
        FROM users u LEFT JOIN roles r ON r.id = u.role_id`;
   async getUserByEmail(email: string): Promise<UserRow | null> {
     const rows = await this.db.controlQuery<UserRow>(`${ControlPlaneRepo.USER_SELECT} WHERE u.email=$1`, [email]);
@@ -281,10 +294,14 @@ export class ControlPlaneRepo {
     const rows = await this.db.controlQuery<UserRow>(`${ControlPlaneRepo.USER_SELECT} WHERE u.id=$1`, [id]);
     return rows[0] ?? null;
   }
-  /** Rotate a user's password hash. Returns false if no such user id. */
+  /**
+   * Rotate a user's password hash and log out ALL existing sessions atomically
+   * (sessions_valid_after = now), so a leaked old token is dead the moment the
+   * password changes. Returns false if no such user id.
+   */
   async updateUserPassword(id: string, passwordHash: string): Promise<boolean> {
     const rows = await this.db.controlQuery<{ id: string }>(
-      `UPDATE users SET password_hash=$1 WHERE id=$2 RETURNING id`,
+      `UPDATE users SET password_hash=$1, sessions_valid_after=now() WHERE id=$2 RETURNING id`,
       [passwordHash, id],
     );
     return rows.length > 0;
@@ -334,6 +351,116 @@ export class ControlPlaneRepo {
       [row.id],
     );
     return { result: 'verified', email: row.email };
+  }
+
+  // --- MFA + sessions (0016) -----------------------------------------------
+  // The TOTP secret is encrypted at rest with the field cipher (no-op when
+  // ENCRYPTION_AT_REST is off). Recovery codes arrive already Argon2id-hashed
+  // from the gateway (crypto stays gateway-side).
+
+  /** Store a freshly generated TOTP secret (pending verification; not yet enabled). */
+  async setMfaSecret(userId: string, secret: string): Promise<void> {
+    await this.db.controlQuery(`UPDATE users SET mfa_secret = $2 WHERE id = $1`, [userId, encryptField(secret)]);
+  }
+  /** The decrypted TOTP secret, or null if none set. */
+  async getMfaSecret(userId: string): Promise<string | null> {
+    const rows = await this.db.controlQuery<{ mfa_secret: string | null }>(
+      `SELECT mfa_secret FROM users WHERE id = $1`,
+      [userId],
+    );
+    return (decryptField(rows[0]?.mfa_secret) as string | null) ?? null;
+  }
+  /** Turn MFA on and store the (hashed) recovery codes. */
+  async enableMfa(userId: string, recoveryHashes: string[]): Promise<void> {
+    await this.db.controlQuery(`UPDATE users SET mfa_enabled = true, mfa_recovery_codes = $2 WHERE id = $1`, [
+      userId,
+      recoveryHashes,
+    ]);
+  }
+  /** Turn MFA off and wipe the secret + recovery codes. */
+  async disableMfa(userId: string): Promise<void> {
+    await this.db.controlQuery(
+      `UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_recovery_codes = NULL WHERE id = $1`,
+      [userId],
+    );
+  }
+  /** The stored (hashed) recovery codes, or [] if none. */
+  async getRecoveryHashes(userId: string): Promise<string[]> {
+    const rows = await this.db.controlQuery<{ mfa_recovery_codes: string[] | null }>(
+      `SELECT mfa_recovery_codes FROM users WHERE id = $1`,
+      [userId],
+    );
+    return rows[0]?.mfa_recovery_codes ?? [];
+  }
+  /** Replace the recovery-code set (used to remove a code once consumed). */
+  async setRecoveryHashes(userId: string, hashes: string[]): Promise<void> {
+    await this.db.controlQuery(`UPDATE users SET mfa_recovery_codes = $2 WHERE id = $1`, [userId, hashes]);
+  }
+
+  async getTrustedDevices(userId: string): Promise<TrustedDevice[]> {
+    const rows = await this.db.controlQuery<{ trusted_devices: TrustedDevice[] | null }>(
+      `SELECT trusted_devices FROM users WHERE id = $1`,
+      [userId],
+    );
+    return rows[0]?.trusted_devices ?? [];
+  }
+  async setTrustedDevices(userId: string, devices: TrustedDevice[]): Promise<void> {
+    await this.db.controlQuery(`UPDATE users SET trusted_devices = $2::jsonb WHERE id = $1`, [
+      userId,
+      JSON.stringify(devices),
+    ]);
+  }
+
+  /** Log out every existing session for a user (stamp the cut-off = now). */
+  async invalidateSessions(userId: string): Promise<void> {
+    await this.db.controlQuery(`UPDATE users SET sessions_valid_after = now() WHERE id = $1`, [userId]);
+  }
+
+  // --- SSO identity (0017) -------------------------------------------------
+  // Column is chosen from a fixed allow-list (never interpolated from input).
+
+  private static ssoColumn(provider: string): 'google_id' | 'microsoft_id' {
+    if (provider === 'google') return 'google_id';
+    if (provider === 'microsoft') return 'microsoft_id';
+    throw new Error(`unknown SSO provider: ${provider}`);
+  }
+
+  /** Find the account linked to a provider's external id, if any. */
+  async getUserBySso(provider: string, ssoId: string): Promise<UserRow | null> {
+    const col = ControlPlaneRepo.ssoColumn(provider);
+    const rows = await this.db.controlQuery<UserRow>(
+      `${ControlPlaneRepo.USER_SELECT} WHERE u.${col} = $1`,
+      [ssoId],
+    );
+    return rows[0] ?? null;
+  }
+
+  /** Link a provider's external id onto an existing account. */
+  async setSsoId(userId: string, provider: string, ssoId: string): Promise<void> {
+    const col = ControlPlaneRepo.ssoColumn(provider);
+    await this.db.controlQuery(`UPDATE users SET ${col} = $2 WHERE id = $1`, [userId, ssoId]);
+  }
+
+  /**
+   * Auto-create an account from an SSO profile: bound to `tenantId`, email marked
+   * verified (the provider vouches for it), with the given (random, unusable)
+   * password hash and the provider's external id linked.
+   */
+  async createSsoUser(
+    id: string,
+    email: string,
+    passwordHash: string,
+    tenantId: string,
+    provider: string,
+    ssoId: string,
+  ): Promise<void> {
+    const col = ControlPlaneRepo.ssoColumn(provider);
+    await this.db.controlQuery(
+      `INSERT INTO users (id, email, password_hash, tenant_id, email_verified, email_verified_at, ${col})
+       VALUES ($1,$2,$3,$4,true,now(),$5)
+       ON CONFLICT (email) DO NOTHING`,
+      [id, email, passwordHash, tenantId, ssoId],
+    );
   }
 
   // --- roles (RBAC) --------------------------------------------------------

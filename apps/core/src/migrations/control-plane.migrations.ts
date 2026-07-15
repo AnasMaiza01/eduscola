@@ -191,4 +191,33 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
         ON users (verification_token);
       UPDATE users SET email_verified = true, email_verified_at = now() WHERE email_verified = false;`,
   },
+  {
+    // Advanced security (Phase 2), additive + non-breaking. All nullable/defaulted
+    // so existing rows are valid immediately and nobody is forced into MFA until
+    // an operator opts in (MFA_ENFORCED) and the per-user grace period elapses.
+    //   mfa_secret          — TOTP secret, ENCRYPTED at rest (see field-cipher).
+    //   mfa_enabled         — whether TOTP is active for this account.
+    //   mfa_recovery_codes  — 10 one-time codes, each Argon2id-hashed.
+    //   trusted_devices     — [{ id, label, fp, lastSeen }] known device list.
+    //   sessions_valid_after— tokens issued before this instant are rejected
+    //                         (one-shot "log out everywhere" on password/MFA change).
+    id: '0016_advanced_security',
+    up: `
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_secret TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enabled BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_recovery_codes TEXT[];
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS trusted_devices JSONB NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS sessions_valid_after TIMESTAMPTZ;`,
+  },
+  {
+    // SSO identity links (Phase 3), additive + non-breaking. A user may link a
+    // Google and/or Microsoft account; each external id is globally unique so it
+    // maps to exactly one account. NULL until the user links that provider.
+    id: '0017_sso_identity',
+    up: `
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS google_id TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS microsoft_id TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS users_google_id_key ON users (google_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS users_microsoft_id_key ON users (microsoft_id);`,
+  },
 ];

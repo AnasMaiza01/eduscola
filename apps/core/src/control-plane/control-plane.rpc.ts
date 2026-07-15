@@ -66,6 +66,77 @@ export class ControlPlaneRpc implements OnModuleInit {
         updated: await this.repo.updateUserPassword(String(p.id), String(p.passwordHash)),
       })),
     );
+
+    // --- MFA + sessions (Phase 2), control-plane, keyed by userId ------------
+    await this.bus.respond('core', 'setMfaSecret', 1, (req) =>
+      this.handle(req, async (p) => {
+        await this.repo.setMfaSecret(String(p.userId), String(p.secret));
+        return {};
+      }),
+    );
+    await this.bus.respond('core', 'getMfaSecret', 1, (req) =>
+      this.handle(req, async (p) => ({ secret: await this.repo.getMfaSecret(String(p.userId)) })),
+    );
+    await this.bus.respond('core', 'enableMfa', 1, (req) =>
+      this.handle(req, async (p) => {
+        await this.repo.enableMfa(String(p.userId), (p.recoveryHashes as string[]) ?? []);
+        return {};
+      }),
+    );
+    await this.bus.respond('core', 'disableMfa', 1, (req) =>
+      this.handle(req, async (p) => {
+        await this.repo.disableMfa(String(p.userId));
+        return {};
+      }),
+    );
+    await this.bus.respond('core', 'getRecoveryHashes', 1, (req) =>
+      this.handle(req, async (p) => ({ hashes: await this.repo.getRecoveryHashes(String(p.userId)) })),
+    );
+    await this.bus.respond('core', 'setRecoveryHashes', 1, (req) =>
+      this.handle(req, async (p) => {
+        await this.repo.setRecoveryHashes(String(p.userId), (p.hashes as string[]) ?? []);
+        return {};
+      }),
+    );
+    await this.bus.respond('core', 'getTrustedDevices', 1, (req) =>
+      this.handle(req, async (p) => ({ devices: await this.repo.getTrustedDevices(String(p.userId)) })),
+    );
+    await this.bus.respond('core', 'setTrustedDevices', 1, (req) =>
+      this.handle(req, async (p) => {
+        await this.repo.setTrustedDevices(String(p.userId), (p.devices as never[]) ?? []);
+        return {};
+      }),
+    );
+    await this.bus.respond('core', 'invalidateSessions', 1, (req) =>
+      this.handle(req, async (p) => {
+        await this.repo.invalidateSessions(String(p.userId));
+        return {};
+      }),
+    );
+
+    // --- SSO identity (Phase 3), control-plane -------------------------------
+    await this.bus.respond('core', 'getUserBySso', 1, (req) =>
+      this.handle(req, async (p) => ({ user: await this.repo.getUserBySso(String(p.provider), String(p.ssoId)) })),
+    );
+    await this.bus.respond('core', 'setSsoId', 1, (req) =>
+      this.handle(req, async (p) => {
+        await this.repo.setSsoId(String(p.userId), String(p.provider), String(p.ssoId));
+        return {};
+      }),
+    );
+    await this.bus.respond('core', 'createSsoUser', 1, (req) =>
+      this.handle(req, async (p) => {
+        await this.repo.createSsoUser(
+          String(p.id),
+          String(p.email),
+          String(p.passwordHash),
+          String(p.tenantId),
+          String(p.provider),
+          String(p.ssoId),
+        );
+        return {};
+      }),
+    );
     // Self-service registration: create a NEW organization + its first Admin user,
     // atomically (rolls back on any failure). Control-plane op (tenant doesn't
     // exist yet), so the request tenantId is the 'platform' routing placeholder.
@@ -176,7 +247,7 @@ export class ControlPlaneRpc implements OnModuleInit {
       this.handle(req, async () => ({ db: (await this.repo.ping()) ? 'ok' : 'down' })),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 19 });
+    this.log.info('control-plane RPC responders registered', { operations: 28 });
   }
 
   /** Uniform envelope + error handling for every responder. */

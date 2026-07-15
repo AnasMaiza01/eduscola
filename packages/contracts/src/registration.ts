@@ -74,3 +74,30 @@ export type ResendVerificationDto = z.infer<typeof ResendVerificationSchema>;
 
 /** Outcome of a verify attempt, distinguishing the three UI states. */
 export type VerifyEmailResult = 'verified' | 'expired' | 'invalid';
+
+/**
+ * MFA (Phase 2). A 6-digit TOTP code, an optional client device id (for
+ * trusted-device tracking), and the short-lived `mfaToken` challenge issued
+ * between password success and OTP entry.
+ */
+const OTP = z.string().trim().regex(/^\d{6}$/, 'enter the 6-digit code');
+
+export const MfaVerifySchema = z.object({ otp: OTP });
+export type MfaVerifyDto = z.infer<typeof MfaVerifySchema>;
+
+export const MfaDisableSchema = z.object({ otp: OTP });
+export type MfaDisableDto = z.infer<typeof MfaDisableSchema>;
+
+export const MfaLoginSchema = z.object({
+  mfaToken: z.string().min(1),
+  otp: OTP,
+  deviceId: z.string().max(200).optional(),
+});
+export type MfaLoginDto = z.infer<typeof MfaLoginSchema>;
+
+export const MfaRecoverySchema = z.object({
+  mfaToken: z.string().min(1),
+  code: z.string().trim().min(1),
+  deviceId: z.string().max(200).optional(),
+});
+export type MfaRecoveryDto = z.infer<typeof MfaRecoverySchema>;

@@ -97,6 +97,13 @@ CREATE TABLE "users" (
     "verification_token" TEXT,
     "verification_token_expires_at" TIMESTAMPTZ(6),
     "email_verified_at" TIMESTAMPTZ(6),
+    "mfa_secret" TEXT,
+    "mfa_enabled" BOOLEAN NOT NULL DEFAULT false,
+    "mfa_recovery_codes" TEXT[],
+    "trusted_devices" JSONB NOT NULL DEFAULT '[]',
+    "sessions_valid_after" TIMESTAMPTZ(6),
+    "google_id" TEXT,
+    "microsoft_id" TEXT,
 
     CONSTRAINT "users_pkey" PRIMARY KEY ("id")
 );
@@ -112,6 +119,12 @@ CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "users_verification_token_key" ON "users"("verification_token");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "users_google_id_key" ON "users"("google_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "users_microsoft_id_key" ON "users"("microsoft_id");
 
 -- AddForeignKey
 ALTER TABLE "entitlements" ADD CONSTRAINT "entitlements_tenant_id_fkey" FOREIGN KEY ("tenant_id") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE NO ACTION;

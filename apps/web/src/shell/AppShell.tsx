@@ -324,6 +324,7 @@ export function AppShell() {
             just this main area, so the sidebar/header stay mounted instead of
             the whole window being replaced by the root fallback. */}
         <main ref={mainRef} className="flex-1 overflow-auto p-4 sm:p-6">
+          <MfaReminderBanner isAdmin={user?.role === 'Admin'} />
           <Suspense fallback={<PageSkeleton />}>
             <Outlet />
           </Suspense>
@@ -334,6 +335,42 @@ export function AppShell() {
       {hasFeature('ai') && <AiAssistant />}
       {/* Floating feedback widget (all tiers, all users) — feeds the AI Fixer pipeline. */}
       <FeedbackWidget />
+    </div>
+  );
+}
+
+/**
+ * Gentle nudge to enable MFA (Phase 2). Shown once per session to any account
+ * without MFA; Admins get a direct link to the setup card in Settings. Dismissed
+ * state lives in sessionStorage so it doesn't nag on every navigation.
+ */
+function MfaReminderBanner({ isAdmin }: { isAdmin: boolean }) {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    if (sessionStorage.getItem('eduscola.mfaDismiss') === '1') return;
+    apiAuthMe()
+      .then((m) => setShow(m.mfaEnabled === false))
+      .catch(() => undefined);
+  }, []);
+  if (!show) return null;
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+      <ShieldCheck size={16} />
+      <span className="flex-1">Protect your account — enable two-factor authentication.</span>
+      {isAdmin && (
+        <NavLink to="/dashboard/settings" className="font-medium underline">
+          Set up MFA
+        </NavLink>
+      )}
+      <button
+        onClick={() => {
+          sessionStorage.setItem('eduscola.mfaDismiss', '1');
+          setShow(false);
+        }}
+        className="text-amber-700/70 hover:text-amber-900 dark:hover:text-amber-200"
+      >
+        Dismiss
+      </button>
     </div>
   );
 }

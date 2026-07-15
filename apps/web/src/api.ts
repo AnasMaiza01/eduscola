@@ -26,6 +26,10 @@ export interface AuthMeResponse {
   role: string | null;
   /** Whether the account's email has been verified (see /auth/verify). */
   emailVerified?: boolean;
+  /** Whether TOTP MFA is active for this account (Phase 2). */
+  mfaEnabled?: boolean;
+  /** Epoch secs by which an MFA-less account must enrol when MFA is enforced. */
+  mfaGraceUntil?: number | null;
 }
 
 export function getToken(): string | null {
@@ -47,17 +51,34 @@ export function clearSession(): void {
   localStorage.removeItem(USER_KEY);
 }
 
-/** POST /auth/login — returns a token + basic user info. */
-export async function apiLogin(
-  username: string,
-  password: string,
-): Promise<{ token: string; user: SessionUser }> {
+const DEVICE_KEY = 'eduscola.deviceId';
+
+/** A stable per-browser device id (for trusted-device tracking on the server). */
+export function getDeviceId(): string {
+  let id = localStorage.getItem(DEVICE_KEY);
+  if (!id) {
+    id = (crypto.randomUUID?.() ?? String(Date.now()) + Math.random().toString(16).slice(2));
+    localStorage.setItem(DEVICE_KEY, id);
+  }
+  return id;
+}
+
+/** Login outcome: a full session, or an MFA challenge that needs a second step. */
+export type LoginResult =
+  | { token: string; user: SessionUser }
+  | { mfaRequired: true; mfaToken: string };
+
+/** POST /auth/login — token + user, OR an MFA challenge when the account has TOTP. */
+export async function apiLogin(username: string, password: string): Promise<LoginResult> {
   let res: Response;
   try {
     res = await fetch(`${BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
+      // Include credentials so the httpOnly session cookie is set/sent (dual-mode
+      // with the Bearer token; either works).
+      credentials: 'include',
+      body: JSON.stringify({ username, password, deviceId: getDeviceId() }),
     });
   } catch {
     // fetch only rejects on a network-level failure (server down, CORS, offline).
@@ -71,6 +92,82 @@ export async function apiLogin(
     throw new Error(body.message ?? `Login failed (${res.status})`);
   }
   return res.json();
+}
+
+/** POST /auth/mfa/login — finish an MFA login with a 6-digit TOTP code. */
+export async function apiMfaLogin(mfaToken: string, otp: string): Promise<{ token: string; user: SessionUser }> {
+  return mfaComplete('/auth/mfa/login', { mfaToken, otp, deviceId: getDeviceId() });
+}
+/** POST /auth/mfa/recovery — finish an MFA login with a one-time recovery code. */
+export async function apiMfaRecovery(mfaToken: string, code: string): Promise<{ token: string; user: SessionUser }> {
+  return mfaComplete('/auth/mfa/recovery', { mfaToken, code, deviceId: getDeviceId() });
+}
+async function mfaComplete(path: string, payload: Record<string, unknown>): Promise<{ token: string; user: SessionUser }> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error('Cannot reach the server. Please try again.');
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(body.message ?? 'Verification failed');
+  }
+  return res.json();
+}
+
+/** Which SSO providers the UI should offer (build-time flags; default off). */
+export const ssoProviders = {
+  google: import.meta.env.VITE_SSO_GOOGLE === 'true',
+  microsoft: import.meta.env.VITE_SSO_MICROSOFT === 'true',
+};
+export const ssoEnabled = ssoProviders.google || ssoProviders.microsoft;
+
+/** Full-page URL that starts the OAuth round-trip on the gateway. */
+export function ssoLoginUrl(provider: 'google' | 'microsoft'): string {
+  const tenant = getTenantCode();
+  return `${BASE}/auth/sso/${provider}${tenant ? `?tenant=${encodeURIComponent(tenant)}` : ''}`;
+}
+
+/** POST /auth/mfa/setup — begin enrolment; returns a QR data URL + the secret. */
+export async function apiMfaSetup(): Promise<{ qrDataUrl: string; secret: string; otpauthUrl: string }> {
+  const res = await fetch(`${BASE}/auth/mfa/setup`, { method: 'POST', headers: authHeader(), credentials: 'include' });
+  if (!res.ok) throw new Error('Could not start MFA setup');
+  return res.json();
+}
+/** POST /auth/mfa/verify — confirm the first OTP; returns the recovery codes (once). */
+export async function apiMfaVerify(otp: string): Promise<{ enabled: boolean; recoveryCodes: string[] }> {
+  const res = await fetch(`${BASE}/auth/mfa/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    credentials: 'include',
+    body: JSON.stringify({ otp }),
+  });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? 'Invalid code');
+  return res.json();
+}
+/** POST /auth/mfa/disable — turn MFA off (requires a current OTP). */
+export async function apiMfaDisable(otp: string): Promise<void> {
+  const res = await fetch(`${BASE}/auth/mfa/disable`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    credentials: 'include',
+    body: JSON.stringify({ otp }),
+  });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? 'Invalid code');
+}
+/** POST /auth/logout — revoke the session server-side and clear the cookie. */
+export async function apiLogout(): Promise<void> {
+  try {
+    await fetch(`${BASE}/auth/logout`, { method: 'POST', headers: authHeader(), credentials: 'include' });
+  } catch {
+    /* best-effort; the client clears local state regardless */
+  }
 }
 
 /** Self-service registration input: create a new organization + its first Admin. */

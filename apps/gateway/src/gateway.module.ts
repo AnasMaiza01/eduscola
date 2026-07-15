@@ -1,11 +1,21 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
+import cookieParser = require('cookie-parser');
 import { BusModule } from '@eduscola/bus';
 import { AuthService } from './auth/auth.service';
 import { AuthGuard } from './auth/auth.guard';
 import { RolesGuard } from './auth/roles.guard';
 import { FeatureGuard } from './auth/feature.guard';
+import { TokenBlacklistService } from './auth/token-blacklist.service';
+import { MfaService } from './auth/mfa.service';
+import { SecurityHeadersMiddleware } from './middleware/security-headers.middleware';
+import { RateLimitMiddleware } from './middleware/rate-limit.middleware';
+import { OriginGuardMiddleware } from './middleware/origin-guard.middleware';
+import { MfaEnforcementMiddleware } from './middleware/mfa-enforcement.middleware';
 import { AuthController } from './auth/auth.controller';
+import { SsoController } from './auth/sso.controller';
+import { SsoService } from './auth/sso.service';
+import { SessionService } from './auth/session.service';
 import { HealthController, MeController } from './health.controller';
 import { StudentsController } from './students/students.controller';
 import { TeachersController } from './teachers/teachers.controller';
@@ -63,6 +73,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
   controllers: [
     HealthController,
     AuthController,
+    SsoController,
     MeController,
     StudentsController,
     TeachersController,
@@ -112,12 +123,41 @@ import { TenancyModule } from './tenancy/tenancy.module';
     LmsController,
     I18nController,
   ],
-  providers: [AuthService, AuthGuard, RolesGuard, FeatureGuard, CoreClient, PdfService, { provide: APP_INTERCEPTOR, useClass: AuditInterceptor }],
+  providers: [
+    AuthService,
+    AuthGuard,
+    RolesGuard,
+    FeatureGuard,
+    TokenBlacklistService,
+    MfaService,
+    SessionService,
+    SsoService,
+    RateLimitMiddleware,
+    CoreClient,
+    PdfService,
+    { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
+  ],
 })
 export class GatewayModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    // Resolve the tenant from the subdomain FIRST, then stamp the request context
-    // (which enforces the token matches that subdomain). Order matters.
-    consumer.apply(SubdomainTenantResolver, ContextMiddleware).forRoutes('*');
+    // Security edge runs FIRST: set hardened response headers, apply rate limits,
+    // and validate Origin/Referer on mutating requests — before any tenant
+    // resolution or auth work. All three are env-gated and default to a safe,
+    // non-breaking posture (see each middleware). THEN resolve the tenant from
+    // the subdomain and stamp the request context (which also enforces the token
+    // matches that subdomain, and now rejects revoked tokens). Order matters.
+    consumer
+      .apply(
+        cookieParser(),
+        SecurityHeadersMiddleware,
+        RateLimitMiddleware,
+        OriginGuardMiddleware,
+        SubdomainTenantResolver,
+        ContextMiddleware,
+        // Runs AFTER ContextMiddleware so req.user is populated; gates MFA-less
+        // accounts once their grace period lapses (opt-in via MFA_ENFORCED).
+        MfaEnforcementMiddleware,
+      )
+      .forRoutes('*');
   }
 }

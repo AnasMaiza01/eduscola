@@ -6,12 +6,15 @@ import {
   ForbiddenException,
   Get,
   HttpCode,
+  Logger,
   NotFoundException,
   Post,
   Req,
+  Res,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
+import { Response } from 'express';
 import { v4 as uuid } from 'uuid';
 import {
   RegisterSchema,
@@ -19,12 +22,21 @@ import {
   AdminResetPasswordSchema,
   VerifyEmailSchema,
   ResendVerificationSchema,
+  MfaVerifySchema,
+  MfaDisableSchema,
+  MfaLoginSchema,
+  MfaRecoverySchema,
+  validatePassword,
 } from '@eduscola/contracts';
-import { CoreClient } from '../core-client.service';
+import { CoreClient, UserRecord } from '../core-client.service';
 import { AuthService, UserClaims } from './auth.service';
 import { AuthGuard } from './auth.guard';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
+import { TokenBlacklistService } from './token-blacklist.service';
+import { MfaService } from './mfa.service';
+import { SessionService } from './session.service';
+import { sessionFingerprint, fingerprintingEnabled } from './session-fingerprint';
 
 /**
  * The auth doors:
@@ -48,15 +60,87 @@ export function verificationEnforced(): boolean {
   return process.env.EMAIL_VERIFICATION_ENFORCED === 'true';
 }
 
+/** Best-effort client IP (honours X-Forwarded-For behind Caddy/Cloudflare). */
+function clientIpOf(req?: { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } }): string {
+  const fwd = req?.headers?.['x-forwarded-for']?.split(',')[0]?.trim();
+  return fwd || req?.ip || req?.socket?.remoteAddress || 'unknown';
+}
+
 @Controller('auth')
 export class AuthController {
+  private readonly log = new Logger('auth');
+
   constructor(
     private readonly auth: AuthService,
     private readonly core: CoreClient,
+    private readonly blacklist: TokenBlacklistService,
+    private readonly mfa: MfaService,
+    private readonly sessions: SessionService,
   ) {}
 
+  /** Reject weak passwords per the active policy (no-op on the legacy default). */
+  private enforcePasswordPolicy(password: string): void {
+    const { ok, errors } = validatePassword(password);
+    if (!ok) throw new BadRequestException(errors[0]);
+  }
+
+  /**
+   * Set the session JWT as an httpOnly cookie (Phase 2). Sent automatically by the
+   * browser on every request; ContextMiddleware accepts it OR the Bearer header
+   * (dual-mode → non-breaking for the current SPA + all e2e). Secure defaults on
+   * (set AUTH_COOKIE_SECURE=false only for plain-http local dev).
+   */
+  private setSessionCookie(res: Response | undefined, token: string): void {
+    res?.cookie?.('token', token, {
+      httpOnly: true,
+      secure: process.env.AUTH_COOKIE_SECURE !== 'false',
+      sameSite: 'strict',
+      path: '/',
+      maxAge: Number(process.env.JWT_EXPIRY ?? 28800) * 1000,
+    });
+  }
+  private clearSessionCookie(res: Response | undefined): void {
+    res?.clearCookie?.('token', { path: '/' });
+  }
+
+  /**
+   * Issue a full session for an authenticated user: compute the (optional) device
+   * fingerprint + MFA-grace claims, mint the JWT, set the cookie, record the
+   * trusted device, and return the token + user summary. Shared by login,
+   * mfa/login, mfa/recovery, and register.
+   */
+  private async issueSession(
+    user: UserRecord,
+    school: string,
+    req: { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } } | undefined,
+    res: Response | undefined,
+    deviceId?: string,
+  ): Promise<{ token: string; user: { userId: string; tenantId: string; school: string; role: string | null } }> {
+    if (fingerprintingEnabled()) {
+      const fp = sessionFingerprint({ userAgent: req?.headers?.['user-agent'], ip: clientIpOf(req) });
+      await this.recordDevice(user.id, fp, deviceId).catch(() => undefined);
+    }
+    const token = this.sessions.buildToken(user, req);
+    this.setSessionCookie(res, token);
+    return { token, user: { userId: user.id, tenantId: user.tenant_id as string, school, role: user.role ?? null } };
+  }
+
+  /** Record/refresh a trusted device entry (best-effort, capped at 20). */
+  private async recordDevice(userId: string, fp: string, deviceId?: string): Promise<void> {
+    const devices = await this.core.getTrustedDevices(userId);
+    const now = new Date().toISOString();
+    const existing = devices.find((d) => d.fp === fp);
+    if (existing) existing.lastSeen = now;
+    else devices.push({ id: deviceId || uuid(), fp, lastSeen: now });
+    await this.core.setTrustedDevices(userId, devices.slice(-20));
+  }
+
   @Post('register')
-  async register(@Body() body: unknown) {
+  async register(
+    @Body() body: unknown,
+    @Req() req?: { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } },
+    @Res({ passthrough: true }) res?: Response,
+  ) {
     // Normalise the tenant code (lowercase) BEFORE validation so the schema-safe
     // regex sees the final value, then validate the whole registration payload.
     const raw = (body ?? {}) as Record<string, unknown>;
@@ -69,6 +153,7 @@ export class AuthController {
       throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid registration details');
     }
     const { email, password, tenantName, tenantCode, userFullName, timezone } = parsed.data;
+    this.enforcePasswordPolicy(password);
 
     // Provision the whole organization atomically in the core service. Crypto
     // (the password hash) is computed here and never leaves the gateway as plaintext.
@@ -100,7 +185,12 @@ export class AuthController {
       return { verificationRequired: true, email };
     }
 
-    // Not enforced → behave as before: issue a JWT and land them in the dashboard.
+    // Not enforced → behave as before: issue a JWT (+ cookie) and land them in the
+    // dashboard. Load the freshly-created row so the session carries the right
+    // mfa/grace claims.
+    const created = await this.core.getUserById(result.userId);
+    if (created) return this.issueSession(created, tenantName, req, res);
+    // Fallback (should not happen): mint a minimal token without the extra claims.
     const token = this.auth.issueToken({
       userId: result.userId,
       email,
@@ -115,7 +205,11 @@ export class AuthController {
   }
 
   @Post('login')
-  async login(@Body() body: { username?: string; email?: string; password?: string }) {
+  async login(
+    @Body() body: { username?: string; email?: string; password?: string; deviceId?: string },
+    @Req() req?: { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } },
+    @Res({ passthrough: true }) res?: Response,
+  ) {
     // `username` is accepted for backward compat with the current frontend; it is
     // looked up as the account's email/identifier.
     const identifier = (body.email ?? body.username ?? '').trim();
@@ -124,6 +218,9 @@ export class AuthController {
     const user = await this.core.getUserByEmail(identifier);
     // A missing user or a wrong password both yield the same 401 (no user enumeration).
     if (!user || !(await this.auth.verifyPassword(user.password_hash, password))) {
+      // Structured, greppable audit line so fail2ban (deploy/security) can ban a
+      // brute-forcing IP. Never logs the password; the identifier aids triage.
+      this.log.warn(`AUTH_FAIL ip=${clientIpOf(req)} id=${identifier || '-'}`);
       throw new UnauthorizedException('Wrong username or password');
     }
     if (!user.tenant_id) throw new UnauthorizedException('User is not assigned to a school');
@@ -141,17 +238,121 @@ export class AuthController {
       );
     }
 
-    const token = this.auth.issueToken({
-      userId: user.id,
-      email: user.email,
-      tenantId: user.tenant_id,
-      role: user.role ?? null,
-      emailVerified: user.email_verified,
-    });
-    return {
-      token,
-      user: { userId: user.id, tenantId: user.tenant_id, school: tenant.name, role: user.role ?? null },
-    };
+    // MFA second factor: if the account has TOTP active, password success only
+    // earns a short-lived challenge token — the real session is issued after the
+    // OTP step (POST /auth/mfa/login or /auth/mfa/recovery).
+    if (user.mfa_enabled) {
+      return { mfaRequired: true, mfaToken: this.auth.issueMfaChallenge(user.id, user.tenant_id) };
+    }
+
+    return this.issueSession(user, tenant.name, req, res, body.deviceId);
+  }
+
+  // ── MFA (Phase 2) ─────────────────────────────────────────────────────────
+
+  /** Begin MFA enrolment: generate + persist a TOTP secret, return the QR + secret. */
+  @UseGuards(AuthGuard)
+  @Post('mfa/setup')
+  @HttpCode(200)
+  async mfaSetup(@Req() req: { user?: UserClaims }) {
+    const u = req.user as UserClaims;
+    const { base32, otpauthUrl } = this.mfa.generateSecret(u.email);
+    await this.core.setMfaSecret(u.userId, base32);
+    return { qrDataUrl: await this.mfa.qrDataUrl(otpauthUrl), secret: base32, otpauthUrl };
+  }
+
+  /** Confirm the first OTP → enable MFA and return the one-time recovery codes. */
+  @UseGuards(AuthGuard)
+  @Post('mfa/verify')
+  @HttpCode(200)
+  async mfaVerify(@Req() req: { user?: UserClaims }, @Body() body: unknown) {
+    const parsed = MfaVerifySchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid code');
+    const u = req.user as UserClaims;
+    const secret = await this.core.getMfaSecret(u.userId);
+    if (!secret || !this.mfa.verifyTotp(secret, parsed.data.otp)) throw new UnauthorizedException('Invalid code');
+    const { codes, hashes } = await this.mfa.generateRecoveryCodes();
+    await this.core.enableMfa(u.userId, hashes);
+    // MFA change → log out every other session; the caller keeps this one.
+    this.blacklist.bumpUser(u.userId);
+    return { enabled: true, recoveryCodes: codes };
+  }
+
+  /** Disable MFA (requires a current OTP). Logs out all sessions. */
+  @UseGuards(AuthGuard)
+  @Post('mfa/disable')
+  @HttpCode(200)
+  async mfaDisable(@Req() req: { user?: UserClaims }, @Body() body: unknown) {
+    const parsed = MfaDisableSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid code');
+    const u = req.user as UserClaims;
+    const secret = await this.core.getMfaSecret(u.userId);
+    if (!secret || !this.mfa.verifyTotp(secret, parsed.data.otp)) throw new UnauthorizedException('Invalid code');
+    await this.core.disableMfa(u.userId);
+    this.blacklist.bumpUser(u.userId);
+    return { disabled: true };
+  }
+
+  /** Complete login with a TOTP code (after /auth/login returned mfaRequired). */
+  @Post('mfa/login')
+  @HttpCode(200)
+  async mfaLogin(
+    @Body() body: unknown,
+    @Req() req?: { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } },
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    const parsed = MfaLoginSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid request');
+    const challenge = this.auth.verifyMfaChallenge(parsed.data.mfaToken);
+    if (!challenge) throw new UnauthorizedException('MFA session expired — sign in again');
+    const secret = await this.core.getMfaSecret(challenge.userId);
+    if (!secret || !this.mfa.verifyTotp(secret, parsed.data.otp)) {
+      this.log.warn(`AUTH_FAIL ip=${clientIpOf(req)} id=mfa:${challenge.userId}`);
+      throw new UnauthorizedException('Invalid code');
+    }
+    return this.completeChallengeSession(challenge.userId, req, res, parsed.data.deviceId);
+  }
+
+  /** Complete login with a one-time recovery code (consumes it). */
+  @Post('mfa/recovery')
+  @HttpCode(200)
+  async mfaRecovery(
+    @Body() body: unknown,
+    @Req() req?: { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } },
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    const parsed = MfaRecoverySchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid request');
+    const challenge = this.auth.verifyMfaChallenge(parsed.data.mfaToken);
+    if (!challenge) throw new UnauthorizedException('MFA session expired — sign in again');
+    const hashes = await this.core.getRecoveryHashes(challenge.userId);
+    let matchIdx = -1;
+    for (let i = 0; i < hashes.length; i++) {
+      if (await this.mfa.verifyRecovery(hashes[i], parsed.data.code)) {
+        matchIdx = i;
+        break;
+      }
+    }
+    if (matchIdx < 0) {
+      this.log.warn(`AUTH_FAIL ip=${clientIpOf(req)} id=recovery:${challenge.userId}`);
+      throw new UnauthorizedException('Invalid recovery code');
+    }
+    // Single-use: remove the consumed code.
+    await this.core.setRecoveryHashes(challenge.userId, hashes.filter((_, i) => i !== matchIdx));
+    return this.completeChallengeSession(challenge.userId, req, res, parsed.data.deviceId);
+  }
+
+  /** Shared tail for mfa/login + mfa/recovery: load the user and issue the session. */
+  private async completeChallengeSession(
+    userId: string,
+    req: { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } } | undefined,
+    res: Response | undefined,
+    deviceId?: string,
+  ) {
+    const user = await this.core.getUserById(userId);
+    if (!user || !user.tenant_id) throw new UnauthorizedException('account unavailable');
+    const tenant = await this.core.getTenant(user.tenant_id);
+    return this.issueSession(user, tenant?.name ?? '', req, res, deviceId);
   }
 
   @UseGuards(AuthGuard)
@@ -167,6 +368,10 @@ export class AuthController {
       tenantId: u.tenantId,
       role: u.role ?? null,
       emailVerified: u.emailVerified ?? true,
+      mfaEnabled: u.mfaEnabled ?? false,
+      // Deadline (epoch secs) by which an MFA-less account must enrol when
+      // MFA_ENFORCED — lets the SPA show the reminder banner / force setup.
+      mfaGraceUntil: u.mfaGraceUntil ?? null,
     };
   }
 
@@ -214,6 +419,21 @@ export class AuthController {
   }
 
   /**
+   * Log out — revoke THIS token immediately. After this the same JWT is refused
+   * by ContextMiddleware even though it is still cryptographically valid and
+   * unexpired. Idempotent and safe to call with any authenticated token.
+   */
+  @UseGuards(AuthGuard)
+  @Post('logout')
+  @HttpCode(200)
+  logout(@Req() req: { user?: UserClaims }, @Res({ passthrough: true }) res?: Response) {
+    const u = req.user as UserClaims;
+    this.blacklist.revoke(u.jti, u.exp);
+    this.clearSessionCookie(res);
+    return { ok: true };
+  }
+
+  /**
    * Change your OWN password. Requires a valid token AND the current password,
    * so a stolen session alone can't lock the real owner out.
    */
@@ -223,6 +443,8 @@ export class AuthController {
   async changePassword(@Req() req: { user?: UserClaims }, @Body() body: unknown) {
     const parsed = ChangePasswordSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid password change');
+    // Additional strength policy on top of the DTO floor (opt-in; see PASSWORD_POLICY).
+    this.enforcePasswordPolicy(parsed.data.newPassword);
     const claims = req.user as UserClaims;
 
     const user = await this.core.getUserById(claims.userId);
@@ -231,6 +453,11 @@ export class AuthController {
     }
     const hash = await this.auth.hashPassword(parsed.data.newPassword);
     await this.core.updateUserPassword(user.id, hash);
+    // Force logout EVERYWHERE on password change: bump the user's session epoch
+    // (invalidates all existing tokens) and revoke this jti. A new login is
+    // required. Defends against a leaked old token on any device.
+    this.blacklist.bumpUser(user.id);
+    this.blacklist.revoke(claims.jti, claims.exp);
     return { ok: true };
   }
 
@@ -246,6 +473,7 @@ export class AuthController {
   async adminResetPassword(@Req() req: { user?: UserClaims }, @Body() body: unknown) {
     const parsed = AdminResetPasswordSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid reset request');
+    this.enforcePasswordPolicy(parsed.data.newPassword);
     const caller = req.user as UserClaims;
 
     const target = await this.core.getUserByEmail(parsed.data.email.trim());

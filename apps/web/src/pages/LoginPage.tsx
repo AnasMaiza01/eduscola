@@ -1,15 +1,26 @@
-import { useState, FormEvent } from 'react';
+import { useState, useEffect, FormEvent } from 'react';
 import { useNavigate, Navigate, Link } from 'react-router-dom';
 import { useAuth } from '../auth';
+import { apiMfaLogin, apiMfaRecovery, ssoProviders, ssoEnabled, ssoLoginUrl } from '../api';
 import { AuthShell } from '../components/AuthShell';
 import { Button } from '../components/ui/Button';
 
+/** Friendly text for the #sso_error=<reason> the callback may redirect back with. */
+const SSO_ERRORS: Record<string, string> = {
+  no_account: 'No account matches that address. Ask your administrator to invite you first.',
+  no_tenant: 'We could not determine which school to sign you into.',
+  exchange_failed: 'The sign-in provider rejected the request. Please try again.',
+  invalid_state: 'That sign-in link expired. Please try again.',
+  access_denied: 'Sign-in was cancelled.',
+};
+
 /**
  * Public sign-in page (route "/login"). Email/username + password → JWT → dashboard.
- * Already-authenticated users are redirected away to /dashboard.
+ * When the account has MFA, password success returns a challenge and a second
+ * step (TOTP code, or a recovery code) is shown. Authenticated users are bounced.
  */
 export function LoginPage() {
-  const { user, login } = useAuth();
+  const { user, login, adoptSession } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('admin');
   const [password, setPassword] = useState('admin');
@@ -17,6 +28,25 @@ export function LoginPage() {
   // Set when the server refuses an unverified account (it auto-resends the link).
   const [needsVerify, setNeedsVerify] = useState(false);
   const [busy, setBusy] = useState(false);
+  // MFA second step: the challenge token + the code the user types.
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [recoveryMode, setRecoveryMode] = useState(false);
+
+  // Adopt the SSO callback's URL fragment: #sso_mfa=<token> → jump to the OTP
+  // step; #sso_error=<reason> → show the message. (#session= is handled globally
+  // by the auth provider.) Runs once on mount, then scrubs the hash.
+  useEffect(() => {
+    const hash = window.location.hash;
+    const mfa = /#sso_mfa=([^&]+)/.exec(hash);
+    const err = /#sso_error=([^&]+)/.exec(hash);
+    if (mfa) setMfaToken(decodeURIComponent(mfa[1]));
+    else if (err) {
+      const reason = decodeURIComponent(err[1]);
+      setError(SSO_ERRORS[reason] ?? 'Sign-in failed. Please try again.');
+    }
+    if (mfa || err) history.replaceState(null, '', window.location.pathname + window.location.search);
+  }, []);
 
   if (user) return <Navigate to="/dashboard" replace />;
 
@@ -26,7 +56,11 @@ export function LoginPage() {
     setNeedsVerify(false);
     setBusy(true);
     try {
-      await login(email.trim(), password);
+      const result = await login(email.trim(), password);
+      if (result.status === 'mfa') {
+        setMfaToken(result.mfaToken);
+        return; // show the OTP step
+      }
       navigate('/dashboard', { replace: true });
     } catch (err) {
       const msg = (err as Error).message;
@@ -36,6 +70,70 @@ export function LoginPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function onMfaSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!mfaToken) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const { token, user: u } = recoveryMode
+        ? await apiMfaRecovery(mfaToken, code.trim())
+        : await apiMfaLogin(mfaToken, code.trim());
+      adoptSession(token, u);
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // ── MFA second step ─────────────────────────────────────────────────────
+  if (mfaToken) {
+    return (
+      <AuthShell
+        title="Two-factor authentication"
+        subtitle={recoveryMode ? 'Enter one of your recovery codes.' : 'Enter the 6-digit code from your authenticator app.'}
+        footer={
+          <button
+            type="button"
+            onClick={() => { setRecoveryMode((v) => !v); setCode(''); setError(null); }}
+            className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400"
+          >
+            {recoveryMode ? 'Use an authenticator code instead' : 'Use a recovery code instead'}
+          </button>
+        }
+      >
+        <form onSubmit={onMfaSubmit} className="space-y-4">
+          <input
+            className="field text-center tracking-widest"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            inputMode={recoveryMode ? 'text' : 'numeric'}
+            autoComplete="one-time-code"
+            placeholder={recoveryMode ? 'xxxxx-xxxxx' : '123456'}
+            autoFocus
+          />
+          {error && (
+            <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-inset ring-red-600/10 dark:bg-red-500/10 dark:text-red-300">
+              {error}
+            </p>
+          )}
+          <Button type="submit" size="lg" className="w-full" loading={busy}>
+            {busy ? 'Verifying…' : 'Verify'}
+          </Button>
+          <button
+            type="button"
+            onClick={() => { setMfaToken(null); setCode(''); setError(null); }}
+            className="w-full text-center text-xs text-surface-400 hover:text-surface-600"
+          >
+            ← Back to sign in
+          </button>
+        </form>
+      </AuthShell>
+    );
   }
 
   return (
@@ -99,6 +197,25 @@ export function LoginPage() {
         </Button>
         <p className="text-center text-xs text-surface-400">Test user: admin / admin</p>
       </form>
+
+      {ssoEnabled && (
+        <div className="mt-5">
+          <div className="relative mb-4 text-center">
+            <span className="relative z-10 bg-white px-3 text-xs uppercase tracking-wide text-surface-400 dark:bg-surface-900">
+              or continue with
+            </span>
+            <span className="absolute inset-x-0 top-1/2 h-px bg-surface-200 dark:bg-surface-700" />
+          </div>
+          <div className="grid gap-2">
+            {ssoProviders.google && (
+              <a href={ssoLoginUrl('google')} className="btn-secondary w-full justify-center">Sign in with Google</a>
+            )}
+            {ssoProviders.microsoft && (
+              <a href={ssoLoginUrl('microsoft')} className="btn-secondary w-full justify-center">Sign in with Microsoft</a>
+            )}
+          </div>
+        </div>
+      )}
     </AuthShell>
   );
 }

@@ -6,6 +6,7 @@ import { TenantCacheService } from '../cache/cache.service';
 import { TenantConnectionPoolService } from '../database/tenant-connection-pool.service';
 import { TenantSettingsService } from '../config/tenant-settings.service';
 import { LoggerService } from '@eduscola/bus';
+import { encryptField } from '@eduscola/contracts';
 
 /**
  * Tenant provisioning — the birth of an isolated tenant. Creating a tenant
@@ -90,7 +91,11 @@ export class ProvisioningService {
       const created = await this.repo.getUserById(params.userId);
       if (!created) throw new Error('user creation failed');
       if (params.userFullName) {
-        await this.db.controlQuery(`UPDATE users SET full_name = $1 WHERE id = $2`, [params.userFullName, params.userId]);
+        // Encrypt PII at rest (no-op passthrough unless ENCRYPTION_AT_REST=true).
+        await this.db.controlQuery(`UPDATE users SET full_name = $1 WHERE id = $2`, [
+          encryptField(params.userFullName),
+          params.userId,
+        ]);
       }
 
       // 4. make them the Admin (role seeded in step 1).

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import * as jwt from 'jsonwebtoken';
 import * as argon2 from 'argon2';
+import { v4 as uuid } from 'uuid';
 
 /**
  * Real authentication primitives (Phase 3).
@@ -25,6 +26,10 @@ export interface UserClaims {
   // tokens minted before this claim existed omit it, and the guard treats a
   // missing value as verified so old sessions keep working.
   emailVerified?: boolean;
+  jti?: string; // unique token id — the handle used to revoke this exact token
+  fp?: string; // device fingerprint bound to this session (Phase 2, opt-in)
+  mfaEnabled?: boolean; // whether this account has TOTP active
+  mfaGraceUntil?: number; // epoch secs: setup deadline for accounts without MFA
   exp: number; // expiry, seconds since epoch (JWT standard)
   iat?: number; // issued-at, seconds since epoch
 }
@@ -36,6 +41,17 @@ export interface TokenSubject {
   tenantId: string;
   role: string | null;
   emailVerified?: boolean;
+  fp?: string;
+  mfaEnabled?: boolean;
+  mfaGraceUntil?: number;
+}
+
+/** Short-lived pre-auth token issued between password success and OTP entry. */
+export interface MfaChallengeClaims {
+  userId: string;
+  tenantId: string;
+  scope: 'mfa';
+  exp: number;
 }
 
 // Argon2id with sensible, deliberately-costed defaults: ~64 MB memory, 3 passes,
@@ -95,11 +111,64 @@ export class AuthService {
         email: subject.email,
         tenantId: subject.tenantId,
         role: subject.role ?? null,
+        // A per-token id so a single session can be revoked (logout / forced
+        // logout on password change) without invalidating the shared secret.
+        jti: uuid(),
         ...(subject.emailVerified !== undefined ? { emailVerified: subject.emailVerified } : {}),
+        ...(subject.fp !== undefined ? { fp: subject.fp } : {}),
+        ...(subject.mfaEnabled !== undefined ? { mfaEnabled: subject.mfaEnabled } : {}),
+        ...(subject.mfaGraceUntil !== undefined ? { mfaGraceUntil: subject.mfaGraceUntil } : {}),
       },
       this.secret,
       { algorithm: JWT_ALG, expiresIn: this.expirySeconds },
     );
+  }
+
+  /**
+   * Mint a short-lived pre-auth token for the MFA step. It carries scope:'mfa'
+   * and cannot be used as a session token (the guard only accepts full tokens).
+   */
+  issueMfaChallenge(userId: string, tenantId: string): string {
+    return jwt.sign({ userId, tenantId, scope: 'mfa' }, this.secret, {
+      algorithm: JWT_ALG,
+      expiresIn: Number(process.env.MFA_CHALLENGE_EXPIRY ?? 300), // 5 min default
+    });
+  }
+
+  /** Verify an MFA challenge token; returns its subject or null. */
+  verifyMfaChallenge(token: string): MfaChallengeClaims | null {
+    try {
+      const decoded = jwt.verify(token, this.secret, { algorithms: [JWT_ALG] });
+      if (typeof decoded !== 'object' || decoded === null) return null;
+      const c = decoded as MfaChallengeClaims;
+      return c.scope === 'mfa' && c.userId && c.tenantId ? c : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Sign the OAuth `state` value (Phase 3). Carries the provider + optional
+   * tenant hint + a nonce, so the callback can validate it statelessly (no
+   * server-side session store) — CSRF protection for the SSO round-trip.
+   */
+  issueSsoState(payload: { provider: string; tenant?: string }): string {
+    return jwt.sign({ ...payload, scope: 'sso', nonce: uuid() }, this.secret, {
+      algorithm: JWT_ALG,
+      expiresIn: 600, // 10 min to complete the round-trip
+    });
+  }
+
+  /** Verify an OAuth state token; returns { provider, tenant? } or null. */
+  verifySsoState(token: string): { provider: string; tenant?: string } | null {
+    try {
+      const decoded = jwt.verify(token, this.secret, { algorithms: [JWT_ALG] });
+      if (typeof decoded !== 'object' || decoded === null) return null;
+      const c = decoded as { scope?: string; provider?: string; tenant?: string };
+      return c.scope === 'sso' && c.provider ? { provider: c.provider, tenant: c.tenant } : null;
+    } catch {
+      return null;
+    }
   }
 
   /** Read a JWT back and confirm it's genuine, well-formed, and not expired. */
