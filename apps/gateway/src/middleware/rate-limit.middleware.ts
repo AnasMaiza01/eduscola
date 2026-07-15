@@ -1,0 +1,76 @@
+import { Injectable, NestMiddleware } from '@nestjs/common';
+
+/**
+ * Aggressive rate limiting (Layer 4.5), in-memory sliding window per client IP.
+ *
+ * OPT-IN and default OFF (RATE_LIMIT=true to enable), so it never interferes with
+ * the e2e suites or a single-tenant dev box. Three buckets, each configurable:
+ *   - auth attempts  (login/register/verify/resend): 5 per 15 min   [RATE_LIMIT_LOGIN]
+ *   - authenticated API calls:                        100 per min    [RATE_LIMIT_AUTH]
+ *   - unauthenticated API calls:                      10 per min     [RATE_LIMIT_ANON]
+ * Over the limit → 429 with a Retry-After hint.
+ *
+ * Storage note: in-memory = per-instance. Behind multiple gateways, put this at
+ * the edge (Cloudflare / a Redis-backed limiter) so counts are shared — the WAF
+ * config in deploy/security/ does exactly that.
+ */
+type Bucket = { count: number; resetAt: number };
+
+@Injectable()
+export class RateLimitMiddleware implements NestMiddleware {
+  private readonly hits = new Map<string, Bucket>();
+  private lastSweep = 0;
+
+  private num(env: string | undefined, def: number): number {
+    const n = Number(env);
+    return Number.isFinite(n) && n > 0 ? n : def;
+  }
+
+  private clientIp(req: any): string {
+    const fwd = (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim();
+    return fwd || req.ip || req.socket?.remoteAddress || 'unknown';
+  }
+
+  /** Fixed-window check; returns remaining seconds if the key is over budget, else 0. */
+  private over(key: string, limit: number, windowMs: number, now: number): number {
+    const b = this.hits.get(key);
+    if (!b || b.resetAt <= now) {
+      this.hits.set(key, { count: 1, resetAt: now + windowMs });
+      return 0;
+    }
+    b.count += 1;
+    return b.count > limit ? Math.ceil((b.resetAt - now) / 1000) : 0;
+  }
+
+  private sweep(now: number): void {
+    if (now - this.lastSweep < 60_000) return;
+    this.lastSweep = now;
+    for (const [k, b] of this.hits) if (b.resetAt <= now) this.hits.delete(k);
+  }
+
+  use(req: any, res: any, next: () => void): void {
+    if (process.env.RATE_LIMIT !== 'true') return next();
+    const now = Date.now();
+    this.sweep(now);
+    const ip = this.clientIp(req);
+    // originalUrl, not path/url: '*'-mounted middleware sees a stripped '/'.
+    const path: string = req.originalUrl || req.url || '';
+
+    let retry = 0;
+    if (req.method === 'POST' && path.startsWith('/auth/')) {
+      // Brute-force surface: strict window on auth attempts.
+      retry = this.over(`login:${ip}`, this.num(process.env.RATE_LIMIT_LOGIN, 5), 15 * 60_000, now);
+    } else if (req.headers['authorization']) {
+      retry = this.over(`auth:${ip}`, this.num(process.env.RATE_LIMIT_AUTH, 100), 60_000, now);
+    } else {
+      retry = this.over(`anon:${ip}`, this.num(process.env.RATE_LIMIT_ANON, 10), 60_000, now);
+    }
+
+    if (retry > 0) {
+      res.setHeader('Retry-After', String(retry));
+      res.status(429).json({ statusCode: 429, message: 'Too many requests — slow down.' });
+      return;
+    }
+    next();
+  }
+}

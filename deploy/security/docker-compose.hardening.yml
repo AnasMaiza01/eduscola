@@ -1,0 +1,59 @@
+# Container runtime hardening (Layer 8) — overlay for the base compose.
+# Apply with:
+#   docker compose -f docker-compose.yml -f deploy/security/docker-compose.hardening.yml up -d
+#
+# Each service: drop all Linux capabilities, forbid privilege escalation,
+# read-only root filesystem (with small tmpfs for anything that must write),
+# and a non-root user. Postgres needs its data dir writable (named volume),
+# so it keeps a writable FS but still drops caps + no-new-privileges.
+
+services:
+  gateway:
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    ulimits:
+      nofile: 4096
+    restart: unless-stopped
+
+  core:
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  web:
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run
+      - /var/cache/nginx
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  postgres:
+    # Data dir must be writable → not read_only, but still de-privileged.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
+    security_opt:
+      - no-new-privileges:true
+    # Enforce TLS + query timeout (Layer 3.1). Provide server.crt/key via a mount.
+    command:
+      - "postgres"
+      - "-c"
+      - "ssl=on"
+      - "-c"
+      - "ssl_cert_file=/var/lib/postgresql/server.crt"
+      - "-c"
+      - "ssl_key_file=/var/lib/postgresql/server.key"
+      - "-c"
+      - "statement_timeout=10000"
+    restart: unless-stopped

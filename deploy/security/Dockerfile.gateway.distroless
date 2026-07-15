@@ -1,0 +1,32 @@
+# Hardened, distroless gateway image (Layer 8.1) — no shell, non-root, minimal
+# attack surface. Drop-in alternative to apps/gateway/Dockerfile.
+#
+#   docker build -f deploy/security/Dockerfile.gateway.distroless -t eduscola/gateway:hardened .
+#
+# Pair with the runtime hardening in docker-compose.hardening.yml (read-only FS,
+# cap-drop, no-new-privileges).
+
+# --- build stage (full toolchain) -------------------------------------------
+FROM node:20-bookworm-slim AS build
+WORKDIR /app
+COPY package*.json ./
+COPY packages ./packages
+COPY apps ./apps
+COPY tsconfig*.json ./
+RUN npm ci && npm run build:gateway 2>/dev/null || npm run build
+# Prune dev dependencies for a lean runtime node_modules.
+RUN npm prune --omit=dev
+
+# --- runtime stage (distroless: no shell, no package manager) ---------------
+# gcr.io/distroless/nodejs20-debian12 ships only Node + libc. :nonroot runs as
+# uid 65532. There is no shell, so an RCE has almost nothing to pivot with.
+FROM gcr.io/distroless/nodejs20-debian12:nonroot
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/apps/gateway/dist ./apps/gateway/dist
+COPY --from=build /app/packages ./packages
+USER nonroot
+EXPOSE 4010
+# distroless entrypoint is already `node`; pass the script path only.
+CMD ["apps/gateway/dist/main.js"]

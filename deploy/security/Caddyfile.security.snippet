@@ -1,0 +1,48 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Caddy security hardening (Layer 2.3) — TLS 1.3, HSTS, OCSP stapling, headers.
+#
+# Caddy staples OCSP automatically and manages certs, so those two items are
+# already handled. This snippet PINS the protocol/ciphers and adds the response
+# headers. Merge these blocks into deploy/Caddyfile:
+#   - the `servers` block goes inside the global `{ ... }` options at the top;
+#   - the `(security_headers)` snippet is invoked with `import security_headers`
+#     inside each site block.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# --- global options (put inside the top-level `{ ... }`) --------------------
+#   servers {
+#       protocols h1 h2 h3
+#   }
+#   # Force TLS 1.3 only. NOTE: this drops every TLS 1.2 client (older Androids,
+#   # some corporate proxies). If that's too aggressive, set tls1.2/tls1.3.
+#   # (Applied per-site below via the `tls` directive.)
+
+# --- reusable headers snippet (invoke: `import security_headers`) -----------
+(security_headers) {
+	header {
+		# HSTS: pin HTTPS for a year, include subdomains, allow preload-list entry.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options    "nosniff"
+		X-Frame-Options           "DENY"
+		Referrer-Policy           "strict-origin-when-cross-origin"
+		Cross-Origin-Opener-Policy "same-origin"
+		Permissions-Policy        "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		# Tighten to your real asset origins; this is a safe SPA starting point.
+		Content-Security-Policy   "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://api.{$PUBLIC_DOMAIN}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		# Never leak the server banner.
+		-Server
+	}
+}
+
+# --- per-site TLS pin (put inside each site block) --------------------------
+#   tls {
+#       protocols tls1.3 tls1.3
+#   }
+#
+# Example applied to the API site:
+#   api.{$PUBLIC_DOMAIN} {
+#       tls { protocols tls1.3 tls1.3 }
+#       import security_headers
+#       reverse_proxy gateway:4010
+#       encode gzip zstd
+#   }
