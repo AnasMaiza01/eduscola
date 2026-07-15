@@ -64,7 +64,15 @@ async function bootstrap(): Promise<void> {
   loadDotenv(process.cwd());
 
   const app = await NestFactory.create(DevModule, { logger: ['error', 'warn', 'log'], bodyParser: false });
-  app.enableCors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:5180' });
+  // Mirror the gateway's production CORS: allow credentials so the httpOnly
+  // session cookie (Phase 2) round-trips, and permit the auth/tenant headers.
+  // Without `credentials: true` the browser blocks any `fetch(..., {credentials:
+  // 'include'})` — which is what the login call now uses.
+  app.enableCors({
+    origin: process.env.WEB_ORIGIN ?? 'http://localhost:5180',
+    credentials: true,
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Correlation-Id'],
+  });
   // Branding uploads carry base64 image data URIs, which blow past Express's
   // default 100 kB JSON limit — raise it (the payloads are still bounded by the
   // per-asset size checks in the branding contract).
