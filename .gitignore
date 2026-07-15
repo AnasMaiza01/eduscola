@@ -4,9 +4,13 @@ dist/
 .env
 # Prisma clients are generated (npm run prisma:generate), never committed.
 prisma/generated/
-# Real per-environment secrets (keep only the *.production TEMPLATE with placeholders).
+# Real per-environment secrets (keep only *.example / *.template with placeholders).
 .env.*.local
 .env.local
+.env.production
+.env.staging
+!.env.example
+!.env.production.template
 .DS_Store
 # AI Fixer run artifacts (per-feedback prompts, logs, materialized screenshots).
 logs/

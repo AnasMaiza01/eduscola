@@ -247,3 +247,83 @@ consistent — they go to the DB). Verified (incl. >80% hit ratio) by
 deprovision/shutdown. Leave it OFF (default, shared pool) unless you run many
 (~100+) concurrently active tenants, and size
 `tenants × TENANT_POOL_MAX < max_connections` on Postgres.
+
+## 12. Production go-live runbook (iTeam University)
+
+The final checklist to take the platform live. **The destructive/outward-facing
+steps (real credentials, `docker compose up -d` on the live box, and the
+wipe-and-load of real data) are run by an operator on the VPS — never
+automatically — and only AFTER a verified backup.** Security hardening is turned
+on via `.env.production` (see `.env.production.template`).
+
+### 12.1 Pre-flight (on a dev/CI box)
+```bash
+npm ci
+npm run build            # typecheck — must be clean
+npm run boundaries       # dependency rules — must be clean
+# Full regression (48 suites incl. security/MFA/SSO). Needs Postgres.
+for s in e2e $(node -e "s=require('./package.json').scripts;console.log(Object.keys(s).filter(k=>k.startsWith('e2e:')&&k!=='e2e:nats').join(' '))"); do npm run $s || { echo \"FAILED: $s\"; break; }; done
+```
+All must pass before deploying.
+
+### 12.2 Configure secrets (on the VPS)
+```bash
+cp .env.production.template .env.production
+# Fill EVERY <PLACEHOLDER>: AUTH_SECRET, DATA_ENCRYPTION_KEY (openssl rand -hex 32),
+# DATABASE_URL (+ migration_user), Brevo, Google/Microsoft OAuth, PUBLIC_DOMAIN…
+```
+> ⚠️ **Back up `DATA_ENCRYPTION_KEY` off-box.** With `ENCRYPTION_AT_REST=true`,
+> losing it makes encrypted fields unrecoverable. `.env.production` is gitignored.
+
+### 12.3 Deploy the stack
+```bash
+docker compose --env-file .env.production \
+  -f docker-compose.yml -f deploy/security/docker-compose.hardening.yml \
+  up -d --build
+docker compose ps            # all services healthy
+```
+
+### 12.4 Verify health
+```bash
+curl -s https://api.eduscola.com/health | jq
+# → { "ok": true, "status": "ok", "services": { "gateway":"ok","core":"ok","database":"ok","nats":"ok" } }
+```
+`status: "ok"` means core + database are reachable. `degraded` → check
+`docker compose logs core postgres`.
+
+### 12.5 Data migration for iTeam University — REVERSIBLE
+The wipe-and-load replaces the `iteam_university` tenant's data. **Take a full,
+encrypted backup first; keep it until the new data is verified.**
+```bash
+# 1. BACKUP (mandatory — the rollback point)
+docker compose exec -T postgres pg_dump -U postgres eduscola \
+  | gpg --symmetric --cipher-algo AES256 -o backup_$(date +%Y%m%d_%H%M%S).sql.gpg
+
+# 2. MIGRATE (schema first, then the data loader you used before)
+npm run prisma:migrate          # applies control 0015/0016/0017 + tenant migrations
+#    then run the iteam data-load step for the iteam_university tenant.
+
+# 3. VERIFY (see 12.6) BEFORE deleting the backup.
+```
+**Rollback** (if verification fails):
+```bash
+gpg -d backup_<ts>.sql.gpg | docker compose exec -T postgres psql -U postgres eduscola
+```
+Full-stack rollback to before any security work: `git checkout 1cf9ddf` and redeploy.
+
+### 12.6 Verify logins (admin, teachers, students)
+- Admin: sign in at `https://app.eduscola.com` (or `iteam_university.eduscola.com`).
+  With `MFA_ENFORCED=true`, first login prompts MFA enrolment within the 7-day grace.
+- Spot-check a teacher and a student account (password reset from Settings →
+  "Reset a user's password" if a migrated account has no known password).
+- `EMAIL_VERIFICATION_ENFORCED=true`: newly created accounts must click the
+  emailed link before first sign-in.
+
+### 12.7 Post-deploy hardening (host, one-time)
+```bash
+sudo bash deploy/security/ufw-setup.sh
+sudo cp deploy/security/sshd_config.hardened /etc/ssh/sshd_config.d/10-hardening.conf && sudo systemctl reload ssh
+sudo cp deploy/security/fail2ban/jail.local /etc/fail2ban/jail.local
+sudo cp deploy/security/fail2ban/filter.d/eduscola-auth.conf /etc/fail2ban/filter.d/ && sudo systemctl restart fail2ban
+```
+Put the origin behind Cloudflare (proxy + WAF + rate limit) per SECURITY-HARDENING §2.2.
