@@ -1,5 +1,31 @@
 import { Injectable } from '@nestjs/common';
 import { EventBus } from '@eduscola/bus';
+import {
+  ListTenantsDto,
+  ListTenantsResult,
+  TenantResponse,
+  TenantUsageResponse,
+  ListAllUsersDto,
+  ListUsersResult,
+  UserResponse,
+  SystemStatsResponse,
+  ServiceStatus,
+  ListAuditDto,
+  ListAuditResult,
+  ListFeedbackDto,
+  ListFeedbackResult,
+  AdminFeedbackItem,
+} from '@eduscola/contracts';
+
+/** The acting platform owner, attributed on every audited backoffice write. */
+export interface AdminActor {
+  userId: string;
+  email: string;
+}
+/** A status filter ('active' | 'suspended') → the boolean the core RPC wants. */
+function suspendedFilter(status?: string): boolean | undefined {
+  return status === 'suspended' ? true : status === 'active' ? false : undefined;
+}
 
 /**
  * The gateway's window into the CORE service. Every user/tenant lookup that used
@@ -29,6 +55,9 @@ export interface UserRecord {
   teams_error: string | null;
   teams_provisioned_at: string | null;
   created_at: string;
+  /** Super Admin backoffice (0022): platform-owner flag + suspension state. */
+  is_super_admin?: boolean;
+  is_suspended?: boolean;
 }
 
 /** Outcome of a single Teams provisioning attempt (mirrors core's ProvisionResult). */
@@ -72,6 +101,8 @@ export interface TenantRecord {
   status: string;
   logo_url?: string | null;
   favicon_url?: string | null;
+  /** Super Admin backoffice (0022): tenant suspension kill-switch. */
+  is_suspended?: boolean;
 }
 
 // Control-plane operations are not tenant-scoped; this is a routing placeholder
@@ -114,6 +145,99 @@ export class CoreClient {
   /** Dispatch an email through core's MailService (Brevo/SMTP/log). Returns whether transported. */
   async sendMail(mail: { to: string; subject: string; text: string; html?: string }): Promise<boolean> {
     return Boolean((await this.call('sendMail', { ...mail })).transported);
+  }
+
+  // --- Super Admin backoffice (0022) — cross-tenant platform operations -----
+  // Reads take no actor; every WRITE passes the acting super admin so core can
+  // attribute the super_admin_audit trail it writes atomically with the change.
+
+  async adminListTenants(q: ListTenantsDto): Promise<ListTenantsResult> {
+    return (await this.call('adminListTenants', {
+      search: q.search, suspended: suspendedFilter(q.status), tier: q.tier, limit: q.limit, offset: q.offset,
+    })) as unknown as ListTenantsResult;
+  }
+  async adminGetTenant(id: string): Promise<TenantResponse | null> {
+    return ((await this.call('adminGetTenant', { id })).tenant as TenantResponse | null) ?? null;
+  }
+  async adminSuspendTenant(id: string, reason: string | undefined, actor: AdminActor): Promise<TenantResponse> {
+    return (await this.call('adminSuspendTenant', { id, reason, actorUserId: actor.userId, actorEmail: actor.email }))
+      .tenant as TenantResponse;
+  }
+  async adminUnsuspendTenant(id: string, actor: AdminActor): Promise<TenantResponse> {
+    return (await this.call('adminUnsuspendTenant', { id, actorUserId: actor.userId, actorEmail: actor.email }))
+      .tenant as TenantResponse;
+  }
+  async adminUpdateTenantSubscription(id: string, tier: string, actor: AdminActor): Promise<TenantResponse> {
+    return (await this.call('adminUpdateTenantSubscription', {
+      id, tier, actorUserId: actor.userId, actorEmail: actor.email,
+    })).tenant as TenantResponse;
+  }
+  async adminGetTenantUsage(id: string): Promise<TenantUsageResponse> {
+    return (await this.call('adminGetTenantUsage', { id })).usage as TenantUsageResponse;
+  }
+
+  async adminListUsers(q: ListAllUsersDto): Promise<ListUsersResult> {
+    return (await this.call('adminListUsers', {
+      search: q.search, tenantId: q.tenantId, suspended: suspendedFilter(q.status), limit: q.limit, offset: q.offset,
+    })) as unknown as ListUsersResult;
+  }
+  async adminGetUser(id: string): Promise<UserResponse | null> {
+    return ((await this.call('adminGetUser', { id })).user as UserResponse | null) ?? null;
+  }
+  async adminSuspendUser(id: string, reason: string | undefined, actor: AdminActor): Promise<UserResponse> {
+    return (await this.call('adminSuspendUser', { id, reason, actorUserId: actor.userId, actorEmail: actor.email }))
+      .user as UserResponse;
+  }
+  async adminUnsuspendUser(id: string, actor: AdminActor): Promise<UserResponse> {
+    return (await this.call('adminUnsuspendUser', { id, actorUserId: actor.userId, actorEmail: actor.email }))
+      .user as UserResponse;
+  }
+  /** Store an already-hashed temp password (plaintext never crosses the bus). */
+  async adminResetUserPassword(id: string, passwordHash: string, actor: AdminActor): Promise<{ ok: boolean; email: string }> {
+    const r = await this.call('adminResetUserPassword', {
+      id, passwordHash, actorUserId: actor.userId, actorEmail: actor.email,
+    });
+    return { ok: Boolean(r.ok), email: String(r.email ?? '') };
+  }
+
+  /** Core's view of health: DB reachability + configured optional transports. */
+  async getSystemHealth(): Promise<{ database: ServiceStatus; nats: ServiceStatus; redis?: ServiceStatus }> {
+    return (await this.call('getSystemHealth', {})).health as {
+      database: ServiceStatus;
+      nats: ServiceStatus;
+      redis?: ServiceStatus;
+    };
+  }
+  async adminGetSystemStats(): Promise<SystemStatsResponse> {
+    return (await this.call('adminGetSystemStats', {})).stats as SystemStatsResponse;
+  }
+  async adminGetAuditLogs(q: ListAuditDto): Promise<ListAuditResult> {
+    return (await this.call('adminGetAuditLogs', { limit: q.limit, offset: q.offset })) as unknown as ListAuditResult;
+  }
+
+  // Cross-tenant feedback triage.
+  async adminListFeedback(q: ListFeedbackDto): Promise<ListFeedbackResult> {
+    return (await this.call('adminListFeedback', {
+      search: q.search, tenantId: q.tenantId, status: q.status, type: q.type, limit: q.limit, offset: q.offset,
+    })) as unknown as ListFeedbackResult;
+  }
+  async adminGetFeedback(tenantId: string, id: string): Promise<AdminFeedbackItem | null> {
+    return ((await this.call('adminGetFeedback', { tenantId, id })).feedback as AdminFeedbackItem | null) ?? null;
+  }
+  async adminUpdateFeedbackStatus(
+    tenantId: string,
+    id: string,
+    status: string,
+    resolutionLog: string | null | undefined,
+    actor: AdminActor,
+  ): Promise<void> {
+    await this.call('adminUpdateFeedbackStatus', {
+      tenantId, id, status, resolutionLog, actorUserId: actor.userId, actorEmail: actor.email,
+    });
+  }
+  async adminQueueFeedbackFix(tenantId: string, id: string, actor: AdminActor): Promise<{ queued: boolean }> {
+    const r = await this.call('adminQueueFeedbackFix', { tenantId, id, actorUserId: actor.userId, actorEmail: actor.email });
+    return { queued: Boolean(r.queued) };
   }
 
   // --- email verification --------------------------------------------------

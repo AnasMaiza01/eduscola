@@ -1,0 +1,53 @@
+# Prometheus alerting rules for eduscola2. Metric names use the PROMETHEUS_NAMESPACE
+# prefix (default `eduscola`). Fired alerts go to Alertmanager (email/Slack/Telegram).
+groups:
+  - name: eduscola-platform
+    rules:
+      - alert: ServiceDown
+        expr: up{job=~"gateway|core|nats"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} is down"
+          description: "Prometheus cannot scrape {{ $labels.job }} for over 1 minute."
+
+      - alert: HighErrorRate
+        # 5xx share of requests over 5 min > 5%.
+        expr: |
+          sum(rate(eduscola_http_errors_total[5m])) by (service)
+            / clamp_min(sum(rate(eduscola_http_requests_total[5m])) by (service), 1) > 0.05
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "High error rate on {{ $labels.service }}"
+          description: "5xx error rate is above 5% for 5 minutes."
+
+      - alert: HighLatency
+        # p95 request latency > 500ms over 5 min.
+        expr: |
+          histogram_quantile(0.95, sum(rate(eduscola_http_request_duration_seconds_bucket[5m])) by (le, service)) > 0.5
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "High p95 latency on {{ $labels.service }}"
+          description: "p95 request latency is above 500ms for 5 minutes."
+
+      - alert: HighMemoryUsage
+        # Node resident memory > 80% of the container/host limit is app-specific;
+        # here we alert when host memory available drops below 20%.
+        expr: |
+          (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) > 0.8
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "High memory usage on the host"
+          description: "Host memory usage is above 80% for 5 minutes."
+
+      - alert: HighCPUUsage
+        expr: |
+          (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 0.8
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "High CPU usage on the host"
+          description: "Host CPU usage is above 80% for 5 minutes."

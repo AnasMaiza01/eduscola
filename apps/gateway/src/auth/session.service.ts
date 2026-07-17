@@ -37,6 +37,7 @@ export class SessionService {
       fp,
       mfaEnabled: user.mfa_enabled,
       mfaGraceUntil,
+      isSuperAdmin: user.is_super_admin === true,
     });
   }
 }

@@ -28,6 +28,14 @@ export interface TenantRow {
   language: string | null;
   /** Contact person is PII — encrypted at rest, decrypted by mapTenant(). */
   contact_person: string | null;
+  created_at: string;
+  timezone: string;
+  /** Super Admin backoffice (0022): tenant suspension + subscription provenance. */
+  is_suspended: boolean;
+  suspended_at: string | null;
+  suspended_reason: string | null;
+  subscription_updated_at: string | null;
+  subscription_updated_by: string | null;
 }
 export interface PluginRow {
   id: string;
@@ -61,6 +69,25 @@ export interface UserRow {
   /** Consent timestamps (null = not accepted). See 0020. */
   terms_accepted_at: string | null;
   privacy_accepted_at: string | null;
+  created_at: string;
+  /** Super Admin backoffice (0022): platform-owner flag + user suspension. */
+  is_super_admin: boolean;
+  is_suspended: boolean;
+  suspended_at: string | null;
+  suspended_reason: string | null;
+}
+
+/** A row of the cross-tenant super-admin audit trail (control_plane, 0022). */
+export interface SuperAdminAuditRow {
+  /** BIGSERIAL — pg returns bigint as a string. */
+  id: string;
+  actor_user_id: string | null;
+  actor_email: string | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  tenant_id: string | null;
+  detail: Record<string, unknown> | null;
   created_at: string;
 }
 
@@ -177,15 +204,21 @@ export class ControlPlaneRepo {
     };
   }
 
-  /** Set a tenant's tier; the usage limits are reset to that tier's defaults. */
-  async updateSubscription(tenantId: string, tier: SubscriptionTier): Promise<TenantRow> {
+  /**
+   * Set a tenant's tier; the usage limits are reset to that tier's defaults.
+   * `updatedBy` (a super-admin user id) is recorded for provenance when the
+   * change comes from the backoffice; it stays null for a tenant's own
+   * self-service tier change.
+   */
+  async updateSubscription(tenantId: string, tier: SubscriptionTier, updatedBy?: string): Promise<TenantRow> {
     const limits = TIER_LIMITS[tier];
     const rows = await this.db.controlQuery<TenantRow>(
       `UPDATE tenants
-          SET subscription_tier = $2, max_students = $3, max_teachers = $4, max_classes = $5
+          SET subscription_tier = $2, max_students = $3, max_teachers = $4, max_classes = $5,
+              subscription_updated_at = now(), subscription_updated_by = $6
         WHERE id = $1
       RETURNING *`,
-      [tenantId, tier, limits.maxStudents, limits.maxTeachers, limits.maxClasses],
+      [tenantId, tier, limits.maxStudents, limits.maxTeachers, limits.maxClasses, updatedBy ?? null],
     );
     if (!rows[0]) throw new Error('tenant not found');
     // Tier changes what getSubscription/checkFeature return — flush the
@@ -314,7 +347,9 @@ export class ControlPlaneRepo {
     `SELECT u.id, u.email, u.password_hash, u.tenant_id, u.role_id, u.email_verified,
             u.mfa_enabled, u.sessions_valid_after, u.full_name, u.teams_status,
             u.teams_aad_id, u.teams_error, u.teams_provisioned_at, u.phone,
-            u.terms_accepted_at, u.privacy_accepted_at, u.created_at, r.name AS role
+            u.terms_accepted_at, u.privacy_accepted_at, u.created_at,
+            u.is_super_admin, u.is_suspended, u.suspended_at, u.suspended_reason,
+            r.name AS role
        FROM users u LEFT JOIN roles r ON r.id = u.role_id`;
   // full_name and phone are PII, encrypted at rest when ENCRYPTION_AT_REST=true —
   // decrypt on the way out (passthrough for plaintext values).
@@ -333,6 +368,15 @@ export class ControlPlaneRepo {
     const rows = await this.db.controlQuery<UserRow>(`${ControlPlaneRepo.USER_SELECT} WHERE u.id=$1`, [id]);
     return rows[0] ? ControlPlaneRepo.mapUser(rows[0]) : null;
   }
+  /** Resolve many users in ONE query (e.g. feedback reporters for search/display). */
+  async getUsersByIds(ids: string[]): Promise<UserRow[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.db.controlQuery<UserRow>(
+      `${ControlPlaneRepo.USER_SELECT} WHERE u.id = ANY($1::uuid[])`,
+      [ids],
+    );
+    return rows.map((r) => ControlPlaneRepo.mapUser(r));
+  }
   /** All of a tenant's user accounts (admin user-management listing). */
   async listUsers(tenantId: string): Promise<UserRow[]> {
     const rows = await this.db.controlQuery<UserRow>(
@@ -340,6 +384,257 @@ export class ControlPlaneRepo {
       [tenantId],
     );
     return rows.map((r) => ControlPlaneRepo.mapUser(r));
+  }
+
+  // --- Super Admin backoffice (0022) ---------------------------------------
+  // Cross-tenant reads/writes for the platform-owner control panel. Every
+  // mutating method here has a matching audit write in the RPC layer so an
+  // action can never be applied without a trail.
+
+  /** Like USER_SELECT but also joins the tenant name (for the cross-tenant list). */
+  private static readonly ADMIN_USER_SELECT =
+    `SELECT u.id, u.email, u.password_hash, u.tenant_id, u.role_id, u.email_verified,
+            u.mfa_enabled, u.sessions_valid_after, u.full_name, u.teams_status,
+            u.teams_aad_id, u.teams_error, u.teams_provisioned_at, u.phone,
+            u.terms_accepted_at, u.privacy_accepted_at, u.created_at,
+            u.is_super_admin, u.is_suspended, u.suspended_at, u.suspended_reason,
+            r.name AS role, t.name AS tenant_name
+       FROM users u
+       LEFT JOIN roles r ON r.id = u.role_id
+       LEFT JOIN tenants t ON t.id = u.tenant_id`;
+
+  /** Set/clear the platform-owner flag. Used ONLY by the bootstrap script. */
+  async setSuperAdmin(userId: string, isSuperAdmin: boolean): Promise<boolean> {
+    const rows = await this.db.controlQuery<{ id: string }>(
+      `UPDATE users SET is_super_admin=$2 WHERE id=$1 RETURNING id`,
+      [userId, isSuperAdmin],
+    );
+    return rows.length > 0;
+  }
+
+  /**
+   * Paginated cross-tenant tenant list with search/status/tier filters and a
+   * per-tenant user count. `search` matches id (code) or name. NOTE: search on
+   * name is a plain ILIKE — if ENCRYPTION_AT_REST encrypts other fields it does
+   * not affect tenants.name, which is not encrypted.
+   */
+  async listTenantsForAdmin(opts: {
+    search?: string;
+    suspended?: boolean | null;
+    tier?: string;
+    limit: number;
+    offset: number;
+  }): Promise<{ rows: Array<TenantRow & { user_count: number }>; total: number }> {
+    const where = `WHERE ($1::text IS NULL OR t.id ILIKE '%'||$1||'%' OR t.name ILIKE '%'||$1||'%')
+                     AND ($2::boolean IS NULL OR t.is_suspended = $2)
+                     AND ($3::text IS NULL OR t.subscription_tier = $3)`;
+    const filter = [opts.search ?? null, opts.suspended ?? null, opts.tier ?? null];
+    const rows = await this.db.controlQuery<TenantRow & { user_count: number }>(
+      `SELECT t.*, (SELECT count(*)::int FROM users u WHERE u.tenant_id = t.id) AS user_count
+         FROM tenants t ${where}
+        ORDER BY t.created_at DESC
+        LIMIT $4 OFFSET $5`,
+      [...filter, opts.limit, opts.offset],
+    );
+    const totalRows = await this.db.controlQuery<{ c: number }>(
+      `SELECT count(*)::int AS c FROM tenants t ${where}`,
+      filter,
+    );
+    return {
+      rows: rows.map((r) => ({ ...ControlPlaneRepo.mapTenant(r), user_count: r.user_count })),
+      total: totalRows[0]?.c ?? 0,
+    };
+  }
+
+  /** Cheap control-plane user count for a single tenant (list/detail badge). */
+  async countUsersInTenant(tenantId: string): Promise<number> {
+    const rows = await this.db.controlQuery<{ c: number }>(
+      `SELECT count(*)::int AS c FROM users WHERE tenant_id=$1`,
+      [tenantId],
+    );
+    return rows[0]?.c ?? 0;
+  }
+
+  async suspendTenant(tenantId: string, reason: string | null): Promise<TenantRow> {
+    const rows = await this.db.controlQuery<TenantRow>(
+      `UPDATE tenants SET is_suspended = true, suspended_at = now(), suspended_reason = $2
+         WHERE id = $1 RETURNING *`,
+      [tenantId, reason],
+    );
+    if (!rows[0]) throw new Error('tenant not found');
+    this.cache.invalidateAll(tenantId); // suspension is read via the cached tenant row
+    return ControlPlaneRepo.mapTenant(rows[0]);
+  }
+
+  async unsuspendTenant(tenantId: string): Promise<TenantRow> {
+    const rows = await this.db.controlQuery<TenantRow>(
+      `UPDATE tenants SET is_suspended = false, suspended_at = NULL, suspended_reason = NULL
+         WHERE id = $1 RETURNING *`,
+      [tenantId],
+    );
+    if (!rows[0]) throw new Error('tenant not found');
+    this.cache.invalidateAll(tenantId);
+    return ControlPlaneRepo.mapTenant(rows[0]);
+  }
+
+  /** Usage snapshot: control-plane user count + tenant-schema academic counts. */
+  async getTenantUsageData(tenantId: string): Promise<{
+    userCount: number;
+    studentCount: number;
+    teacherCount: number;
+    classCount: number;
+    tier: SubscriptionTier;
+    limits: { maxStudents: number | null; maxTeachers: number | null; maxClasses: number | null };
+  }> {
+    const t = await this.getTenant(tenantId);
+    if (!t) throw new Error('tenant not found');
+    const [userRows, studentCount, teacherCount, classCount] = await Promise.all([
+      this.db.controlQuery<{ c: number }>(`SELECT count(*)::int AS c FROM users WHERE tenant_id=$1`, [tenantId]),
+      this.countTenant(tenantId, 'students__student'),
+      this.countTenant(tenantId, 'teachers__teacher'),
+      this.countTenant(tenantId, 'classes__class'),
+    ]);
+    return {
+      userCount: userRows[0]?.c ?? 0,
+      studentCount,
+      teacherCount,
+      classCount,
+      tier: (t.subscription_tier ?? 'starter') as SubscriptionTier,
+      limits: { maxStudents: t.max_students, maxTeachers: t.max_teachers, maxClasses: t.max_classes },
+    };
+  }
+
+  /** One admin-shaped user row (includes tenant name); null if absent. */
+  async getUserForAdmin(id: string): Promise<(UserRow & { tenant_name: string | null }) | null> {
+    const rows = await this.db.controlQuery<UserRow & { tenant_name: string | null }>(
+      `${ControlPlaneRepo.ADMIN_USER_SELECT} WHERE u.id=$1`,
+      [id],
+    );
+    return rows[0] ? { ...ControlPlaneRepo.mapUser(rows[0]), tenant_name: rows[0].tenant_name } : null;
+  }
+
+  /**
+   * Paginated cross-tenant user list. `search` matches email (always plaintext)
+   * or full_name; when ENCRYPTION_AT_REST encrypts full_name, name search won't
+   * match ciphertext — email search still works.
+   */
+  async listUsersForAdmin(opts: {
+    search?: string;
+    tenantId?: string;
+    suspended?: boolean | null;
+    limit: number;
+    offset: number;
+  }): Promise<{ rows: Array<UserRow & { tenant_name: string | null }>; total: number }> {
+    const where = `WHERE ($1::text IS NULL OR u.email ILIKE '%'||$1||'%' OR u.full_name ILIKE '%'||$1||'%')
+                     AND ($2::text IS NULL OR u.tenant_id = $2)
+                     AND ($3::boolean IS NULL OR u.is_suspended = $3)`;
+    const filter = [opts.search ?? null, opts.tenantId ?? null, opts.suspended ?? null];
+    const rows = await this.db.controlQuery<UserRow & { tenant_name: string | null }>(
+      `${ControlPlaneRepo.ADMIN_USER_SELECT} ${where} ORDER BY u.created_at DESC LIMIT $4 OFFSET $5`,
+      [...filter, opts.limit, opts.offset],
+    );
+    const totalRows = await this.db.controlQuery<{ c: number }>(
+      `SELECT count(*)::int AS c FROM users u ${where}`,
+      filter,
+    );
+    return {
+      rows: rows.map((r) => ({ ...ControlPlaneRepo.mapUser(r), tenant_name: r.tenant_name })),
+      total: totalRows[0]?.c ?? 0,
+    };
+  }
+
+  async suspendUser(userId: string, reason: string | null): Promise<(UserRow & { tenant_name: string | null })> {
+    // Also invalidates every active session (sessions_valid_after = now) so the
+    // user is locked out immediately, not merely blocked at next login.
+    const rows = await this.db.controlQuery<{ id: string }>(
+      `UPDATE users SET is_suspended = true, suspended_at = now(), suspended_reason = $2,
+              sessions_valid_after = now()
+         WHERE id = $1 RETURNING id`,
+      [userId, reason],
+    );
+    if (!rows[0]) throw new Error('user not found');
+    return (await this.getUserForAdmin(userId))!;
+  }
+
+  async unsuspendUser(userId: string): Promise<(UserRow & { tenant_name: string | null })> {
+    const rows = await this.db.controlQuery<{ id: string }>(
+      `UPDATE users SET is_suspended = false, suspended_at = NULL, suspended_reason = NULL
+         WHERE id = $1 RETURNING id`,
+      [userId],
+    );
+    if (!rows[0]) throw new Error('user not found');
+    return (await this.getUserForAdmin(userId))!;
+  }
+
+  /** Platform totals for the backoffice dashboard. */
+  async getSystemStats(): Promise<{
+    totalTenants: number;
+    suspendedTenants: number;
+    totalUsers: number;
+    suspendedUsers: number;
+    superAdmins: number;
+    tenantsByTier: Record<string, number>;
+  }> {
+    const [tenantAgg, userAgg, tierRows] = await Promise.all([
+      this.db.controlQuery<{ total: number; suspended: number }>(
+        `SELECT count(*)::int AS total, count(*) FILTER (WHERE is_suspended)::int AS suspended FROM tenants`,
+      ),
+      this.db.controlQuery<{ total: number; suspended: number; supers: number }>(
+        `SELECT count(*)::int AS total,
+                count(*) FILTER (WHERE is_suspended)::int AS suspended,
+                count(*) FILTER (WHERE is_super_admin)::int AS supers
+           FROM users`,
+      ),
+      this.db.controlQuery<{ subscription_tier: string; c: number }>(
+        `SELECT subscription_tier, count(*)::int AS c FROM tenants GROUP BY subscription_tier`,
+      ),
+    ]);
+    const tenantsByTier: Record<string, number> = {};
+    for (const r of tierRows) tenantsByTier[r.subscription_tier] = r.c;
+    return {
+      totalTenants: tenantAgg[0]?.total ?? 0,
+      suspendedTenants: tenantAgg[0]?.suspended ?? 0,
+      totalUsers: userAgg[0]?.total ?? 0,
+      suspendedUsers: userAgg[0]?.suspended ?? 0,
+      superAdmins: userAgg[0]?.supers ?? 0,
+      tenantsByTier,
+    };
+  }
+
+  /** Append a super-admin audit row. `detail` MUST never contain secrets. */
+  async insertSuperAdminAudit(entry: {
+    actorUserId?: string | null;
+    actorEmail?: string | null;
+    action: string;
+    targetType?: string | null;
+    targetId?: string | null;
+    tenantId?: string | null;
+    detail?: Record<string, unknown> | null;
+  }): Promise<void> {
+    await this.db.controlQuery(
+      `INSERT INTO super_admin_audit
+         (actor_user_id, actor_email, action, target_type, target_id, tenant_id, detail)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [
+        entry.actorUserId ?? null,
+        entry.actorEmail ?? null,
+        entry.action,
+        entry.targetType ?? null,
+        entry.targetId ?? null,
+        entry.tenantId ?? null,
+        entry.detail ? JSON.stringify(entry.detail) : null,
+      ],
+    );
+  }
+
+  async listSuperAdminAudit(limit: number, offset: number): Promise<{ rows: SuperAdminAuditRow[]; total: number }> {
+    const rows = await this.db.controlQuery<SuperAdminAuditRow>(
+      `SELECT id, actor_user_id, actor_email, action, target_type, target_id, tenant_id, detail, created_at
+         FROM super_admin_audit ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2`,
+      [limit, offset],
+    );
+    const totalRows = await this.db.controlQuery<{ c: number }>(`SELECT count(*)::int AS c FROM super_admin_audit`);
+    return { rows, total: totalRows[0]?.c ?? 0 };
   }
 
   // --- Teams provisioning (0018) --------------------------------------------

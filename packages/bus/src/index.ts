@@ -12,3 +12,5 @@ export * from './event-bus.service';
 export * from './in-memory.transport';
 export * from './nats.transport';
 export * from './bus.module';
+export * from './metrics';
+export * from './sentry';

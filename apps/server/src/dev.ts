@@ -10,6 +10,7 @@ import {
   PluginRuntime,
   OutboxService,
 } from '@eduscola/core';
+import { initMetrics } from '@eduscola/bus';
 import { PluginModule } from '@eduscola/contracts';
 import students from '@eduscola/plugin-students';
 import teachers from '@eduscola/plugin-teachers';
@@ -62,6 +63,7 @@ class DevModule {}
 
 async function bootstrap(): Promise<void> {
   loadDotenv(process.cwd());
+  initMetrics('eduscola-dev'); // combined gateway+core; /metrics served on the gateway port
 
   const app = await NestFactory.create(DevModule, { logger: ['error', 'warn', 'log'], bodyParser: false });
   // Mirror the gateway's production CORS: allow credentials so the httpOnly
@@ -69,7 +71,12 @@ async function bootstrap(): Promise<void> {
   // Without `credentials: true` the browser blocks any `fetch(..., {credentials:
   // 'include'})` — which is what the login call now uses.
   app.enableCors({
-    origin: process.env.WEB_ORIGIN ?? 'http://localhost:5180',
+    // Two dev SPAs on distinct origins: the tenant app (5180) and the Super Admin
+    // backoffice (5190). Allow both so each can call the gateway with credentials.
+    origin: [
+      process.env.WEB_ORIGIN ?? 'http://localhost:5180',
+      process.env.ADMIN_ORIGIN ?? 'http://localhost:5190',
+    ],
     credentials: true,
     allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Correlation-Id'],
   });

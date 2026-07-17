@@ -313,4 +313,48 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
       UPDATE tenants SET org_type = 'university'
         WHERE org_type IS NULL OR org_type = '';`,
   },
+  {
+    // Super Admin backoffice (platform-owner control panel) — all additive.
+    //
+    // users.is_super_admin: the platform-owner flag. Set MANUALLY (DB or the
+    //   bootstrap script), never via registration. Existing rows default false,
+    //   so nobody gains access implicitly.
+    // users.is_suspended/suspended_*: per-user suspension (Step 1 of the spec
+    //   omitted these, but suspendUser/UserResponse.isSuspended require them).
+    // tenants.is_suspended/suspended_*: per-tenant suspension. A suspended
+    //   tenant's users are refused at login (see AuthController) — but since
+    //   every existing tenant defaults to NOT suspended, behaviour is unchanged.
+    // tenants.subscription_updated_{at,by}: provenance of the last tier change,
+    //   written by the super-admin subscription RPC.
+    // super_admin_audit: the CROSS-TENANT audit trail. The per-tenant `audit`
+    //   plugin lives in t_<tenant> schemas and cannot record platform actions,
+    //   so platform-owner actions are logged here in the control plane instead.
+    //   detail is JSONB and MUST never carry secrets (no password values).
+    id: '0022_super_admin_backoffice',
+    up: `
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS is_super_admin BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS is_suspended BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMPTZ;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_reason TEXT;
+
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS is_suspended BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMPTZ;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS suspended_reason TEXT;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS subscription_updated_at TIMESTAMPTZ;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS subscription_updated_by UUID;
+
+      CREATE TABLE IF NOT EXISTS super_admin_audit (
+        id             BIGSERIAL PRIMARY KEY,
+        actor_user_id  UUID,
+        actor_email    TEXT,
+        action         TEXT NOT NULL,
+        target_type    TEXT,
+        target_id      TEXT,
+        tenant_id      TEXT,
+        detail         JSONB,
+        created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS super_admin_audit_created_idx
+        ON super_admin_audit (created_at DESC);`,
+  },
 ];

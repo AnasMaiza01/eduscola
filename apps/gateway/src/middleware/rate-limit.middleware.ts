@@ -60,6 +60,11 @@ export class RateLimitMiddleware implements NestMiddleware {
     if (req.method === 'POST' && path.startsWith('/auth/')) {
       // Brute-force surface: strict window on auth attempts.
       retry = this.over(`login:${ip}`, this.num(process.env.RATE_LIMIT_LOGIN, 5), 15 * 60_000, now);
+    } else if (path.startsWith('/admin')) {
+      // Super Admin backoffice: a tiny, trusted surface — limit it aggressively
+      // (checked before the generic authed bucket, since admin requests carry a
+      // token). Tune with ADMIN_RATE_LIMIT (default 60/min).
+      retry = this.over(`admin:${ip}`, this.num(process.env.ADMIN_RATE_LIMIT, 60), 60_000, now);
     } else if (req.headers['authorization']) {
       retry = this.over(`auth:${ip}`, this.num(process.env.RATE_LIMIT_AUTH, 100), 60_000, now);
     } else {

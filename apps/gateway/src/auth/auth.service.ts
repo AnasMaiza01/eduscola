@@ -30,6 +30,10 @@ export interface UserClaims {
   fp?: string; // device fingerprint bound to this session (Phase 2, opt-in)
   mfaEnabled?: boolean; // whether this account has TOTP active
   mfaGraceUntil?: number; // epoch secs: setup deadline for accounts without MFA
+  // Platform-owner flag (Super Admin backoffice). Set MANUALLY in the DB, never
+  // at registration; copied into the token at login. A user flagged after their
+  // token was minted must re-login to gain backoffice access.
+  isSuperAdmin?: boolean;
   exp: number; // expiry, seconds since epoch (JWT standard)
   iat?: number; // issued-at, seconds since epoch
 }
@@ -44,6 +48,7 @@ export interface TokenSubject {
   fp?: string;
   mfaEnabled?: boolean;
   mfaGraceUntil?: number;
+  isSuperAdmin?: boolean;
 }
 
 /** Short-lived pre-auth token issued between password success and OTP entry. */
@@ -65,11 +70,14 @@ const ARGON2_OPTS: argon2.Options = {
 
 const JWT_ALG: jwt.Algorithm = 'HS256';
 const DEFAULT_EXPIRY_SECONDS = 8 * 60 * 60; // 8h
+const DEFAULT_ADMIN_EXPIRY_SECONDS = 15 * 60; // 15 min — short backoffice session
 
 @Injectable()
 export class AuthService {
   private readonly secret: string;
   private readonly expirySeconds: number;
+  /** Super-admin sessions are deliberately short (default 15 min, Step 7). */
+  private readonly adminExpirySeconds: number;
 
   constructor() {
     // Fail closed: no insecure default. The gateway refuses to boot without a
@@ -82,6 +90,9 @@ export class AuthService {
 
     const raw = Number(process.env.JWT_EXPIRY ?? DEFAULT_EXPIRY_SECONDS);
     this.expirySeconds = Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_EXPIRY_SECONDS;
+
+    const adminRaw = Number(process.env.ADMIN_JWT_EXPIRY ?? DEFAULT_ADMIN_EXPIRY_SECONDS);
+    this.adminExpirySeconds = Number.isFinite(adminRaw) && adminRaw > 0 ? adminRaw : DEFAULT_ADMIN_EXPIRY_SECONDS;
   }
 
   // --- passwords -----------------------------------------------------------
@@ -118,9 +129,11 @@ export class AuthService {
         ...(subject.fp !== undefined ? { fp: subject.fp } : {}),
         ...(subject.mfaEnabled !== undefined ? { mfaEnabled: subject.mfaEnabled } : {}),
         ...(subject.mfaGraceUntil !== undefined ? { mfaGraceUntil: subject.mfaGraceUntil } : {}),
+        ...(subject.isSuperAdmin ? { isSuperAdmin: true } : {}),
       },
       this.secret,
-      { algorithm: JWT_ALG, expiresIn: this.expirySeconds },
+      // Super-admin sessions expire fast; everyone else gets the normal window.
+      { algorithm: JWT_ALG, expiresIn: subject.isSuperAdmin ? this.adminExpirySeconds : this.expirySeconds },
     );
   }
 

@@ -1,0 +1,36 @@
+import { ReactNode } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { isAuthed } from './api';
+import { Layout } from './ui';
+import { LoginPage } from './pages/LoginPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { TenantsPage } from './pages/TenantsPage';
+import { TenantDetailPage } from './pages/TenantDetailPage';
+import { UsersPage } from './pages/UsersPage';
+import { FeedbackPage } from './pages/FeedbackPage';
+import { AuditPage } from './pages/AuditPage';
+import { HealthPage } from './pages/HealthPage';
+
+/** Gate every backoffice route behind a stored session; server enforces too. */
+function Protected({ children }: { children: ReactNode }) {
+  if (!isAuthed()) return <Navigate to="/login" replace />;
+  return <Layout>{children}</Layout>;
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/dashboard" element={<Protected><DashboardPage /></Protected>} />
+        <Route path="/tenants" element={<Protected><TenantsPage /></Protected>} />
+        <Route path="/tenants/:id" element={<Protected><TenantDetailPage /></Protected>} />
+        <Route path="/users" element={<Protected><UsersPage /></Protected>} />
+        <Route path="/feedback" element={<Protected><FeedbackPage /></Protected>} />
+        <Route path="/audit" element={<Protected><AuditPage /></Protected>} />
+        <Route path="/health" element={<Protected><HealthPage /></Protected>} />
+        <Route path="*" element={<Navigate to={isAuthed() ? '/dashboard' : '/login'} replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}

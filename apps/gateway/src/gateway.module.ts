@@ -55,6 +55,14 @@ import { AuditController, ErrorsController } from './audit/audit.controller';
 import { ImportController } from './import/import.controller';
 import { LmsController } from './lms/lms.controller';
 import { I18nController } from './i18n/i18n.controller';
+import { AdminTenantsController } from './admin/admin-tenants.controller';
+import { AdminUsersController } from './admin/admin-users.controller';
+import { AdminSystemController } from './admin/admin-system.controller';
+import { AdminAssistantController } from './admin/admin-assistant.controller';
+import { AdminFeedbackController } from './admin/admin-feedback.controller';
+import { MetricsController } from './metrics/metrics.controller';
+import { MetricsMiddleware } from './metrics/metrics.middleware';
+import { SuperAdminGuard } from './auth/super-admin.guard';
 import { AuditInterceptor } from './audit/audit.interceptor';
 import { CoreClient } from './core-client.service';
 import { ContextMiddleware } from './context/context.middleware';
@@ -72,6 +80,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
   imports: [BusModule, TenancyModule],
   controllers: [
     HealthController,
+    MetricsController,
     AuthController,
     SsoController,
     MeController,
@@ -122,11 +131,17 @@ import { TenancyModule } from './tenancy/tenancy.module';
     ImportController,
     LmsController,
     I18nController,
+    AdminTenantsController,
+    AdminUsersController,
+    AdminSystemController,
+    AdminAssistantController,
+    AdminFeedbackController,
   ],
   providers: [
     AuthService,
     AuthGuard,
     RolesGuard,
+    SuperAdminGuard,
     FeatureGuard,
     TokenBlacklistService,
     MfaService,
@@ -148,6 +163,9 @@ export class GatewayModule implements NestModule {
     // matches that subdomain, and now rejects revoked tokens). Order matters.
     consumer
       .apply(
+        // First in the chain so it times the ENTIRE request (incl. other
+        // middleware). No-op unless PROMETHEUS_ENABLED.
+        MetricsMiddleware,
         cookieParser(),
         SecurityHeadersMiddleware,
         RateLimitMiddleware,

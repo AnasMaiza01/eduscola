@@ -1,0 +1,159 @@
+import { ReactNode, useState } from 'react';
+import { NavLink, useNavigate } from 'react-router-dom';
+import { Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut } from 'lucide-react';
+import { clearSession, getAdminEmail } from './api';
+import { AssistantWidget } from './AssistantWidget';
+
+const NAV = [
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/tenants', label: 'Tenants', icon: Building2 },
+  { to: '/users', label: 'Users', icon: Users },
+  { to: '/feedback', label: 'Feedback', icon: MessageSquareWarning },
+  { to: '/audit', label: 'Audit Log', icon: ScrollText },
+  { to: '/health', label: 'System Health', icon: Activity },
+];
+
+export function Layout({ children }: { children: ReactNode }) {
+  const navigate = useNavigate();
+  const email = getAdminEmail();
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  return (
+    <div className="flex min-h-full">
+      <aside className="flex w-60 shrink-0 flex-col border-r border-surface-200 bg-white">
+        <div className="flex items-center gap-3 border-b border-surface-200 px-5 py-4">
+          <img src="/assets/images/svg/eduscola_logo_img.svg" alt="EduScola" className="h-9 w-auto" draggable={false} />
+          <div className="leading-tight">
+            <div className="text-sm font-bold text-surface-900">EduScola</div>
+            <div className="text-xs text-surface-500">Platform Admin</div>
+          </div>
+        </div>
+        <nav className="flex-1 space-y-1 p-3">
+          {NAV.map(({ to, label, icon: Icon }) => (
+            <NavLink
+              key={to}
+              to={to}
+              className={({ isActive }) =>
+                'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ' +
+                (isActive
+                  ? 'bg-brand-50 text-brand-700'
+                  : 'text-surface-600 hover:bg-surface-100 hover:text-surface-900')
+              }
+            >
+              <Icon size={18} /> {label}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="border-t border-surface-200 p-3">
+          <div className="truncate px-2 pb-2 text-xs text-surface-500" title={email ?? ''}>
+            {email}
+          </div>
+          <button className="btn-secondary w-full justify-center" onClick={() => setConfirmLogout(true)}>
+            <LogOut size={16} /> Sign out
+          </button>
+        </div>
+      </aside>
+      <main className="flex-1 overflow-x-hidden">
+        {/* pb-28 reserves an empty strip at the bottom of every page so the
+            floating assistant launcher (fixed bottom-6, ~80px tall) never
+            overlaps page content when scrolled to the end. */}
+        <div className="mx-auto max-w-6xl px-6 pt-8 pb-28">{children}</div>
+      </main>
+      <AssistantWidget />
+
+      {confirmLogout && (
+        <Modal title="Sign out" onClose={() => setConfirmLogout(false)}>
+          <p className="text-sm text-surface-600">
+            Are you sure you want to sign out{email ? ` as ${email}` : ''}?
+          </p>
+          <div className="mt-5 flex justify-end gap-2">
+            <button className="btn-secondary" onClick={() => setConfirmLogout(false)}>
+              Cancel
+            </button>
+            <button
+              className="btn-danger"
+              onClick={() => {
+                clearSession();
+                navigate('/login', { replace: true });
+              }}
+            >
+              <LogOut size={16} /> Sign out
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
+  return (
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 className="text-2xl font-bold text-surface-900">{title}</h1>
+        {subtitle && <p className="mt-1 text-sm text-surface-500">{subtitle}</p>}
+      </div>
+      {actions}
+    </div>
+  );
+}
+
+export function Spinner({ label = 'Loading…' }: { label?: string }) {
+  return <div className="py-12 text-center text-sm text-surface-500">{label}</div>;
+}
+
+export function ErrorNote({ message }: { message: string }) {
+  return <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{message}</div>;
+}
+
+export function TierBadge({ tier }: { tier: string }) {
+  const map: Record<string, string> = {
+    starter: 'bg-surface-100 text-surface-600',
+    professional: 'bg-brand-50 text-brand-700',
+    enterprise: 'bg-accent-50 text-accent-700',
+  };
+  return (
+    <span className={'rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ' + (map[tier] ?? map.starter)}>
+      {tier}
+    </span>
+  );
+}
+
+export function StatusBadge({ suspended }: { suspended: boolean }) {
+  return suspended ? (
+    <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700">Suspended</span>
+  ) : (
+    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">Active</span>
+  );
+}
+
+export function Modal({
+  title,
+  children,
+  onClose,
+  wide = false,
+}: {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+  wide?: boolean;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div
+        className={
+          'max-h-[90vh] w-full overflow-y-auto rounded-2xl bg-white p-6 shadow-elevated ' + (wide ? 'max-w-2xl' : 'max-w-md')
+        }
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="mb-4 text-lg font-bold text-surface-900">{title}</h2>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function fmtDate(iso: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}

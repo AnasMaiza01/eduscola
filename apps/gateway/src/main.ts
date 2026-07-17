@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
-import { loadDotenv } from '@eduscola/bus';
+import { HttpAdapterHost } from '@nestjs/core';
+import { loadDotenv, initMetrics, initSentry, sentryEnabled } from '@eduscola/bus';
+import { SentryExceptionFilter } from './sentry/sentry-exception.filter';
 import { v4 as uuid } from 'uuid';
 import { json, urlencoded } from 'express';
 import { GatewayModule } from './gateway.module';
@@ -16,12 +18,22 @@ import { CoreClient } from './core-client.service';
  */
 async function bootstrap(): Promise<void> {
   loadDotenv(process.cwd());
+  initMetrics('gateway'); // no-op unless PROMETHEUS_ENABLED — see /metrics controller
+  initSentry('gateway'); // no-op unless SENTRY_DSN
 
   const app = await NestFactory.create(GatewayModule, { logger: ['error', 'warn', 'log'], bodyParser: false });
+  // Report 5xx to Sentry (only when enabled, so error handling is unchanged off).
+  if (sentryEnabled()) {
+    app.useGlobalFilters(new SentryExceptionFilter(app.get(HttpAdapterHost).httpAdapter));
+  }
   // CORS. In production the frontend lives on the apex + every tenant subdomain,
   // so when PUBLIC_DOMAIN is set we allow the apex and any `*.PUBLIC_DOMAIN`
   // origin. Otherwise (dev) we fall back to the single configured WEB_ORIGIN.
   const publicDomain = process.env.PUBLIC_DOMAIN?.trim();
+  // In production the admin backoffice is just another `*.PUBLIC_DOMAIN` origin
+  // (admin.PUBLIC_DOMAIN), already covered by the wildcard below. In dev the two
+  // SPAs are distinct origins (tenant app 5180, admin backoffice 5190), so allow
+  // both.
   const corsOrigin = publicDomain
     ? (origin: string | undefined, cb: (err: Error | null, allow?: boolean) => void) => {
         if (!origin) return cb(null, true); // curl / server-to-server / same-origin
@@ -32,7 +44,7 @@ async function bootstrap(): Promise<void> {
           return cb(null, false);
         }
       }
-    : process.env.WEB_ORIGIN ?? 'http://localhost:5180';
+    : [process.env.WEB_ORIGIN ?? 'http://localhost:5180', process.env.ADMIN_ORIGIN ?? 'http://localhost:5190'];
   app.enableCors({
     origin: corsOrigin,
     credentials: true,

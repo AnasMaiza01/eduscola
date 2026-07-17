@@ -1,11 +1,91 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import { RequestEnvelope, ResponseEnvelope, SubscriptionTier } from '@eduscola/contracts';
+import {
+  RequestEnvelope,
+  ResponseEnvelope,
+  SubscriptionTier,
+  TenantResponse,
+  UserResponse,
+  SuperAdminAuditEntry,
+} from '@eduscola/contracts';
 import { EventBus, LoggerService } from '@eduscola/bus';
 import { v4 as uuid } from 'uuid';
-import { ControlPlaneRepo } from './control-plane.repo';
+import { ControlPlaneRepo, TenantRow, UserRow, SuperAdminAuditRow } from './control-plane.repo';
 import { ProvisioningService } from '../tenancy/provisioning.service';
 import { CACHE_TTL, TenantCacheService } from '../cache/cache.service';
 import { TeamsProvisioningService } from '../teams/teams-provisioning.service';
+
+/** Normalise a timestamptz (pg may hand back a Date) to an ISO string, or null. */
+function iso(v: string | null): string | null {
+  if (v == null) return null;
+  const t = new Date(v).getTime();
+  return Number.isNaN(t) ? null : new Date(t).toISOString();
+}
+/** Most-recent non-null timestamp among the given values (the "updatedAt" proxy). */
+function latestOf(...vals: (string | null)[]): string | null {
+  const times = vals.filter((v): v is string => v != null).map((v) => new Date(v).getTime()).filter((t) => !Number.isNaN(t));
+  return times.length ? new Date(Math.max(...times)).toISOString() : null;
+}
+/** Coerce any timestamp shape (Date over the in-memory bus, string over NATS) to ISO. */
+function toIso(v: unknown): string {
+  const d = new Date(v as string | number | Date);
+  return Number.isNaN(d.getTime()) ? new Date(0).toISOString() : d.toISOString();
+}
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Read the acting super admin from an RPC payload (stamped by the gateway). */
+function actorOf(p: Record<string, unknown>): { actorUserId: string | null; actorEmail: string | null } {
+  return {
+    actorUserId: p.actorUserId ? String(p.actorUserId) : null,
+    actorEmail: p.actorEmail ? String(p.actorEmail) : null,
+  };
+}
+
+function toTenantResponse(row: TenantRow, userCount: number): TenantResponse {
+  return {
+    id: row.id,
+    code: row.id, // no separate code column — the tenant id IS its DNS-safe code
+    name: row.name,
+    type: row.org_type,
+    country: row.country,
+    timezone: row.timezone,
+    language: row.language,
+    subscriptionTier: row.subscription_tier,
+    subscriptionStatus: row.status,
+    isSuspended: row.is_suspended,
+    userCount,
+    createdAt: iso(row.created_at) ?? new Date(0).toISOString(),
+    updatedAt: latestOf(row.subscription_updated_at, row.suspended_at),
+  };
+}
+function toUserResponse(row: UserRow & { tenant_name: string | null }): UserResponse {
+  return {
+    id: row.id,
+    email: row.email,
+    fullName: row.full_name,
+    tenantId: row.tenant_id,
+    tenantName: row.tenant_name,
+    role: row.role,
+    emailVerified: row.email_verified,
+    mfaEnabled: row.mfa_enabled,
+    teamsStatus: row.teams_status,
+    isSuperAdmin: row.is_super_admin,
+    isSuspended: row.is_suspended,
+    createdAt: iso(row.created_at) ?? new Date(0).toISOString(),
+    updatedAt: latestOf(row.suspended_at),
+  };
+}
+function toAuditEntry(row: SuperAdminAuditRow): SuperAdminAuditEntry {
+  return {
+    id: String(row.id),
+    actorUserId: row.actor_user_id,
+    actorEmail: row.actor_email,
+    action: row.action,
+    targetType: row.target_type,
+    targetId: row.target_id,
+    tenantId: row.tenant_id,
+    detail: row.detail,
+    createdAt: iso(row.created_at) ?? new Date(0).toISOString(),
+  };
+}
 
 /**
  * Control-plane RPC surface (microservices seam).
@@ -265,7 +345,306 @@ export class ControlPlaneRpc implements OnModuleInit {
       this.handle(req, async () => ({ db: (await this.repo.ping()) ? 'ok' : 'down' })),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 28 });
+    // --- Super Admin backoffice (0022) — cross-tenant platform operations ---
+    // Every mutating op writes a super_admin_audit row in the same handler, so
+    // an action can never be applied without a trail. Actor identity is stamped
+    // by the gateway (from the verified super-admin JWT) into the payload.
+
+    await this.bus.respond('core', 'adminListTenants', 1, (req) =>
+      this.handle(req, async (p) => {
+        const limit = Number(p.limit ?? 50);
+        const offset = Number(p.offset ?? 0);
+        const { rows, total } = await this.repo.listTenantsForAdmin({
+          search: p.search ? String(p.search) : undefined,
+          suspended: p.suspended === undefined || p.suspended === null ? null : Boolean(p.suspended),
+          tier: p.tier ? String(p.tier) : undefined,
+          limit,
+          offset,
+        });
+        return { tenants: rows.map((r) => toTenantResponse(r, r.user_count)), total, limit, offset };
+      }),
+    );
+    await this.bus.respond('core', 'adminGetTenant', 1, (req) =>
+      this.handle(req, async (p) => {
+        const t = await this.repo.getTenant(String(p.id));
+        if (!t) return { tenant: null };
+        return { tenant: toTenantResponse(t, await this.repo.countUsersInTenant(t.id)) };
+      }),
+    );
+    await this.bus.respond('core', 'adminSuspendTenant', 1, (req) =>
+      this.handle(req, async (p) => {
+        const t = await this.repo.suspendTenant(String(p.id), p.reason ? String(p.reason) : null);
+        await this.repo.insertSuperAdminAudit({
+          ...actorOf(p), action: 'tenant.suspend', targetType: 'tenant', targetId: t.id, tenantId: t.id,
+          detail: { reason: p.reason ?? null },
+        });
+        return { tenant: toTenantResponse(t, await this.repo.countUsersInTenant(t.id)) };
+      }),
+    );
+    await this.bus.respond('core', 'adminUnsuspendTenant', 1, (req) =>
+      this.handle(req, async (p) => {
+        const t = await this.repo.unsuspendTenant(String(p.id));
+        await this.repo.insertSuperAdminAudit({
+          ...actorOf(p), action: 'tenant.unsuspend', targetType: 'tenant', targetId: t.id, tenantId: t.id,
+        });
+        return { tenant: toTenantResponse(t, await this.repo.countUsersInTenant(t.id)) };
+      }),
+    );
+    await this.bus.respond('core', 'adminUpdateTenantSubscription', 1, (req) =>
+      this.handle(req, async (p) => {
+        const a = actorOf(p);
+        const t = await this.repo.updateSubscription(
+          String(p.id), String(p.tier) as SubscriptionTier, a.actorUserId ?? undefined,
+        );
+        await this.repo.insertSuperAdminAudit({
+          ...a, action: 'tenant.update_subscription', targetType: 'tenant', targetId: t.id, tenantId: t.id,
+          detail: { tier: String(p.tier) },
+        });
+        return { tenant: toTenantResponse(t, await this.repo.countUsersInTenant(t.id)) };
+      }),
+    );
+    await this.bus.respond('core', 'adminGetTenantUsage', 1, (req) =>
+      this.handle(req, async (p) => {
+        const u = await this.repo.getTenantUsageData(String(p.id));
+        return {
+          usage: {
+            tenantId: String(p.id),
+            userCount: u.userCount,
+            studentCount: u.studentCount,
+            teacherCount: u.teacherCount,
+            classCount: u.classCount,
+            subscriptionTier: u.tier,
+            limits: u.limits,
+          },
+        };
+      }),
+    );
+
+    await this.bus.respond('core', 'adminListUsers', 1, (req) =>
+      this.handle(req, async (p) => {
+        const limit = Number(p.limit ?? 50);
+        const offset = Number(p.offset ?? 0);
+        const { rows, total } = await this.repo.listUsersForAdmin({
+          search: p.search ? String(p.search) : undefined,
+          tenantId: p.tenantId ? String(p.tenantId) : undefined,
+          suspended: p.suspended === undefined || p.suspended === null ? null : Boolean(p.suspended),
+          limit,
+          offset,
+        });
+        return { users: rows.map(toUserResponse), total, limit, offset };
+      }),
+    );
+    await this.bus.respond('core', 'adminGetUser', 1, (req) =>
+      this.handle(req, async (p) => {
+        const u = await this.repo.getUserForAdmin(String(p.id));
+        return { user: u ? toUserResponse(u) : null };
+      }),
+    );
+    await this.bus.respond('core', 'adminSuspendUser', 1, (req) =>
+      this.handle(req, async (p) => {
+        const u = await this.repo.suspendUser(String(p.id), p.reason ? String(p.reason) : null);
+        await this.repo.insertSuperAdminAudit({
+          ...actorOf(p), action: 'user.suspend', targetType: 'user', targetId: u.id, tenantId: u.tenant_id,
+          detail: { reason: p.reason ?? null },
+        });
+        return { user: toUserResponse(u) };
+      }),
+    );
+    await this.bus.respond('core', 'adminUnsuspendUser', 1, (req) =>
+      this.handle(req, async (p) => {
+        const u = await this.repo.unsuspendUser(String(p.id));
+        await this.repo.insertSuperAdminAudit({
+          ...actorOf(p), action: 'user.unsuspend', targetType: 'user', targetId: u.id, tenantId: u.tenant_id,
+        });
+        return { user: toUserResponse(u) };
+      }),
+    );
+    // The gateway generates + Argon2-hashes the temp password and passes ONLY
+    // the hash here; the plaintext never reaches core and is never audited.
+    await this.bus.respond('core', 'adminResetUserPassword', 1, (req) =>
+      this.handle(req, async (p) => {
+        const u = await this.repo.getUserForAdmin(String(p.id));
+        if (!u) throw new Error('user not found');
+        await this.repo.updateUserPassword(u.id, String(p.passwordHash));
+        await this.repo.insertSuperAdminAudit({
+          ...actorOf(p), action: 'user.reset_password', targetType: 'user', targetId: u.id, tenantId: u.tenant_id,
+        });
+        return { ok: true, email: u.email };
+      }),
+    );
+
+    // System health from core's vantage point: DB reachability + which optional
+    // transports are configured. The gateway adds its own 'up' + overall status.
+    await this.bus.respond('core', 'getSystemHealth', 1, (req) =>
+      this.handle(req, async () => {
+        const dbUp = await this.repo.ping();
+        const health: Record<string, unknown> = {
+          database: dbUp ? 'up' : 'down',
+          nats: process.env.EVENT_TRANSPORT === 'nats' ? 'up' : 'not_configured',
+        };
+        if (process.env.REDIS_URL) health.redis = 'up';
+        return { health };
+      }),
+    );
+    await this.bus.respond('core', 'adminGetSystemStats', 1, (req) =>
+      this.handle(req, async () => ({ stats: await this.repo.getSystemStats() })),
+    );
+    await this.bus.respond('core', 'adminGetAuditLogs', 1, (req) =>
+      this.handle(req, async (p) => {
+        const limit = Number(p.limit ?? 100);
+        const offset = Number(p.offset ?? 0);
+        const { rows, total } = await this.repo.listSuperAdminAudit(limit, offset);
+        return { entries: rows.map(toAuditEntry), total, limit, offset };
+      }),
+    );
+
+    // --- Backoffice feedback triage (cross-tenant) -------------------------
+    // Feedback lives per-tenant in t_<tenant>.feedback__feedback; these fan out
+    // to each tenant's `feedback` plugin over the bus. Status changes and fix
+    // queueing are audited in the control plane. The "fix" path is the SAME
+    // queueForFix the tenant "Fix Now" button uses (status→analyzing + event);
+    // whether that is auto-applied depends on the (gated) AI Fixer watcher.
+
+    await this.bus.respond('core', 'adminListFeedback', 1, (req) =>
+      this.handle(req, async (p) => {
+        const limit = Number(p.limit ?? 50);
+        const offset = Number(p.offset ?? 0);
+        const status = p.status ? String(p.status) : undefined;
+        const type = p.type ? String(p.type) : undefined;
+        const search = p.search ? String(p.search).trim().toLowerCase() : undefined;
+        const onlyTenant = p.tenantId ? String(p.tenantId) : undefined;
+
+        const tenants = (await this.repo.listTenants()).filter((t) => !onlyTenant || t.id === onlyTenant);
+        const nameById = new Map(tenants.map((t) => [t.id, t.name]));
+
+        // Load EVERYTHING, then filter in-memory (feedback lives per-tenant so a
+        // cross-tenant SQL search isn't possible — this is the pragmatic join).
+        const all: Array<Record<string, unknown>> = [];
+        for (const t of tenants) {
+          try {
+            const res = await this.callPlugin('feedback', 'list', t.id, {});
+            for (const f of ((res.feedbacks as Record<string, unknown>[]) ?? [])) {
+              all.push({ ...f, tenantName: nameById.get(t.id) ?? null });
+            }
+          } catch {
+            // Tenant without the feedback plugin/table → skip it.
+          }
+        }
+
+        // Resolve ALL reporters in ONE query so search can match by email.
+        const reporterIds = [...new Set(all.map((f) => f.userId).filter((u): u is string => typeof u === 'string' && UUID_RE.test(u)))];
+        const emailById = new Map((await this.repo.getUsersByIds(reporterIds)).map((u) => [u.id, u.email]));
+        const emailOf = (f: Record<string, unknown>) => (typeof f.userId === 'string' ? emailById.get(f.userId) : undefined);
+
+        // Apply type + free-text search (NOT the status filter — the summary
+        // counts below must reflect the status distribution WITHIN the search).
+        let matched = type ? all.filter((f) => String(f.type) === type) : all;
+        if (search) {
+          matched = matched.filter((f) => {
+            const hay = [f.description, f.pageUrl, f.tenantName, f.tenantId, f.type, emailOf(f), f.userId]
+              .filter(Boolean)
+              .join(' ')
+              .toLowerCase();
+            return hay.includes(search);
+          });
+        }
+
+        const statusCounts: Record<string, number> = {};
+        for (const f of matched) statusCounts[String(f.status)] = (statusCounts[String(f.status)] ?? 0) + 1;
+
+        const filtered = status ? matched.filter((f) => String(f.status) === status) : matched;
+        filtered.sort((a, b) => new Date(String(b.createdAt)).getTime() - new Date(String(a.createdAt)).getTime());
+        const total = filtered.length;
+        const page = filtered.slice(offset, offset + limit);
+        const items = page.map((f) => this.toFeedbackItem(f, emailOf(f) ?? null, false));
+        return { items, total, limit, offset, statusCounts };
+      }),
+    );
+    await this.bus.respond('core', 'adminGetFeedback', 1, (req) =>
+      this.handle(req, async (p) => {
+        const tenantId = String(p.tenantId);
+        const res = await this.callPlugin('feedback', 'getById', tenantId, { id: String(p.id) });
+        const f = res.feedback as Record<string, unknown> | null;
+        if (!f) return { feedback: null };
+        const t = await this.repo.getTenant(tenantId);
+        const uid = typeof f.userId === 'string' && UUID_RE.test(f.userId) ? f.userId : null;
+        const email = uid ? (await this.repo.getUserById(uid).catch(() => null))?.email ?? null : null;
+        return { feedback: this.toFeedbackItem({ ...f, tenantName: t?.name ?? null }, email, true) };
+      }),
+    );
+
+    await this.bus.respond('core', 'adminUpdateFeedbackStatus', 1, (req) =>
+      this.handle(req, async (p) => {
+        const tenantId = String(p.tenantId);
+        const id = String(p.id);
+        const res = await this.callPlugin('feedback', 'updateStatus', tenantId, {
+          id,
+          status: String(p.status),
+          ...(p.resolutionLog !== undefined ? { resolutionLog: p.resolutionLog } : {}),
+        });
+        await this.repo.insertSuperAdminAudit({
+          ...actorOf(p), action: 'feedback.update_status', targetType: 'feedback', targetId: id, tenantId,
+          detail: { status: String(p.status) },
+        });
+        return { feedback: res.feedback ?? null };
+      }),
+    );
+
+    await this.bus.respond('core', 'adminQueueFeedbackFix', 1, (req) =>
+      this.handle(req, async (p) => {
+        const tenantId = String(p.tenantId);
+        const id = String(p.id);
+        const res = await this.callPlugin('feedback', 'queueForFix', tenantId, { id });
+        await this.repo.insertSuperAdminAudit({
+          ...actorOf(p), action: 'feedback.queue_fix', targetType: 'feedback', targetId: id, tenantId,
+        });
+        return { queued: res.queued ?? true, feedback: res.feedback ?? null };
+      }),
+    );
+
+    this.log.info('control-plane RPC responders registered', { operations: 46 });
+  }
+
+  /**
+   * Call a business plugin over the bus for a SPECIFIC tenant (not the ambient
+   * one). This is a runtime bus message, not a code import, so it doesn't breach
+   * the core↔plugin boundary — it's the same decoupling the gateway uses. Used by
+   * the cross-tenant backoffice feedback RPCs to reach each tenant's `feedback`
+   * plugin.
+   */
+  private async callPlugin(
+    plugin: string,
+    operation: string,
+    tenantId: string,
+    payload: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const res = await this.bus.request({ targetPlugin: plugin, operation, version: 1, tenantId, source: 'core', payload });
+    if (!res.ok) throw new Error(res.error?.message ?? `${plugin}.${operation} failed`);
+    return res.payload ?? {};
+  }
+
+  /** Map a `feedback` plugin row to the AdminFeedbackItem wire shape. */
+  private toFeedbackItem(
+    f: Record<string, unknown>,
+    reporterEmail: string | null,
+    includeScreenshot: boolean,
+  ): Record<string, unknown> {
+    return {
+      id: String(f.id),
+      tenantId: String(f.tenantId),
+      tenantName: (f.tenantName as string | null) ?? null,
+      type: String(f.type),
+      description: String(f.description ?? ''),
+      pageUrl: (f.pageUrl as string | null) ?? null,
+      hasScreenshot: Boolean(f.screenshotUrl),
+      ...(includeScreenshot ? { screenshotUrl: (f.screenshotUrl as string | null) ?? null } : {}),
+      status: String(f.status),
+      resolutionLog: (f.resolutionLog as string | null) ?? null,
+      reporterUserId: typeof f.userId === 'string' ? f.userId : null,
+      reporterEmail,
+      createdAt: toIso(f.createdAt),
+      updatedAt: toIso(f.updatedAt),
+    };
   }
 
   /** Uniform envelope + error handling for every responder. */

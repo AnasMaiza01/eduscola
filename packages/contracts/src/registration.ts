@@ -27,7 +27,9 @@ export const ORG_TYPES = [
 export type OrgType = (typeof ORG_TYPES)[number];
 
 /** Languages selectable at signup. Stored as the tenant's default locale. */
-export const REGISTRATION_LANGUAGES = ['en', 'fr', 'ar'] as const;
+// Signup offers English + French only (the app UI itself is en/fr). The DB
+// CHECK still tolerates a legacy 'ar' value, but it can no longer be selected.
+export const REGISTRATION_LANGUAGES = ['en', 'fr'] as const;
 export type RegistrationLanguage = (typeof REGISTRATION_LANGUAGES)[number];
 
 /**

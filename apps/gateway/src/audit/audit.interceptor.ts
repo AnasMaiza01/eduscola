@@ -9,7 +9,10 @@ import { EventBus, RequestContextService } from '@eduscola/bus';
  * errors (including "audit plugin not enabled for this tenant") are swallowed.
  * Auth endpoints and the audit/error endpoints themselves are skipped.
  */
-const SKIP_PREFIXES = ['/auth', '/audit', '/errors', '/health', '/feedback'];
+// /admin is skipped here on purpose: super-admin actions are cross-tenant and
+// are audited in the CONTROL PLANE (super_admin_audit) by core, not in the
+// per-tenant `audit` plugin this interceptor writes to.
+const SKIP_PREFIXES = ['/auth', '/audit', '/errors', '/health', '/feedback', '/admin'];
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 @Injectable()

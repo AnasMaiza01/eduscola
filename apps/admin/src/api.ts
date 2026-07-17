@@ -1,0 +1,288 @@
+/**
+ * API client + session for the Super Admin backoffice.
+ *
+ * Talks to the gateway's /admin surface over HTTP only. Like the tenant web app,
+ * this SPA deliberately does NOT import @eduscola/contracts — the response types
+ * below mirror the contract shapes by hand (the server re-validates everything).
+ */
+
+const BASE = import.meta.env.VITE_GATEWAY_URL ?? 'http://localhost:4010';
+// A distinct storage key from the tenant app so both can be open in one browser.
+const TOKEN_KEY = 'eduscola.admin.token';
+const EMAIL_KEY = 'eduscola.admin.email';
+
+export const SUBSCRIPTION_TIERS = ['starter', 'professional', 'enterprise'] as const;
+export type SubscriptionTier = (typeof SUBSCRIPTION_TIERS)[number];
+
+export interface TenantResponse {
+  id: string;
+  code: string;
+  name: string;
+  type: string | null;
+  country: string | null;
+  timezone: string;
+  language: string | null;
+  subscriptionTier: string;
+  subscriptionStatus: string;
+  isSuspended: boolean;
+  userCount: number;
+  createdAt: string;
+  updatedAt: string | null;
+}
+export interface ListTenantsResult {
+  tenants: TenantResponse[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+export interface TenantUsageResponse {
+  tenantId: string;
+  userCount: number;
+  studentCount: number;
+  teacherCount: number;
+  classCount: number;
+  subscriptionTier: string;
+  limits: { maxStudents: number | null; maxTeachers: number | null; maxClasses: number | null };
+}
+export interface UserResponse {
+  id: string;
+  email: string;
+  fullName: string | null;
+  tenantId: string | null;
+  tenantName: string | null;
+  role: string | null;
+  emailVerified: boolean;
+  mfaEnabled: boolean;
+  teamsStatus: string | null;
+  isSuperAdmin: boolean;
+  isSuspended: boolean;
+  createdAt: string;
+  updatedAt: string | null;
+}
+export interface ListUsersResult {
+  users: UserResponse[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+export interface ResetPasswordResponse {
+  userId: string;
+  email: string;
+  temporaryPassword: string;
+  emailed: boolean;
+}
+export type ServiceStatus = 'up' | 'down' | 'not_configured';
+export interface SystemHealthResponse {
+  status: 'ok' | 'degraded' | 'down';
+  services: {
+    gateway: ServiceStatus;
+    core: ServiceStatus;
+    database: ServiceStatus;
+    nats: ServiceStatus;
+    redis?: ServiceStatus;
+  };
+  checkedAt: string;
+}
+export interface SystemStatsResponse {
+  totalTenants: number;
+  suspendedTenants: number;
+  totalUsers: number;
+  suspendedUsers: number;
+  superAdmins: number;
+  tenantsByTier: Record<string, number>;
+}
+export interface SuperAdminAuditEntry {
+  id: string;
+  actorUserId: string | null;
+  actorEmail: string | null;
+  action: string;
+  targetType: string | null;
+  targetId: string | null;
+  tenantId: string | null;
+  detail: Record<string, unknown> | null;
+  createdAt: string;
+}
+export interface ListAuditResult {
+  entries: SuperAdminAuditEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+// --- session ---------------------------------------------------------------
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+export function getAdminEmail(): string | null {
+  return localStorage.getItem(EMAIL_KEY);
+}
+export function isAuthed(): boolean {
+  return Boolean(getToken());
+}
+function saveSession(token: string, email: string): void {
+  localStorage.setItem(TOKEN_KEY, token);
+  localStorage.setItem(EMAIL_KEY, email);
+}
+export function clearSession(): void {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(EMAIL_KEY);
+}
+
+/** Decode a JWT payload (no verification — used only for the client-side gate). */
+function decodeJwt(token: string): Record<string, unknown> {
+  try {
+    const part = token.split('.')[1];
+    const json = atob(part.replace(/-/g, '+').replace(/_/g, '/'));
+    return JSON.parse(json) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const token = getToken();
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = (await res.json().catch(() => ({}))) as { message?: string } & T;
+  if (res.status === 401) {
+    // Session gone/expired (backoffice tokens are short) — bounce to login.
+    clearSession();
+    if (!location.pathname.endsWith('/login')) location.assign('/login');
+    throw new ApiError(401, data.message ?? 'Session expired');
+  }
+  if (!res.ok) throw new ApiError(res.status, data.message ?? `Request failed (${res.status})`);
+  return data as T;
+}
+
+export const api = {
+  get: <T>(path: string) => request<T>('GET', path),
+  post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
+  put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
+};
+
+// --- cross-tenant feedback -------------------------------------------------
+
+export const FEEDBACK_STATUSES = ['pending', 'analyzing', 'fixing', 'resolved', 'failed'] as const;
+
+export interface AdminFeedbackItem {
+  id: string;
+  tenantId: string;
+  tenantName: string | null;
+  type: string;
+  description: string;
+  pageUrl: string | null;
+  hasScreenshot: boolean;
+  screenshotUrl?: string | null;
+  status: string;
+  resolutionLog: string | null;
+  reporterUserId: string | null;
+  reporterEmail: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface ListFeedbackResult {
+  items: AdminFeedbackItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  statusCounts: Record<string, number>;
+}
+
+export function listFeedback(q: {
+  search?: string;
+  status?: string;
+  type?: string;
+  tenantId?: string;
+  limit: number;
+  offset: number;
+}): Promise<ListFeedbackResult> {
+  const p = new URLSearchParams({ limit: String(q.limit), offset: String(q.offset) });
+  if (q.search) p.set('search', q.search);
+  if (q.status) p.set('status', q.status);
+  if (q.type) p.set('type', q.type);
+  if (q.tenantId) p.set('tenantId', q.tenantId);
+  return api.get<ListFeedbackResult>(`/admin/feedback?${p.toString()}`);
+}
+export function getFeedback(tenantId: string, id: string): Promise<{ feedback: AdminFeedbackItem }> {
+  return api.get(`/admin/feedback/${tenantId}/${id}`);
+}
+export function setFeedbackStatus(tenantId: string, id: string, status: string, resolutionLog?: string): Promise<{ ok: boolean; status: string }> {
+  return api.post(`/admin/feedback/${tenantId}/${id}/status`, { status, ...(resolutionLog !== undefined ? { resolutionLog } : {}) });
+}
+export function fixFeedback(tenantId: string, id: string): Promise<{ queued: boolean; message: string }> {
+  return api.post(`/admin/feedback/${tenantId}/${id}/fix`);
+}
+
+// --- platform assistant ----------------------------------------------------
+
+export interface AssistantReply {
+  answer: string;
+  configured: boolean;
+}
+/** Ask the read-only platform assistant (metadata only — no tenant business data). */
+export function askAssistant(question: string): Promise<AssistantReply> {
+  return api.post<AssistantReply>('/admin/assistant', { question });
+}
+
+// --- login (super-admin only) ----------------------------------------------
+
+export type LoginResult = { status: 'ok' } | { status: 'mfa'; mfaToken: string };
+
+/** Reject a token that is valid but not a platform owner (server also enforces). */
+function acceptIfSuperAdmin(token: string, email: string): void {
+  const claims = decodeJwt(token);
+  if (claims.isSuperAdmin !== true) {
+    throw new ApiError(403, 'This account is not a platform administrator.');
+  }
+  saveSession(token, email);
+}
+
+export async function login(email: string, password: string): Promise<LoginResult> {
+  const res = await fetch(`${BASE}/auth/login`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: email, password }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    token?: string;
+    mfaRequired?: boolean;
+    mfaToken?: string;
+    message?: string;
+  };
+  if (res.status === 401) throw new ApiError(401, 'Wrong email or password.');
+  if (!res.ok) throw new ApiError(res.status, data.message ?? 'Sign-in failed.');
+  if (data.mfaRequired && data.mfaToken) return { status: 'mfa', mfaToken: data.mfaToken };
+  if (!data.token) throw new ApiError(500, 'No token returned.');
+  acceptIfSuperAdmin(data.token, email);
+  return { status: 'ok' };
+}
+
+export async function mfaLogin(mfaToken: string, otp: string, email: string): Promise<void> {
+  const res = await fetch(`${BASE}/auth/mfa/login`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mfaToken, otp }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { token?: string; message?: string };
+  if (!res.ok || !data.token) throw new ApiError(res.status, data.message ?? 'Invalid code.');
+  acceptIfSuperAdmin(data.token, email);
+}

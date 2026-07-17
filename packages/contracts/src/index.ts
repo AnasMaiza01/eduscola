@@ -28,6 +28,7 @@ export * from './blog';
 export * from './contact';
 export * from './branding';
 export * from './registration';
+export * from './backoffice';
 export * from './feedback';
 export * from './message';
 export * from './internship';

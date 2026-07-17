@@ -9,6 +9,7 @@ import { AiAssistant } from '../components/AiAssistant';
 import { FeedbackWidget } from '../components/FeedbackWidget';
 import { NotificationsMenu } from '../components/NotificationsMenu';
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
+import { LogoutConfirmModal } from '../components/LogoutConfirmModal';
 import { PageSkeleton } from '../components/Skeleton';
 import { startAutoTranslate } from '../autotranslate';
 import { useI18n, LanguageSwitcher } from '../i18n';
@@ -36,6 +37,7 @@ export function AppShell() {
   // Unread internal messages badge; refreshed when the Messages page signals a change.
   const [unreadMessages, setUnreadMessages] = useState(0);
   const [showChangePw, setShowChangePw] = useState(false);
+  const [showLogout, setShowLogout] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false); // slide-in drawer on mobile
   useEffect(() => {
     apiAuthMe().then(setMe).catch(() => undefined);
@@ -321,7 +323,7 @@ export function AppShell() {
               <KeyRound size={18} />
             </button>
             <button
-              onClick={logout}
+              onClick={() => setShowLogout(true)}
               className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800 sm:px-3"
               title={t('Logout')}
             >
@@ -330,6 +332,7 @@ export function AppShell() {
           </div>
         </header>
         {showChangePw && <ChangePasswordModal onClose={() => setShowChangePw(false)} />}
+        {showLogout && <LogoutConfirmModal onCancel={() => setShowLogout(false)} onConfirm={logout} />}
 
         {/* Page content. The Suspense boundary HERE (not only at the app root)
             is what keeps navigation inside the shell: lazy page chunks suspend

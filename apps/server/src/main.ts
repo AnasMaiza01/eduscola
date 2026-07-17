@@ -1,5 +1,37 @@
 import 'reflect-metadata';
+import * as http from 'http';
 import { NestFactory } from '@nestjs/core';
+import { initMetrics, metricsEnabled, metricsContentType, renderMetrics, initSentry } from '@eduscola/bus';
+
+/**
+ * Core has no Nest HTTP server (it answers over the bus). When metrics are on we
+ * start a tiny standalone HTTP listener JUST for Prometheus to scrape, on
+ * CORE_METRICS_PORT (default 4011), optionally token-protected by METRICS_TOKEN.
+ */
+function startCoreMetricsServer(): void {
+  if (!metricsEnabled()) return;
+  const port = Number(process.env.CORE_METRICS_PORT ?? 4011);
+  const token = process.env.METRICS_TOKEN;
+  http
+    .createServer(async (req, res) => {
+      if (!req.url || !req.url.startsWith('/metrics')) {
+        res.statusCode = 404;
+        return res.end('not found');
+      }
+      if (token) {
+        const auth = req.headers['authorization'];
+        const bearer = typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7) : undefined;
+        const provided = bearer ?? new URL(req.url, 'http://localhost').searchParams.get('token') ?? undefined;
+        if (provided !== token) {
+          res.statusCode = 401;
+          return res.end('unauthorized');
+        }
+      }
+      res.setHeader('Content-Type', metricsContentType());
+      res.end(await renderMetrics());
+    })
+    .listen(port, () => process.stdout.write(`[core] metrics on :${port}/metrics\n`));
+}
 import {
   AppModule,
   loadDotenv,
@@ -56,6 +88,9 @@ const LOADED_PLUGINS: PluginModule[] = [students, teachers, courses, classes, gr
 
 async function bootstrap(): Promise<void> {
   loadDotenv(process.cwd());
+  initMetrics('core');
+  initSentry('core'); // no-op unless SENTRY_DSN
+  startCoreMetricsServer();
 
   // Application context = the platform with no HTTP server. Registering
   // ControlPlaneRpc (via PlatformModule) auto-binds the control-plane responders.

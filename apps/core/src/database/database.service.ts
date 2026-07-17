@@ -1,6 +1,6 @@
 import { Injectable, OnModuleDestroy, Optional } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
-import { ConfigService } from '@eduscola/bus';
+import { ConfigService, recordDbQuery } from '@eduscola/bus';
 import { TenantConnectionPoolService } from './tenant-connection-pool.service';
 
 const TENANT_ID_RE = /^[a-z][a-z0-9_]*$/;
@@ -45,11 +45,13 @@ export class Database implements OnModuleDestroy {
   /** Run against the control-plane schema (tenants, plugins, ledger, outbox…). */
   async controlQuery<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
     const client = await this.pool.connect();
+    const start = Date.now();
     try {
       await client.query(`SET search_path TO "${this.controlSchema}"`);
       const res = await client.query(sql, params);
       return res.rows as T[];
     } finally {
+      recordDbQuery('control', (Date.now() - start) / 1000);
       client.release();
     }
   }
@@ -62,11 +64,13 @@ export class Database implements OnModuleDestroy {
   ): Promise<T[]> {
     const schema = this.schemaFor(tenantId);
     const client = await this.connectFor(tenantId);
+    const start = Date.now();
     try {
       await client.query(`SET search_path TO "${schema}"`);
       const res = await client.query(sql, params);
       return res.rows as T[];
     } finally {
+      recordDbQuery('tenant', (Date.now() - start) / 1000);
       client.release();
     }
   }

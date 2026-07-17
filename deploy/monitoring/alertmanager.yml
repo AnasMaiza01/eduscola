@@ -1,0 +1,39 @@
+# Alertmanager routing for eduscola2. Fill the receiver secrets in .env and inject
+# them (or template this file) — NEVER commit real webhooks/SMTP passwords.
+# Configure any subset: email, Slack, and/or Telegram.
+global:
+  resolve_timeout: 5m
+  smtp_smarthost: "${ALERT_SMTP_HOST:-smtp.example.com:587}"
+  smtp_from: "${ALERT_SMTP_FROM:-alerts@eduscola.com}"
+  smtp_auth_username: "${ALERT_SMTP_USER:-}"
+  smtp_auth_password: "${ALERT_SMTP_PASSWORD:-}"
+
+route:
+  receiver: default
+  group_by: ["alertname", "service"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 3h
+  routes:
+    - matchers: [severity="critical"]
+      receiver: default
+      repeat_interval: 1h
+
+receivers:
+  - name: default
+    # Email
+    email_configs:
+      - to: "${ALERT_EMAIL_TO:-oncall@eduscola.com}"
+        send_resolved: true
+    # Slack (set ALERT_SLACK_WEBHOOK). Comment out the block if unused.
+    slack_configs:
+      - api_url: "${ALERT_SLACK_WEBHOOK:-}"
+        channel: "${ALERT_SLACK_CHANNEL:-#alerts}"
+        send_resolved: true
+        title: "{{ .CommonAnnotations.summary }}"
+        text: "{{ range .Alerts }}{{ .Annotations.description }}\n{{ end }}"
+
+inhibit_rules:
+  - source_matchers: [severity="critical"]
+    target_matchers: [severity="warning"]
+    equal: ["service"]

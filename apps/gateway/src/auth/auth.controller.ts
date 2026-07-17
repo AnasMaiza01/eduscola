@@ -253,6 +253,16 @@ export class AuthController {
     const tenant = await this.core.getTenant(user.tenant_id);
     if (!tenant) throw new UnauthorizedException(`School "${user.tenant_id}" is not set up`);
 
+    // Suspension kill-switch (Super Admin backoffice, 0022). A suspended USER is
+    // locked out unconditionally; a suspended TENANT locks out its members — but
+    // never a platform owner, who must still sign in to lift the suspension.
+    if (user.is_suspended) {
+      throw new ForbiddenException('This account has been suspended.');
+    }
+    if (tenant.is_suspended && !user.is_super_admin) {
+      throw new ForbiddenException('This organization has been suspended. Contact the platform administrator.');
+    }
+
     // Email-verification gate (opt-in). An unverified user cannot sign in; we
     // re-send a fresh activation link on the attempt so a stale/expired one is
     // never a dead end, then answer 403 with a clear, actionable message.

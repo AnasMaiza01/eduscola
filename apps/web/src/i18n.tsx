@@ -57,6 +57,8 @@ const FR: Record<string, string> = {
   // used to sit here translating a string the shell never renders, which made
   // the button look covered while it stayed English.
   Logout: 'Déconnexion',
+  Cancel: 'Annuler',
+  'Are you sure you want to sign out?': 'Voulez-vous vraiment vous déconnecter ?',
   'Toggle theme': 'Changer de thème',
   'Academic year': 'Année académique',
   Academics: 'Académique',

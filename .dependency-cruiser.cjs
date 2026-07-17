@@ -69,9 +69,10 @@ module.exports = {
     },
   ],
   options: {
-    // The frontend (apps/web) is a browser app that talks to the backend ONLY
-    // over HTTP — it shares no code imports, so it's outside these backend rules.
-    exclude: { path: '^apps/web/' },
+    // The frontends (apps/web, apps/admin) are browser apps that talk to the
+    // backend ONLY over HTTP — they share no code imports, so they're outside
+    // these backend rules.
+    exclude: { path: '^apps/(web|admin)/' },
     doNotFollow: { path: 'node_modules' },
     tsConfig: { fileName: 'tsconfig.json' },
     tsPreCompilationDeps: true,

@@ -327,3 +327,22 @@ sudo cp deploy/security/fail2ban/jail.local /etc/fail2ban/jail.local
 sudo cp deploy/security/fail2ban/filter.d/eduscola-auth.conf /etc/fail2ban/filter.d/ && sudo systemctl restart fail2ban
 ```
 Put the origin behind Cloudflare (proxy + WAF + rate limit) per SECURITY-HARDENING §2.2.
+
+## Monitoring & observability
+
+The full observability stack (Prometheus, Grafana, Sentry, Loki, Uptime Kuma,
+Alertmanager) is documented in **MONITORING.md** and ships as an opt-in overlay.
+
+Deploy runbook additions:
+1. In `.env.production` set `PROMETHEUS_ENABLED=true`, `PROMETHEUS_NAMESPACE=eduscola`,
+   a strong `METRICS_TOKEN`, `GF_SECURITY_ADMIN_PASSWORD`, and (optionally) the
+   `SENTRY_DSN` / `VITE_SENTRY_DSN` and alert secrets.
+2. Bring up the overlay:
+   `docker compose -f docker-compose.yml -f docker-compose.monitoring.yml --env-file .env.production --profile monitoring up -d`
+3. Verify `/metrics` is reachable from Prometheus:
+   `curl -H "Authorization: Bearer $METRICS_TOKEN" http://gateway:4010/metrics | head`
+   (and `http://core:4011/metrics`).
+4. Verify Grafana is collecting data: open `:3000`, log in, check the
+   **EduScola — API** dashboard shows request-rate data (target UP in
+   Prometheus → Status → Targets).
+5. `npm run e2e:monitoring` sanity-checks the `/metrics` output + config files.

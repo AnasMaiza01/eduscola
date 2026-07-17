@@ -15,6 +15,7 @@ import {
 } from '@eduscola/contracts';
 import { v4 as uuid } from 'uuid';
 import { LoggerService } from './logger.service';
+import { recordBusMessage } from './metrics';
 
 export interface PublishInput {
   type: string;
@@ -74,6 +75,7 @@ export class EventBus {
   async publish(input: PublishInput): Promise<EventEnvelope> {
     const { subject, envelope } = this.buildEnvelope(input);
     await this.transport.publish(subject, envelope);
+    recordBusMessage('publish', envelope.tenantId);
     this.log.debug('event published', { type: envelope.type, subject, id: envelope.id });
     return envelope;
   }
@@ -107,6 +109,7 @@ export class EventBus {
       payload: input.payload,
     };
     RequestEnvelopeSchema.parse(request);
+    recordBusMessage('request', input.tenantId);
     const subject = rpcSubject(input.tenantId, input.targetPlugin, input.operation, input.version);
     return this.transport.request(subject, request);
   }

@@ -24,10 +24,10 @@ export const ORG_TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: 'other', label: 'Other' },
 ];
 
+// Mirrors REGISTRATION_LANGUAGES in @eduscola/contracts — English + French only.
 export const LANGUAGE_OPTIONS: { value: string; label: string }[] = [
   { value: 'en', label: 'English' },
   { value: 'fr', label: 'Français' },
-  { value: 'ar', label: 'العربية' },
 ];
 
 /** ISO 3166-1 alpha-2. Packed to keep this a single source line — see contracts. */
