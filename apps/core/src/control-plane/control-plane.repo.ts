@@ -18,6 +18,16 @@ export interface TenantRow {
   max_teachers: number | null;
   max_classes: number | null;
   subscription_expires_at: string | null;
+  /**
+   * Organization profile captured by the registration wizard (see 0020). All
+   * null for orgs created before it, or through the minimal payload — null
+   * means "never asked", not "unknown".
+   */
+  org_type: string | null;
+  country: string | null;
+  language: string | null;
+  /** Contact person is PII — encrypted at rest, decrypted by mapTenant(). */
+  contact_person: string | null;
 }
 export interface PluginRow {
   id: string;
@@ -39,6 +49,18 @@ export interface UserRow {
   mfa_enabled: boolean;
   /** Tokens issued before this instant are rejected (log-out-everywhere). */
   sessions_valid_after: string | null;
+  /** Optional display name (self-service registration). */
+  full_name: string | null;
+  /** Microsoft Teams provisioning state (see 0018). */
+  teams_status: 'pending' | 'active' | 'failed';
+  teams_aad_id: string | null;
+  teams_error: string | null;
+  teams_provisioned_at: string | null;
+  /** Phone is PII — encrypted at rest, decrypted by mapUser() (see 0020). */
+  phone: string | null;
+  /** Consent timestamps (null = not accepted). See 0020. */
+  terms_accepted_at: string | null;
+  privacy_accepted_at: string | null;
   created_at: string;
 }
 
@@ -81,12 +103,18 @@ export class ControlPlaneRepo {
       [id, name, schemaName],
     );
   }
+  // contact_person is PII, encrypted at rest when ENCRYPTION_AT_REST=true —
+  // decrypt on the way out (passthrough for plaintext values), mirroring mapUser.
+  private static mapTenant(row: TenantRow): TenantRow {
+    return { ...row, contact_person: (decryptField(row.contact_person) as string | null) ?? null };
+  }
   async getTenant(id: string): Promise<TenantRow | null> {
     const rows = await this.db.controlQuery<TenantRow>(`SELECT * FROM tenants WHERE id=$1`, [id]);
-    return rows[0] ?? null;
+    return rows[0] ? ControlPlaneRepo.mapTenant(rows[0]) : null;
   }
   async listTenants(): Promise<TenantRow[]> {
-    return this.db.controlQuery<TenantRow>(`SELECT * FROM tenants ORDER BY created_at`);
+    const rows = await this.db.controlQuery<TenantRow>(`SELECT * FROM tenants ORDER BY created_at`);
+    return rows.map(ControlPlaneRepo.mapTenant);
   }
 
   /** Liveness ping — confirms the control-plane database is reachable. */
@@ -284,15 +312,56 @@ export class ControlPlaneRepo {
   // The role NAME is resolved by a LEFT JOIN so a login can stamp it into the JWT.
   private static readonly USER_SELECT =
     `SELECT u.id, u.email, u.password_hash, u.tenant_id, u.role_id, u.email_verified,
-            u.mfa_enabled, u.sessions_valid_after, u.created_at, r.name AS role
+            u.mfa_enabled, u.sessions_valid_after, u.full_name, u.teams_status,
+            u.teams_aad_id, u.teams_error, u.teams_provisioned_at, u.phone,
+            u.terms_accepted_at, u.privacy_accepted_at, u.created_at, r.name AS role
        FROM users u LEFT JOIN roles r ON r.id = u.role_id`;
+  // full_name and phone are PII, encrypted at rest when ENCRYPTION_AT_REST=true —
+  // decrypt on the way out (passthrough for plaintext values).
+  private static mapUser(row: UserRow): UserRow {
+    return {
+      ...row,
+      full_name: (decryptField(row.full_name) as string | null) ?? null,
+      phone: (decryptField(row.phone) as string | null) ?? null,
+    };
+  }
   async getUserByEmail(email: string): Promise<UserRow | null> {
     const rows = await this.db.controlQuery<UserRow>(`${ControlPlaneRepo.USER_SELECT} WHERE u.email=$1`, [email]);
-    return rows[0] ?? null;
+    return rows[0] ? ControlPlaneRepo.mapUser(rows[0]) : null;
   }
   async getUserById(id: string): Promise<UserRow | null> {
     const rows = await this.db.controlQuery<UserRow>(`${ControlPlaneRepo.USER_SELECT} WHERE u.id=$1`, [id]);
-    return rows[0] ?? null;
+    return rows[0] ? ControlPlaneRepo.mapUser(rows[0]) : null;
+  }
+  /** All of a tenant's user accounts (admin user-management listing). */
+  async listUsers(tenantId: string): Promise<UserRow[]> {
+    const rows = await this.db.controlQuery<UserRow>(
+      `${ControlPlaneRepo.USER_SELECT} WHERE u.tenant_id=$1 ORDER BY u.created_at`,
+      [tenantId],
+    );
+    return rows.map((r) => ControlPlaneRepo.mapUser(r));
+  }
+
+  // --- Teams provisioning (0018) --------------------------------------------
+  /**
+   * Record the outcome of a provisioning attempt. The AAD object id is only
+   * ever added, never cleared (COALESCE) — a later transient failure must not
+   * lose the link to the already-created Azure AD account.
+   */
+  async setTeamsStatus(
+    userId: string,
+    status: 'pending' | 'active' | 'failed',
+    extra: { aadId?: string | null; error?: string | null } = {},
+  ): Promise<void> {
+    await this.db.controlQuery(
+      `UPDATE users
+          SET teams_status = $2,
+              teams_aad_id = COALESCE($3, teams_aad_id),
+              teams_error  = $4,
+              teams_provisioned_at = CASE WHEN $2 = 'active' THEN now() ELSE teams_provisioned_at END
+        WHERE id = $1`,
+      [userId, status, extra.aadId ?? null, extra.error ?? null],
+    );
   }
   /**
    * Rotate a user's password hash and log out ALL existing sessions atomically

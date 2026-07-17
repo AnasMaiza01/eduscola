@@ -9,7 +9,13 @@ import { apiTranslate } from './api';
  * filtered out client-side AND the server prompt keeps them unchanged, so
  * student names and identifiers are not altered.
  *
- * English is the source language, so switching back to English reloads the page.
+ * REVERSIBILITY. Swapping text in place happens behind React's back: React's
+ * virtual DOM still believes the node says English, so on a language change it
+ * compares "Dashboard" to "Dashboard", sees no diff, and never rewrites the
+ * node — the translated text would survive forever (which is why switching
+ * language used to reload the page). So every edit records the source text and
+ * exactly what we wrote, and the cleanup returned by startAutoTranslate undoes
+ * them. English is restored, not re-fetched, and switching costs no reload.
  */
 
 type Cache = Record<string, string>;
@@ -48,6 +54,18 @@ function translatable(raw: string): boolean {
 
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'CODE', 'PRE', 'TEXTAREA', 'NOSCRIPT']);
 
+/**
+ * Bookkeeping we hang off each node/element we edit, so the edit can be undone.
+ * `source` is the text as React rendered it; `applied` is what we replaced it
+ * with — kept so we can tell our own edit from a later React re-render.
+ */
+interface MtText extends Text {
+  __mtLang?: string;
+  __mtSource?: string;
+  __mtApplied?: string;
+}
+type MtEl = Element & Record<string, string | undefined>;
+
 /** Collect translatable text nodes under `root` not already handled for `lang`. */
 function collectNodes(root: HTMLElement, lang: string): Text[] {
   const out: Text[] = [];
@@ -57,8 +75,7 @@ function collectNodes(root: HTMLElement, lang: string): Text[] {
       if (!el) return NodeFilter.FILTER_REJECT;
       if (SKIP_TAGS.has(el.tagName)) return NodeFilter.FILTER_REJECT;
       if (el.closest('[data-no-translate],[translate="no"]')) return NodeFilter.FILTER_REJECT;
-      const t = n as Text & { __mtLang?: string };
-      if (t.__mtLang === lang) return NodeFilter.FILTER_REJECT; // already done this language
+      if ((n as MtText).__mtLang === lang) return NodeFilter.FILTER_REJECT; // already done this language
       if (!translatable(n.nodeValue || '')) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     },
@@ -84,7 +101,7 @@ function collectAttrs(root: HTMLElement, lang: string): AttrTarget[] {
     for (const attr of ATTRS) {
       const value = el.getAttribute(attr);
       if (!value || !translatable(value)) continue;
-      if ((el as Element & Record<string, string>)[`__mt_${attr}`] === lang) continue;
+      if ((el as MtEl)[`__mt_${attr}`] === lang) continue;
       out.push({ el, attr, value });
     }
   });
@@ -92,9 +109,15 @@ function collectAttrs(root: HTMLElement, lang: string): AttrTarget[] {
 }
 
 let running = false;
+/**
+ * Bumped by every start/stop. A translation pass awaits the network, and the
+ * language can change while it is in flight — an old pass must never apply its
+ * text after the DOM has been restored, or the restore silently undoes itself.
+ */
+let generation = 0;
 
-async function translateRoot(root: HTMLElement, lang: string): Promise<void> {
-  if (running) return;
+async function translateRoot(root: HTMLElement, lang: string, gen: number): Promise<void> {
+  if (running || gen !== generation) return;
   running = true;
   try {
     const nodes = collectNodes(root, lang);
@@ -126,28 +149,78 @@ async function translateRoot(root: HTMLElement, lang: string): Promise<void> {
       saveCache(lang, cache);
     }
 
+    // The language may have changed while we were awaiting the network. Applying
+    // now would write the OLD language over a DOM that has already been restored.
+    if (gen !== generation) return;
+
     // Apply to text nodes, preserving surrounding whitespace; mark done.
     for (const n of nodes) {
       const raw = n.nodeValue || '';
       const key = raw.trim();
       const tr = cache[key];
-      const t = n as Text & { __mtLang?: string };
+      const t = n as MtText;
       if (tr && tr !== key) {
         const lead = raw.match(/^\s*/)?.[0] ?? '';
         const trail = raw.match(/\s*$/)?.[0] ?? '';
-        n.nodeValue = lead + tr + trail;
+        const applied = lead + tr + trail;
+        // Remember enough to undo this exact edit later.
+        t.__mtSource = raw;
+        t.__mtApplied = applied;
+        n.nodeValue = applied;
       }
       t.__mtLang = lang;
     }
     // Apply to attributes.
     for (const a of attrs) {
       const tr = cache[a.value.trim()];
-      if (tr && tr !== a.value.trim()) a.el.setAttribute(a.attr, tr);
-      (a.el as Element & Record<string, string>)[`__mt_${a.attr}`] = lang;
+      const el = a.el as MtEl;
+      if (tr && tr !== a.value.trim()) {
+        el[`__mtSource_${a.attr}`] = a.value;
+        el[`__mtApplied_${a.attr}`] = tr;
+        a.el.setAttribute(a.attr, tr);
+      }
+      el[`__mt_${a.attr}`] = lang;
     }
   } finally {
     running = false;
   }
+}
+
+/**
+ * Undo every edit this module made under `root`, putting the English source
+ * back, and clear the bookkeeping so the next language starts from scratch.
+ *
+ * Only OUR edits are reverted: if a node no longer holds exactly what we wrote,
+ * React has re-rendered it since, and its text is already fresh source — writing
+ * `__mtSource` back would resurrect a stale copy. The marks are cleared either
+ * way, so the next language re-translates the node.
+ */
+function restoreRoot(root: HTMLElement): void {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    const t = node as MtText;
+    if (t.__mtLang === undefined) continue;
+    if (t.__mtApplied !== undefined && t.__mtSource !== undefined && t.nodeValue === t.__mtApplied) {
+      t.nodeValue = t.__mtSource;
+    }
+    delete t.__mtLang;
+    delete t.__mtSource;
+    delete t.__mtApplied;
+  }
+  root.querySelectorAll('[placeholder],[title],[aria-label]').forEach((raw) => {
+    const el = raw as MtEl;
+    for (const attr of ATTRS) {
+      const applied = el[`__mtApplied_${attr}`];
+      const source = el[`__mtSource_${attr}`];
+      if (applied !== undefined && source !== undefined && el.getAttribute(attr) === applied) {
+        el.setAttribute(attr, source);
+      }
+      delete el[`__mt_${attr}`];
+      delete el[`__mtSource_${attr}`];
+      delete el[`__mtApplied_${attr}`];
+    }
+  });
 }
 
 let observer: MutationObserver | null = null;
@@ -155,13 +228,21 @@ let debounce: ReturnType<typeof setTimeout> | null = null;
 
 /**
  * Start auto-translating the given root (the page's <main>) into `lang`.
- * Returns a cleanup function. No-op for English (source language).
+ *
+ * Returns a cleanup function that puts the English source back, so callers can
+ * switch language by simply re-running this effect: the outgoing language's
+ * cleanup restores English, then the incoming language translates from it. For
+ * English itself there is nothing to translate — the previous language's
+ * cleanup has already restored the source.
  */
 export function startAutoTranslate(root: HTMLElement | null, lang: string): () => void {
-  if (!root || lang === 'en') return () => undefined;
+  if (!root) return () => undefined;
+  generation += 1;
+  if (lang === 'en') return () => undefined;
 
+  const gen = generation;
   const run = () => {
-    void translateRoot(root, lang);
+    void translateRoot(root, lang, gen);
   };
   // Initial pass (let the first render settle), then keep up with re-renders.
   const initial = setTimeout(run, 150);
@@ -172,9 +253,13 @@ export function startAutoTranslate(root: HTMLElement | null, lang: string): () =
   observer.observe(root, { childList: true, subtree: true, characterData: true });
 
   return () => {
+    // Bump first: abandons any pass still awaiting the network, so it cannot
+    // re-apply its text after the restore below.
+    generation += 1;
     clearTimeout(initial);
     if (debounce) clearTimeout(debounce);
     observer?.disconnect();
     observer = null;
+    restoreRoot(root);
   };
 }

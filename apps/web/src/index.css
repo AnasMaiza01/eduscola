@@ -72,6 +72,14 @@ body {
   .btn-primary {
     @apply inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60;
   }
+  /* Neutral counterpart to .btn-primary — used by the SSO buttons on the auth
+     pages and the connection buttons in Settings. */
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-surface-300 bg-white px-4 py-2.5 text-sm font-semibold text-surface-700 transition hover:bg-surface-50 disabled:opacity-60;
+  }
+  .dark .btn-secondary {
+    @apply border-surface-700 bg-surface-800 text-surface-200 hover:bg-surface-700;
+  }
   .field {
     @apply w-full rounded-lg border border-surface-300 bg-white px-3 py-2.5 text-sm text-surface-900 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30;
   }

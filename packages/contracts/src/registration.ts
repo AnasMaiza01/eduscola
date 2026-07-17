@@ -11,6 +11,49 @@ import { z } from 'zod';
  */
 export const TENANT_CODE_RE = /^[a-z][a-z0-9_]*$/;
 
+/** Organization types offered by the registration wizard (Step 2). */
+export const ORG_TYPES = [
+  'university',
+  'faculty',
+  'school',
+  'training_center',
+  'institute',
+  'college',
+  'language_school',
+  'online_academy',
+  'research_center',
+  'other',
+] as const;
+export type OrgType = (typeof ORG_TYPES)[number];
+
+/** Languages selectable at signup. Stored as the tenant's default locale. */
+export const REGISTRATION_LANGUAGES = ['en', 'fr', 'ar'] as const;
+export type RegistrationLanguage = (typeof REGISTRATION_LANGUAGES)[number];
+
+/**
+ * ISO 3166-1 alpha-2 country codes. Kept as a packed string (one source line
+ * rather than 249) — `apps/web` mirrors this list verbatim because the web app
+ * does not import this package; see the note on MANAGEABLE_FEATURES in api.ts.
+ */
+export const ISO_COUNTRY_CODES: readonly string[] = (
+  'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ ' +
+  'CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO ' +
+  'FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE ' +
+  'JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO ' +
+  'MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW ' +
+  'PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM ' +
+  'TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'
+).split(' ');
+
+/**
+ * A consent checkbox. Optional so the pre-wizard payload
+ * ({email, password, tenantName, tenantCode}) still registers — the existing
+ * flow must keep working — but `z.literal(true)` means that when the field IS
+ * sent it cannot be `false`: you may omit consent, you may not record a refusal
+ * as an acceptance. The wizard always sends both and blocks submit without them.
+ */
+const Consent = z.literal(true).optional();
+
 export const RegisterSchema = z.object({
   email: z.string().email(),
   password: z.string().min(6),
@@ -22,6 +65,22 @@ export const RegisterSchema = z.object({
     .regex(TENANT_CODE_RE, 'code must be lowercase letters, digits or underscores, starting with a letter'),
   userFullName: z.string().min(1).optional(),
   timezone: z.string().min(1).default('UTC'),
+
+  // --- Enhanced registration (all optional: additive, never breaking) ---
+  // No role field, by design: registering creates an organization, and its
+  // creator is necessarily its Admin. There is nothing to choose.
+  phone: z.string().trim().min(3).max(40).optional(),
+  orgType: z.enum(ORG_TYPES).optional(),
+  country: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine((c) => ISO_COUNTRY_CODES.includes(c), 'country must be an ISO 3166-1 alpha-2 code')
+    .optional(),
+  language: z.enum(REGISTRATION_LANGUAGES).optional(),
+  contactPerson: z.string().trim().min(1).max(200).optional(),
+  acceptTerms: Consent,
+  acceptPrivacy: Consent,
 });
 export type RegisterDto = z.infer<typeof RegisterSchema>;
 

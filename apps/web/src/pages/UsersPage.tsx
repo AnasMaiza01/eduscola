@@ -1,0 +1,225 @@
+import { useEffect, useState } from 'react';
+import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, Search } from 'lucide-react';
+import { apiListUsers, apiRetryTeamsProvisioning, apiSyncAllTeams, UserAccount } from '../api';
+import { useToast } from '../toast';
+
+/**
+ * Users (Admin) — the tenant's user accounts with their Microsoft Teams
+ * provisioning status. When the platform Teams integration is configured, an
+ * admin can retry a failed provisioning, bulk-sync everyone, and jump into
+ * Teams for active accounts. When it is NOT configured the page stays fully
+ * usable and the Teams column shows "Not configured".
+ */
+export function UsersPage() {
+  const [users, setUsers] = useState<UserAccount[]>([]);
+  const [teamsConfigured, setTeamsConfigured] = useState(false);
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const toast = useToast();
+
+  async function reload() {
+    setLoading(true);
+    setError(null);
+    try {
+      const { users, teamsConfigured } = await apiListUsers();
+      setUsers(users);
+      setTeamsConfigured(teamsConfigured);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void reload();
+  }, []);
+
+  async function onRetry(u: UserAccount) {
+    setRetrying(u.id);
+    try {
+      const updated = await apiRetryTeamsProvisioning(u.id);
+      if (updated) setUsers((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      toast(
+        updated?.teamsStatus === 'active'
+          ? `Teams account provisioned for ${u.email}`
+          : `Provisioning failed: ${updated?.teamsError ?? 'unknown error'}`,
+        updated?.teamsStatus === 'active' ? 'success' : 'error',
+      );
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setRetrying(null);
+    }
+  }
+
+  async function onSyncAll() {
+    setSyncing(true);
+    try {
+      const s = await apiSyncAllTeams();
+      toast(
+        s.total === 0
+          ? 'All users already have a Teams account'
+          : `Teams sync finished: ${s.active} provisioned, ${s.failed} failed (of ${s.total})`,
+        s.failed > 0 ? 'error' : 'success',
+      );
+      await reload();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  function teamsBadge(u: UserAccount) {
+    if (!teamsConfigured) {
+      return (
+        <span
+          className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-500 dark:bg-surface-800 dark:text-surface-400"
+          title="Microsoft Teams provisioning is not configured for this platform"
+        >
+          <CloudOff size={11} /> Not configured
+        </span>
+      );
+    }
+    switch (u.teamsStatus) {
+      case 'active':
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+            <CheckCircle2 size={11} /> Active
+          </span>
+        );
+      case 'failed':
+        return (
+          <span
+            className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-500/10 dark:text-red-300"
+            title={u.teamsError ?? undefined}
+          >
+            <XCircle size={11} /> Failed
+          </span>
+        );
+      default:
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+            <Clock3 size={11} /> Pending
+          </span>
+        );
+    }
+  }
+
+  const q = search.trim().toLowerCase();
+  const visible = q
+    ? users.filter((u) => u.email.toLowerCase().includes(q) || (u.fullName ?? '').toLowerCase().includes(q))
+    : users;
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Users</h1>
+          <p className="mt-1 text-surface-500">Your school's user accounts and their Microsoft Teams status.</p>
+        </div>
+        {teamsConfigured && (
+          <button className="btn-primary" onClick={onSyncAll} disabled={syncing}>
+            {syncing ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <RefreshCw size={16} className="mr-1.5" />}
+            Sync All Users to Teams
+          </button>
+        )}
+      </div>
+
+      {!teamsConfigured && !loading && (
+        <p className="rounded-lg bg-surface-100 px-3 py-2 text-sm text-surface-600 dark:bg-surface-800 dark:text-surface-300">
+          Microsoft Teams provisioning is not configured. Accounts work normally; once an operator sets the TEAMS_*
+          credentials, new users get a Teams account automatically and you can sync existing ones from here.
+        </p>
+      )}
+
+      <div className="card flex items-center gap-2">
+        <Search size={16} className="text-surface-400" />
+        <input
+          className="field border-0 bg-transparent p-0 focus:ring-0"
+          placeholder="Search users by email or name…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </div>
+
+      {error && (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
+      )}
+
+      <div className="card p-0 overflow-hidden">
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
+            <Loader2 size={18} className="animate-spin" /> Loading…
+          </div>
+        ) : visible.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center">
+            <Users size={26} className="text-surface-400" />
+            <p className="text-sm text-surface-500">{q ? 'No users match your search.' : 'No users yet.'}</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">User</th>
+                  <th className="px-4 py-3 font-medium">Role</th>
+                  <th className="px-4 py-3 font-medium">Teams Account</th>
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((u) => (
+                  <tr key={u.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                    <td className="px-4 py-3">
+                      <div className="font-medium">{u.fullName ?? u.email}</div>
+                      {u.fullName && <div className="text-xs text-surface-500">{u.email}</div>}
+                    </td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                      {u.role ?? <span className="text-surface-400">—</span>}
+                    </td>
+                    <td className="px-4 py-3">{teamsBadge(u)}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1.5">
+                        {teamsConfigured && u.teamsStatus === 'active' && (
+                          <a
+                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
+                            href="https://teams.microsoft.com"
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Open Microsoft Teams"
+                          >
+                            <ExternalLink size={13} /> Open Teams
+                          </a>
+                        )}
+                        {teamsConfigured && u.teamsStatus !== 'active' && (
+                          <button
+                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-100 disabled:opacity-50 dark:text-surface-300 dark:hover:bg-surface-800"
+                            onClick={() => onRetry(u)}
+                            disabled={retrying === u.id || syncing}
+                            title="Retry Teams Provisioning"
+                          >
+                            {retrying === u.id ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <RefreshCw size={13} />
+                            )}
+                            {u.teamsStatus === 'failed' ? 'Retry Teams Provisioning' : 'Provision now'}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

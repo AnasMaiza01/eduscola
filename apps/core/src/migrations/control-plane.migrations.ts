@@ -220,4 +220,97 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
       CREATE UNIQUE INDEX IF NOT EXISTS users_google_id_key ON users (google_id);
       CREATE UNIQUE INDEX IF NOT EXISTS users_microsoft_id_key ON users (microsoft_id);`,
   },
+  {
+    // Microsoft Teams account provisioning (additive, non-breaking). Every user
+    // starts 'pending'; the TeamsProvisioningService moves it to 'active' (with
+    // the Azure AD object id) or 'failed' (with the last error). When the
+    // integration is not configured (no TEAMS_* env) rows simply stay 'pending'
+    // and the UI shows "Not configured" — existing tenants are unaffected.
+    id: '0018_teams_provisioning',
+    up: `
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS teams_status TEXT NOT NULL DEFAULT 'pending';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS teams_aad_id TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS teams_error TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS teams_provisioned_at TIMESTAMPTZ;
+      DO $$ BEGIN
+        ALTER TABLE users ADD CONSTRAINT users_teams_status_chk
+          CHECK (teams_status IN ('pending','active','failed'));
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;`,
+  },
+  {
+    // 0015 intends a PLAIN unique index on verification_token (Postgres treats
+    // NULLs as distinct, so multiple NULLs stay allowed) to match the Prisma
+    // schema's @unique — but databases provisioned before that fix still carry
+    // the older PARTIAL form (… WHERE verification_token IS NOT NULL), which
+    // CREATE INDEX IF NOT EXISTS never repairs and `prisma:drift` flags.
+    // Recreate it in the plain form; no-op where it is already plain.
+    id: '0019_verification_token_index_align',
+    up: `
+      DO $$ BEGIN
+        IF EXISTS (
+          SELECT 1 FROM pg_indexes
+           WHERE schemaname = current_schema() AND tablename = 'users'
+             AND indexname = 'users_verification_token_key'
+             AND indexdef LIKE '%WHERE%'
+        ) THEN
+          DROP INDEX users_verification_token_key;
+        END IF;
+      END $$;
+      CREATE UNIQUE INDEX IF NOT EXISTS users_verification_token_key
+        ON users (verification_token);`,
+  },
+  {
+    // Enhanced registration (the 3-step signup wizard). Everything here is
+    // nullable with no default: the pre-wizard payload
+    // ({email,password,tenantName,tenantCode}) must keep registering exactly as
+    // before, and existing rows must not be back-filled with invented answers —
+    // a NULL country means "never asked", which is the truth.
+    //
+    // Consent is stored as a TIMESTAMPTZ rather than a boolean: a bare `true`
+    // cannot answer "when did they accept?", which is the only question anyone
+    // actually asks about a consent record. NULL = not accepted.
+    //
+    // No role column here: registering creates an organization, so its creator
+    // is always its Admin (users.role_id, assigned by the provisioner).
+    id: '0020_registration_details',
+    up: `
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS privacy_accepted_at TIMESTAMPTZ;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS org_type TEXT;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS country TEXT;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS language TEXT;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS contact_person TEXT;
+      DO $$ BEGIN
+        ALTER TABLE tenants ADD CONSTRAINT tenants_org_type_chk
+          CHECK (org_type IS NULL OR org_type IN ('university','faculty','school','training_center','other'));
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN
+        ALTER TABLE tenants ADD CONSTRAINT tenants_language_chk
+          CHECK (language IS NULL OR language IN ('en','fr','ar'));
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN
+        ALTER TABLE tenants ADD CONSTRAINT tenants_country_chk
+          CHECK (country IS NULL OR country ~ '^[A-Z]{2}$');
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;`,
+  },
+  {
+    // Org type: widen the allowed set (institute/college/language_school/
+    // online_academy/research_center added to the original five) and back-fill.
+    //
+    // Idempotent: the constraint is dropped-then-readded, so re-running lands on
+    // the same definition; the back-fill only touches NULL/empty rows, so it
+    // never overwrites a type a tenant already has. Additive — no column or row
+    // is removed, and every previously-valid value stays valid.
+    id: '0021_org_type_options_backfill',
+    up: `
+      ALTER TABLE tenants DROP CONSTRAINT IF EXISTS tenants_org_type_chk;
+      ALTER TABLE tenants ADD CONSTRAINT tenants_org_type_chk
+        CHECK (org_type IS NULL OR org_type IN (
+          'university','faculty','school','training_center',
+          'institute','college','language_school','online_academy','research_center',
+          'other'));
+      UPDATE tenants SET org_type = 'university'
+        WHERE org_type IS NULL OR org_type = '';`,
+  },
 ];

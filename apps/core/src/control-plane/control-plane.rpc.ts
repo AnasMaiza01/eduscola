@@ -5,6 +5,7 @@ import { v4 as uuid } from 'uuid';
 import { ControlPlaneRepo } from './control-plane.repo';
 import { ProvisioningService } from '../tenancy/provisioning.service';
 import { CACHE_TTL, TenantCacheService } from '../cache/cache.service';
+import { TeamsProvisioningService } from '../teams/teams-provisioning.service';
 
 /**
  * Control-plane RPC surface (microservices seam).
@@ -32,6 +33,7 @@ export class ControlPlaneRpc implements OnModuleInit {
     private readonly repo: ControlPlaneRepo,
     private readonly provisioning: ProvisioningService,
     private readonly cache: TenantCacheService,
+    private readonly teams: TeamsProvisioningService,
     logger: LoggerService,
   ) {
     this.log = logger.forComponent('control-plane-rpc');
@@ -58,6 +60,9 @@ export class ControlPlaneRpc implements OnModuleInit {
     await this.bus.respond('core', 'insertUser', 1, (req) =>
       this.handle(req, async (p) => {
         await this.repo.insertUser(String(p.id), String(p.email), String(p.passwordHash), String(p.tenantId));
+        // Teams account provisioning is best-effort and must never delay or
+        // fail user creation (no-op when the integration isn't configured).
+        this.teams.provisionInBackground(String(p.id));
         return {};
       }),
     );
@@ -134,6 +139,7 @@ export class ControlPlaneRpc implements OnModuleInit {
           String(p.provider),
           String(p.ssoId),
         );
+        this.teams.provisionInBackground(String(p.id));
         return {};
       }),
     );
@@ -141,17 +147,29 @@ export class ControlPlaneRpc implements OnModuleInit {
     // atomically (rolls back on any failure). Control-plane op (tenant doesn't
     // exist yet), so the request tenantId is the 'platform' routing placeholder.
     await this.bus.respond('core', 'createTenantWithAdmin', 1, (req) =>
-      this.handle(req, async (p) =>
-        this.provisioning.createTenantWithAdmin({
+      this.handle(req, async (p) => {
+        // Every field is re-marshalled by name — a field missing HERE is
+        // silently dropped in transit, with no type error to catch it.
+        const str = (v: unknown): string | undefined => (v != null ? String(v) : undefined);
+        const result = await this.provisioning.createTenantWithAdmin({
           tenantName: String(p.tenantName),
           tenantCode: String(p.tenantCode),
           email: String(p.email),
           passwordHash: String(p.passwordHash),
           userId: String(p.userId),
-          userFullName: p.userFullName != null ? String(p.userFullName) : undefined,
-          timezone: p.timezone != null ? String(p.timezone) : undefined,
-        }),
-      ),
+          userFullName: str(p.userFullName),
+          timezone: str(p.timezone),
+          phone: str(p.phone),
+          orgType: str(p.orgType),
+          country: str(p.country),
+          language: str(p.language),
+          contactPerson: str(p.contactPerson),
+          termsAcceptedAt: str(p.termsAcceptedAt),
+          privacyAcceptedAt: str(p.privacyAcceptedAt),
+        });
+        this.teams.provisionInBackground(String(p.userId));
+        return result;
+      }),
     );
 
     // --- roles (RBAC), all tenant-scoped by the caller's tenantId ------------

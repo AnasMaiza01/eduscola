@@ -1,0 +1,53 @@
+import { test, expect } from '../fixtures/auth';
+import { fieldByLabel, selectByText } from '../utils/ui';
+
+/**
+ * Money journey across two roles: an Admin records a payment and marks it paid,
+ * then the Student sees the updated status in their own portal.
+ */
+test.describe('payments', () => {
+  test('admin records a payment, marks it paid, and the student sees it', async ({
+    adminPage,
+    studentPage,
+    seedData,
+  }) => {
+    const student = seedData.students[0]; // == student@e2e.com
+    const description = `UI Fee ${`${Date.now()}`.slice(-6)}`;
+
+    // --- admin records it --------------------------------------------------
+    await adminPage.goto('/dashboard/payments');
+    await expect(adminPage.getByRole('heading', { name: 'Payments', level: 1 })).toBeVisible();
+    await adminPage.getByRole('button', { name: 'Record Payment' }).click();
+
+    const modal = adminPage.locator('div.fixed.inset-0.z-50');
+    await expect(modal.getByRole('heading', { name: 'Record payment' })).toBeVisible();
+    await selectByText(fieldByLabel(modal, 'Student'), student.name);
+    await fieldByLabel(modal, 'Amount').fill('99.5');
+    await modal.getByPlaceholder('e.g. Term 1 tuition').fill(description);
+    await modal.getByRole('button', { name: 'Record payment' }).click();
+
+    const row = adminPage.locator('tr', { hasText: description });
+    await expect(row).toBeVisible();
+    await expect(row.getByText('Unpaid', { exact: true })).toBeVisible();
+    await expect(row.getByRole('cell', { name: '99.50 DT' })).toBeVisible();
+
+    // --- ...and marks it paid ---------------------------------------------
+    await row.getByTitle('Mark paid').click();
+    // Scope to the confirm dialog: every unpaid row also has a "Mark paid" button.
+    const confirm = adminPage.locator('div.fixed.inset-0.z-50');
+    await expect(confirm.getByRole('heading', { name: 'Mark as paid?' })).toBeVisible();
+    await confirm.getByRole('button', { name: 'Mark paid', exact: true }).click();
+
+    const paidRow = adminPage.locator('tr', { hasText: description });
+    await expect(paidRow.getByText('Paid', { exact: true })).toBeVisible();
+    // The mark-paid affordance is gone once it is paid.
+    await expect(paidRow.getByTitle('Mark paid')).toHaveCount(0);
+
+    // --- the student sees the new status ----------------------------------
+    await studentPage.goto('/dashboard/student');
+    await studentPage.getByRole('button', { name: 'My Payments' }).click();
+    const studentRow = studentPage.locator('tr', { hasText: description });
+    await expect(studentRow).toBeVisible();
+    await expect(studentRow).toContainText('paid');
+  });
+});

@@ -152,8 +152,26 @@ export class AuthController {
     if (!parsed.success) {
       throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid registration details');
     }
-    const { email, password, tenantName, tenantCode, userFullName, timezone } = parsed.data;
+    const {
+      email,
+      password,
+      tenantName,
+      tenantCode,
+      userFullName,
+      timezone,
+      phone,
+      orgType,
+      country,
+      language,
+      contactPerson,
+      acceptTerms,
+      acceptPrivacy,
+    } = parsed.data;
     this.enforcePasswordPolicy(password);
+
+    // Consent is timestamped HERE, at the moment we accept it — the client's
+    // clock is not evidence of anything.
+    const now = new Date().toISOString();
 
     // Provision the whole organization atomically in the core service. Crypto
     // (the password hash) is computed here and never leaves the gateway as plaintext.
@@ -169,6 +187,13 @@ export class AuthController {
         userId,
         userFullName,
         timezone,
+        phone,
+        orgType,
+        country,
+        language,
+        contactPerson,
+        termsAcceptedAt: acceptTerms ? now : undefined,
+        privacyAcceptedAt: acceptPrivacy ? now : undefined,
       });
     } catch (err) {
       const msg = (err as Error).message;
@@ -372,6 +397,39 @@ export class AuthController {
       // Deadline (epoch secs) by which an MFA-less account must enrol when
       // MFA_ENFORCED — lets the SPA show the reminder banner / force setup.
       mfaGraceUntil: u.mfaGraceUntil ?? null,
+    };
+  }
+
+  /**
+   * The caller's OWN profile, fresh from the control plane (unlike /auth/me,
+   * which only echoes JWT claims). Carries the Microsoft Teams provisioning
+   * state so the SPA profile page can show the status + "Open Teams" button.
+   * Available to every authenticated role.
+   */
+  @UseGuards(AuthGuard)
+  @Get('profile')
+  async profile(@Req() req: { user?: UserClaims }) {
+    const u = req.user as UserClaims;
+    const [user, teamsConfigured] = await Promise.all([
+      this.core.getUserById(u.userId),
+      this.core.teamsConfigured(u.tenantId),
+    ]);
+    if (!user) throw new NotFoundException('user not found');
+    return {
+      userId: user.id,
+      email: user.email,
+      fullName: user.full_name,
+      tenantId: u.tenantId,
+      role: user.role,
+      emailVerified: user.email_verified,
+      mfaEnabled: user.mfa_enabled,
+      createdAt: user.created_at,
+      teams: {
+        configured: teamsConfigured,
+        status: user.teams_status,
+        error: user.teams_error,
+        provisionedAt: user.teams_provisioned_at,
+      },
     };
   }
 

@@ -24,9 +24,11 @@ import { AuthService } from '../../gateway/src/auth/auth.service';
  * Registration now creates a NEW organization + its first Admin in one call. We
  * co-host GatewayModule + PlatformModule so the register RPC crosses the in-memory
  * bus (the bridge that runs over NATS in prod). Covers: full provisioning
- * (tenant row + schema + plugin tables + seeded roles + Admin user), duplicate
- * code (409), invalid input (400), login + admin access for the new user, tenant
- * isolation, and atomic ROLLBACK on a mid-flow failure.
+ * (tenant row + schema + plugin tables + seeded roles + Admin user), the
+ * enhanced registration fields (organization profile + personal details +
+ * timestamped consent), back-compat of the minimal pre-wizard payload,
+ * duplicate code (409), invalid input (400), login + admin access for the new
+ * user, tenant isolation, and atomic ROLLBACK on a mid-flow failure.
  */
 @Module({ imports: [PlatformModule, GatewayModule] })
 class TestBackendModule {}
@@ -48,6 +50,10 @@ const NEW_PASSWORD = 'password123';
 const NEW_CODE = 'newschool';
 const ROLLBACK_CODE = 'rollbackco';
 const ROLLBACK_EMAIL = 'rollback@newschool.test';
+// The pre-wizard payload ({email,password,tenantName,tenantCode}) must keep
+// working unchanged — every new registration field is optional by design.
+const MINIMAL_CODE = 'minimalco';
+const MINIMAL_EMAIL = 'minimal@newschool.test';
 
 async function main(): Promise<void> {
   loadDotenv(process.cwd());
@@ -78,8 +84,8 @@ async function main(): Promise<void> {
   const adminRow = (await repo.getUserByEmail('admin'))!;
 
   // Clean any leftovers from a prior run.
-  for (const code of [NEW_CODE, ROLLBACK_CODE]) await provisioning.deprovisionTenant(code).catch(() => undefined);
-  await db.controlQuery('DELETE FROM users WHERE email = ANY($1)', [[NEW_EMAIL, ROLLBACK_EMAIL]]);
+  for (const code of [NEW_CODE, ROLLBACK_CODE, MINIMAL_CODE]) await provisioning.deprovisionTenant(code).catch(() => undefined);
+  await db.controlQuery('DELETE FROM users WHERE email = ANY($1)', [[NEW_EMAIL, ROLLBACK_EMAIL, MINIMAL_EMAIL]]);
   await db.tenantQuery('acme', 'DELETE FROM students__student').catch(() => undefined);
 
   const PORT = Number(process.env.E2E_REGISTRATION_PORT ?? 4086);
@@ -106,6 +112,14 @@ async function main(): Promise<void> {
     tenantCode: NEW_CODE,
     userFullName: 'Jane Founder',
     timezone: 'America/New_York',
+    // Enhanced registration (the 3-step wizard) sends these too.
+    phone: '+1 555 0100',
+    orgType: 'university',
+    country: 'US',
+    language: 'en',
+    contactPerson: 'Jane Founder',
+    acceptTerms: true,
+    acceptPrivacy: true,
   });
   const newToken = reg.body.token ?? '';
   check('register → 2xx + JWT + user is Admin of the new org', reg.ok && !!newToken && reg.body.user?.tenantId === NEW_CODE && reg.body.user?.role === 'Admin');
@@ -119,6 +133,97 @@ async function main(): Promise<void> {
   check('admin user created + assigned Admin role', !!founder && founder.tenant_id === NEW_CODE && founder.role === 'Admin');
   check('org timezone persisted', (await db.controlQuery<{ timezone: string }>(`SELECT timezone FROM tenants WHERE id=$1`, [NEW_CODE]))[0]?.timezone === 'America/New_York');
   check('user full name persisted', (await db.controlQuery<{ full_name: string }>(`SELECT full_name FROM users WHERE email=$1`, [NEW_EMAIL]))[0]?.full_name === 'Jane Founder');
+
+  // ==========================================================================
+  banner('1b. Enhanced registration fields persisted (wizard payload)');
+  const orgRow = (
+    await db.controlQuery<{ org_type: string; country: string; language: string; contact_person: string }>(
+      `SELECT org_type, country, language, contact_person FROM tenants WHERE id=$1`,
+      [NEW_CODE],
+    )
+  )[0];
+  check('org type persisted', orgRow?.org_type === 'university');
+  check('country persisted (ISO alpha-2)', orgRow?.country === 'US');
+  check('language persisted', orgRow?.language === 'en');
+  check('contact person persisted', orgRow?.contact_person === 'Jane Founder');
+  const personRow = (
+    await db.controlQuery<{ phone: string; terms_accepted_at: string | null; privacy_accepted_at: string | null }>(
+      `SELECT phone, terms_accepted_at, privacy_accepted_at FROM users WHERE email=$1`,
+      [NEW_EMAIL],
+    )
+  )[0];
+  check('phone persisted', personRow?.phone === '+1 555 0100');
+  check('terms consent timestamped', personRow?.terms_accepted_at !== null);
+  check('privacy consent timestamped', personRow?.privacy_accepted_at !== null);
+  // Signup asks for no role: creating an org makes you its Admin, full stop.
+  check('signup is unconditionally Admin', founder?.role === 'Admin');
+
+  // ==========================================================================
+  banner('1c. Back-compat: the minimal payload still registers');
+  const minimal = await send('POST', '/auth/register', undefined, {
+    email: MINIMAL_EMAIL,
+    password: NEW_PASSWORD,
+    tenantName: 'Minimal Co',
+    tenantCode: MINIMAL_CODE,
+  });
+  check('minimal {email,password,tenantName,tenantCode} → 2xx', minimal.ok && minimal.body.user?.role === 'Admin');
+  const minimalOrg = (
+    await db.controlQuery<{ org_type: string | null; country: string | null; timezone: string }>(
+      `SELECT org_type, country, timezone FROM tenants WHERE id=$1`,
+      [MINIMAL_CODE],
+    )
+  )[0];
+  // NULL means "never asked" — no invented answers for fields the caller omitted.
+  check('omitted org fields stay NULL', minimalOrg?.org_type === null && minimalOrg?.country === null);
+  check('timezone still defaults when omitted', !!minimalOrg?.timezone);
+  const minimalUser = (
+    await db.controlQuery<{ phone: string | null; terms_accepted_at: string | null }>(
+      `SELECT phone, terms_accepted_at FROM users WHERE email=$1`,
+      [MINIMAL_EMAIL],
+    )
+  )[0];
+  check('omitted personal fields stay NULL', minimalUser?.phone === null && minimalUser?.terms_accepted_at === null);
+
+  // ==========================================================================
+  banner('1d. Enhanced fields are validated, and consent cannot be faked');
+  // Each attempt gets its OWN code + email: an attempt that legitimately
+  // SUCCEEDS provisions an org, and reusing one code would make every later
+  // attempt 409 — passing the !==400 checks for entirely the wrong reason.
+  let probe = 0;
+  const attempt = async (patch: Record<string, unknown>) => {
+    probe += 1;
+    return (
+      await send('POST', '/auth/register', undefined, {
+        email: `x${probe}@enh.test`,
+        password: NEW_PASSWORD,
+        tenantName: 'Enh',
+        tenantCode: `enhco${probe}`,
+        ...patch,
+      })
+    ).status;
+  };
+  check('invalid country → 400', (await attempt({ country: 'ZZ' })) === 400);
+  check('non-ISO country → 400', (await attempt({ country: 'United States' })) === 400);
+  check('invalid org type → 400', (await attempt({ orgType: 'hogwarts' })) === 400);
+  check('invalid language → 400', (await attempt({ language: 'kl' })) === 400);
+  // z.literal(true): consent may be omitted, but a refusal must never be
+  // recorded as an acceptance.
+  check('acceptTerms:false → 400 (a refusal is not an acceptance)', (await attempt({ acceptTerms: false })) === 400);
+  check('acceptPrivacy:false → 400', (await attempt({ acceptPrivacy: false })) === 400);
+  const created = (s: number) => s === 200 || s === 201;
+  check('lowercase country accepted (normalized to alpha-2)', created(await attempt({ country: 'fr' })));
+  // Signup takes no role input. An unknown key (a stale client still sending
+  // the removed field) is stripped by zod — accepted, but never honoured.
+  const stale = probe + 1;
+  check('unknown role field ignored, not honoured', created(await attempt({ rolePreference: 'Student' })));
+  check(
+    'a client-sent role cannot downgrade the granted role',
+    (await repo.getUserByEmail(`x${stale}@enh.test`))?.role === 'Admin',
+  );
+  for (let i = 1; i <= probe; i++) {
+    await provisioning.deprovisionTenant(`enhco${i}`).catch(() => undefined);
+    await db.controlQuery('DELETE FROM users WHERE email=$1', [`x${i}@enh.test`]);
+  }
 
   // ==========================================================================
   banner('2. Duplicate code + invalid input');
@@ -171,8 +276,8 @@ async function main(): Promise<void> {
   console.log(`\n${allPass ? '✅ REGISTRATION E2E VERIFIED' : '❌ SOME CHECKS FAILED'}\n`);
 
   // Clean up so the suite is fully re-runnable.
-  for (const code of [NEW_CODE, ROLLBACK_CODE]) await provisioning.deprovisionTenant(code).catch(() => undefined);
-  await db.controlQuery('DELETE FROM users WHERE email = ANY($1)', [[NEW_EMAIL, ROLLBACK_EMAIL]]);
+  for (const code of [NEW_CODE, ROLLBACK_CODE, MINIMAL_CODE, 'enhco']) await provisioning.deprovisionTenant(code).catch(() => undefined);
+  await db.controlQuery('DELETE FROM users WHERE email = ANY($1)', [[NEW_EMAIL, ROLLBACK_EMAIL, MINIMAL_EMAIL, 'x@enh.test']]);
   await db.tenantQuery('acme', 'DELETE FROM students__student').catch(() => undefined);
   await app.close();
   process.exit(allPass ? 0 : 1);

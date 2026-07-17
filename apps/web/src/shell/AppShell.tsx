@@ -1,5 +1,5 @@
 import { Outlet, NavLink } from 'react-router-dom';
-import { LayoutDashboard, Users, GraduationCap, BookOpen, BookMarked, Briefcase, CalendarDays, ClipboardList, Gavel, FileText, FileUp, CalendarCheck, FileSignature, FileSpreadsheet, Wallet, Banknote, UserPlus, DoorOpen, CalendarRange, CalendarClock, Layers, Boxes, ScrollText, ShieldCheck, Settings, Timer, CreditCard, Heart, BarChart3, BadgeCheck, Target, Newspaper, Inbox, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X } from 'lucide-react';
+import { LayoutDashboard, Users, GraduationCap, BookOpen, BookMarked, Briefcase, CalendarDays, ClipboardList, Gavel, FileText, FileUp, CalendarCheck, FileSignature, FileSpreadsheet, Wallet, Banknote, UserPlus, DoorOpen, CalendarRange, CalendarClock, Layers, Boxes, ScrollText, ShieldCheck, Settings, Timer, CreditCard, Heart, BarChart3, BadgeCheck, Target, Newspaper, Inbox, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
@@ -165,6 +165,7 @@ export function AppShell() {
       items: [
         { to: '/dashboard/import', icon: FileUp, label: 'Data Import', show: isAdmin },
         { to: '/dashboard/audit', icon: ScrollText, label: 'Audit & Errors', show: isAdmin },
+        { to: '/dashboard/users', icon: Users, label: 'Users', show: isAdmin },
         { to: '/dashboard/roles', icon: ShieldCheck, label: 'Roles', show: isAdmin },
         { to: '/dashboard/subscription', icon: CreditCard, label: 'Subscription', show: isAdmin },
         { to: '/dashboard/settings', icon: Settings, label: 'Settings', show: isAdmin },
@@ -293,14 +294,25 @@ export function AppShell() {
             >
               {dark ? <Sun size={18} /> : <Moon size={18} />}
             </button>
-            <span className="hidden items-center gap-2 text-sm text-surface-600 dark:text-surface-300 2xl:inline-flex">
+            <NavLink
+              to="/dashboard/profile"
+              title="My profile"
+              className="hidden items-center gap-2 rounded-lg px-2 py-1 text-sm text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800 2xl:inline-flex"
+            >
               {(me?.role ?? user?.role) && (
                 <span className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
                   {me?.role ?? user?.role}
                 </span>
               )}
               {me?.email ?? user?.userId ?? ''}
-            </span>
+            </NavLink>
+            <NavLink
+              to="/dashboard/profile"
+              title="My profile"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800 2xl:hidden"
+            >
+              <UserRound size={18} />
+            </NavLink>
             <button
               onClick={() => setShowChangePw(true)}
               className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800 xl:grid"
@@ -311,9 +323,9 @@ export function AppShell() {
             <button
               onClick={logout}
               className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800 sm:px-3"
-              title="Logout"
+              title={t('Logout')}
             >
-              <LogOut size={16} /> <span className="hidden sm:inline">Logout</span>
+              <LogOut size={16} /> <span className="hidden sm:inline">{t('Logout')}</span>
             </button>
           </div>
         </header>
@@ -333,8 +345,11 @@ export function AppShell() {
 
       {/* Floating AI assistant (Enterprise). */}
       {hasFeature('ai') && <AiAssistant />}
-      {/* Floating feedback widget (all tiers, all users) — feeds the AI Fixer pipeline. */}
-      <FeedbackWidget />
+      {/* Floating feedback widget (all tiers, all users) — feeds the AI Fixer
+          pipeline. It stacks above the assistant, so it must know whether the
+          assistant is actually there: without this, tiers that don't get the
+          assistant show the button floating above an empty slot. */}
+      <FeedbackWidget assistantPresent={hasFeature('ai')} />
     </div>
   );
 }

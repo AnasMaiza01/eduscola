@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-e2e/
 *.log
 .env
 # Prisma clients are generated (npm run prisma:generate), never committed.
@@ -18,3 +19,8 @@ logs/
 
 # Personal Claude Code overrides (permissions etc.) — keep committed settings.json only
 .claude/settings.local.json
+
+# Playwright UI suite
+playwright-report/
+test-results/
+apps/web/tests/.artifacts/

@@ -1,0 +1,19 @@
+{
+  // The Playwright suite is deliberately outside both existing tsconfigs
+  // (the root one excludes apps/web; apps/web/tsconfig only includes src), so
+  // it gets its own typecheck: `npm run test:ui:typecheck`. Playwright's own
+  // runner transpiles without typechecking, so this is the only type gate.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "resolveJsonModule": true,
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": ["**/*.ts", "../../../playwright.config.ts"]
+}

@@ -9,6 +9,8 @@ import { v4 as uuid } from 'uuid';
  * first-class Brevo (ex-Sendinblue) transactional-email transport.
  *
  * Transport precedence, chosen once at construction:
+ *   0. MAIL_ENABLED=false — global kill-switch: forces LOG-ONLY mode no matter
+ *      what transports are configured; nothing is ever sent.
  *   1. Brevo HTTP API  — when BREVO_API_KEY is set (uses BREVO_SENDER_EMAIL /
  *      BREVO_SENDER_NAME, falling back to MAIL_FROM). Preferred: works even where
  *      outbound SMTP ports are blocked, and carries HTML.
@@ -40,12 +42,18 @@ const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
 export class MailService {
   private readonly log;
   private transporter: nodemailer.Transporter | null = null;
-  private readonly brevoKey = process.env.BREVO_API_KEY?.trim() || null;
+  /** Kill-switch: MAIL_ENABLED=false disables all transports (log-only mode). */
+  private readonly enabled = (process.env.MAIL_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
+  private readonly brevoKey = this.enabled ? process.env.BREVO_API_KEY?.trim() || null : null;
   /** Log-only record of attempted sends (newest last, capped at 100) — used by tests. */
   readonly sentLog: Array<OutgoingMail & { transported: boolean; at: string }> = [];
 
   constructor(logger: LoggerService) {
     this.log = logger.forComponent('mail');
+    if (!this.enabled) {
+      this.log.info('MAIL_ENABLED=false — mail disabled, running in log-only mode (nothing is transported)');
+      return;
+    }
     if (this.brevoKey) {
       this.log.info('Brevo API transport configured', { sender: this.senderEmail() });
     }

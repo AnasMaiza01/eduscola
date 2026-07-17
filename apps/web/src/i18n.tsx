@@ -48,11 +48,15 @@ const FR: Record<string, string> = {
   Feedback: 'Retours',
   'Audit & Errors': 'Audit & erreurs',
   'Data Import': 'Import de données',
+  Users: 'Utilisateurs',
   Roles: 'Rôles',
   Subscription: 'Abonnement',
   Settings: 'Paramètres',
   School: 'École',
-  'Sign out': 'Déconnexion',
+  // Keyed 'Logout' because that is the button's actual label. A 'Sign out' entry
+  // used to sit here translating a string the shell never renders, which made
+  // the button look covered while it stayed English.
+  Logout: 'Déconnexion',
   'Toggle theme': 'Changer de thème',
   'Academic year': 'Année académique',
   Academics: 'Académique',
@@ -114,9 +118,10 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const setLang = useCallback((l: Lang) => {
     setLangState(l);
     localStorage.setItem(LANG_KEY, l);
-    // Reload so the page re-renders from the English source and the whole-page
-    // auto-translator re-applies cleanly for the newly selected language.
-    window.location.reload();
+    // No reload: switching re-renders in place. Strings from the FR map above
+    // re-render because `t` depends on `lang`; the whole-page auto-translator's
+    // in-place DOM edits are undone by its own cleanup when AppShell re-runs the
+    // effect for the new language (see autotranslate.ts).
   }, []);
   useEffect(() => {
     document.documentElement.lang = lang;

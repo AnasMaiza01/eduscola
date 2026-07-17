@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "FEEDBACK_TENANTS=acme,globex,iteam_university bash \"$CLAUDE_PROJECT_DIR/scripts/hook-fix-next-feedback.sh\"",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/hook-fix-next-feedback.sh\"",
             "timeout": 25,
             "statusMessage": "Checking for feedback to fix..."
           }

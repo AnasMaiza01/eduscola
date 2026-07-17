@@ -4,7 +4,8 @@ import html2canvas from 'html2canvas';
 import { apiSubmitFeedback, FeedbackType } from '../api';
 
 /**
- * Floating "Report a problem" widget (bottom-right, next to the AI assistant).
+ * Floating "Report a problem" widget (bottom-right; stacked above the AI
+ * assistant's button where that exists, otherwise in its place).
  * Any authenticated user reports a PROBLEM — a bug, a display/layout issue, or
  * something else that's wrong — with an optional screenshot of the current page
  * (html2canvas → data URI). This is a problem-report channel, NOT a request box
@@ -29,7 +30,12 @@ async function capturePage(): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.7);
 }
 
-export function FeedbackWidget() {
+/**
+ * @param assistantPresent whether the AI assistant's floating button is on the
+ *   page (Enterprise only). It occupies bottom-6, so we stack above it — but
+ *   when it isn't rendered we must take that spot, or we hover above a gap.
+ */
+export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?: boolean }) {
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<FeedbackType>('bug');
   const [description, setDescription] = useState('');
@@ -94,9 +100,14 @@ export function FeedbackWidget() {
       {!open && !assistantOpen && (
         // Stacked ABOVE the AI-assistant button (which sits at bottom-6 right-6),
         // and hidden entirely while the assistant panel is open, so the two
-        // floating buttons never overlap / hide each other.
+        // floating buttons never overlap / hide each other. Where there is no
+        // assistant (any tier below Enterprise), drop into its place instead of
+        // hovering above an empty slot.
         <button onClick={() => setOpen(true)} title="Report a problem"
-          className="fixed bottom-24 right-6 z-40 grid h-14 w-14 place-items-center rounded-full bg-accent-600 text-white shadow-elevated transition hover:bg-accent-700">
+          className={
+            'fixed right-6 z-40 grid h-14 w-14 place-items-center rounded-full bg-accent-600 text-white shadow-elevated transition hover:bg-accent-700 ' +
+            (assistantPresent ? 'bottom-24' : 'bottom-6')
+          }>
           <MessageSquareWarning size={24} />
         </button>
       )}

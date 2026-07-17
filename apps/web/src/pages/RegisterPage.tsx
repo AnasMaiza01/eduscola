@@ -1,9 +1,16 @@
-import { useState, FormEvent } from 'react';
+import { useMemo, useState, FormEvent } from 'react';
 import { useNavigate, Navigate, Link } from 'react-router-dom';
 import { useAuth } from '../auth';
-import { subdomainRedirectUrl } from '../api';
+import { subdomainRedirectUrl, ssoEnabled, ssoProviders, ssoLoginUrl } from '../api';
 import { AuthShell } from '../components/AuthShell';
 import { Button } from '../components/ui/Button';
+import {
+  ORG_TYPE_OPTIONS,
+  LANGUAGE_OPTIONS,
+  countryOptions,
+  timezoneOptions,
+  detectTimezone,
+} from '../registration-options';
 
 /** Slugify an org name into a schema-safe code: lowercase, letters/digits/underscore. */
 function toCode(name: string): string {
@@ -15,25 +22,150 @@ function toCode(name: string): string {
     .slice(0, 40);
 }
 
+/** Mirrors TENANT_CODE_RE + the 2..40 length bounds in @eduscola/contracts. */
+const CODE_RE = /^[a-z][a-z0-9_]*$/;
+function codeError(code: string): string | null {
+  if (!code) return 'An organization code is required.';
+  if (code.length < 2) return 'Too short — use at least 2 characters.';
+  if (code.length > 40) return 'Too long — use at most 40 characters.';
+  if (!CODE_RE.test(code)) return 'Lowercase letters, digits and underscores only, starting with a letter.';
+  return null;
+}
+
+const STEPS = ['Personal', 'Organization', 'Confirm'] as const;
+
+/**
+ * Step indicator (1 → 2 → 3). Completed steps are clickable so a user can jump
+ * back to fix something without losing what they typed; forward jumps stay
+ * blocked because the later steps' validity depends on the earlier ones.
+ */
+function StepIndicator({ current, onJump }: { current: number; onJump: (i: number) => void }) {
+  return (
+    <ol className="mb-8 flex items-center gap-2" aria-label="Progress">
+      {STEPS.map((label, i) => {
+        const done = i < current;
+        const active = i === current;
+        return (
+          <li key={label} className="flex flex-1 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => done && onJump(i)}
+              disabled={!done}
+              aria-current={active ? 'step' : undefined}
+              className={[
+                'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold transition',
+                active
+                  ? 'bg-brand-600 text-white ring-4 ring-brand-500/20'
+                  : done
+                    ? 'bg-brand-100 text-brand-700 hover:bg-brand-200 dark:bg-brand-500/20 dark:text-brand-300'
+                    : 'bg-surface-100 text-surface-400 dark:bg-surface-800 dark:text-surface-500',
+              ].join(' ')}
+            >
+              {i + 1}
+            </button>
+            <span
+              className={[
+                'hidden text-xs font-medium sm:block',
+                active ? 'text-surface-900 dark:text-white' : 'text-surface-400',
+              ].join(' ')}
+            >
+              {label}
+            </span>
+            {i < STEPS.length - 1 && (
+              <span
+                className={[
+                  'h-px flex-1 transition',
+                  done ? 'bg-brand-400' : 'bg-surface-200 dark:bg-surface-700',
+                ].join(' ')}
+              />
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function Field({
+  label,
+  optional,
+  hint,
+  children,
+}: {
+  label: string;
+  optional?: boolean;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+        {label} {optional && <span className="text-surface-400">(optional)</span>}
+      </label>
+      {children}
+      {hint && <p className="mt-1 text-xs text-surface-400">{hint}</p>}
+    </div>
+  );
+}
+
+/** One line of the Step 3 summary. */
+function SummaryRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-4 py-1.5">
+      <dt className="shrink-0 text-surface-400">{label}</dt>
+      <dd className="truncate text-right font-medium text-surface-900 dark:text-surface-100">{value}</dd>
+    </div>
+  );
+}
+
 /**
  * Public sign-up page (route "/register"). Self-service: creates a NEW
  * organization AND its first Admin user in one call via POST /auth/register,
  * then lands on the dashboard. Already-authenticated users are redirected away.
+ *
+ * Three steps: personal details → organization profile → consent + summary.
+ * Only email/password/organization name/organization code reach a required field
+ * server-side; everything else is optional in the contract so the pre-wizard
+ * payload keeps working. The wizard nonetheless requires full name and both
+ * consents before it will submit.
  */
 export function RegisterPage() {
   const { user, register } = useAuth();
   const navigate = useNavigate();
+
+  const [step, setStep] = useState(0);
+
+  // Step 1 — personal
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [phone, setPhone] = useState('');
+
+  // Step 2 — organization
   const [tenantName, setTenantName] = useState('');
   const [tenantCode, setTenantCode] = useState('');
   const [codeEdited, setCodeEdited] = useState(false);
+  const [orgType, setOrgType] = useState('');
+  const [country, setCountry] = useState('');
+  const [timezone, setTimezone] = useState(detectTimezone);
+  const [language, setLanguage] = useState('en');
+  const [contactPerson, setContactPerson] = useState('');
+  const [contactEdited, setContactEdited] = useState(false);
+
+  // Step 3 — consent
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
+
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Set when verification is enforced: the account exists but must be activated
   // from the emailed link before first sign-in — we show a "check your inbox" card.
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+
+  // 249 entries × Intl.DisplayNames — build once, not on every keystroke.
+  const countries = useMemo(() => countryOptions(), []);
+  const timezones = useMemo(() => timezoneOptions(), []);
 
   if (user) return <Navigate to="/dashboard" replace />;
 
@@ -41,7 +173,7 @@ export function RegisterPage() {
   if (pendingEmail) {
     return (
       <AuthShell
-        title="Check your inbox"
+        title="Account created!"
         subtitle="Your organization is ready — just one more step."
         footer={
           <Link to="/login" className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
@@ -51,12 +183,16 @@ export function RegisterPage() {
       >
         <div className="space-y-4 text-sm text-surface-600 dark:text-surface-300">
           <p>
-            We sent a verification link to <strong className="text-surface-900 dark:text-white">{pendingEmail}</strong>.
-            Click it to activate your account, then sign in. The link expires in 24&nbsp;hours.
+            Check your email to verify — we sent a link to{' '}
+            <strong className="text-surface-900 dark:text-white">{pendingEmail}</strong>. Click it to activate
+            your account, then sign in. The link expires in 24&nbsp;hours.
           </p>
           <p className="text-surface-400">
             Didn't get it? Check your spam folder, or{' '}
-            <Link to={`/verify?email=${encodeURIComponent(pendingEmail)}`} className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
+            <Link
+              to={`/verify?email=${encodeURIComponent(pendingEmail)}`}
+              className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400"
+            >
               request a new link
             </Link>
             .
@@ -67,24 +203,70 @@ export function RegisterPage() {
   }
 
   // Auto-suggest the org code from the org name until the user edits it directly.
-  function onNameChange(v: string) {
+  function onOrgNameChange(v: string) {
     setTenantName(v);
     if (!codeEdited) setTenantCode(toCode(v));
+  }
+  // Contact person pre-fills from the full name until the user edits it directly.
+  function onFullNameChange(v: string) {
+    setFullName(v);
+    if (!contactEdited) setContactPerson(v);
+  }
+
+  const normalizedCode = tenantCode.trim().toLowerCase();
+  const step2CodeError = codeError(normalizedCode);
+
+  // Only worth showing the mismatch once they've actually typed a confirmation.
+  const passwordsMatch = password === confirmPassword;
+  const showMismatch = confirmPassword.length > 0 && !passwordsMatch;
+
+  // Per-step validity — Next stays disabled until the current step is valid.
+  const step1Valid =
+    fullName.trim().length > 0 &&
+    /\S+@\S+\.\S+/.test(email.trim()) &&
+    password.length >= 6 &&
+    passwordsMatch;
+  const step2Valid = tenantName.trim().length > 0 && !step2CodeError && orgType !== '';
+  const step3Valid = acceptTerms && acceptPrivacy;
+
+  const stepValid = [step1Valid, step2Valid, step3Valid][step];
+
+  function next() {
+    setError(null);
+    if (stepValid) setStep((s) => Math.min(s + 1, STEPS.length - 1));
+  }
+  function back() {
+    setError(null);
+    setStep((s) => Math.max(s - 1, 0));
   }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    // The form spans all three steps; Enter on an early step should advance,
+    // not submit a half-filled registration.
+    if (step < STEPS.length - 1) {
+      next();
+      return;
+    }
+    if (!step3Valid) return;
     setError(null);
     setBusy(true);
     try {
-      const code = tenantCode.trim().toLowerCase();
       const result = await register({
         email: email.trim(),
         password,
         tenantName: tenantName.trim(),
-        tenantCode: code,
+        tenantCode: normalizedCode,
         userFullName: fullName.trim() || undefined,
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        timezone: timezone || detectTimezone(),
+        phone: phone.trim() || undefined,
+        // confirmPassword is a typo guard, not data — it stays in the browser.
+        orgType,
+        country: country || undefined,
+        language,
+        contactPerson: contactPerson.trim() || undefined,
+        acceptTerms: true,
+        acceptPrivacy: true,
       });
       // Verification enforced → no session yet; ask the user to check their inbox.
       if ('verificationRequired' in result) {
@@ -93,15 +275,25 @@ export function RegisterPage() {
       }
       // In production, move the new session onto the tenant's own subdomain
       // ({code}.eduscola.com). In dev (no VITE_PUBLIC_DOMAIN) this is null → stay put.
-      const url = subdomainRedirectUrl(code, '/dashboard');
-      if (url) { window.location.href = url; return; }
+      const url = subdomainRedirectUrl(normalizedCode, '/dashboard');
+      if (url) {
+        window.location.href = url;
+        return;
+      }
       navigate('/dashboard', { replace: true });
     } catch (err) {
-      setError((err as Error).message);
+      const message = (err as Error).message;
+      setError(message);
+      // A taken code/email is a Step 2 / Step 1 problem — send the user to the
+      // field they can actually fix rather than stranding them on the summary.
+      if (/code|organization/i.test(message)) setStep(1);
+      else if (/email/i.test(message)) setStep(0);
     } finally {
       setBusy(false);
     }
   }
+
+  const countryLabel = countries.find((c) => c.value === country)?.label;
 
   return (
     <AuthShell
@@ -117,59 +309,226 @@ export function RegisterPage() {
         </>
       }
     >
+      <StepIndicator current={step} onJump={setStep} />
+
       <form onSubmit={onSubmit} className="space-y-4">
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Your name <span className="text-surface-400">(optional)</span>
-          </label>
-          <input className="field" value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" placeholder="Jane Doe" />
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Work email</label>
-          <input
-            className="field"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            autoComplete="email"
-            placeholder="you@school.edu"
-            required
-          />
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Password</label>
-          <input
-            className="field"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
-            placeholder="At least 6 characters"
-            minLength={6}
-            required
-          />
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Organization</label>
-            <input className="field" value={tenantName} onChange={(e) => onNameChange(e.target.value)} placeholder="Acme Institute" required />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Code</label>
-            <input
-              className="field font-mono"
-              value={tenantCode}
-              onChange={(e) => {
-                setCodeEdited(true);
-                setTenantCode(e.target.value.toLowerCase());
-              }}
-              placeholder="acme"
-              pattern="[a-z][a-z0-9_]*"
-              title="Lowercase letters, digits or underscores, starting with a letter"
-              required
-            />
-          </div>
-        </div>
+        {step === 0 && (
+          <>
+            <Field label="Full name">
+              <input
+                className="field"
+                value={fullName}
+                onChange={(e) => onFullNameChange(e.target.value)}
+                autoComplete="name"
+                placeholder="Jane Doe"
+                required
+              />
+            </Field>
+            <Field label="Work email">
+              <input
+                className="field"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="email"
+                placeholder="you@school.edu"
+                required
+              />
+            </Field>
+            <Field label="Password">
+              <input
+                className="field"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password"
+                placeholder="At least 6 characters"
+                minLength={6}
+                required
+              />
+            </Field>
+            <Field label="Confirm password">
+              <input
+                className="field"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                autoComplete="new-password"
+                placeholder="Re-enter your password"
+                required
+              />
+              {showMismatch && <p className="mt-1 text-xs text-red-600">Passwords don't match.</p>}
+            </Field>
+            <Field label="Phone number" optional>
+              <input
+                className="field"
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                autoComplete="tel"
+                placeholder="+33 6 12 34 56 78"
+              />
+            </Field>
+
+            {ssoEnabled && (
+              <div className="pt-1">
+                <div className="relative mb-4 text-center">
+                  <span className="relative z-10 bg-white px-3 text-xs uppercase tracking-wide text-surface-400 dark:bg-surface-900">
+                    or sign up with
+                  </span>
+                  <span className="absolute inset-x-0 top-1/2 h-px bg-surface-200 dark:bg-surface-700" />
+                </div>
+                <div className="grid gap-2">
+                  {ssoProviders.google && (
+                    <a href={ssoLoginUrl('google')} className="btn-secondary w-full">
+                      Sign up with Google
+                    </a>
+                  )}
+                  {ssoProviders.microsoft && (
+                    <a href={ssoLoginUrl('microsoft')} className="btn-secondary w-full">
+                      Sign up with Microsoft
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {step === 1 && (
+          <>
+            <Field label="Organization name">
+              <input
+                className="field"
+                value={tenantName}
+                onChange={(e) => onOrgNameChange(e.target.value)}
+                placeholder="Acme Institute"
+                required
+              />
+            </Field>
+            <Field label="Organization code" hint="Your workspace address. Lowercase letters, digits and underscores.">
+              <input
+                className="field font-mono"
+                value={tenantCode}
+                onChange={(e) => {
+                  setCodeEdited(true);
+                  setTenantCode(e.target.value.toLowerCase());
+                }}
+                placeholder="acme"
+                required
+              />
+              {tenantCode && step2CodeError && <p className="mt-1 text-xs text-red-600">{step2CodeError}</p>}
+            </Field>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Organization type">
+                <select className="field" value={orgType} onChange={(e) => setOrgType(e.target.value)} required>
+                  <option value="">Select organization type…</option>
+                  {ORG_TYPE_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Country" optional>
+                <select className="field" value={country} onChange={(e) => setCountry(e.target.value)}>
+                  <option value="">Select a country…</option>
+                  {countries.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Timezone">
+                <select className="field" value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+                  {timezones.map((z) => (
+                    <option key={z} value={z}>
+                      {z}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Language">
+                <select className="field" value={language} onChange={(e) => setLanguage(e.target.value)}>
+                  {LANGUAGE_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <Field label="Contact person" optional>
+              <input
+                className="field"
+                value={contactPerson}
+                onChange={(e) => {
+                  setContactEdited(true);
+                  setContactPerson(e.target.value);
+                }}
+                placeholder="Jane Doe"
+              />
+            </Field>
+          </>
+        )}
+
+        {step === 2 && (
+          <>
+            <div className="rounded-lg border border-surface-200 bg-surface-50 px-4 py-3 text-sm dark:border-surface-700 dark:bg-surface-800/50">
+              <dl className="divide-y divide-surface-200 dark:divide-surface-700">
+                <SummaryRow label="Full name" value={fullName.trim()} />
+                <SummaryRow label="Email" value={email.trim()} />
+                {phone.trim() && <SummaryRow label="Phone" value={phone.trim()} />}
+                <SummaryRow label="Organization" value={tenantName.trim()} />
+                <SummaryRow label="Code" value={normalizedCode} />
+                <SummaryRow
+                  label="Type"
+                  value={ORG_TYPE_OPTIONS.find((o) => o.value === orgType)?.label ?? orgType}
+                />
+                {country && <SummaryRow label="Country" value={countryLabel ?? country} />}
+                <SummaryRow label="Timezone" value={timezone} />
+                <SummaryRow
+                  label="Language"
+                  value={LANGUAGE_OPTIONS.find((o) => o.value === language)?.label ?? language}
+                />
+                {contactPerson.trim() && <SummaryRow label="Contact person" value={contactPerson.trim()} />}
+              </dl>
+            </div>
+
+            {/* The document names are plain text, not links: EduScola has no
+                /terms or /privacy page yet (the marketing footer's legal links
+                are href="#" placeholders). Point these at the real documents
+                once they exist — a consent checkbox next to a dead link is
+                worse than one next to none. */}
+            <div className="space-y-3 pt-1">
+              <label className="flex cursor-pointer items-start gap-3 text-sm text-surface-600 dark:text-surface-300">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-surface-300 text-brand-600 focus:ring-brand-500"
+                  checked={acceptTerms}
+                  onChange={(e) => setAcceptTerms(e.target.checked)}
+                />
+                <span>
+                  I accept the <span className="font-medium text-surface-900 dark:text-surface-100">Terms &amp; Conditions</span>
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-3 text-sm text-surface-600 dark:text-surface-300">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-surface-300 text-brand-600 focus:ring-brand-500"
+                  checked={acceptPrivacy}
+                  onChange={(e) => setAcceptPrivacy(e.target.checked)}
+                />
+                <span>
+                  I accept the <span className="font-medium text-surface-900 dark:text-surface-100">Privacy Policy</span>
+                </span>
+              </label>
+            </div>
+          </>
+        )}
 
         {error && (
           <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-inset ring-red-600/10 dark:bg-red-500/10 dark:text-red-300">
@@ -177,12 +536,28 @@ export function RegisterPage() {
           </p>
         )}
 
-        <Button type="submit" size="lg" className="w-full" loading={busy}>
-          {busy ? 'Provisioning your school…' : 'Create organization'}
-        </Button>
-        <p className="text-center text-xs text-surface-400">
-          This creates a fresh, isolated workspace — it can take a few seconds.
-        </p>
+        <div className="flex gap-3 pt-1">
+          {step > 0 && (
+            <Button type="button" variant="outline" size="lg" onClick={back} disabled={busy}>
+              Back
+            </Button>
+          )}
+          {step < STEPS.length - 1 ? (
+            <Button type="button" size="lg" className="flex-1" onClick={next} disabled={!stepValid}>
+              Next
+            </Button>
+          ) : (
+            <Button type="submit" size="lg" className="flex-1" loading={busy} disabled={!step3Valid || busy}>
+              {busy ? 'Provisioning your school…' : 'Create organization'}
+            </Button>
+          )}
+        </div>
+
+        {step === STEPS.length - 1 && (
+          <p className="text-center text-xs text-surface-400">
+            This creates a fresh, isolated workspace — it can take a few seconds.
+          </p>
+        )}
       </form>
     </AuthShell>
   );

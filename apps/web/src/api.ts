@@ -178,6 +178,18 @@ export interface RegisterInput {
   tenantCode: string;
   userFullName?: string;
   timezone?: string;
+  // Enhanced registration (the 3-step wizard). All optional server-side, so the
+  // minimal {email,password,tenantName,tenantCode} payload still registers.
+  // No role field: an org's creator is always its Admin.
+  phone?: string;
+  orgType?: string;
+  /** ISO 3166-1 alpha-2. */
+  country?: string;
+  language?: string;
+  contactPerson?: string;
+  /** Consent. The server accepts only `true`, and timestamps it server-side. */
+  acceptTerms?: true;
+  acceptPrivacy?: true;
 }
 
 /**
@@ -1254,6 +1266,81 @@ export async function apiAssignUserRole(userId: string, roleId: string | null): 
     body: JSON.stringify({ roleId }),
   });
   if (!res.ok) await roleError(res, 'Failed to assign role');
+}
+
+// --- My profile (any authenticated role) -------------------------------------
+
+export interface MyProfile {
+  userId: string;
+  email: string;
+  fullName: string | null;
+  tenantId: string;
+  role: string | null;
+  emailVerified: boolean;
+  mfaEnabled: boolean;
+  createdAt: string;
+  teams: {
+    configured: boolean;
+    status: 'pending' | 'active' | 'failed';
+    error: string | null;
+    provisionedAt: string | null;
+  };
+}
+
+/** GET /auth/profile — the caller's own account, fresh from the server (incl. Teams status). */
+export async function apiProfile(): Promise<MyProfile> {
+  const res = await fetch(`${BASE}/auth/profile`, { headers: authHeader(), credentials: 'include' });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error('Failed to load your profile');
+  }
+  return (await res.json()) as MyProfile;
+}
+
+// --- Users (admin user management + Teams provisioning) ---------------------
+
+export type TeamsStatus = 'pending' | 'active' | 'failed';
+
+export interface UserAccount {
+  id: string;
+  email: string;
+  fullName: string | null;
+  role: string | null;
+  emailVerified: boolean;
+  mfaEnabled: boolean;
+  createdAt: string;
+  teamsStatus: TeamsStatus;
+  teamsAadId: string | null;
+  teamsError: string | null;
+  teamsProvisionedAt: string | null;
+}
+
+export interface TeamsSyncSummary {
+  total: number;
+  active: number;
+  failed: number;
+}
+
+/** GET /users — this tenant's user accounts + whether Teams provisioning is configured (Admin only). */
+export async function apiListUsers(): Promise<{ users: UserAccount[]; teamsConfigured: boolean }> {
+  const res = await fetch(`${BASE}/users`, { headers: authHeader() });
+  if (!res.ok) return roleError(res, 'Failed to load users');
+  const body = (await res.json()) as { users: UserAccount[]; teamsConfigured: boolean };
+  return { users: body.users ?? [], teamsConfigured: Boolean(body.teamsConfigured) };
+}
+
+/** POST /users/:userId/teams/retry — (re-)provision one user's Teams account now. */
+export async function apiRetryTeamsProvisioning(userId: string): Promise<UserAccount | null> {
+  const res = await fetch(`${BASE}/users/${userId}/teams/retry`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) return roleError(res, 'Failed to retry Teams provisioning');
+  return ((await res.json()) as { user: UserAccount | null }).user ?? null;
+}
+
+/** POST /users/teams/sync — bulk-provision every not-yet-active user to Teams. */
+export async function apiSyncAllTeams(): Promise<TeamsSyncSummary> {
+  const res = await fetch(`${BASE}/users/teams/sync`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) return roleError(res, 'Failed to sync users to Teams');
+  return ((await res.json()) as { summary: TeamsSyncSummary }).summary;
 }
 
 // --- Payments (Student Payments) --------------------------------------------

@@ -61,6 +61,15 @@ export class ProvisioningService {
     userId: string;
     userFullName?: string;
     timezone?: string;
+    // --- Enhanced registration (all optional; omitted by the minimal payload) ---
+    phone?: string;
+    orgType?: string;
+    country?: string;
+    language?: string;
+    contactPerson?: string;
+    /** When the wizard recorded consent. Undefined = never asked, stored NULL. */
+    termsAcceptedAt?: string;
+    privacyAcceptedAt?: string;
   }): Promise<{ tenantId: string; userId: string; role: string }> {
     const code = params.tenantCode.trim().toLowerCase();
     this.db.schemaFor(code); // validates the code shape up front → throws on a bad code
@@ -74,10 +83,23 @@ export class ProvisioningService {
       //    resolution: explicit request value > config/tenant-overrides.yml for
       //    this code > config/tenant-defaults.yml > 'UTC'.
       await this.provisionTenant(code, params.tenantName.trim());
-      await this.db.controlQuery(`UPDATE tenants SET timezone = $1 WHERE id = $2`, [
-        params.timezone ?? this.settings.timezoneFor(code),
-        code,
-      ]);
+      // The organization profile lands in one UPDATE alongside the timezone.
+      // COALESCE-free on purpose: this row was just created, so a NULL here is
+      // "the wizard didn't ask", not "don't overwrite".
+      await this.db.controlQuery(
+        `UPDATE tenants
+            SET timezone = $1, org_type = $2, country = $3, language = $4, contact_person = $5
+          WHERE id = $6`,
+        [
+          params.timezone ?? this.settings.timezoneFor(code),
+          params.orgType ?? null,
+          params.country ?? null,
+          params.language ?? null,
+          // Contact person is PII (passthrough unless ENCRYPTION_AT_REST=true).
+          params.contactPerson ? encryptField(params.contactPerson) : null,
+          code,
+        ],
+      );
 
       // 2. enable every registered plugin for the new tenant — this runs each
       //    plugin's migrations INTO t_<code>, so the org is usable immediately.
@@ -90,13 +112,21 @@ export class ProvisioningService {
       await this.repo.insertUser(params.userId, params.email, params.passwordHash, code);
       const created = await this.repo.getUserById(params.userId);
       if (!created) throw new Error('user creation failed');
-      if (params.userFullName) {
-        // Encrypt PII at rest (no-op passthrough unless ENCRYPTION_AT_REST=true).
-        await this.db.controlQuery(`UPDATE users SET full_name = $1 WHERE id = $2`, [
-          encryptField(params.userFullName),
+      // Personal details from the wizard. full_name and phone are PII — encrypt
+      // at rest (no-op passthrough unless ENCRYPTION_AT_REST=true). The consent
+      // timestamps say WHEN the boxes were ticked; NULL = never accepted.
+      await this.db.controlQuery(
+        `UPDATE users
+            SET full_name = $1, phone = $2, terms_accepted_at = $3, privacy_accepted_at = $4
+          WHERE id = $5`,
+        [
+          params.userFullName ? encryptField(params.userFullName) : null,
+          params.phone ? encryptField(params.phone) : null,
+          params.termsAcceptedAt ?? null,
+          params.privacyAcceptedAt ?? null,
           params.userId,
-        ]);
-      }
+        ],
+      );
 
       // 4. make them the Admin (role seeded in step 1).
       await this.repo.assignRoleByName(code, params.userId, 'Admin');

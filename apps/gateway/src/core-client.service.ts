@@ -22,7 +22,27 @@ export interface UserRecord {
   email_verified: boolean;
   mfa_enabled: boolean;
   sessions_valid_after: string | null;
+  full_name: string | null;
+  /** Microsoft Teams provisioning state (mirrors core's 0018 columns). */
+  teams_status: 'pending' | 'active' | 'failed';
+  teams_aad_id: string | null;
+  teams_error: string | null;
+  teams_provisioned_at: string | null;
   created_at: string;
+}
+
+/** Outcome of a single Teams provisioning attempt (mirrors core's ProvisionResult). */
+export interface TeamsProvisionResult {
+  status: 'active' | 'failed' | 'not_configured';
+  aadId?: string;
+  error?: string;
+}
+/** Outcome of a tenant-wide Teams sync. */
+export interface TeamsSyncSummary {
+  total: number;
+  active: number;
+  failed: number;
+  configured: boolean;
 }
 
 /** A trusted device entry (mirrors core's TrustedDevice). */
@@ -169,6 +189,14 @@ export class CoreClient {
     userId: string;
     userFullName?: string;
     timezone?: string;
+    // Enhanced registration (optional — the minimal payload omits all of these).
+    phone?: string;
+    orgType?: string;
+    country?: string;
+    language?: string;
+    contactPerson?: string;
+    termsAcceptedAt?: string;
+    privacyAcceptedAt?: string;
   }): Promise<{ tenantId: string; userId: string; role: string }> {
     const res = await this.call('createTenantWithAdmin', { ...params });
     return res as { tenantId: string; userId: string; role: string };
@@ -222,6 +250,27 @@ export class CoreClient {
   async assignRoleByName(tenantId: string, userId: string, roleName: string): Promise<void> {
     const role = (await this.listRoles(tenantId)).find((r) => r.name === roleName);
     if (role) await this.assignRole(tenantId, userId, role.id);
+  }
+
+  // --- user management + Teams provisioning — tenant-scoped ----------------
+  async listUsers(tenantId: string): Promise<UserRecord[]> {
+    return ((await this.callTenant('listUsers', tenantId, {})).users as UserRecord[]) ?? [];
+  }
+  /** Whether the platform-level Teams (Microsoft Graph) integration is configured. */
+  async teamsConfigured(tenantId: string): Promise<boolean> {
+    return Boolean((await this.callTenant('teamsConfig', tenantId, {})).configured);
+  }
+  /** (Re-)provision one user's Teams account now; returns the outcome + fresh row. */
+  async teamsProvision(
+    tenantId: string,
+    userId: string,
+  ): Promise<{ result: TeamsProvisionResult; user: UserRecord | null }> {
+    const payload = await this.callTenant('teamsProvision', tenantId, { userId });
+    return { result: payload.result as TeamsProvisionResult, user: (payload.user as UserRecord | null) ?? null };
+  }
+  /** Bulk-provision every not-yet-active user of the tenant. */
+  async teamsSyncAll(tenantId: string): Promise<TeamsSyncSummary> {
+    return (await this.callTenant('teamsSyncAll', tenantId, {})).summary as TeamsSyncSummary;
   }
 
   // --- branding (white-label) — tenant-scoped ------------------------------

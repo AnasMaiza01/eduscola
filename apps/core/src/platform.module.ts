@@ -17,6 +17,7 @@ import { ProvisioningService } from './tenancy/provisioning.service';
 import { OutboxService } from './events/outbox.service';
 import { PluginRuntime } from './plugins/plugin-runtime.service';
 import { TenantCacheService } from './cache/cache.service';
+import { TeamsProvisioningService, TeamsRpc } from './teams/teams-provisioning.service';
 
 /**
  * The platform — the CORE service's providers. Everything here is horizontal
@@ -57,6 +58,8 @@ import { TenantCacheService } from './cache/cache.service';
     NotificationsService,
     MailRpc,
     EmailVerificationRpc,
+    TeamsProvisioningService,
+    TeamsRpc,
   ],
   exports: [
     Database,
@@ -71,6 +74,7 @@ import { TenantCacheService } from './cache/cache.service';
     TenantCacheService,
     TenantSettingsService,
     MailService,
+    TeamsProvisioningService,
     BusModule,
     TenancyModule,
   ],

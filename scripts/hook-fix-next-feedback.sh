@@ -13,7 +13,9 @@
 # guarded and the script always exits 0.
 #
 # Config (optional env): FEEDBACK_TENANTS = space/comma-separated tenant list to
-# scan (default "acme"); GATEWAY_URL passes through to the loader scripts.
+# scan. When unset (the normal case) the list is discovered dynamically from
+# control_plane.tenants, so every tenant — including any created later — is
+# scanned with no config change. GATEWAY_URL passes through to the loaders.
 set -uo pipefail
 
 # Emit a JSON string safely (handles quotes/newlines) using python3, falling
@@ -29,6 +31,37 @@ json_string() {
     s=${s//\"/\\\"}
     s=${s//$'\n'/\\n}
     printf '"%s"' "$s"
+  fi
+}
+
+# Discover the tenants to scan. An explicit FEEDBACK_TENANTS override wins (for
+# restricting the scan); otherwise enumerate every active tenant straight from
+# the control plane so a newly-created tenant is picked up automatically. This
+# is best-effort like the rest of the hook: if the DB is unreachable we fall
+# back to the default tenant rather than scanning NONE (which would silently
+# swallow every report — the very failure this replaces).
+discover_tenants() {
+  if [ -n "${FEEDBACK_TENANTS:-}" ]; then
+    printf '%s' "${FEEDBACK_TENANTS//,/ }"
+    return 0
+  fi
+
+  local db="${DATABASE_URL:-}"
+  if [ -z "$db" ] && [ -f .env ]; then
+    db="$(grep -E '^DATABASE_URL=' .env | tail -1 | cut -d= -f2-)"
+  fi
+
+  local ids=""
+  if [ -n "$db" ] && command -v psql >/dev/null 2>&1; then
+    ids=$(psql "$db" -Atc \
+      "SELECT id FROM control_plane.tenants WHERE status = 'active' ORDER BY id" \
+      2>/dev/null | tr '\n' ' ')
+  fi
+
+  if [ -n "${ids// /}" ]; then
+    printf '%s' "$ids"
+  else
+    printf '%s' "acme"
   fi
 }
 
@@ -48,9 +81,9 @@ cd "${CLAUDE_PROJECT_DIR:-$(pwd)}" || exit 0
 # 3. Stop the watcher so it doesn't race the interactive fix (ignore if absent).
 ./scripts/stop-automation.sh >/dev/null 2>&1 || true
 
-# 4. Find the first tenant with a pending feedback and load it.
-tenants=${FEEDBACK_TENANTS:-acme}
-tenants=${tenants//,/ }
+# 4. Find the first tenant with a pending feedback and load it. The list is
+#    discovered dynamically (see discover_tenants) — no hardcoded tenants.
+tenants=$(discover_tenants)
 loaded=""
 tenant_found=""
 for t in $tenants; do

@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 #
-# stop.sh — free the ports eduscola2 uses by killing whatever is listening on
-# them. The mirror image of start.sh: use it when a previous run was detached
-# (e.g. started in the background) and Ctrl+C isn't available to stop it.
+# stop.sh — stop the eduscola2 dev stack (the mirror image of start.sh).
 #
-# It kills whatever process is bound to each port — the whole process tree —
-# so a `npm run … -> sh -> node` chain is stopped completely.
+# On this box the stack is managed by PM2 (apps "eduscola2-backend" +
+# "eduscola2-web"), and PM2 auto-restarts anything that dies. So killing the
+# port listeners ALONE does NOT stop it — PM2 resurrects them within seconds
+# (the climbing restart counters in `pm2 list` are the scar tissue of every
+# previous run of this script). We therefore `pm2 stop` those apps FIRST, then
+# free the ports as a fallback for any copy started detached / outside PM2
+# (e.g. by start.sh's foreground mode on a fresh checkout).
 #
 # Usage:
 #   ./stop.sh            # stop the gateway (4010) + frontend (5180)
 #   GATEWAY_PORT=4010 FRONTEND_PORT=5180 ./stop.sh   # override the ports
+
+set -uo pipefail
 
 # Always run from the project root (where this script lives).
 cd "$(dirname "$0")"
@@ -17,6 +22,27 @@ cd "$(dirname "$0")"
 # Ports this app uses (defaults match the project; override via env if needed).
 GATEWAY_PORT="${GATEWAY_PORT:-4010}"
 FRONTEND_PORT="${FRONTEND_PORT:-5180}"
+
+# The PM2 process names the stack actually runs under on this host.
+PM2_APPS=(eduscola2-backend eduscola2-web)
+
+# Stop the PM2-managed apps so PM2 stops resurrecting them. `pm2 stop` leaves
+# them registered (status: stopped), so ./start.sh can bring them back later.
+stop_pm2_apps() {
+  command -v pm2 >/dev/null 2>&1 || return 0
+  local app stopped=0
+  for app in "${PM2_APPS[@]}"; do
+    if pm2 describe "$app" >/dev/null 2>&1; then
+      echo "  PM2: stopping $app"
+      pm2 stop "$app" >/dev/null 2>&1 || true
+      stopped=1
+    fi
+  done
+  # Give PM2 a beat to deliver its signal and release the ports before the
+  # port-based fallback runs (otherwise it may still see the dying listener).
+  [ "$stopped" -eq 1 ] && sleep 1
+  return 0
+}
 
 # Print the PIDs listening on a TCP port, one per line. Tries ss, then lsof,
 # then fuser — whichever the box has.
@@ -71,6 +97,7 @@ stop_port() {
 }
 
 echo "Stopping eduscola2 services..."
+stop_pm2_apps
 stop_port "Gateway " "$GATEWAY_PORT"
 stop_port "Frontend" "$FRONTEND_PORT"
 echo "Done."
