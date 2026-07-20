@@ -31,7 +31,7 @@ import { Feature } from '../auth/feature.decorator';
  */
 @Controller('applicants')
 @UseGuards(AuthGuard, RolesGuard, FeatureGuard)
-@Roles('Admin')
+@Roles('Admin', 'Manager')
 @Feature('admissions')
 export class AdmissionsController {
   constructor(

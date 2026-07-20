@@ -1,0 +1,120 @@
+import { useState, FormEvent } from 'react';
+import { KeyRound, Loader2, X } from 'lucide-react';
+import { apiAdminSetPassword, SettableRole } from '../api';
+
+/**
+ * Admin action: give a student/teacher/parent a password.
+ *
+ * Create-or-reset in one dialog — bulk-imported people have a record but often
+ * no login, so a plain "reset" would be useless for them. The server decides
+ * which happened and reports it back (`created`), and mails the new password to
+ * the person best-effort.
+ *
+ * The `role` is only applied when an account is CREATED; the server never
+ * re-roles an existing user, so this can't escalate anyone.
+ */
+export function SetPasswordModal({
+  person,
+  role,
+  onClose,
+}: {
+  person: { name?: string | null; email?: string | null };
+  role: SettableRole;
+  onClose: (changed: boolean) => void;
+}) {
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<{ created: boolean; emailed: boolean } | null>(null);
+
+  const email = (person.email ?? '').trim();
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!email) return setError('This record has no email address, so it cannot have a login.');
+    // Client-side typo guard only — the confirmation is never sent.
+    if (password !== confirm) return setError('The two passwords do not match.');
+    setBusy(true);
+    try {
+      const result = await apiAdminSetPassword(email, password, role, person.name ?? undefined);
+      setDone(result);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => onClose(!!done)}>
+      <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-elevated dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-4 flex items-start justify-between">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-semibold">
+              <KeyRound size={18} /> Set password
+            </h2>
+            <p className="mt-1 text-sm text-surface-500">
+              {person.name || email || 'This person'}
+              {email && <span className="block text-xs text-surface-400">{email}</span>}
+            </p>
+          </div>
+          <button onClick={() => onClose(!!done)} className="rounded-lg p-1 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800">
+            <X size={18} />
+          </button>
+        </div>
+
+        {done ? (
+          <div className="space-y-3">
+            <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+              {done.created ? 'Login created and password set.' : 'Password updated.'}
+              {done.emailed ? ' The new password was emailed to them.' : ' (Email was not sent — check the mail settings.)'}
+            </p>
+            <button className="btn-primary w-full justify-center" onClick={() => onClose(true)}>
+              Done
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={onSubmit} className="space-y-4">
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">New password</label>
+              <input
+                className="field"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password"
+                required
+                minLength={6}
+                autoFocus
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Confirm password</label>
+              <input
+                className="field"
+                type="password"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                autoComplete="new-password"
+                required
+                minLength={6}
+              />
+            </div>
+            {error && (
+              <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
+            )}
+            <p className="text-xs text-surface-400">
+              If this person has no login yet, one is created with the {role} role. Any existing sessions are signed out.
+            </p>
+            <button type="submit" className="btn-primary w-full justify-center" disabled={busy || !email}>
+              {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <KeyRound size={16} className="mr-1.5" />}
+              {busy ? 'Saving…' : 'Set password'}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

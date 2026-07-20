@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { ScopeService } from '../scope/scope.service';
 
 /**
  * Internships administration — CRUD + report submission + evaluation. Thin
@@ -27,6 +28,7 @@ export class InternshipsController {
   constructor(
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
+    private readonly scope: ScopeService,
   ) {}
 
   private async call(operation: string, payload: Record<string, unknown>) {
@@ -51,8 +53,12 @@ export class InternshipsController {
   }
 
   @Get()
-  list(@Query('status') status?: string) {
-    return this.call('list', status ? { status } : {}); // { internships }
+  async list(@Query('status') status?: string) {
+    const res = await this.call('list', status ? { status } : {});
+    const scope = await this.scope.resolve();
+    // A teacher sees the internships they SUPERVISE (not their whole roster's);
+    // a student their own; a parent their children's.
+    return { internships: this.scope.filterInternships(scope, ((res as any)?.internships ?? []) as any[]) };
   }
 
   @Get('stats')
@@ -61,33 +67,52 @@ export class InternshipsController {
   }
 
   @Get('student/:studentId')
-  byStudent(@Param('studentId') studentId: string) {
+  async byStudent(@Param('studentId') studentId: string) {
+    this.scope.assertStudent(await this.scope.resolve(), studentId);
     return this.call('getByStudent', { studentId }); // { internships }
   }
 
   @Get('teacher/:teacherId')
-  byTeacher(@Param('teacherId') teacherId: string) {
+  async byTeacher(@Param('teacherId') teacherId: string) {
+    this.scope.assertTeacher(await this.scope.resolve(), teacherId);
     return this.call('getByTeacher', { teacherId }); // { internships }
   }
 
   @Get(':id')
-  getById(@Param('id') id: string) {
-    return this.call('getById', { id }); // { internship }
+  async getById(@Param('id') id: string) {
+    const res: any = await this.call('getById', { id });
+    const scope = await this.scope.resolve();
+    if (scope.scoped && !this.scope.ownsInternship(scope, res?.internship)) {
+      throw new NotFoundException('internship not found');
+    }
+    return res; // { internship }
   }
 
   @Post()
-  create(@Body() body: Record<string, unknown>) {
+  async create(@Body() body: Record<string, unknown>) {
+    this.scope.assertNotScoped(await this.scope.resolve());
     return this.call('create', body);
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+  async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    await this.assertOwns(id);
     return this.call('update', { ...body, id });
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
+  async remove(@Param('id') id: string) {
+    this.scope.assertNotScoped(await this.scope.resolve());
     return this.call('delete', { id });
+  }
+
+  /** Read-only roles are rejected; a supervising teacher is narrowed to their own rows. */
+  private async assertOwns(id: string): Promise<void> {
+    const scope = await this.scope.resolve();
+    if (!scope.scoped) return;
+    this.scope.assertMayWrite(scope);
+    const res: any = await this.call('getById', { id });
+    if (!this.scope.ownsInternship(scope, res?.internship)) throw new NotFoundException('internship not found');
   }
 
   @Post(':id/submit-report')

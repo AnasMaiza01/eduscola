@@ -3,23 +3,39 @@ import { Users, ClipboardList, CalendarCheck, FileSignature, Wallet, Heart } fro
 import {
   apiParentMe, apiParentPortalChildren, apiParentChildGrades, apiParentChildAttendance, apiParentChildPayments, apiParentDocuments, apiParentSignDocument,
   Parent, ParentChild, Grade, AttendanceSession, Payment, DocumentRequest, weightedAverage,
+  portalTabFeature,
 } from '../api';
+import { useSubscription } from '../subscription';
 import { PortalHeader, TabBar, Panel, Table, Row, Stat, PortalError, Loading } from './TeacherPortalPage';
 
 const money = (n: number) => `${n.toFixed(2)} DT`;
 type Tab = 'grades' | 'attendance' | 'payments' | 'documents';
+const ALL_TABS: Array<{ key: Tab; label: string; icon: JSX.Element }> = [
+  { key: 'grades', label: 'Grades', icon: <ClipboardList size={16} /> },
+  { key: 'attendance', label: 'Attendance', icon: <CalendarCheck size={16} /> },
+  { key: 'payments', label: 'Payments', icon: <Wallet size={16} /> },
+  { key: 'documents', label: 'Documents', icon: <FileSignature size={16} /> },
+];
 
 export function ParentPortalPage() {
+  const { hasFeature } = useSubscription();
   const [parent, setParent] = useState<Parent | null>(null);
   const [children, setChildren] = useState<ParentChild[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('grades');
+  // Each tab is its own grantable feature (portal.parent.<tab>).
+  const TABS = ALL_TABS.filter((t) => hasFeature(portalTabFeature('parent', t.key)));
+  const [tab, setTab] = useState<Tab>(TABS[0]?.key ?? 'grades');
 
   useEffect(() => {
     apiParentMe().then((r) => setParent(r.parent)).catch((e) => setError((e as Error).message));
     apiParentPortalChildren().then((r) => { setChildren(r.children); if (r.children[0]) setSelected(r.children[0].id); }).catch(() => setChildren([]));
   }, []);
+  // Permissions arrive asynchronously — snap off any tab that isn't granted.
+  const tabKeys = TABS.map((t) => t.key).join(',');
+  useEffect(() => {
+    if (TABS.length > 0 && !TABS.some((t) => t.key === tab)) setTab(TABS[0].key);
+  }, [tabKeys]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <PortalError title="Parent Portal" message={error} />;
 
@@ -48,12 +64,7 @@ export function ParentPortalPage() {
           {selected && (
             <>
               <TabBar
-                tabs={[
-                  { key: 'grades', label: 'Grades', icon: <ClipboardList size={16} /> },
-                  { key: 'attendance', label: 'Attendance', icon: <CalendarCheck size={16} /> },
-                  { key: 'payments', label: 'Payments', icon: <Wallet size={16} /> },
-                  { key: 'documents', label: 'Documents', icon: <FileSignature size={16} /> },
-                ]}
+                tabs={TABS}
                 active={tab}
                 onChange={(t) => setTab(t as Tab)}
               />

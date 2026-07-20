@@ -16,6 +16,7 @@ import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
+import { ScopeService } from '../scope/scope.service';
 import { CoreClient } from '../core-client.service';
 
 /**
@@ -31,6 +32,7 @@ export class TeachersController {
   constructor(
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
+    private readonly scope: ScopeService,
     private readonly core: CoreClient,
   ) {}
 
@@ -51,11 +53,14 @@ export class TeachersController {
   async list() {
     const res = await this.call('list', {});
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
-    return res.payload; // { teachers: [...] }
+    const scope = await this.scope.resolve();
+    // A teacher sees only their own directory row; a student/parent sees none.
+    return { teachers: this.scope.filterTeachers(scope, ((res.payload as any)?.teachers ?? []) as any[]) };
   }
 
   @Get(':id')
   async getById(@Param('id') id: string) {
+    this.scope.assertTeacher(await this.scope.resolve(), id);
     const res = await this.call('getById', { id });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
     if (!(res.payload as { teacher?: unknown }).teacher) throw new NotFoundException('teacher not found');

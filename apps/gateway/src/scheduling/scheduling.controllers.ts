@@ -18,6 +18,9 @@ import { ResponseEnvelope } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
+import { ScopeService } from '../scope/scope.service';
 
 /**
  * Scheduling HTTP surface — three thin controllers (Rooms, Calendar events,
@@ -53,6 +56,14 @@ abstract class SchedulingBase {
 }
 
 // ------------------------------------------------------------------ rooms ----
+/**
+ * Rooms are shared tenant infrastructure: everyone authenticated may READ them
+ * (a timetable is meaningless without room names), but only Admin/Manager may
+ * create, edit or delete one. Enforced with @Roles+RolesGuard per write handler
+ * rather than @Feature('timetabling'), because timetabling is an enterprise-only
+ * key — gating the whole controller on it would take rooms away from every
+ * starter/professional tenant, which is a different change than the one wanted.
+ */
 @Controller('rooms')
 @UseGuards(AuthGuard)
 export class RoomsController extends SchedulingBase {
@@ -80,6 +91,8 @@ export class RoomsController extends SchedulingBase {
     return res.payload; // { room }
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Post()
   async create(@Body() body: Record<string, unknown>) {
     const res = await this.call('createRoom', { ...body });
@@ -87,6 +100,8 @@ export class RoomsController extends SchedulingBase {
     return res.payload; // { room }
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Patch(':id')
   async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const res = await this.call('updateRoom', { ...body, id });
@@ -94,6 +109,8 @@ export class RoomsController extends SchedulingBase {
     return res.payload; // { room }
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Delete(':id')
   async remove(@Param('id') id: string) {
     const res = await this.call('deleteRoom', { id });
@@ -131,6 +148,14 @@ export class CalendarController extends SchedulingBase {
     return res.payload; // { event }
   }
 
+  /**
+   * The school calendar is shared infrastructure: everyone authenticated READS
+   * it (holidays and events shape every timetable view), but only Admin/Manager
+   * may write. Same shape as RoomsController — @Roles per write handler, not a
+   * controller-wide @Feature, so the calendar stays readable on every tier.
+   */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Post()
   async create(@Body() body: Record<string, unknown>) {
     const res = await this.call('createEvent', { ...body });
@@ -138,6 +163,8 @@ export class CalendarController extends SchedulingBase {
     return res.payload; // { event }
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Patch(':id')
   async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const res = await this.call('updateEvent', { ...body, id });
@@ -145,6 +172,8 @@ export class CalendarController extends SchedulingBase {
     return res.payload; // { event }
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Delete(':id')
   async remove(@Param('id') id: string) {
     const res = await this.call('deleteEvent', { id });
@@ -183,6 +212,13 @@ export class AcademicYearsController extends SchedulingBase {
     return res.payload; // { year }
   }
 
+  /**
+   * Academic years are tenant-wide configuration — creating or deleting one
+   * reshapes every module's year context (AcademicYearSelector). Read stays open
+   * because the selector is in the shell for every role.
+   */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Post()
   async create(@Body() body: Record<string, unknown>) {
     const res = await this.call('createYear', { ...body });
@@ -190,6 +226,8 @@ export class AcademicYearsController extends SchedulingBase {
     return res.payload; // { year }
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Patch(':id')
   async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const res = await this.call('updateYear', { ...body, id });
@@ -197,6 +235,8 @@ export class AcademicYearsController extends SchedulingBase {
     return res.payload; // { year }
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Delete(':id')
   async remove(@Param('id') id: string) {
     const res = await this.call('deleteYear', { id });
@@ -210,7 +250,11 @@ export class AcademicYearsController extends SchedulingBase {
 @UseGuards(AuthGuard, FeatureGuard)
 @Feature('timetabling')
 export class TimetableController extends SchedulingBase {
-  constructor(bus: EventBus, context: RequestContextService) {
+  constructor(
+    bus: EventBus,
+    context: RequestContextService,
+    private readonly scope: ScopeService,
+  ) {
     super(bus, context);
   }
 
@@ -218,7 +262,12 @@ export class TimetableController extends SchedulingBase {
   async list() {
     const res = await this.call('listSlots', {});
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
-    return res.payload; // { slots, days }
+    const scope = await this.scope.resolve();
+    // A teacher sees the slots of the classes they teach; a student/parent the
+    // slots of the classes they (or their children) are enrolled in — both are
+    // exactly `classIds`, so one filter serves every scoped kind.
+    const payload = res.payload as { slots?: any[]; days?: unknown };
+    return { ...payload, slots: this.scope.filterTimetable(scope, (payload?.slots ?? []) as any[]) };
   }
 
   /** Day sheet for one calendar date (parity-aware, holiday-aware). */
@@ -231,6 +280,7 @@ export class TimetableController extends SchedulingBase {
 
   @Get('class/:classId')
   async byClass(@Param('classId') classId: string, @Query('term') term?: string) {
+    this.scope.assertEnrolledClass(await this.scope.resolve(), classId);
     const res = await this.call('slotsByClass', { classId, ...(term ? { term } : {}) });
     if (!res.ok) return this.fail(res.error?.message ?? 'byClass failed');
     return res.payload; // { slots, days }
@@ -238,6 +288,7 @@ export class TimetableController extends SchedulingBase {
 
   @Get('teacher/:teacherId')
   async byTeacher(@Param('teacherId') teacherId: string, @Query('term') term?: string) {
+    this.scope.assertTeacher(await this.scope.resolve(), teacherId);
     const res = await this.call('slotsByTeacher', { teacherId, ...(term ? { term } : {}) });
     if (!res.ok) return this.fail(res.error?.message ?? 'byTeacher failed');
     return res.payload; // { slots, days }
@@ -265,6 +316,18 @@ export class TimetableController extends SchedulingBase {
     return res.payload; // { slot }
   }
 
+  /**
+   * Building the timetable is Admin/Manager work. Reads stay open to every role
+   * holding `timetabling` — a Student and a Teacher both need to SEE the grid,
+   * and ScopeService already narrows it to their own classes (filterTimetable).
+   *
+   * @Feature('timetabling') alone was NOT enough: the FeatureGuard's write check
+   * passes for any role whose `write` list happens to include `timetabling`, and
+   * nothing else stood between a non-staff caller and createSlot/updateSlot/
+   * deleteSlot. Same reasoning, and same @Roles+RolesGuard shape, as RoomsController.
+   */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Post()
   async create(@Body() body: Record<string, unknown>) {
     const res = await this.call('createSlot', { ...body });
@@ -272,6 +335,8 @@ export class TimetableController extends SchedulingBase {
     return res.payload; // { slot }
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Patch(':id')
   async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const res = await this.call('updateSlot', { ...body, id });
@@ -279,6 +344,8 @@ export class TimetableController extends SchedulingBase {
     return res.payload; // { slot }
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Delete(':id')
   async remove(@Param('id') id: string) {
     const res = await this.call('deleteSlot', { id });

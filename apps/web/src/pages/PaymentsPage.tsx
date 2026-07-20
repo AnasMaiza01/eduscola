@@ -14,6 +14,8 @@ import {
   PaymentSummary,
   Student,
 } from '../api';
+import { useSubscription } from '../subscription';
+import { useModuleLabel } from '../hooks/useModuleLabel';
 
 const PAGE_SIZE = 8;
 
@@ -32,6 +34,12 @@ const isOverdue = (p: Payment) => p.status !== 'paid' && p.dueDate < today();
  * mark-paid (confirmation), and delete. Offline tracking only — no gateway.
  */
 export function PaymentsPage() {
+  // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
+  // student, "My Children's Courses" for a parent — one route, one page.
+  const moduleTitle = useModuleLabel('payments');
+  // Students/parents reach this page read-only: the API filters their rows,
+  // and `canWrite` hides every mutating control (the backend enforces too).
+  const mayWrite = useSubscription().canWrite('student-payments');
   const [payments, setPayments] = useState<Payment[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [summary, setSummary] = useState<PaymentSummary | null>(null);
@@ -103,12 +111,14 @@ export function PaymentsPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Payments</h1>
+          <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
           <p className="mt-1 text-surface-500">Track tuition &amp; fees. Record offline payments and follow up on overdue balances.</p>
         </div>
-        <button className="btn-primary" onClick={() => setEditing({ payment: null })}>
-          <Plus size={16} className="mr-1.5" /> Record Payment
-        </button>
+        {mayWrite && (
+          <button className="btn-primary" onClick={() => setEditing({ payment: null })}>
+            <Plus size={16} className="mr-1.5" /> Record Payment
+          </button>
+        )}
       </div>
 
       {/* Summary bar (scoped to the student filter when one is selected) */}
@@ -195,29 +205,33 @@ export function PaymentsPage() {
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.paymentDate ?? '—'}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1">
-                          {p.status !== 'paid' && (
-                            <button
-                              className="grid h-8 w-8 place-items-center rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10"
-                              title="Mark paid"
-                              onClick={() => setMarking(p)}
-                            >
-                              <CheckCircle2 size={16} />
-                            </button>
+                          {mayWrite && (
+                            <>
+                              {p.status !== 'paid' && (
+                                <button
+                                  className="grid h-8 w-8 place-items-center rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10"
+                                  title="Mark paid"
+                                  onClick={() => setMarking(p)}
+                                >
+                                  <CheckCircle2 size={16} />
+                                </button>
+                              )}
+                              <button
+                                className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                                title="Edit"
+                                onClick={() => setEditing({ payment: p })}
+                              >
+                                <Pencil size={15} />
+                              </button>
+                              <button
+                                className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                                title="Delete"
+                                onClick={() => setDeleting(p)}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </>
                           )}
-                          <button
-                            className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                            title="Edit"
-                            onClick={() => setEditing({ payment: p })}
-                          >
-                            <Pencil size={15} />
-                          </button>
-                          <button
-                            className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                            title="Delete"
-                            onClick={() => setDeleting(p)}
-                          >
-                            <Trash2 size={15} />
-                          </button>
                         </div>
                       </td>
                     </tr>

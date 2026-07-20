@@ -5,9 +5,10 @@ import { useToast } from '../toast';
 
 /**
  * Roles (RBAC) — Admin-only. Lists the tenant's roles with their user counts,
- * and lets an admin create/edit/delete custom roles. The four default system
- * roles are badged and cannot be deleted (enforced server-side; the delete
- * button is hidden for them).
+ * and lets an admin create/edit/delete custom roles and set, per role, which
+ * features it may VIEW and which it may EDIT. The default system roles (Admin /
+ * Manager / Teacher / Parent / Student) are badged and cannot be deleted
+ * (enforced server-side; the delete button is hidden for them).
  */
 export function RolesPage() {
   const [roles, setRoles] = useState<Role[]>([]);
@@ -109,7 +110,9 @@ export function RolesPage() {
                       {r.name === 'Admin' || r.permissions === null ? (
                         <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">Full access</span>
                       ) : (
-                        <span className="rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300">{r.permissions.length} feature{r.permissions.length === 1 ? '' : 's'}</span>
+                        <span className="rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300">
+                          {r.permissions.view.length} view · {r.permissions.write.length} write
+                        </span>
                       )}
                     </span>
                   </td>
@@ -169,19 +172,51 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
   const toast = useToast();
   const [name, setName] = useState(role?.name ?? '');
   const [description, setDescription] = useState(role?.description ?? '');
-  // restricted = the role has an explicit feature list; otherwise it's unrestricted (full access).
-  const [restricted, setRestricted] = useState<boolean>(Array.isArray(role?.permissions));
-  const [selected, setSelected] = useState<Set<string>>(new Set(role?.permissions ?? []));
+  // restricted = the role has an explicit access list; otherwise it's unrestricted (full access).
+  const [restricted, setRestricted] = useState<boolean>(role?.permissions != null);
+  const [view, setView] = useState<Set<string>>(new Set(role?.permissions?.view ?? []));
+  const [write, setWrite] = useState<Set<string>>(new Set(role?.permissions?.write ?? []));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const groups = useMemo(() => [...new Set(MANAGEABLE_FEATURES.map((f) => f.group))], []);
-  const toggle = (key: string) =>
-    setSelected((s) => {
+
+  // Toggling "view" off also drops "write" (can't edit what you can't see);
+  // toggling "write" on also grants "view".
+  const toggleView = (key: string) => {
+    setView((s) => {
       const n = new Set(s);
-      n.has(key) ? n.delete(key) : n.add(key);
+      if (n.has(key)) {
+        n.delete(key);
+        setWrite((w) => {
+          const nw = new Set(w);
+          nw.delete(key);
+          return nw;
+        });
+      } else n.add(key);
       return n;
     });
+  };
+  const toggleWrite = (key: string) => {
+    setWrite((w) => {
+      const n = new Set(w);
+      if (n.has(key)) n.delete(key);
+      else {
+        n.add(key);
+        setView((v) => new Set(v).add(key));
+      }
+      return n;
+    });
+  };
+  const grantAll = () => {
+    setView(new Set(MANAGEABLE_FEATURES.map((f) => f.key)));
+    setWrite(new Set(MANAGEABLE_FEATURES.map((f) => f.key)));
+  };
+  const clearAll = () => {
+    setView(new Set());
+    setWrite(new Set());
+  };
+
   // Only existing, non-Admin roles expose the feature-access editor.
   const showAccess = !!role && !isAdmin;
 
@@ -191,7 +226,7 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
     setError(null);
     try {
       const payload: RoleInput = { name: name.trim(), description: description.trim() || null };
-      if (showAccess) payload.permissions = restricted ? [...selected] : null;
+      if (showAccess) payload.permissions = restricted ? { view: [...view], write: [...write] } : null;
       if (role) await apiUpdateRole(role.id, payload);
       else await apiCreateRole({ ...payload, description: payload.description ?? undefined });
       toast(role ? `Role “${name.trim()}” updated` : `Role “${name.trim()}” created`);
@@ -241,25 +276,36 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
                 <span className="text-sm font-medium text-surface-700 dark:text-surface-300">Feature access</span>
                 <label className="flex cursor-pointer items-center gap-2 text-xs text-surface-500">
                   <input type="checkbox" className="rounded border-surface-300" checked={!restricted} onChange={(e) => setRestricted(!e.target.checked)} />
-                  Full access (all features)
+                  Full access (view &amp; edit everything)
                 </label>
               </div>
               {restricted && (
                 <div className="space-y-3 rounded-lg border border-surface-200 p-3 dark:border-surface-700">
                   <div className="flex items-center gap-2 text-xs">
-                    <button type="button" className="rounded-md bg-surface-100 px-2 py-1 font-medium text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300" onClick={() => setSelected(new Set(MANAGEABLE_FEATURES.map((f) => f.key)))}>Select all</button>
-                    <button type="button" className="rounded-md bg-surface-100 px-2 py-1 font-medium text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300" onClick={() => setSelected(new Set())}>Clear</button>
-                    <span className="ml-auto text-surface-400">{selected.size} selected</span>
+                    <button type="button" className="rounded-md bg-surface-100 px-2 py-1 font-medium text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300" onClick={grantAll}>Grant all</button>
+                    <button type="button" className="rounded-md bg-surface-100 px-2 py-1 font-medium text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300" onClick={clearAll}>Clear</button>
+                    <span className="ml-auto text-surface-400">{view.size} view · {write.size} write</span>
+                  </div>
+                  {/* Column headers for the view/write matrix */}
+                  <div className="flex items-center gap-3 border-b border-surface-100 pb-1 text-[11px] font-semibold uppercase tracking-wider text-surface-400 dark:border-surface-800">
+                    <span className="flex-1">Feature</span>
+                    <span className="w-10 text-center">View</span>
+                    <span className="w-10 text-center">Edit</span>
                   </div>
                   {groups.map((g) => (
                     <div key={g}>
                       <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-surface-400">{g}</p>
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="space-y-0.5">
                         {MANAGEABLE_FEATURES.filter((f) => f.group === g).map((f) => (
-                          <label key={f.key} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-surface-50 dark:hover:bg-surface-800/60">
-                            <input type="checkbox" className="rounded border-surface-300" checked={selected.has(f.key)} onChange={() => toggle(f.key)} />
-                            <span className="truncate">{f.label}</span>
-                          </label>
+                          <div key={f.key} className="flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-surface-50 dark:hover:bg-surface-800/60">
+                            <span className="flex-1 truncate">{f.label}</span>
+                            <label className="grid w-10 place-items-center" title={`Allow viewing ${f.label}`}>
+                              <input type="checkbox" className="rounded border-surface-300" checked={view.has(f.key)} onChange={() => toggleView(f.key)} />
+                            </label>
+                            <label className="grid w-10 place-items-center" title={`Allow editing ${f.label}`}>
+                              <input type="checkbox" className="rounded border-surface-300" checked={write.has(f.key)} onChange={() => toggleWrite(f.key)} />
+                            </label>
+                          </div>
                         ))}
                       </div>
                     </div>
@@ -267,7 +313,8 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
                 </div>
               )}
               <p className="text-xs text-surface-400">
-                Users with this role only see and can open the features enabled here (limited further by your subscription plan).
+                <b>View</b> lets the role open and read a feature; <b>Edit</b> also lets it create, change and delete.
+                Checking Edit grants View automatically. Access is limited further by your subscription plan.
               </p>
             </div>
           ) : (

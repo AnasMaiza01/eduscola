@@ -43,7 +43,7 @@ import { TeacherPortalController, StudentPortalController, ParentPortalControlle
 import { SearchController } from './search/search.controller';
 import { AnalyticsController } from './analytics/analytics.controller';
 import { AiController } from './ai/ai.controller';
-import { IsoRequirementsController, IsoAuditsController, IsoCompetenciesController, IsoController } from './iso/iso.controllers';
+import { IsoRequirementsController, IsoAuditsController, IsoCompetenciesController, IsoController, IsoStudentCompetenciesController } from './iso/iso.controllers';
 import { FeedbackController } from './feedback/feedback.controller';
 import { MessagesController } from './messages/messages.controller';
 import { InternshipsController } from './internships/internships.controller';
@@ -65,6 +65,7 @@ import { MetricsMiddleware } from './metrics/metrics.middleware';
 import { SuperAdminGuard } from './auth/super-admin.guard';
 import { AuditInterceptor } from './audit/audit.interceptor';
 import { CoreClient } from './core-client.service';
+import { ScopeService } from './scope/scope.service';
 import { ContextMiddleware } from './context/context.middleware';
 import { SubdomainTenantResolver } from './middleware/subdomain.tenant.resolver';
 import { TenancyModule } from './tenancy/tenancy.module';
@@ -118,6 +119,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     IsoRequirementsController,
     IsoAuditsController,
     IsoCompetenciesController,
+    IsoStudentCompetenciesController,
     IsoController,
     FeedbackController,
     MessagesController,
@@ -149,6 +151,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     SsoService,
     RateLimitMiddleware,
     CoreClient,
+    ScopeService,
     PdfService,
     { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
   ],

@@ -1,17 +1,107 @@
 import { z } from 'zod';
+import { PORTAL_TABS, portalTabFeature } from './subscription';
+
+/** Every tab feature key of one portal — used to seed the default role presets. */
+const allPortalTabs = (portal: keyof typeof PORTAL_TABS): string[] =>
+  PORTAL_TABS[portal].map((tab) => portalTabFeature(portal, tab));
 
 /**
  * Role (RBAC) contracts — control-plane, tenant-scoped roles.
  *
  * Roles live in the control plane (NOT a per-tenant schema) because users are
- * global rows bound to a tenant. Every tenant is seeded with four `is_default`
- * system roles (Admin / Manager / Teacher / Student) that may be renamed but
- * never deleted. A user carries at most one role; the role NAME is stamped into
- * the JWT so the frontend can gate routes and the gateway can enforce access.
+ * global rows bound to a tenant. Every tenant is seeded with the `is_default`
+ * system roles (Admin / Manager / Teacher / Parent / Student) that may be renamed
+ * but never deleted. A user carries at most one role; the role NAME is stamped
+ * into the JWT so the frontend can gate routes and the gateway can enforce access.
+ *
+ * A role's `permissions` carry TWO access levels per feature — what the role may
+ * SEE (`view`, read/GET) and what it may CHANGE (`write`, mutations). An Admin
+ * (or any role whose permissions are `null`) is unrestricted. `write` is always a
+ * subset of `view` — you cannot edit what you cannot see — so enforcement treats
+ * `view` as the union of both lists (see `normalizeRolePermissions`).
  */
 
-/** The four system roles seeded per tenant. `is_default = true`; cannot be deleted. */
-export const DEFAULT_ROLE_NAMES = ['Admin', 'Manager', 'Teacher', 'Student'] as const;
+/** The system roles seeded per tenant. `is_default = true`; cannot be deleted. */
+export const DEFAULT_ROLE_NAMES = ['Admin', 'Manager', 'Teacher', 'Parent', 'Student'] as const;
+export type DefaultRoleName = (typeof DEFAULT_ROLE_NAMES)[number];
+
+/**
+ * Per-role feature access. `view` = feature keys the role may read (GET); `write`
+ * = feature keys the role may mutate (POST/PATCH/DELETE). `write ⊆ view`. `null`
+ * (as `RolePermissions | null`) means unrestricted.
+ */
+export interface RolePermissions {
+  view: string[];
+  write: string[];
+}
+
+/**
+ * Coerce a stored/incoming permissions value into the canonical `{ view, write }`
+ * shape (or `null` = unrestricted), tolerating:
+ *  - `null`/`undefined` → `null` (unrestricted)
+ *  - a legacy flat `string[]` (pre-0023) → `{ view: list, write: list }`
+ *  - a partial/dirty object → filtered, deduped, with `write ⊆ view` enforced
+ * `view` is returned as the UNION of the raw view and write lists so a feature can
+ * never be writable-but-not-viewable.
+ */
+export function normalizeRolePermissions(raw: unknown): RolePermissions | null {
+  if (raw == null) return null;
+  const strings = (v: unknown): string[] =>
+    Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && x.length > 0))] : [];
+  if (Array.isArray(raw)) {
+    const list = strings(raw);
+    return { view: list, write: list };
+  }
+  if (typeof raw === 'object') {
+    const o = raw as { view?: unknown; write?: unknown };
+    const write = strings(o.write);
+    const view = [...new Set([...strings(o.view), ...write])]; // write implies view
+    return { view, write };
+  }
+  return null;
+}
+
+/**
+ * Sensible starting view/write grants for the non-privileged system roles. Admin
+ * and Manager are intentionally absent → they stay unrestricted (`null`). These
+ * are a CEILING within the tenant's tier: a role can only reach features its plan
+ * also unlocks. Applied at provisioning and backfilled by migration 0023 (which
+ * mirrors these lists in SQL — keep the two in sync).
+ */
+export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = {
+  Admin: null,
+  Manager: null,
+  Teacher: {
+    view: [
+      'students', 'teachers', 'classes', 'courses', 'programs', 'modules',
+      'grades', 'exams', 'attendance', 'transcripts', 'timetabling', 'teacher-portal',
+      'competency',
+      ...allPortalTabs('teacher'),
+    ],
+    write: ['grades', 'exams', 'attendance', 'competency', portalTabFeature('teacher', 'sessions')],
+  },
+  Parent: {
+    // `student-payments` is granted so a parent can see their CHILDREN's fees —
+    // ScopeService narrows the rows; the feature key only opens the module.
+    view: [
+      'parent-portal', 'students', 'grades', 'attendance', 'transcripts', 'student-payments',
+      // Unified navigation: a parent opens the same modules as everyone else.
+      // ScopeService narrows every one of these to their own children.
+      'courses', 'classes', 'exams', 'timetabling', 'competency',
+      ...allPortalTabs('parent'),
+    ],
+    write: ['parent-portal', portalTabFeature('parent', 'documents')],
+  },
+  Student: {
+    view: [
+      'student-portal', 'courses', 'grades', 'attendance', 'transcripts', 'timetabling', 'student-payments',
+      // Unified navigation: their own classes and exam schedule, membership-scoped.
+      'classes', 'exams', 'competency',
+      ...allPortalTabs('student'),
+    ],
+    write: ['student-portal', portalTabFeature('student', 'documents')],
+  },
+};
 
 export const CreateRoleSchema = z.object({
   name: z.string().min(1),
@@ -20,17 +110,30 @@ export const CreateRoleSchema = z.object({
 export type CreateRoleDto = z.infer<typeof CreateRoleSchema>;
 
 /**
+ * Accepted `permissions` payload: the canonical `{ view, write }` object, a legacy
+ * flat `string[]` (normalized on the way in), or `null` (unrestricted). The server
+ * always stores the normalized object.
+ */
+export const RolePermissionsSchema = z.union([
+  z.array(z.string().min(1)),
+  z.object({
+    view: z.array(z.string().min(1)),
+    write: z.array(z.string().min(1)),
+  }),
+]);
+
+/**
  * Partial update — at least one field. `description` may be nulled to clear it.
- * `permissions` = the feature keys this role may access; `null` means
- * unrestricted (access to every feature the tenant's tier unlocks), which is the
- * default. An empty array grants nothing. The Admin role is always unrestricted
- * regardless of what is stored (it can never lock itself out).
+ * `permissions` = the role's view/write feature grants; `null` means unrestricted
+ * (access to every feature the tenant's tier unlocks), which is the default. The
+ * Admin role is always unrestricted regardless of what is stored (it can never
+ * lock itself out).
  */
 export const UpdateRoleSchema = z
   .object({
     name: z.string().min(1).optional(),
     description: z.string().min(1).nullable().optional(),
-    permissions: z.array(z.string().min(1)).nullable().optional(),
+    permissions: RolePermissionsSchema.nullable().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: 'at least one field is required',
@@ -51,8 +154,8 @@ export interface RoleResponse {
   name: string;
   description: string | null;
   isDefault: boolean;
-  /** Feature keys this role may access; null = unrestricted (all tier features). */
-  permissions: string[] | null;
+  /** View/write feature grants; null = unrestricted (all tier features). */
+  permissions: RolePermissions | null;
   userCount: number;
   createdAt: string;
   updatedAt: string;

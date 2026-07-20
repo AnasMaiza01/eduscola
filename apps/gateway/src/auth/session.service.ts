@@ -2,13 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { UserRecord } from '../core-client.service';
 import { sessionFingerprint, fingerprintingEnabled } from './session-fingerprint';
+import { clientIp as resolveClientIp } from '../client-ip';
 
 /** Minimal request shape needed to derive the device fingerprint. */
 type ReqLike = { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } };
 
 function clientIp(req?: ReqLike): string {
-  const fwd = req?.headers?.['x-forwarded-for']?.split(',')[0]?.trim();
-  return fwd || req?.ip || req?.socket?.remoteAddress || '';
+  return resolveClientIp(req);
 }
 
 /**

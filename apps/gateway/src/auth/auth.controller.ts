@@ -20,6 +20,7 @@ import {
   RegisterSchema,
   ChangePasswordSchema,
   AdminResetPasswordSchema,
+  AdminSetPasswordSchema,
   VerifyEmailSchema,
   ResendVerificationSchema,
   MfaVerifySchema,
@@ -27,6 +28,7 @@ import {
   MfaLoginSchema,
   MfaRecoverySchema,
   validatePassword,
+  normalizeRolePermissions,
 } from '@eduscola/contracts';
 import { CoreClient, UserRecord } from '../core-client.service';
 import { AuthService, UserClaims } from './auth.service';
@@ -37,6 +39,7 @@ import { TokenBlacklistService } from './token-blacklist.service';
 import { MfaService } from './mfa.service';
 import { SessionService } from './session.service';
 import { sessionFingerprint, fingerprintingEnabled } from './session-fingerprint';
+import { clientIp } from '../client-ip';
 
 /**
  * The auth doors:
@@ -60,10 +63,9 @@ export function verificationEnforced(): boolean {
   return process.env.EMAIL_VERIFICATION_ENFORCED === 'true';
 }
 
-/** Best-effort client IP (honours X-Forwarded-For behind Caddy/Cloudflare). */
+/** Client IP for audit + fingerprinting — see client-ip.ts (spoof-resistant). */
 function clientIpOf(req?: { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } }): string {
-  const fwd = req?.headers?.['x-forwarded-for']?.split(',')[0]?.trim();
-  return fwd || req?.ip || req?.socket?.remoteAddress || 'unknown';
+  return clientIp(req, 'unknown');
 }
 
 @Controller('auth')
@@ -473,9 +475,10 @@ export class AuthController {
 
   /**
    * The caller's effective feature permissions (from their role). `null` = the
-   * role is unrestricted (may use every feature the tenant's tier unlocks); an
-   * array restricts access to exactly those feature keys. Admin is always
-   * unrestricted. The web app intersects this with the subscription features.
+   * role is unrestricted (may use every feature the tenant's tier unlocks); a
+   * `{ view, write }` object restricts what the role may see and change. Admin is
+   * always unrestricted. The web app intersects this with the subscription
+   * features (view → visible nav/routes, write → editable actions).
    */
   @UseGuards(AuthGuard)
   @Get('my-features')
@@ -483,7 +486,7 @@ export class AuthController {
     const u = req.user as UserClaims;
     if (!u.role || u.role === 'Admin') return { permissions: null };
     const role = await this.core.getRoleByName(u.tenantId, u.role);
-    return { permissions: role?.permissions ?? null };
+    return { permissions: normalizeRolePermissions(role?.permissions) };
   }
 
   /**
@@ -555,6 +558,59 @@ export class AuthController {
     // Best-effort: email the user their new password (never blocks the reset).
     const emailed = await this.emailNewPassword(target.email, parsed.data.newPassword, caller.tenantId).catch(() => false);
     return { ok: true, email: target.email, emailed };
+  }
+
+  /**
+   * Admin sets a password for someone in their own school — creating the login
+   * if it doesn't exist yet.
+   *
+   * Students/teachers imported in bulk have a record but often no account, so a
+   * plain reset can't help them. This is create-or-reset in one call, which is
+   * what the "Set password" action on the Students/Teachers/Parents pages needs.
+   *
+   * Guard rails:
+   *  - Admin-only, and the target must be in the CALLER's tenant. An email that
+   *    already exists in ANOTHER tenant is refused (emails are globally unique,
+   *    so creating would collide and resetting would cross a tenant boundary).
+   *  - `role` applies ONLY when creating. An existing user's role is never
+   *    changed, so this cannot escalate anyone to Admin.
+   *  - The role row is created on demand: assignRoleByName silently no-ops when
+   *    the role is missing, and tenants are provisioned without a Parent role.
+   */
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('Admin')
+  @Post('admin/set-password')
+  @HttpCode(200)
+  async adminSetPassword(@Req() req: { user?: UserClaims }, @Body() body: unknown) {
+    const parsed = AdminSetPasswordSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid request');
+    this.enforcePasswordPolicy(parsed.data.newPassword);
+    const caller = req.user as UserClaims;
+    const email = parsed.data.email.trim().toLowerCase();
+
+    const existing = await this.core.getUserByEmail(email);
+    if (existing && existing.tenant_id !== caller.tenantId) {
+      throw new ConflictException('That email belongs to an account in another school');
+    }
+
+    const hash = await this.auth.hashPassword(parsed.data.newPassword);
+    let created = false;
+    if (existing) {
+      await this.core.updateUserPassword(existing.id, hash);
+      // Existing sessions must die: the point of setting a password is often to
+      // lock out whoever had the old one.
+      this.blacklist.bumpUser(existing.id);
+    } else {
+      const id = uuid();
+      await this.core.insertUser(id, email, hash, caller.tenantId);
+      const role = await this.core.getRoleByName(caller.tenantId, parsed.data.role);
+      if (!role) await this.core.createRole(caller.tenantId, parsed.data.role, `${parsed.data.role} portal access`);
+      await this.core.assignRoleByName(caller.tenantId, id, parsed.data.role);
+      created = true;
+    }
+
+    const emailed = await this.emailNewPassword(email, parsed.data.newPassword, caller.tenantId).catch(() => false);
+    return { ok: true, email, created, emailed };
   }
 
   /** Compose + dispatch the "your password was reset" email via core (Brevo). */

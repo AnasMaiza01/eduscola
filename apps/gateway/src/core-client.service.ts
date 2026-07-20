@@ -15,6 +15,7 @@ import {
   ListFeedbackDto,
   ListFeedbackResult,
   AdminFeedbackItem,
+  RolePermissions,
 } from '@eduscola/contracts';
 
 /** The acting platform owner, attributed on every audited backoffice write. */
@@ -88,7 +89,8 @@ export interface RoleRecord {
   name: string;
   description: string | null;
   is_default: boolean;
-  permissions: string[] | null;
+  /** View/write feature grants; null = unrestricted. Normalized by core on read. */
+  permissions: RolePermissions | null;
   user_count: number;
   created_at: string;
   updated_at: string;
@@ -361,7 +363,7 @@ export class CoreClient {
   async updateRole(
     tenantId: string,
     id: string,
-    patch: { name?: string; description?: string | null; permissions?: string[] | null },
+    patch: { name?: string; description?: string | null; permissions?: RolePermissions | null },
   ): Promise<RoleRecord> {
     return (await this.callTenant('updateRole', tenantId, { id, ...patch })).role as RoleRecord;
   }

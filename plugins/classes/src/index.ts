@@ -106,6 +106,7 @@ const classes: PluginModule = {
       { operation: 'getTotalHoursByTeacher', version: 1 },
       { operation: 'getByTeacher', version: 1 },
       { operation: 'getByStudent', version: 1 },
+      { operation: 'listCohorts', version: 1 },
     ],
     entitlement: 'classes',
     migrations: [
@@ -137,6 +138,33 @@ const classes: PluginModule = {
         // Additive & non-breaking: existing rows default to 0.
         id: '0002_class_hours',
         up: `ALTER TABLE classes__class ADD COLUMN IF NOT EXISTS hours_per_week NUMERIC NOT NULL DEFAULT 0;`,
+      },
+      {
+        /**
+         * Cohorts ("L1 Info A") — the iTeam notion of a *classe*, i.e. a stable
+         * group a student belongs to for a year. eduscola2's classes__class is a
+         * course SECTION (course + teacher + room), a different concept, so the
+         * two coexist; students__student.class_id points here.
+         *
+         * The table already exists in prisma/tenant/schema.prisma (ClassesCohort);
+         * this declares it for runtime-provisioned tenants. `id` is NOT generated:
+         * imported cohorts keep their source ids so student references survive.
+         */
+        id: '0003_cohort',
+        up: `
+          CREATE TABLE IF NOT EXISTS classes__cohort (
+            id               BIGINT PRIMARY KEY,
+            name             TEXT NOT NULL,
+            program_id       TEXT,
+            level            TEXT,
+            year             TEXT,
+            capacity         INTEGER,
+            academic_year_id TEXT,
+            pv_validated     BOOLEAN NOT NULL DEFAULT false,
+            created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+            deleted_at       TIMESTAMPTZ
+          );`,
       },
     ],
   },
@@ -218,6 +246,20 @@ const classes: PluginModule = {
         [studentId],
       );
       return { classes: await resolveMany(ctx, rows) };
+    });
+
+    /**
+     * Cohorts, for resolving students__student.class_id to a human name.
+     * Soft-deleted cohorts are INCLUDED: a student may still reference one, and
+     * showing "Cohort 1087" instead of its name would lose information. Callers
+     * can tell them apart via `deleted_at`.
+     */
+    reg.onRequest('listCohorts', 1, async (_payload, ctx) => {
+      const cohorts = await ctx.db.query(
+        `SELECT id, name, program_id, level, year, capacity, academic_year_id, deleted_at
+           FROM classes__cohort ORDER BY name`,
+      );
+      return { cohorts };
     });
 
     reg.onRequest('update', 1, async (payload, ctx) => {

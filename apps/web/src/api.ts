@@ -268,10 +268,28 @@ export function getTenantCode(): string | null {
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return null;
   const labels = host.split('.');
   if (labels.length < 2) return null;
-  const isLocalhostSub = labels.length === 2 && labels[labels.length - 1] === 'localhost';
-  const isDomainSub = labels.length >= 3;
-  if (!isLocalhostSub && !isDomainSub) return null;
-  const candidate = labels[0];
+
+  let candidate: string;
+  // MUST mirror extractTenantCode() in the gateway: this value is sent as
+  // X-Tenant-Code, which OUTRANKS the Host header server-side, so a mismatch
+  // here silently overrides the server's own (correct) answer.
+  const base = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim().toLowerCase().replace(/^\.+|\.+$/g, '');
+  if (base) {
+    // Anchored: a tenant host is EXACTLY one label deeper than the base domain.
+    // Without this, an app served at a deeper name (test.admin.iteam.courses)
+    // reports tenant "test" and every request 403s.
+    if (host === base) return null;
+    if (!host.endsWith(`.${base}`)) return null;
+    const prefix = host.slice(0, -(base.length + 1));
+    if (!prefix || prefix.includes('.')) return null;
+    candidate = prefix;
+  } else {
+    const isLocalhostSub = labels.length === 2 && labels[labels.length - 1] === 'localhost';
+    const isDomainSub = labels.length >= 3;
+    if (!isLocalhostSub && !isDomainSub) return null;
+    candidate = labels[0];
+  }
+
   if (RESERVED_SUBDOMAINS.has(candidate)) return null;
   return TENANT_CODE_RE.test(candidate) ? candidate : null;
 }
@@ -289,7 +307,30 @@ function tenantHeader(): Record<string, string> {
  * configured) or when we're already on the right subdomain → caller navigates
  * normally, so nothing changes locally.
  */
+/**
+ * Move a freshly-authenticated session onto its OWN tenant subdomain.
+ * `tenantId` is what the gateway's subdomain guard compares against
+ * (context.middleware: req.tenantCode !== claims.tenantId), so it is also the
+ * correct redirect target. Returns true when a navigation was started — callers
+ * must then stop, since the page is going away. Returns false in dev (no
+ * VITE_PUBLIC_DOMAIN) or when we're already on the right host, so the caller
+ * routes normally and local development is unaffected.
+ */
+export function landOnTenantSubdomain(user: SessionUser, path = '/dashboard'): boolean {
+  const url = subdomainRedirectUrl(user.tenantId, path);
+  if (!url) return false;
+  window.location.assign(url);
+  return true;
+}
+
 export function subdomainRedirectUrl(code: string, path: string): string | null {
+  // Two SEPARATE switches on purpose. VITE_PUBLIC_DOMAIN tells us how to PARSE
+  // the current host (see getTenantCode) and must be set wherever the app is
+  // served on a multi-label name. VITE_TENANT_SUBDOMAINS says the DNS + vhost
+  // for {code}.<domain> actually point at this app — only then is redirecting
+  // there safe. Deployments where the wildcard is owned by another site must
+  // set the first and leave the second off, or login would strand users on it.
+  if (import.meta.env.VITE_TENANT_SUBDOMAINS !== 'true') return null;
   const domain = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
   if (!domain || getTenantCode() === code) return null;
   const token = getToken();
@@ -318,11 +359,24 @@ function authHeader(): Record<string, string> {
  * If the server rejects our token (401), the session is dead (expired/invalid).
  * Clear it and send the user back to login instead of leaving the app in a
  * half-logged-in, error-spamming state.
+ *
+ * A 403 is ALSO terminal in one specific case: we're on tenant A's subdomain
+ * holding a valid token for tenant B, so the gateway's subdomain guard rejects
+ * every authenticated call ("Token does not belong to this tenant subdomain").
+ * That is unrecoverable in place, so bounce the session to the subdomain it
+ * actually belongs to. Gated on a local code mismatch, so an ordinary
+ * permission 403 (RBAC, @Feature) never triggers a redirect.
  */
 function handleUnauthorized(res: Response): void {
   if (res.status === 401) {
     clearSession();
     if (window.location.pathname !== '/login') window.location.assign('/login');
+    return;
+  }
+  if (res.status === 403) {
+    const host = getTenantCode();
+    const user = loadUser();
+    if (host && user && host !== user.tenantId) landOnTenantSubdomain(user, window.location.pathname);
   }
 }
 
@@ -347,6 +401,39 @@ export async function apiChangePassword(currentPassword: string, newPassword: st
 }
 
 /** POST /auth/admin/reset-password — Admin sets another user's password (own tenant only). */
+/** Roles an Admin may hand out with apiAdminSetPassword (never Admin). */
+export type SettableRole = 'Student' | 'Teacher' | 'Parent';
+
+/**
+ * POST /auth/admin/set-password — give someone in your school a password,
+ * creating their login if they don't have one yet (bulk-imported students and
+ * teachers usually don't). `role` is only used when the account is created; it
+ * never re-roles an existing user.
+ */
+export async function apiAdminSetPassword(
+  email: string,
+  newPassword: string,
+  role: SettableRole,
+  fullName?: string,
+): Promise<{ created: boolean; emailed: boolean }> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/auth/admin/set-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeader() },
+      body: JSON.stringify({ email, newPassword, role, ...(fullName ? { fullName } : {}) }),
+    });
+  } catch {
+    throw new Error('Cannot reach the server. Please try again.');
+  }
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(body.message ?? `Could not set the password (${res.status})`);
+  }
+  return res.json();
+}
+
 export async function apiAdminResetPassword(email: string, newPassword: string): Promise<void> {
   let res: Response;
   try {
@@ -392,6 +479,105 @@ export interface Student {
   email: string;
   program_id?: string | null;
   created_at: string;
+  // Roster fields — safe for every role that can see the list at all.
+  first_name?: string | null;
+  last_name?: string | null;
+  class_id?: string | null;
+  year?: string | null;
+}
+
+/**
+ * The full enrolment record returned by GET /students/:id — Admin/Manager only,
+ * because it carries identity documents, home address, parent contacts and fees.
+ * Every field is optional: imported records are uneven, and a student created
+ * through the Add form has only name/email/program.
+ */
+export interface StudentDetail extends Student {
+  applicant_id?: string | null;
+  updated_at?: string | null;
+  gender?: string | null;
+  nationality?: string | null;
+  date_of_birth?: string | null;
+  place_of_birth?: string | null;
+  cin?: string | null;
+  passport?: string | null;
+  photo?: string | null;
+  is_definitive?: boolean | null;
+  is_scholarship?: boolean | null;
+  is_redoublant?: boolean | null;
+  has_professional_activity?: boolean | null;
+  is_complete?: boolean | null;
+  is_cancelled?: boolean | null;
+  phone1?: string | null;
+  phone2?: string | null;
+  address?: string | null;
+  email_pro?: string | null;
+  parent_phone?: string | null;
+  parent_email?: string | null;
+  mother_name?: string | null;
+  father_name?: string | null;
+  arrival_date?: string | null;
+  pre_registration_date?: string | null;
+  bac_type?: string | null;
+  bac_year?: number | null;
+  bac_mention?: string | null;
+  total_due?: string | number | null;
+  total_paid?: string | number | null;
+  academic_year_id?: string | null;
+  previous_school?: string | null;
+  previous_program?: string | null;
+  previous_level?: string | null;
+}
+
+/** A cohort ("classe"): the group a student belongs to for the year. */
+export interface Cohort {
+  id: string;
+  name: string;
+  program_id?: string | null;
+  level?: string | null;
+  year?: string | null;
+  capacity?: number | null;
+  academic_year_id?: string | null;
+  deleted_at?: string | null;
+}
+
+/** GET /students/:id — the full record. 403 for roles other than Admin/Manager. */
+export async function apiGetStudent(id: string): Promise<StudentDetail> {
+  const res = await fetch(`${BASE}/students/${encodeURIComponent(id)}`, { headers: authHeader() });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Failed to load student');
+  }
+  return (await res.json()).student as StudentDetail;
+}
+
+/** PATCH /students/:id — save edited fields. Only the keys supplied are changed. */
+export async function apiUpdateStudent(
+  id: string,
+  fields: Partial<StudentDetail>,
+): Promise<StudentDetail> {
+  const res = await fetch(`${BASE}/students/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(fields),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Failed to save student');
+  }
+  return (await res.json()).student as StudentDetail;
+}
+
+/** GET /classes/cohorts — reference data for resolving class_id to a name. */
+export async function apiListCohorts(): Promise<Cohort[]> {
+  const res = await fetch(`${BASE}/classes/cohorts`, { headers: authHeader() });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error('Failed to load cohorts');
+  }
+  return (await res.json()).cohorts as Cohort[];
 }
 
 /** GET /students — this tenant's students. */
@@ -1149,14 +1335,41 @@ export async function apiDeleteModule(id: string): Promise<void> {
 
 // --- Roles (RBAC, Admin-only) -----------------------------------------------
 
+/**
+ * Per-role feature access. `view` = feature keys the role may see (read); `write`
+ * = feature keys the role may change (mutations). `write ⊆ view`. Mirrors
+ * `RolePermissions` in @eduscola/contracts (the web app doesn't import contracts).
+ */
+export interface RolePermissions {
+  view: string[];
+  write: string[];
+}
+
+/** Coerce any stored/legacy permissions value into { view, write } | null. */
+export function normalizeRolePermissions(raw: unknown): RolePermissions | null {
+  if (raw == null) return null;
+  const strings = (v: unknown): string[] =>
+    Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && x.length > 0))] : [];
+  if (Array.isArray(raw)) {
+    const list = strings(raw);
+    return { view: list, write: list };
+  }
+  if (typeof raw === 'object') {
+    const o = raw as { view?: unknown; write?: unknown };
+    const write = strings(o.write);
+    return { view: [...new Set([...strings(o.view), ...write])], write };
+  }
+  return null;
+}
+
 export interface Role {
   id: string;
   tenantId: string;
   name: string;
   description: string | null;
   isDefault: boolean;
-  /** Feature keys this role may access; null = unrestricted (all tier features). */
-  permissions: string[] | null;
+  /** View/write feature grants; null = unrestricted (all tier features). */
+  permissions: RolePermissions | null;
   userCount: number;
   createdAt: string;
   updatedAt: string;
@@ -1165,7 +1378,7 @@ export interface Role {
 export interface RoleInput {
   name?: string;
   description?: string | null;
-  permissions?: string[] | null;
+  permissions?: RolePermissions | null;
 }
 
 /**
@@ -1173,6 +1386,25 @@ export interface RoleInput {
  * `MANAGEABLE_FEATURES` in @eduscola/contracts (kept in sync manually; the web
  * app doesn't import the contracts package).
  */
+/**
+ * Portal tab feature keys — mirrors `PORTAL_TABS` / `portalTabFeature()` in
+ * @eduscola/contracts. Each tab of the teacher/student/parent portals is its own
+ * grantable feature, so an Admin can hide individual tabs per role.
+ */
+export const PORTAL_TABS = {
+  teacher: ['classes', 'schedule', 'students', 'exams', 'grades', 'attendance', 'honoraires', 'internships', 'sessions'],
+  student: ['classes', 'schedule', 'grades', 'attendance', 'payments', 'exams', 'internships', 'documents', 'competencies'],
+  parent: ['grades', 'attendance', 'payments', 'documents'],
+} as const;
+export type PortalName = keyof typeof PORTAL_TABS;
+export const portalTabFeature = (portal: PortalName, tab: string): string => `portal.${portal}.${tab}`;
+
+const PORTAL_TAB_LABELS: Record<string, string> = {
+  classes: 'Classes', schedule: 'Schedule', students: 'Students', exams: 'Exams', grades: 'Grades',
+  attendance: 'Attendance', honoraires: 'Honoraires', internships: 'Internships', sessions: 'Sessions',
+  payments: 'Payments', documents: 'Documents', competencies: 'Competencies',
+};
+
 export const MANAGEABLE_FEATURES: { key: string; label: string; group: string }[] = [
   { key: 'students', label: 'Students', group: 'Academics' },
   { key: 'teachers', label: 'Teachers', group: 'Academics' },
@@ -1194,8 +1426,17 @@ export const MANAGEABLE_FEATURES: { key: string; label: string; group: string }[
   { key: 'ai', label: 'AI & Analytics', group: 'Insights' },
   { key: 'iso', label: 'ISO 21001', group: 'Insights' },
   { key: 'competency', label: 'Competencies', group: 'Insights' },
+  { key: 'internships', label: 'Internships', group: 'People' },
+  { key: 'documents', label: 'Documents', group: 'People' },
   { key: 'blog', label: 'Blog', group: 'Website' },
   { key: 'contact', label: 'Contact Inbox', group: 'Website' },
+  ...Object.entries(PORTAL_TABS).flatMap(([portal, tabs]) =>
+    tabs.map((tab) => ({
+      key: portalTabFeature(portal as PortalName, tab),
+      label: PORTAL_TAB_LABELS[tab] ?? tab,
+      group: `${portal.charAt(0).toUpperCase()}${portal.slice(1)} Portal Tabs`,
+    })),
+  ),
 ];
 
 /** POST /i18n/translate — machine-translate a batch of UI strings (LLM-backed, cached). */
@@ -1209,11 +1450,11 @@ export async function apiTranslate(texts: string[], target: string): Promise<str
   return ((await res.json()) as { translations: string[] }).translations ?? texts;
 }
 
-/** GET /auth/my-features — the caller's role feature permissions (null = unrestricted). */
-export async function apiMyFeatures(): Promise<string[] | null> {
+/** GET /auth/my-features — the caller's role view/write grants (null = unrestricted). */
+export async function apiMyFeatures(): Promise<RolePermissions | null> {
   const res = await fetch(`${BASE}/auth/my-features`, { headers: authHeader() });
   if (!res.ok) return null; // fail open on the client; the server still enforces
-  return ((await res.json()) as { permissions: string[] | null }).permissions ?? null;
+  return normalizeRolePermissions(((await res.json()) as { permissions: unknown }).permissions);
 }
 
 async function roleError(res: Response, fallback: string): Promise<never> {
@@ -1227,7 +1468,8 @@ export async function apiListRoles(search?: string): Promise<Role[]> {
   const qs = search ? `?search=${encodeURIComponent(search)}` : '';
   const res = await fetch(`${BASE}/roles${qs}`, { headers: authHeader() });
   if (!res.ok) return roleError(res, 'Failed to load roles');
-  return (await res.json()).roles as Role[];
+  const roles = (await res.json()).roles as Role[];
+  return roles.map((r) => ({ ...r, permissions: normalizeRolePermissions(r.permissions) }));
 }
 
 /** POST /roles — create a role (name unique per tenant). */

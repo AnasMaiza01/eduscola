@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { DoorOpen, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, Search, Users } from 'lucide-react';
 import { apiListRooms, apiCreateRoom, apiUpdateRoom, apiDeleteRoom, Room, RoomInput } from '../api';
+import { useAuth } from '../auth';
 
 const PAGE_SIZE = 8;
 
@@ -10,6 +11,10 @@ const PAGE_SIZE = 8;
  * delete. Room codes are unique per tenant (duplicate → surfaced error).
  */
 export function RoomsPage() {
+  // Mirrors the gateway rule: everyone may read rooms, only Admin/Manager may
+  // change them. Read-only roles get the list without the write affordances.
+  const { user } = useAuth();
+  const canManage = user?.role === 'Admin' || user?.role === 'Manager';
   const [rooms, setRooms] = useState<Room[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -58,9 +63,11 @@ export function RoomsPage() {
           <h1 className="text-2xl font-bold tracking-tight">Rooms</h1>
           <p className="mt-1 text-surface-500">Physical locations where classes take place.</p>
         </div>
-        <button className="btn-primary" onClick={() => setEditing({ room: null })}>
-          <Plus size={16} className="mr-1.5" /> Add Room
-        </button>
+        {canManage ? (
+          <button className="btn-primary" onClick={() => setEditing({ room: null })}>
+            <Plus size={16} className="mr-1.5" /> Add Room
+          </button>
+        ) : null}
       </div>
 
       <div className="card">
@@ -108,8 +115,12 @@ export function RoomsPage() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1">
-                          <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ room: r })}><Pencil size={15} /></button>
-                          <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(r)}><Trash2 size={15} /></button>
+                          {canManage ? (
+                            <>
+                              <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ room: r })}><Pencil size={15} /></button>
+                              <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(r)}><Trash2 size={15} /></button>
+                            </>
+                          ) : null}
                         </div>
                       </td>
                     </tr>

@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { Armchair, FileSpreadsheet, Plus, Loader2, Pencil, Printer, Trash2, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, apiListTeachers, apiListRooms, apiGenerateExamSeating, apiGetExamSeating, Exam, ExamInput, ExamSeat, ClassItem, Teacher, Room } from '../api';
+import { useSubscription } from '../subscription';
+import { useModuleLabel } from '../hooks/useModuleLabel';
+import { useAuth } from '../auth';
+import { useChild } from '../child-context';
 
 const PAGE_SIZE = 6;
 
@@ -10,7 +14,122 @@ const PAGE_SIZE = 6;
  * dropdown + times + coefficient), and delete. Overlapping exams for the same
  * class on the same day are rejected server-side (surfaced as an error).
  */
+/**
+ * One route, two views — the same split as Grades and Attendance.
+ *
+ * Staff schedule exams: class/date filters, a create modal with invigilator and
+ * room pickers, and a seating-plan generator. A learner is asking "when are my
+ * exams?", and the staff page cannot answer it well — it loads teachers and
+ * rooms on mount purely to populate those pickers, and GET /teachers 403s for a
+ * Student, which paints a permissions banner over the page.
+ *
+ * The learner list needs no portal endpoint: GET /exams is already narrowed by
+ * class MEMBERSHIP (ScopeService.filterByEnrolledClass), so a student receives
+ * exactly their own class's exams and a parent their children's. Seating stays
+ * out of reach — it maps classmates to seats and is guarded by assertOwnsExam.
+ */
 export function ExamsPage() {
+  const { user } = useAuth();
+  const moduleTitle = useModuleLabel('exams');
+  const learner = user?.role === 'Student' || user?.role === 'Parent';
+  return learner ? <MyExams moduleTitle={moduleTitle} /> : <StaffExams moduleTitle={moduleTitle} />;
+}
+
+/** Read-only exam schedule for the signed-in student, or their children. */
+function MyExams({ moduleTitle }: { moduleTitle: string }) {
+  const { isParent } = useChild();
+  const [exams, setExams] = useState<Exam[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    apiListExams()
+      .then((rows) => { if (live) setExams(rows); })
+      .catch((e) => { if (live) { setError((e as Error).message); setExams([]); } });
+    return () => { live = false; };
+  }, []);
+
+  // Upcoming first, then past — a learner cares about what is coming.
+  const today = new Date().toISOString().slice(0, 10);
+  const [upcoming, past] = useMemo(() => {
+    const sorted = [...(exams ?? [])].sort((a, b) => a.date.localeCompare(b.date));
+    return [sorted.filter((e) => e.date >= today), sorted.filter((e) => e.date < today).reverse()];
+  }, [exams, today]);
+
+  const Table = ({ rows }: { rows: Exam[] }) => (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+            <th className="px-4 py-2.5 font-medium">Exam</th>
+            <th className="px-4 py-2.5 font-medium">Class</th>
+            <th className="px-4 py-2.5 font-medium">Date</th>
+            <th className="px-4 py-2.5 font-medium">Time</th>
+            <th className="px-4 py-2.5 font-medium">Room</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((e) => (
+            <tr key={e.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+              <td className="px-4 py-2.5 font-medium">{e.name}</td>
+              <td className="px-4 py-2.5 text-surface-600 dark:text-surface-300">{e.className ?? e.courseName ?? '—'}</td>
+              <td className="px-4 py-2.5">{e.date}</td>
+              <td className="px-4 py-2.5 text-surface-500">{e.startTime}–{e.endTime}</td>
+              <td className="px-4 py-2.5 text-surface-500">{e.roomName ?? e.room ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
+        <p className="mt-1 text-surface-500">
+          {isParent ? "Exams for your children's classes." : 'Exams for the classes you are enrolled in.'}
+        </p>
+      </div>
+
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+
+      {exams === null ? (
+        <div className="card flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+      ) : exams.length === 0 ? (
+        <div className="card flex flex-col items-center gap-2 py-12 text-center">
+          <FileSpreadsheet size={26} className="text-surface-400" />
+          <p className="text-sm text-surface-500">No exams scheduled yet.</p>
+          <p className="text-xs text-surface-400">Exams appear here once they are scheduled for your classes.</p>
+        </div>
+      ) : (
+        <>
+          <div className="card p-0 overflow-hidden">
+            <p className="border-b border-surface-200 px-4 py-3 font-semibold dark:border-surface-800">
+              Upcoming <span className="ml-1 text-sm font-normal text-surface-400">({upcoming.length})</span>
+            </p>
+            {upcoming.length === 0
+              ? <p className="px-4 py-6 text-center text-sm text-surface-500">Nothing coming up.</p>
+              : <Table rows={upcoming} />}
+          </div>
+          {past.length > 0 && (
+            <div className="card p-0 overflow-hidden">
+              <p className="border-b border-surface-200 px-4 py-3 font-semibold dark:border-surface-800">
+                Past <span className="ml-1 text-sm font-normal text-surface-400">({past.length})</span>
+              </p>
+              <Table rows={past} />
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function StaffExams({ moduleTitle }: { moduleTitle: string }) {
+  // Students/parents never reach this component (see ExamsPage above);
+  // `canWrite` still gates a read-only staff role such as a restricted Manager.
+  const mayWrite = useSubscription().canWrite('exams');
   const [exams, setExams] = useState<Exam[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -65,12 +184,14 @@ export function ExamsPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Exams</h1>
+          <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
           <p className="mt-1 text-surface-500">Schedule assessments per class.</p>
         </div>
-        <button className="btn-primary" onClick={() => setEditing({ exam: null })}>
-          <Plus size={16} className="mr-1.5" /> Schedule Exam
-        </button>
+        {mayWrite && (
+          <button className="btn-primary" onClick={() => setEditing({ exam: null })}>
+            <Plus size={16} className="mr-1.5" /> Schedule Exam
+          </button>
+        )}
       </div>
 
       <div className="card flex flex-wrap items-end gap-4">
@@ -152,27 +273,31 @@ export function ExamsPage() {
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.coefficient}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1">
-                          <button
-                            className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                            title="Edit"
-                            onClick={() => setEditing({ exam: e })}
-                          >
-                            <Pencil size={15} />
-                          </button>
-                          <button
-                            className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                            title="Seating plan"
-                            onClick={() => setSeatingFor(e)}
-                          >
-                            <Armchair size={15} />
-                          </button>
-                          <button
-                            className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                            title="Delete"
-                            onClick={() => setDeleting(e)}
-                          >
-                            <Trash2 size={15} />
-                          </button>
+                          {mayWrite && (
+                            <>
+                              <button
+                                className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                                title="Edit"
+                                onClick={() => setEditing({ exam: e })}
+                              >
+                                <Pencil size={15} />
+                              </button>
+                              <button
+                                className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                                title="Seating plan"
+                                onClick={() => setSeatingFor(e)}
+                              >
+                                <Armchair size={15} />
+                              </button>
+                              <button
+                                className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                                title="Delete"
+                                onClick={() => setDeleting(e)}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>

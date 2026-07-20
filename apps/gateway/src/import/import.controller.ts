@@ -73,7 +73,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[_\-\s]+/g, ' ').trim();
 
 @Controller('import')
 @UseGuards(AuthGuard, RolesGuard)
-@Roles('Admin')
+@Roles('Admin', 'Manager')
 export class ImportController {
   constructor(
     private readonly bus: EventBus,

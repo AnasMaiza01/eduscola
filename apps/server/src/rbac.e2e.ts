@@ -107,10 +107,23 @@ async function main(): Promise<void> {
   banner('2. Default roles seeded for acme');
   const acmeRoles = (await send('GET', '/roles', adminToken)).body.roles as any[];
   const names = acmeRoles.map((r) => r.name).sort();
-  check('the 4 default roles exist', ['Admin', 'Manager', 'Student', 'Teacher'].every((n) => names.includes(n)));
-  check('all 4 defaults are flagged isDefault', ['Admin', 'Manager', 'Teacher', 'Student'].every((n) => acmeRoles.find((r) => r.name === n)?.isDefault === true));
+  const DEFAULTS = ['Admin', 'Manager', 'Teacher', 'Parent', 'Student'];
+  check('the 5 default roles exist (incl. Parent)', DEFAULTS.every((n) => names.includes(n)));
+  check('all 5 defaults are flagged isDefault', DEFAULTS.every((n) => acmeRoles.find((r) => r.name === n)?.isDefault === true));
   const teacherRole = acmeRoles.find((r) => r.name === 'Teacher');
+  const parentRole = acmeRoles.find((r) => r.name === 'Parent');
   const adminRole = acmeRoles.find((r) => r.name === 'Admin');
+  const managerRole = acmeRoles.find((r) => r.name === 'Manager');
+
+  // View/write presets: Admin & Manager stay unrestricted (null); Teacher/Parent
+  // get sensible view/write grants where write ⊆ view.
+  check('Admin role is unrestricted (permissions null)', adminRole?.permissions === null);
+  check('Manager role is unrestricted (permissions null)', managerRole?.permissions === null);
+  check('Teacher preset can VIEW students', teacherRole?.permissions?.view?.includes('students') === true);
+  check('Teacher preset can WRITE grades', teacherRole?.permissions?.write?.includes('grades') === true);
+  check('Teacher preset is read-only on students (no write)', teacherRole?.permissions?.write?.includes('students') === false);
+  check('Teacher write ⊆ view', (teacherRole?.permissions?.write ?? []).every((f: string) => teacherRole.permissions.view.includes(f)));
+  check('Parent preset can VIEW grades but not write them', parentRole?.permissions?.view?.includes('grades') === true && parentRole?.permissions?.write?.includes('grades') === false);
 
   // ==========================================================================
   banner('3. Create / uniqueness / update');
@@ -139,6 +152,70 @@ async function main(): Promise<void> {
   const teacherToken = teacherLogin.body.token ?? '';
   check('after assignment, login JWT role === "Teacher"', claims(teacherToken).role === 'Teacher');
   check('Teacher role now reports userCount ≥ 1', ((await send('GET', '/roles', adminToken)).body.roles as any[]).find((r) => r.name === 'Teacher')?.userCount >= 1);
+
+  // ==========================================================================
+  banner('5b. View/write enforcement (FeatureGuard by HTTP method)');
+  // The Teacher preset grants VIEW on students but not WRITE. `students` is a
+  // starter feature so it's tier-unlocked for every tenant — this isolates the
+  // ROLE check from the tier check. NOTE: this control-plane harness mounts no
+  // business plugins, so an ALLOWED read passes both guards and then 500s at the
+  // bus ("no responder"). We therefore assert allowed-view = "not 403" (it got
+  // past the role gate) and denied-write = 403 (rejected AT the gate, pre-bus).
+  const myFeat = await send('GET', '/auth/my-features', teacherToken);
+  check('GET /auth/my-features → { permissions: { view, write } }', Array.isArray(myFeat.body?.permissions?.view) && Array.isArray(myFeat.body?.permissions?.write));
+  check('Teacher VIEW students is allowed by role (GET not 403)', (await send('GET', '/students', teacherToken)).status !== 403);
+  check('Teacher is BLOCKED from writing students (POST /students) → 403', (await send('POST', '/students', teacherToken, { name: 'X', email: 'x@x.io' })).status === 403);
+
+  // A custom role with an EMPTY view list is denied even the read — 403 AT the
+  // role gate (students is tier-unlocked, so this is purely the role decision).
+  await send('PATCH', `/roles/${deptId}`, adminToken, { permissions: { view: [], write: [] } });
+  await send('PATCH', `/users/${teacherUserId}/role`, adminToken, { roleId: deptId });
+  const roToken = (await send('POST', '/auth/login', undefined, { email: TEACHER_EMAIL, password: 'pw12345' })).body.token ?? '';
+  check('empty-view role is BLOCKED from viewing students (GET /students) → 403', (await send('GET', '/students', roToken)).status === 403);
+  // Restore the teacher onto the Teacher role for the sections below.
+  await send('PATCH', `/users/${teacherUserId}/role`, adminToken, { roleId: teacherRole.id });
+
+  // ==========================================================================
+  banner('5c. Portal TAB permissions (handler + controller @Feature merged)');
+  // Each portal tab is its own feature key, so an Admin can hide e.g. Payments
+  // from the Student role while leaving Grades visible. The tab route requires
+  // BOTH `student-portal` and `portal.student.<tab>` — FeatureGuard merges the
+  // controller- and handler-level requirements rather than overriding.
+  // Same harness caveat as 5b: allowed == "not 403" (no portal plugins mounted).
+  // NOTE: CreateRoleSchema takes only name/description — permissions are set by a
+  // follow-up PATCH (the Roles page does the same), so create-then-patch here.
+  const tabRole = await send('POST', '/roles', adminToken, { name: 'Tab Limited' });
+  const tabRoleId = tabRole.body?.role?.id ?? '';
+  const asTabRole = async (view: string[]): Promise<string> => {
+    await send('PATCH', `/roles/${tabRoleId}`, adminToken, { permissions: { view, write: [] } });
+    await send('PATCH', `/users/${teacherUserId}/role`, adminToken, { roleId: tabRoleId });
+    return (await send('POST', '/auth/login', undefined, { email: TEACHER_EMAIL, password: 'pw12345' })).body.token ?? '';
+  };
+
+  // All three portals, same contract: one granted tab reachable, two ungranted
+  // tabs 403, and revoking the PORTAL key shuts even the granted tab.
+  const PORTALS = [
+    { portal: 'student', granted: ['grades', '/portal/student/grades'], denied: [['payments', '/portal/student/payments'], ['documents', '/portal/student/documents']] },
+    { portal: 'teacher', granted: ['classes', '/portal/teacher/classes'], denied: [['honoraires', '/portal/teacher/honoraires'], ['sessions', '/portal/teacher/sessions']] },
+    { portal: 'parent', granted: ['documents', '/portal/parent/documents'], denied: [['payments', '/portal/parent/child/x/payments'], ['grades', '/portal/parent/child/x/grades']] },
+  ] as const;
+
+  for (const { portal, granted, denied } of PORTALS) {
+    const portalKey = `${portal}-portal`;
+    const grantedKey = `portal.${portal}.${granted[0]}`;
+    const tok = await asTabRole([portalKey, grantedKey]);
+    check(`[${portal}] granted tab (${grantedKey}) passes the role gate`, (await send('GET', granted[1], tok)).status !== 403);
+    for (const [tab, path] of denied) {
+      check(`[${portal}] ungranted tab (portal.${portal}.${tab}) → 403`, (await send('GET', path, tok)).status === 403);
+    }
+    // Revoking the PORTAL key must shut every tab, even a granted one — proving the
+    // controller-level requirement is still enforced (merge, not override).
+    const noPortal = await asTabRole([grantedKey]);
+    check(`[${portal}] revoking ${portalKey} shuts a granted tab too → 403`, (await send('GET', granted[1], noPortal)).status === 403);
+  }
+  // Restore the teacher onto the Teacher role and drop the scratch role.
+  await send('PATCH', `/users/${teacherUserId}/role`, adminToken, { roleId: teacherRole.id });
+  await send('DELETE', `/roles/${tabRoleId}`, adminToken);
 
   // ==========================================================================
   banner('6. Delete rejected while users are assigned');

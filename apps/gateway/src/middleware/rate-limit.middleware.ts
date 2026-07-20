@@ -1,4 +1,5 @@
 import { Injectable, NestMiddleware } from '@nestjs/common';
+import { clientIp as resolveClientIp } from '../client-ip';
 
 /**
  * Aggressive rate limiting (Layer 4.5), in-memory sliding window per client IP.
@@ -26,9 +27,10 @@ export class RateLimitMiddleware implements NestMiddleware {
     return Number.isFinite(n) && n > 0 ? n : def;
   }
 
+  // Spoof-resistant: a forgeable IP here means a fresh bucket per request,
+  // i.e. no rate limiting at all. See client-ip.ts.
   private clientIp(req: any): string {
-    const fwd = (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim();
-    return fwd || req.ip || req.socket?.remoteAddress || 'unknown';
+    return resolveClientIp(req, 'unknown');
   }
 
   /** Fixed-window check; returns remaining seconds if the key is over budget, else 0. */

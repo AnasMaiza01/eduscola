@@ -4,11 +4,11 @@ import { v4 as uuid } from 'uuid';
 import { AuthService, UserClaims } from '../auth/auth.service';
 import { TokenBlacklistService } from '../auth/token-blacklist.service';
 import { sessionFingerprint, fingerprintingEnabled } from '../auth/session-fingerprint';
+import { clientIp as resolveClientIp } from '../client-ip';
 
-/** Best-effort client IP (honours X-Forwarded-For behind Caddy/Cloudflare). */
+/** Client IP for the session fingerprint — see client-ip.ts (spoof-resistant). */
 function clientIp(req: any): string {
-  const fwd = (req.headers?.['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim();
-  return fwd || req.ip || req.socket?.remoteAddress || '';
+  return resolveClientIp(req);
 }
 
 /**
@@ -66,7 +66,7 @@ export class ContextMiddleware implements NestMiddleware {
         req.user = claims;
         // Run the rest of this request INSIDE this school's context.
         this.context.run(
-          { tenantId: claims.tenantId, correlationId, userId: claims.userId, role: claims.role ?? null },
+          { tenantId: claims.tenantId, correlationId, userId: claims.userId, email: claims.email ?? null, role: claims.role ?? null },
           () => next(),
         );
         return;

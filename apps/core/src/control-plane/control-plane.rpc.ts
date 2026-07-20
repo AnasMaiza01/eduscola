@@ -6,6 +6,7 @@ import {
   TenantResponse,
   UserResponse,
   SuperAdminAuditEntry,
+  RolePermissions,
 } from '@eduscola/contracts';
 import { EventBus, LoggerService } from '@eduscola/bus';
 import { v4 as uuid } from 'uuid';
@@ -274,8 +275,12 @@ export class ControlPlaneRpc implements OnModuleInit {
         role: await this.repo.updateRole(req.tenantId, String(p.id), {
           name: p.name !== undefined ? String(p.name) : undefined,
           description: p.description !== undefined ? (p.description === null ? null : String(p.description)) : undefined,
+          // Any shape (canonical { view, write } object, legacy array, or null)
+          // is normalized inside the repo before it is persisted.
           permissions:
-            p.permissions !== undefined ? (p.permissions === null ? null : (p.permissions as string[])) : undefined,
+            p.permissions !== undefined
+              ? (p.permissions === null ? null : (p.permissions as RolePermissions | string[]))
+              : undefined,
         }),
       })),
     );

@@ -1,18 +1,24 @@
 import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock } from 'lucide-react';
-import { apiGetSubscription, apiSubscriptionUsage, apiMyFeatures, Subscription, SubscriptionUsage, getToken } from './api';
+import { apiGetSubscription, apiSubscriptionUsage, apiMyFeatures, RolePermissions, Subscription, SubscriptionUsage, getToken } from './api';
 
 /**
  * Subscription context — loaded once the user is authenticated. Exposes the
- * tenant's tier, unlocked features, and current usage, plus `hasFeature()` so
- * the shell can hide locked nav items and `<FeatureGate>` can block locked routes.
+ * tenant's tier, unlocked features, and current usage, plus `hasFeature()` /
+ * `canWrite()` so the shell can hide locked nav items, `<FeatureGate>` can block
+ * locked routes, and pages can hide editing actions the role may not perform.
+ *
+ * Effective access = tier unlocks the feature AND the role grants it. `hasFeature`
+ * = can the caller SEE it (role `view`); `canWrite` = can the caller CHANGE it
+ * (role `write`). The server enforces both regardless — this is UX only.
  */
 interface SubscriptionValue {
   subscription: Subscription | null;
   usage: SubscriptionUsage | null;
   loading: boolean;
   hasFeature: (feature: string) => boolean;
+  canWrite: (feature: string) => boolean;
   refresh: () => Promise<void>;
 }
 
@@ -22,8 +28,8 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [usage, setUsage] = useState<SubscriptionUsage | null>(null);
   const [loading, setLoading] = useState(true);
-  // The caller's role feature permissions: null = unrestricted (Admin / no limits).
-  const [rolePermissions, setRolePermissions] = useState<string[] | null>(null);
+  // The caller's role view/write grants: null = unrestricted (Admin / no limits).
+  const [rolePermissions, setRolePermissions] = useState<RolePermissions | null>(null);
 
   const refresh = useCallback(async () => {
     if (!getToken()) {
@@ -56,14 +62,25 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   const hasFeature = useCallback(
     (feature: string) => {
       const tierHas = subscription ? subscription.features.includes(feature) : true;
-      const roleHas = rolePermissions === null || rolePermissions.includes(feature);
+      const roleHas = rolePermissions === null || rolePermissions.view.includes(feature);
       return tierHas && roleHas;
     },
     [subscription, rolePermissions],
   );
 
+  // Can the caller CHANGE this feature (create/edit/delete)? Requires the tier to
+  // unlock it AND the role's `write` grant (Admin/unrestricted → always true).
+  const canWrite = useCallback(
+    (feature: string) => {
+      const tierHas = subscription ? subscription.features.includes(feature) : true;
+      const roleCan = rolePermissions === null || rolePermissions.write.includes(feature);
+      return tierHas && roleCan;
+    },
+    [subscription, rolePermissions],
+  );
+
   return (
-    <SubscriptionContext.Provider value={{ subscription, usage, loading, hasFeature, refresh }}>
+    <SubscriptionContext.Provider value={{ subscription, usage, loading, hasFeature, canWrite, refresh }}>
       {children}
     </SubscriptionContext.Provider>
   );
@@ -79,14 +96,39 @@ export function useSubscription(): SubscriptionValue {
  * Wrap a route element: if the tenant's tier doesn't unlock `feature`, show an
  * upgrade prompt instead of the page (the sidebar also hides locked items, but
  * this covers direct navigation).
+ *
+ * `feature` may be a LIST, in which case ALL of them are required. Staff pages
+ * need more than their headline feature to function — the Grades page can't be
+ * used without `classes` to pick a class in — and a role granted only the
+ * headline one (Student/Parent get `grades` so their PORTAL works) would
+ * otherwise land on a half-rendered page whose every fetch 403s.
  */
-export function FeatureGate({ feature, title, children }: { feature: string; title: string; children: ReactNode }) {
+export function FeatureGate({
+  feature,
+  title,
+  children,
+}: {
+  feature: string | string[];
+  title: string;
+  children: ReactNode;
+}) {
   const { subscription, hasFeature } = useSubscription();
+  const required = Array.isArray(feature) ? feature : [feature];
   // Don't judge until we know the tier.
-  if (!subscription || hasFeature(feature)) return <>{children}</>;
-  // Tier unlocks it but the role doesn't → access denied (not an upgrade issue).
-  if (subscription.features.includes(feature)) return <AccessDenied title={title} />;
+  if (!subscription || required.every(hasFeature)) return <>{children}</>;
+  // The tier unlocks everything we need but the role doesn't → access denied
+  // (not something an upgrade would fix).
+  if (required.every((f) => subscription.features.includes(f))) return <AccessDenied title={title} />;
   return <UpgradePrompt title={title} />;
+}
+
+/**
+ * Requirement list for a staff page whose whole workflow starts with picking a
+ * class (Grades, Attendance, Exams, Timetable, Daily Planning): the page is
+ * useless — and its class fetch 403s — without `classes` view too.
+ */
+export function withClasses(feature: string): string[] {
+  return [feature, 'classes'];
 }
 
 export function AccessDenied({ title }: { title: string }) {

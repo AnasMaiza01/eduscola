@@ -5,6 +5,9 @@ import {
   Controller,
   Get,
   InternalServerErrorException,
+  NotFoundException,
+  Param,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -12,12 +15,18 @@ import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { CoreClient } from '../core-client.service';
+import { ScopeService } from '../scope/scope.service';
 
 /**
  * Students routes. This controller contains NO business logic — it only forwards
  * to the Students plugin over the event backbone (request/reply), stamped with
  * the tenant from the request context. The plugin does all the real work.
+ *
+ * Identity-scoped roles (Teacher/Student/Parent) see only their own students
+ * (their class rosters / themselves / their children) — see ScopeService.
  */
 @Controller('students')
 @UseGuards(AuthGuard, FeatureGuard)
@@ -27,6 +36,7 @@ export class StudentsController {
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
     private readonly core: CoreClient,
+    private readonly scope: ScopeService,
   ) {}
 
   @Get()
@@ -42,11 +52,15 @@ export class StudentsController {
       payload: {},
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
-    return res.payload; // { students: [...] }
+    const scope = await this.scope.resolve();
+    const students = this.scope.filterByStudent(scope, ((res.payload as any)?.students ?? []) as any[], 'id');
+    return { students }; // scoped roles see only their own students
   }
 
   @Post()
   async create(@Body() body: { name?: string; email?: string; programId?: string }) {
+    // A scoped role (Teacher/Parent/Student) may not create tenant-wide students.
+    this.scope.assertNotScoped(await this.scope.resolve());
     const ctx = this.context.get();
     // Subscription usage cap: block new students once the tier's max is reached.
     const limits = await this.core.checkLimits(ctx.tenantId);
@@ -63,6 +77,62 @@ export class StudentsController {
       payload: { name: body.name, email: body.email, ...(body.programId !== undefined ? { programId: body.programId } : {}) },
     });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'create failed');
+    return res.payload; // { student }
+  }
+
+  /**
+   * Full student record — every column, including CIN/passport, home address,
+   * parent contacts and fees.
+   *
+   * Admin/Manager ONLY, and deliberately not merely scope-filtered: a Teacher is
+   * scoped to their roster, so scope alone would hand them their students' ID
+   * numbers and parents' phone numbers. That is a privacy decision, not a
+   * permissions one, so it is enforced by role here rather than by ScopeService.
+   */
+  @Get(':id')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async get(@Param('id') id: string) {
+    const ctx = this.context.get();
+    const res = await this.bus.request({
+      targetPlugin: 'students',
+      operation: 'get',
+      version: 1,
+      tenantId: ctx.tenantId,
+      source: 'gateway',
+      correlationId: ctx.correlationId,
+      payload: { id },
+    });
+    if (!res.ok) {
+      const message = res.error?.message ?? 'get failed';
+      if (/not found/i.test(message)) throw new NotFoundException('Student not found');
+      throw new InternalServerErrorException(message);
+    }
+    return res.payload; // { student }
+  }
+
+  /** Patch a student. Admin/Manager only, same reasoning as the detail read. */
+  @Patch(':id')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const ctx = this.context.get();
+    // `id` comes from the path, never the body — a body id must not retarget the write.
+    const { id: _ignored, ...fields } = body ?? {};
+    const res = await this.bus.request({
+      targetPlugin: 'students',
+      operation: 'update',
+      version: 1,
+      tenantId: ctx.tenantId,
+      source: 'gateway',
+      correlationId: ctx.correlationId,
+      payload: { ...fields, id },
+    });
+    if (!res.ok) {
+      const message = res.error?.message ?? 'update failed';
+      if (/not found/i.test(message)) throw new NotFoundException('Student not found');
+      throw new BadRequestException(message);
+    }
     return res.payload; // { student }
   }
 }

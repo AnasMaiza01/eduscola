@@ -96,7 +96,9 @@ async function main(): Promise<void> {
   });
 
   const token = (tenantId: string) =>
-    jwt.sign({ userId: `e2e-${tenantId}`, email: `${tenantId}@e2e.test`, tenantId }, secret, { algorithm: 'HS256', expiresIn: 3600 });
+    // role: this suite creates rooms as setup, and POST /rooms is Admin/Manager
+    // (@Roles). It covers seating allocation, not authorization.
+    jwt.sign({ userId: `e2e-${tenantId}`, email: `${tenantId}@e2e.test`, tenantId, role: 'Admin' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
   const acme = token('acme');
 
   const PORT = Number(process.env.E2E_EXAM_SEATING_PORT ?? 4127);

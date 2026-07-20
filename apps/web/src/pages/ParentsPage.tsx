@@ -1,9 +1,10 @@
 import { useEffect, useState, FormEvent } from 'react';
-import { Heart, Plus, Loader2, Pencil, Trash2, X, Link2, Users } from 'lucide-react';
+import { Heart, Plus, Loader2, Pencil, Trash2, X, Link2, Users, KeyRound } from 'lucide-react';
 import {
-  apiListParents, apiCreateParent, apiUpdateParent, apiDeleteParent, apiParentChildren, apiLinkParentStudent, apiUnlinkParentStudent, apiListStudents,
+  apiListParents, apiCreateParent, apiAdminSetPassword, apiUpdateParent, apiDeleteParent, apiParentChildren, apiLinkParentStudent, apiUnlinkParentStudent, apiListStudents,
   Parent, ParentChild, Student,
 } from '../api';
+import { SetPasswordModal } from '../components/SetPasswordModal';
 
 /**
  * Parents administration (Admin, Enterprise). Manage parent records and link them
@@ -15,6 +16,7 @@ export function ParentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ parent: Parent | null } | null>(null);
+  const [pwTarget, setPwTarget] = useState<Parent | null>(null);
   const [managing, setManaging] = useState<Parent | null>(null);
   const [deleting, setDeleting] = useState<Parent | null>(null);
 
@@ -67,6 +69,7 @@ export function ParentsPage() {
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
                       <button className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setManaging(p)}><Link2 size={13} /> Children</button>
+                      <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" title={p.email ? 'Set or reset password' : 'No email on this record'} onClick={() => setPwTarget(p)} disabled={!p.email}><KeyRound size={15} /></button>
                       <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ parent: p })}><Pencil size={15} /></button>
                       <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(p)}><Trash2 size={15} /></button>
                     </div>
@@ -78,6 +81,7 @@ export function ParentsPage() {
         )}
       </div>
 
+      {pwTarget && <SetPasswordModal person={pwTarget} role="Parent" onClose={() => setPwTarget(null)} />}
       {editing && <ParentModal parent={editing.parent} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
       {managing && <ChildrenModal parent={managing} students={students} onClose={() => setManaging(null)} onChanged={reload} />}
       {deleting && (
@@ -98,6 +102,8 @@ export function ParentsPage() {
 
 function ParentModal({ parent, onClose, onSaved }: { parent: Parent | null; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const [form, setForm] = useState({ name: parent?.name ?? '', email: parent?.email ?? '', phone: parent?.phone ?? '' });
+  // Create-only; editing keeps the row's Password action for credential changes.
+  const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
@@ -109,7 +115,17 @@ function ParentModal({ parent, onClose, onSaved }: { parent: Parent | null; onCl
     try {
       const payload = { name: form.name.trim(), email: form.email.trim(), phone: form.phone.trim() || undefined };
       if (parent) await apiUpdateParent(parent.id, { ...payload, phone: form.phone.trim() || null });
-      else await apiCreateParent(payload);
+      else {
+        await apiCreateParent(payload);
+        // Second call by design: the parents plugin may not touch the control
+        // plane. The Parent role is created on demand server-side (tenants are
+        // provisioned without one).
+        try {
+          await apiAdminSetPassword(payload.email, password, 'Parent', payload.name);
+        } catch (pwErr) {
+          setError(`Parent created, but the login could not be set: ${(pwErr as Error).message}`);
+        }
+      }
       await onSaved();
     } catch (err) {
       setError((err as Error).message);
@@ -138,6 +154,22 @@ function ParentModal({ parent, onClose, onSaved }: { parent: Parent | null; onCl
             <input className="field" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
           </div>
         </div>
+        {!parent && (
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Password</label>
+            <input
+              className="field"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+              minLength={6}
+              required
+              placeholder="At least 6 characters"
+            />
+            <p className="mt-1 text-xs text-surface-400">Creates the parent's portal login and emails it to them.</p>
+          </div>
+        )}
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Cancel</button>

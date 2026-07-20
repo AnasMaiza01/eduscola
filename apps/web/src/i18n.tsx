@@ -106,6 +106,32 @@ const FR: Record<string, string> = {
   'No grades yet.': 'Aucune note pour le moment.',
   Value: 'Valeur',
   grades: 'notes',
+  // Unified navigation: role-specific module labels (utils/moduleLabels.ts).
+  'My Students': 'Mes étudiants',
+  'My Courses': 'Mes cours',
+  'My Classes': 'Mes classes',
+  'My Grades': 'Mes notes',
+  'My Attendance': 'Mes présences',
+  'My Exams': 'Mes examens',
+  'My Schedule': 'Mon emploi du temps',
+  'My Payments': 'Mes paiements',
+  'My Documents': 'Mes documents',
+  'My Competencies': 'Mes compétences',
+  "My Classes' Grades": 'Notes de mes classes',
+  "My Classes' Attendance": 'Présences de mes classes',
+  "My Classes' Exams": 'Examens de mes classes',
+  "My Children's Courses": 'Cours de mes enfants',
+  "My Children's Classes": 'Classes de mes enfants',
+  "My Children's Grades": 'Notes de mes enfants',
+  "My Children's Attendance": 'Présences de mes enfants',
+  "My Children's Exams": 'Examens de mes enfants',
+  "My Children's Schedule": 'Emploi du temps de mes enfants',
+  "My Children's Payments": 'Paiements de mes enfants',
+  "My Children's Documents": 'Documents de mes enfants',
+  "My Children's Competencies": 'Compétences de mes enfants',
+  'My Children': 'Mes enfants',
+  Type: 'Type',
+  Date: 'Date',
 };
 
 interface I18nContextValue {
@@ -116,7 +142,7 @@ interface I18nContextValue {
 const I18nContext = createContext<I18nContextValue>({ lang: 'en', setLang: () => undefined, t: (k) => k });
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem(LANG_KEY) === 'fr' ? 'fr' : 'en'));
+  const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'fr'));
   const setLang = useCallback((l: Lang) => {
     setLangState(l);
     localStorage.setItem(LANG_KEY, l);

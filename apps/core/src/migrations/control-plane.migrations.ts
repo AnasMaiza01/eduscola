@@ -357,4 +357,232 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
       CREATE INDEX IF NOT EXISTS super_admin_audit_created_idx
         ON super_admin_audit (created_at DESC);`,
   },
+  {
+    // Default roles: add 'Parent' + split role permissions into view/write.
+    //
+    // 1. Legacy `permissions` was a flat JSON array of feature keys (a single
+    //    access level). Migrate every array-shaped value to { view, write } with
+    //    the same list on both sides (grant kept exactly as-is: what you could
+    //    reach, you can now both see and edit).
+    // 2. Seed a 'Parent' system role for every existing tenant. `Manager` is left
+    //    untouched. `id` uses md5(...)::uuid so no DB extension is required (same
+    //    reasoning as the outbox ids). Idempotent via the (tenant_id, name) key.
+    // 3. Apply sensible view/write presets to the Teacher / Student system roles
+    //    that are still unrestricted (permissions IS NULL) — never clobber a role
+    //    an Admin has already customised. These lists MIRROR
+    //    DEFAULT_ROLE_PERMISSIONS in @eduscola/contracts — keep the two in sync.
+    // Admin & Manager stay NULL (unrestricted).
+    id: '0023_default_role_permissions',
+    up: `
+      UPDATE roles
+         SET permissions = jsonb_build_object('view', permissions, 'write', permissions)
+       WHERE jsonb_typeof(permissions) = 'array';
+
+      INSERT INTO roles (id, tenant_id, name, is_default, permissions)
+      SELECT md5(t.id || ':Parent:role')::uuid, t.id, 'Parent', true,
+             '{"view":["parent-portal","students","grades","attendance","transcripts"],
+               "write":["parent-portal"]}'::jsonb
+        FROM tenants t
+      ON CONFLICT (tenant_id, name) DO NOTHING;
+
+      UPDATE roles SET permissions =
+        '{"view":["students","teachers","classes","courses","programs","modules",
+                  "grades","exams","attendance","transcripts","timetabling","teacher-portal"],
+          "write":["grades","exams","attendance"]}'::jsonb
+       WHERE name = 'Teacher' AND is_default = true AND permissions IS NULL;
+
+      UPDATE roles SET permissions =
+        '{"view":["student-portal","courses","grades","attendance","transcripts","timetabling"],
+          "write":["student-portal"]}'::jsonb
+       WHERE name = 'Student' AND is_default = true AND permissions IS NULL;`,
+  },
+  {
+    // Portal tabs became individually grantable features (portal.<portal>.<tab>).
+    // Preserve EXISTING effective access: before this change, holding the portal
+    // key implied every one of its tabs — so grant the tab keys to exactly those
+    // roles that already hold the portal key (custom roles included). Roles with
+    // `permissions IS NULL` are unrestricted and need nothing. Idempotent via the
+    // NOT-already-granted guard; duplicates would be harmless (normalize dedupes).
+    id: '0024_portal_tab_permissions',
+    up: `
+      UPDATE roles SET permissions = jsonb_set(permissions, '{view}', (permissions->'view') ||
+        '["portal.teacher.classes","portal.teacher.schedule","portal.teacher.students","portal.teacher.exams",
+          "portal.teacher.grades","portal.teacher.attendance","portal.teacher.honoraires",
+          "portal.teacher.internships","portal.teacher.sessions"]'::jsonb)
+       WHERE jsonb_typeof(permissions->'view') = 'array'
+         AND permissions->'view' @> '["teacher-portal"]'
+         AND NOT (permissions->'view' @> '["portal.teacher.classes"]');
+
+      UPDATE roles SET permissions = jsonb_set(permissions, '{write}', (permissions->'write') ||
+        '["portal.teacher.sessions"]'::jsonb)
+       WHERE jsonb_typeof(permissions->'write') = 'array'
+         AND permissions->'write' @> '["teacher-portal"]'
+         AND NOT (permissions->'write' @> '["portal.teacher.sessions"]');
+
+      UPDATE roles SET permissions = jsonb_set(permissions, '{view}', (permissions->'view') ||
+        '["portal.student.classes","portal.student.schedule","portal.student.grades","portal.student.attendance",
+          "portal.student.payments","portal.student.exams","portal.student.internships",
+          "portal.student.documents","portal.student.competencies"]'::jsonb)
+       WHERE jsonb_typeof(permissions->'view') = 'array'
+         AND permissions->'view' @> '["student-portal"]'
+         AND NOT (permissions->'view' @> '["portal.student.classes"]');
+
+      UPDATE roles SET permissions = jsonb_set(permissions, '{write}', (permissions->'write') ||
+        '["portal.student.documents"]'::jsonb)
+       WHERE jsonb_typeof(permissions->'write') = 'array'
+         AND permissions->'write' @> '["student-portal"]'
+         AND NOT (permissions->'write' @> '["portal.student.documents"]');
+
+      UPDATE roles SET permissions = jsonb_set(permissions, '{view}', (permissions->'view') ||
+        '["portal.parent.grades","portal.parent.attendance","portal.parent.payments","portal.parent.documents"]'::jsonb)
+       WHERE jsonb_typeof(permissions->'view') = 'array'
+         AND permissions->'view' @> '["parent-portal"]'
+         AND NOT (permissions->'view' @> '["portal.parent.grades"]');
+
+      UPDATE roles SET permissions = jsonb_set(permissions, '{write}', (permissions->'write') ||
+        '["portal.parent.documents"]'::jsonb)
+       WHERE jsonb_typeof(permissions->'write') = 'array'
+         AND permissions->'write' @> '["parent-portal"]'
+         AND NOT (permissions->'write' @> '["portal.parent.documents"]');`,
+  },
+  {
+    // Students and parents may now open the payments module to see their OWN /
+    // their children's fees — ScopeService filters the rows, this only unlocks
+    // the module. Applied to the default Student/Parent roles that still hold
+    // their portal key (i.e. haven't been re-purposed by the tenant).
+    id: '0025_student_parent_payments_view',
+    up: `
+      UPDATE roles SET permissions = jsonb_set(permissions, '{view}', (permissions->'view') || '["student-payments"]'::jsonb)
+       WHERE is_default = true
+         AND name IN ('Student', 'Parent')
+         AND jsonb_typeof(permissions->'view') = 'array'
+         AND NOT (permissions->'view' @> '["student-payments"]');`,
+  },
+  {
+    /**
+     * Unified navigation groundwork. Today Student/Teacher/Parent reach most of
+     * their data through the PORTAL controllers, which call plugins directly
+     * over the bus and therefore never touch each module's own @Feature gate.
+     * The moment those roles are pointed at the shared module routes instead,
+     * FeatureGuard applies — and 403s them out of data they can see right now.
+     *
+     * This grants VIEW only. Row-level narrowing is unchanged and still done by
+     * ScopeService (a student sees their own classes, a parent their children's);
+     * these keys unlock the module, they do not widen what it returns.
+     *
+     * Scope of the change is deliberately narrow:
+     *   - `is_default = true` — a tenant that customised a role keeps its choices.
+     *   - `jsonb_typeof(...) = 'array'` — a NULL permissions row is unrestricted
+     *     (Admin/Manager) and must not be converted into a restricted one.
+     *   - `NOT (... @> ...)` — idempotent, safe to re-run.
+     *
+     * Teacher needs nothing: it already holds students/courses/classes/grades/
+     * attendance/exams/timetabling. `documents` is absent here because
+     * DocumentsController carries NO @Feature at all, and `messages` because
+     * MessagesController does not either — granting keys the guard never reads
+     * would be cargo cult.
+     *
+     * DELIBERATELY NOT GRANTED — each needs a code change first, and granting
+     * the key alone would produce a nav entry leading to a blank page, which is
+     * worse than an honest 403:
+     *
+     *   `classes`, `exams` — ScopeService.ownsClass requires class AUTHORITY
+     *     (hasClassAuthority: teachers and unscoped roles only), so /classes and
+     *     /exams filter to an EMPTY list for a Student/Parent no matter what
+     *     they are granted. Making these work means teaching ScopeService to
+     *     narrow these lists by class MEMBERSHIP the way filterTimetable already
+     *     does — a change to a commented security boundary, with an e2e
+     *     assertion pinning the current behaviour ("Student GET /classes → 403"
+     *     in scoping.e2e.ts). Not a permissions problem.
+     *
+     *   `iso` — the Competencies module and the ISO management module
+     *     (requirements/audits) share one @Feature('iso'), so granting it to
+     *     reach Competencies would also open ISO administration to students.
+     *     Needs its own feature key first. Note there is no standalone
+     *     'competencies' key today: the string in PORTAL_TABS is a tab name.
+     */
+    id: '0026_unified_module_view_permissions',
+    /**
+     * ONE STATEMENT PER KEY, each guarded on that key alone. A combined
+     * '["a","b"]' guard is wrong here: `@>` is all-or-nothing, so a role that
+     * already holds "a" but not "b" fails the check and gets BOTH appended —
+     * and jsonb `||` does not de-duplicate. Seeded defaults genuinely differ
+     * between tenants (some Student roles already carry "exams", some do not),
+     * so that case is the norm rather than a corner.
+     */
+    up: `
+      -- Parent --------------------------------------------------------------
+      -- Courses: safe for a scoped caller. ScopeService populates courseIds for
+      -- students/parents from their enrolled classes, and filterByCourse keys off
+      -- it — a course row carries no other student's data (see the CallerScope
+      -- comment, which calls this out explicitly against classes).
+      UPDATE roles SET permissions = jsonb_set(permissions, '{view}', (permissions->'view') || '["courses"]'::jsonb)
+       WHERE is_default = true AND name = 'Parent'
+         AND jsonb_typeof(permissions->'view') = 'array'
+         AND NOT (permissions->'view' @> '["courses"]');
+
+      -- Timetable: filterTimetable narrows by class MEMBERSHIP (isEnrolledClass),
+      -- not class authority, so a parent genuinely gets their children's slots.
+      UPDATE roles SET permissions = jsonb_set(permissions, '{view}', (permissions->'view') || '["timetabling"]'::jsonb)
+       WHERE is_default = true AND name = 'Parent'
+         AND jsonb_typeof(permissions->'view') = 'array'
+         AND NOT (permissions->'view' @> '["timetabling"]');`,
+  },
+  {
+    /**
+     * The keys that 0026 deliberately withheld, now that the code behind them
+     * works:
+     *
+     *   classes / exams — ScopeService.filterByEnrolledClass narrows these
+     *     LISTS by class membership instead of class authority, so a student or
+     *     parent now gets their own rows rather than an empty array. Single-row
+     *     reads (/classes/:id, /exams/:id) and exam SEATING remain
+     *     authority-only, so no classmate data is reachable.
+     *
+     *   competency — the Competencies routes moved off @Feature('iso') onto the
+     *     pre-existing (and previously unenforced) `competency` key, so granting
+     *     it no longer implies ISO administration. Same enterprise tier, so no
+     *     tenant's entitlements change.
+     *
+     * VIEW only, and one statement per key for the reason given on 0026:
+     * `@>` is all-or-nothing and jsonb `||` does not de-duplicate, so a combined
+     * guard would double-append for any role already holding one of the keys.
+     */
+    id: '0027_membership_modules_and_competency',
+    up: `
+      -- Student ---------------------------------------------------------------
+      UPDATE roles SET permissions = jsonb_set(permissions, '{view}', (permissions->'view') || '["classes"]'::jsonb)
+       WHERE is_default = true AND name = 'Student'
+         AND jsonb_typeof(permissions->'view') = 'array'
+         AND NOT (permissions->'view' @> '["classes"]');
+
+      UPDATE roles SET permissions = jsonb_set(permissions, '{view}', (permissions->'view') || '["exams"]'::jsonb)
+       WHERE is_default = true AND name = 'Student'
+         AND jsonb_typeof(permissions->'view') = 'array'
+         AND NOT (permissions->'view' @> '["exams"]');
+
+      -- Parent ----------------------------------------------------------------
+      UPDATE roles SET permissions = jsonb_set(permissions, '{view}', (permissions->'view') || '["classes"]'::jsonb)
+       WHERE is_default = true AND name = 'Parent'
+         AND jsonb_typeof(permissions->'view') = 'array'
+         AND NOT (permissions->'view' @> '["classes"]');
+
+      UPDATE roles SET permissions = jsonb_set(permissions, '{view}', (permissions->'view') || '["exams"]'::jsonb)
+       WHERE is_default = true AND name = 'Parent'
+         AND jsonb_typeof(permissions->'view') = 'array'
+         AND NOT (permissions->'view' @> '["exams"]');
+
+      -- competency: Teacher, Student and Parent alike ------------------------
+      UPDATE roles SET permissions = jsonb_set(permissions, '{view}', (permissions->'view') || '["competency"]'::jsonb)
+       WHERE is_default = true AND name IN ('Teacher', 'Student', 'Parent')
+         AND jsonb_typeof(permissions->'view') = 'array'
+         AND NOT (permissions->'view' @> '["competency"]');
+
+      -- A teacher ASSESSES; students and parents only look. assertMayWrite in
+      -- the controller enforces this too, but the permission should say so.
+      UPDATE roles SET permissions = jsonb_set(permissions, '{write}', (permissions->'write') || '["competency"]'::jsonb)
+       WHERE is_default = true AND name = 'Teacher'
+         AND jsonb_typeof(permissions->'write') = 'array'
+         AND NOT (permissions->'write' @> '["competency"]');`,
+  },
 ];

@@ -3,6 +3,7 @@ import { BookMarked, Briefcase, CalendarClock, ClipboardList, CalendarCheck, Fil
 import {
   apiStudentMe, apiStudentClasses, apiStudentSchedule, apiStudentGrades, apiStudentAttendance, apiStudentPayments, apiStudentExams, apiStudentMyCompetencies, apiMyInternships, apiStudentMyDocuments, apiStudentRequestDocument, apiListDocumentTypes,
   Student, ClassItem, TimetableSlot, Grade, AttendanceSession, Payment, Exam, StudentCompetency, Internship, DocumentRequest, DocumentType, weightedAverage,
+  portalTabFeature,
 } from '../api';
 import { useSubscription } from '../subscription';
 import { PortalHeader, TabBar, Panel, Table, Row, Stat, PortalError } from './TeacherPortalPage';
@@ -26,10 +27,20 @@ export function StudentPortalPage() {
   const { hasFeature } = useSubscription();
   const [student, setStudent] = useState<Student | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('classes');
-  const TABS = hasFeature('iso') ? [...BASE_TABS, { key: 'competencies' as Tab, label: 'My Competencies', icon: <Target size={16} /> }] : BASE_TABS;
+  // Each tab is its own grantable feature (portal.student.<tab>), so an Admin can
+  // hide e.g. Payments from the Student role — see MANAGEABLE_FEATURES.
+  const ALL_TABS = hasFeature('iso') ? [...BASE_TABS, { key: 'competencies' as Tab, label: 'My Competencies', icon: <Target size={16} /> }] : BASE_TABS;
+  const TABS = ALL_TABS.filter((t) => hasFeature(portalTabFeature('student', t.key)));
+  const [tab, setTab] = useState<Tab>(TABS[0]?.key ?? 'classes');
 
   useEffect(() => { apiStudentMe().then((r) => setStudent(r.student)).catch((e) => setError((e as Error).message)); }, []);
+  // Permissions arrive asynchronously: once they do, snap off any tab the role
+  // turns out not to be granted (otherwise the default tab would 403).
+  const tabKeys = TABS.map((t) => t.key).join(',');
+  useEffect(() => {
+    if (TABS.length > 0 && !TABS.some((t) => t.key === tab)) setTab(TABS[0].key);
+  }, [tabKeys]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (error) return <PortalError title="Student Portal" message={error} />;
 
   return (

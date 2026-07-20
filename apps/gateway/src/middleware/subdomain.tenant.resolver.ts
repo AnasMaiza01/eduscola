@@ -39,13 +39,29 @@ export function extractTenantCode(host: string | undefined, headerCode: string |
   const labels = hostname.split('.');
   if (labels.length < 2) return null; // 'localhost', a single label → no tenant
 
-  // A tenant subdomain is either `<code>.localhost` (dev) or `<code>.<domain>.<tld>`
-  // (2 labels that are NOT *.localhost = an apex like eduscola.com → no tenant).
-  const isLocalhostSub = labels.length === 2 && labels[labels.length - 1] === 'localhost';
-  const isDomainSub = labels.length >= 3;
-  if (!isLocalhostSub && !isDomainSub) return null;
+  let candidate: string;
+  const base = (process.env.PUBLIC_DOMAIN ?? '').trim().toLowerCase().replace(/^\.+|\.+$/g, '');
+  if (base) {
+    // ANCHORED mode (production). A tenant host is EXACTLY one label deeper than
+    // the configured base domain. Without this anchor the code below just grabs
+    // labels[0] of any 3+ label host, so an app served at a deeper name — e.g.
+    // test.admin.iteam.courses — is misread as tenant "test" and every
+    // authenticated request 403s in ContextMiddleware.
+    if (hostname === base) return null; // the apex itself
+    if (!hostname.endsWith(`.${base}`)) return null; // a different domain entirely
+    const prefix = hostname.slice(0, -(base.length + 1));
+    if (!prefix || prefix.includes('.')) return null; // deeper than one label → not a tenant host
+    candidate = prefix;
+  } else {
+    // HEURISTIC mode (dev / unconfigured) — unchanged behaviour. A tenant
+    // subdomain is either `<code>.localhost` (dev) or `<code>.<domain>.<tld>`
+    // (2 labels that are NOT *.localhost = an apex like eduscola.com → no tenant).
+    const isLocalhostSub = labels.length === 2 && labels[labels.length - 1] === 'localhost';
+    const isDomainSub = labels.length >= 3;
+    if (!isLocalhostSub && !isDomainSub) return null;
+    candidate = labels[0];
+  }
 
-  const candidate = labels[0];
   if (RESERVED_SUBDOMAINS.has(candidate)) return null;
   return TENANT_CODE_RE.test(candidate) ? candidate : null;
 }

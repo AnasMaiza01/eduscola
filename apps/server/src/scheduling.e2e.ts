@@ -82,7 +82,10 @@ async function main(): Promise<void> {
   }
 
   const token = (tenantId: string) =>
-    jwt.sign({ userId: `e2e-${tenantId}`, email: `${tenantId}@e2e.test`, tenantId }, secret, { algorithm: 'HS256', expiresIn: 3600 });
+    // role: rooms, calendar events and academic years are all Admin/Manager to
+    // WRITE (@Roles on those handlers) while staying readable for everyone.
+    // This suite exercises the CRUD behaviour, not authorization.
+    jwt.sign({ userId: `e2e-${tenantId}`, email: `${tenantId}@e2e.test`, tenantId, role: 'Admin' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
   const acme = token('acme');
   const globex = token('globex');
 

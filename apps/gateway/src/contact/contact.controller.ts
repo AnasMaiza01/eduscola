@@ -34,7 +34,7 @@ import { resolvePublicTenant } from '../public/public-tenant';
  */
 @Controller('contact')
 @UseGuards(AuthGuard, RolesGuard, FeatureGuard)
-@Roles('Admin')
+@Roles('Admin', 'Manager')
 @Feature('contact')
 export class ContactController {
   constructor(

@@ -12,6 +12,52 @@ import { PluginModule, PluginRegistration } from '@eduscola/contracts';
  * schema, and depends only on @eduscola/contracts — no core internals, no other
  * plugin. Tenant isolation is automatic: ctx.db runs inside the caller's schema.
  */
+/**
+ * Every column of students__student, in a stable order. Used by `get`/`update`
+ * so the API surface is explicit rather than a `SELECT *` that silently changes
+ * shape when a migration lands.
+ */
+const FULL_COLUMNS = [
+  'id', 'name', 'email', 'created_at', 'updated_at', 'program_id', 'applicant_id', 'class_id',
+  'first_name', 'last_name', 'gender', 'nationality',
+  // DATE columns are cast to text on the way out. Left as `date`, node-postgres
+  // builds a JS Date at LOCAL midnight, which JSON-serialises to the previous
+  // day in any timezone east of UTC — every birthday would render a day early.
+  // Same trick the classes plugin uses for start_date/end_date.
+  'date_of_birth::text AS date_of_birth', 'place_of_birth',
+  'cin', 'passport', 'photo', 'year',
+  'is_definitive', 'is_scholarship', 'is_redoublant', 'has_professional_activity',
+  'is_complete', 'is_cancelled',
+  'phone1', 'phone2', 'address', 'email_pro',
+  'parent_phone', 'parent_email', 'mother_name', 'father_name',
+  'arrival_date::text AS arrival_date', 'pre_registration_date::text AS pre_registration_date',
+  'bac_type', 'bac_year', 'bac_mention',
+  'total_due', 'total_paid', 'academic_year_id',
+  'previous_school', 'previous_program', 'previous_level',
+].join(', ');
+
+/**
+ * Columns an admin may patch. `id`, `created_at`, `applicant_id` and `photo`
+ * are deliberately absent: identity, provenance and the upload path are not
+ * free-text fields. Anything not listed here is dropped by `update`.
+ */
+const EDITABLE_COLUMNS = [
+  'name', 'email', 'program_id', 'class_id',
+  'first_name', 'last_name', 'gender', 'nationality', 'date_of_birth', 'place_of_birth',
+  'cin', 'passport', 'year',
+  'is_definitive', 'is_scholarship', 'is_redoublant', 'has_professional_activity',
+  'is_complete', 'is_cancelled',
+  'phone1', 'phone2', 'address', 'email_pro',
+  'parent_phone', 'parent_email', 'mother_name', 'father_name',
+  'arrival_date', 'pre_registration_date',
+  'bac_type', 'bac_year', 'bac_mention',
+  'total_due', 'total_paid', 'academic_year_id',
+  'previous_school', 'previous_program', 'previous_level',
+] as const;
+
+/** NOT NULL in the schema — an empty string must not be written as NULL. */
+const REQUIRED_COLUMNS = new Set<string>(['name', 'email']);
+
 const students: PluginModule = {
   manifest: {
     id: 'students',
@@ -24,6 +70,8 @@ const students: PluginModule = {
     rpc: [
       { operation: 'create', version: 1 },
       { operation: 'list', version: 1 },
+      { operation: 'get', version: 1 },
+      { operation: 'update', version: 1 },
       { operation: 'getCountByProgram', version: 1 },
       { operation: 'createFromApplicant', version: 1 },
     ],
@@ -48,6 +96,60 @@ const students: PluginModule = {
         // from. Additive & non-breaking: existing students have NULL. No DB FK.
         id: '0003_student_applicant',
         up: `ALTER TABLE students__student ADD COLUMN IF NOT EXISTS applicant_id TEXT;`,
+      },
+      {
+        /**
+         * The full enrolment record. These columns already exist in
+         * `prisma/tenant/schema.prisma` (added by the 20260714120000_iteam_full_fidelity
+         * migration when ~2k iTeam students were imported), but the plugin manifest
+         * never declared them — so the plugin, the gateway and the UI could not see
+         * 38 of the table's 44 columns. Declaring them here closes that gap and
+         * makes a freshly provisioned tenant match a Prisma-migrated one.
+         *
+         * Every statement is IF NOT EXISTS, so this is a no-op on any tenant that
+         * already went through Prisma (prod included).
+         */
+        id: '0004_student_full_record',
+        up: `
+          ALTER TABLE students__student
+            ADD COLUMN IF NOT EXISTS class_id                  TEXT,
+            ADD COLUMN IF NOT EXISTS first_name                TEXT,
+            ADD COLUMN IF NOT EXISTS last_name                 TEXT,
+            ADD COLUMN IF NOT EXISTS gender                    TEXT,
+            ADD COLUMN IF NOT EXISTS nationality               TEXT,
+            ADD COLUMN IF NOT EXISTS date_of_birth             DATE,
+            ADD COLUMN IF NOT EXISTS place_of_birth            TEXT,
+            ADD COLUMN IF NOT EXISTS cin                       TEXT,
+            ADD COLUMN IF NOT EXISTS passport                  TEXT,
+            ADD COLUMN IF NOT EXISTS photo                     TEXT,
+            ADD COLUMN IF NOT EXISTS year                      TEXT,
+            ADD COLUMN IF NOT EXISTS is_definitive             BOOLEAN,
+            ADD COLUMN IF NOT EXISTS is_scholarship            BOOLEAN,
+            ADD COLUMN IF NOT EXISTS is_redoublant             BOOLEAN,
+            ADD COLUMN IF NOT EXISTS has_professional_activity BOOLEAN,
+            ADD COLUMN IF NOT EXISTS is_complete               BOOLEAN,
+            ADD COLUMN IF NOT EXISTS phone1                    TEXT,
+            ADD COLUMN IF NOT EXISTS phone2                    TEXT,
+            ADD COLUMN IF NOT EXISTS address                   TEXT,
+            ADD COLUMN IF NOT EXISTS parent_phone              TEXT,
+            ADD COLUMN IF NOT EXISTS parent_email              TEXT,
+            ADD COLUMN IF NOT EXISTS mother_name               TEXT,
+            ADD COLUMN IF NOT EXISTS father_name               TEXT,
+            ADD COLUMN IF NOT EXISTS arrival_date              DATE,
+            ADD COLUMN IF NOT EXISTS pre_registration_date     DATE,
+            ADD COLUMN IF NOT EXISTS bac_type                  TEXT,
+            ADD COLUMN IF NOT EXISTS bac_year                  INTEGER,
+            ADD COLUMN IF NOT EXISTS bac_mention               TEXT,
+            ADD COLUMN IF NOT EXISTS total_due                 NUMERIC,
+            ADD COLUMN IF NOT EXISTS total_paid                NUMERIC,
+            ADD COLUMN IF NOT EXISTS academic_year_id          TEXT,
+            ADD COLUMN IF NOT EXISTS email_pro                 TEXT,
+            ADD COLUMN IF NOT EXISTS previous_school           TEXT,
+            ADD COLUMN IF NOT EXISTS previous_program          TEXT,
+            ADD COLUMN IF NOT EXISTS previous_level            TEXT,
+            ADD COLUMN IF NOT EXISTS is_cancelled              BOOLEAN,
+            ADD COLUMN IF NOT EXISTS updated_at                TIMESTAMPTZ DEFAULT now(),
+            ADD COLUMN IF NOT EXISTS deleted_at                TIMESTAMPTZ;`,
       },
     ],
   },
@@ -77,15 +179,87 @@ const students: PluginModule = {
     });
 
     // List this tenant's students (newest first), optionally filtered by program.
+    //
+    // The list stays deliberately NARROW. It is the one op scoped roles reach
+    // (a Teacher gets their class roster through it), so it carries only what a
+    // roster table renders — never CIN, passport, address, parent contacts or
+    // money. Those live on `get`, which the gateway restricts to Admin/Manager.
     reg.onRequest('list', 1, async (payload, ctx) => {
       const programId = (payload as { programId?: unknown }).programId;
+      const cols = 'id, name, email, program_id, created_at, first_name, last_name, class_id, year';
       const students = programId
         ? await ctx.db.query(
-            'SELECT id, name, email, program_id, created_at FROM students__student WHERE program_id = $1 ORDER BY id DESC',
+            `SELECT ${cols} FROM students__student WHERE program_id = $1 ORDER BY id DESC`,
             [String(programId)],
           )
-        : await ctx.db.query('SELECT id, name, email, program_id, created_at FROM students__student ORDER BY id DESC');
+        : await ctx.db.query(`SELECT ${cols} FROM students__student ORDER BY id DESC`);
       return { students };
+    });
+
+    // Full record for ONE student — every column the table holds. The gateway
+    // gates this to Admin/Manager; the plugin itself stays policy-free.
+    reg.onRequest('get', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query(
+        `SELECT ${FULL_COLUMNS} FROM students__student WHERE id = $1`,
+        [id],
+      );
+      if (!rows[0]) throw new Error('student not found');
+      return { student: rows[0] };
+    });
+
+    /**
+     * Patch a student. Only keys in EDITABLE_COLUMNS are honoured — the column
+     * name is looked up in that allow-list and never interpolated from caller
+     * input, so an unknown or hostile key is dropped rather than reaching SQL.
+     * Values are always bound as parameters.
+     */
+    reg.onRequest('update', 1, async (payload, ctx) => {
+      const body = (payload ?? {}) as Record<string, unknown>;
+      const id = String(body.id ?? '').trim();
+      if (!id) throw new Error('id is required');
+
+      const sets: string[] = [];
+      const values: unknown[] = [];
+      for (const key of EDITABLE_COLUMNS) {
+        if (!(key in body)) continue; // absent = leave untouched (PATCH semantics)
+        const raw = body[key];
+        // '' clears an optional column; name/email are NOT NULL so they must stay set.
+        const value = raw === '' || raw === undefined ? (REQUIRED_COLUMNS.has(key) ? undefined : null) : raw;
+        if (value === undefined) continue;
+        values.push(value);
+        sets.push(`${key} = $${values.length}`);
+      }
+      if (sets.length === 0) throw new Error('no editable fields supplied');
+
+      // Keep `name` consistent with the parts an admin actually edits, so the
+      // list (which renders `name`) never drifts from the detail page.
+      const first = body.first_name;
+      const last = body.last_name;
+      if ((first !== undefined || last !== undefined) && body.name === undefined) {
+        const current = await ctx.db.query<{ first_name: string | null; last_name: string | null }>(
+          'SELECT first_name, last_name FROM students__student WHERE id = $1',
+          [id],
+        );
+        const f = String((first !== undefined ? first : current[0]?.first_name) ?? '').trim();
+        const l = String((last !== undefined ? last : current[0]?.last_name) ?? '').trim();
+        const composed = [f, l].filter(Boolean).join(' ');
+        if (composed) {
+          values.push(composed);
+          sets.push(`name = $${values.length}`);
+        }
+      }
+
+      values.push(id);
+      const rows = await ctx.db.query(
+        `UPDATE students__student SET ${sets.join(', ')}, updated_at = now()
+           WHERE id = $${values.length} RETURNING ${FULL_COLUMNS}`,
+        values,
+      );
+      if (!rows[0]) throw new Error('student not found');
+      ctx.logger.info('student updated', { id, fields: sets.length });
+      return { student: rows[0] };
     });
 
     // Create a student FROM an accepted admissions applicant, linking back via

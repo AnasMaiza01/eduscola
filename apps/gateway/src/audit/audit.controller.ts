@@ -44,7 +44,7 @@ abstract class AuditBase {
 /** Audit trail viewer — Admin-only (records are written by the interceptor). */
 @Controller('audit')
 @UseGuards(AuthGuard, RolesGuard)
-@Roles('Admin')
+@Roles('Admin', 'Manager')
 export class AuditController extends AuditBase {
   constructor(bus: EventBus, context: RequestContextService) {
     super(bus, context);
@@ -91,7 +91,7 @@ export class ErrorsController extends AuditBase {
 
   @Get()
   @UseGuards(RolesGuard)
-  @Roles('Admin')
+  @Roles('Admin', 'Manager')
   list(@Query('severity') severity?: string, @Query('limit') limit?: string, @Query('offset') offset?: string) {
     return this.call('listErrors', {
       ...(severity ? { severity } : {}),
@@ -102,11 +102,14 @@ export class ErrorsController extends AuditBase {
 
   @Get('stats')
   @UseGuards(RolesGuard)
-  @Roles('Admin')
+  @Roles('Admin', 'Manager')
   stats() {
     return this.call('errorStats', {}); // { stats }
   }
 
+  // Purging the audit trail stays ADMIN-ONLY even though a Manager may read it:
+  // a Manager is one of the actors the trail records, so letting them erase it
+  // would defeat the control. (Not in the spec matrix — deliberate call.)
   @Delete('cleanup')
   @UseGuards(RolesGuard)
   @Roles('Admin')

@@ -88,12 +88,14 @@ export class TeacherPortalController extends PortalBase {
     return { teacher: await this.me(req) };
   }
 
+  @Feature('portal.teacher.classes')
   @Get('classes')
   async classes(@Req() req: any) {
     const t = await this.me(req);
     return { classes: await this.myClasses(t.id) };
   }
 
+  @Feature('portal.teacher.students')
   @Get('students')
   async students(@Req() req: any) {
     const t = await this.me(req);
@@ -106,12 +108,14 @@ export class TeacherPortalController extends PortalBase {
     return { students: [...seen.values()] };
   }
 
+  @Feature('portal.teacher.schedule')
   @Get('schedule')
   async schedule(@Req() req: any) {
     const t = await this.me(req);
     return this.ask('scheduling', 'slotsByTeacher', { teacherId: t.id }); // { slots, days }
   }
 
+  @Feature('portal.teacher.exams')
   @Get('exams')
   async exams(@Req() req: any) {
     const t = await this.me(req);
@@ -121,6 +125,7 @@ export class TeacherPortalController extends PortalBase {
     return { exams };
   }
 
+  @Feature('portal.teacher.grades')
   @Get('grades')
   async grades(@Req() req: any) {
     const t = await this.me(req);
@@ -130,12 +135,14 @@ export class TeacherPortalController extends PortalBase {
     return { grades };
   }
 
+  @Feature('portal.teacher.attendance')
   @Get('attendance/today')
   async attendanceToday(@Req() req: any) {
     const t = await this.me(req);
     return this.ask('attendance', 'getToday', { teacherId: t.id }); // { sessions }
   }
 
+  @Feature('portal.teacher.honoraires')
   @Get('honoraires')
   async honoraires(@Req() req: any) {
     const t = await this.me(req);
@@ -144,12 +151,14 @@ export class TeacherPortalController extends PortalBase {
     return { payments, summary };
   }
 
+  @Feature('portal.teacher.internships')
   @Get('internships')
   async internships(@Req() req: any) {
     const t = await this.me(req);
     return this.ask('internships', 'getByTeacher', { teacherId: t.id }); // { internships }
   }
 
+  @Feature('portal.teacher.sessions')
   @Get('sessions')
   async sessions(@Req() req: any) {
     const t = await this.me(req);
@@ -165,12 +174,14 @@ export class TeacherPortalController extends PortalBase {
     }
   }
 
+  @Feature('portal.teacher.sessions')
   @Post('sessions/:id/start')
   async startSession(@Req() req: any, @Param('id') id: string) {
     await this.assertOwnSession(req, id);
     return this.ask('teacher-sessions', 'startSession', { id });
   }
 
+  @Feature('portal.teacher.sessions')
   @Post('sessions/:id/end')
   async endSession(@Req() req: any, @Param('id') id: string) {
     await this.assertOwnSession(req, id);
@@ -202,12 +213,14 @@ export class StudentPortalController extends PortalBase {
     return { student: await this.me(req) };
   }
 
+  @Feature('portal.student.classes')
   @Get('classes')
   async classes(@Req() req: any) {
     const s = await this.me(req);
     return { classes: await this.myClasses(s.id) };
   }
 
+  @Feature('portal.student.schedule')
   @Get('schedule')
   async schedule(@Req() req: any) {
     const s = await this.me(req);
@@ -222,24 +235,28 @@ export class StudentPortalController extends PortalBase {
     return { slots, days };
   }
 
+  @Feature('portal.student.grades')
   @Get('grades')
   async grades(@Req() req: any) {
     const s = await this.me(req);
     return this.ask('grades', 'getByStudent', { studentId: s.id }); // { grades }
   }
 
+  @Feature('portal.student.attendance')
   @Get('attendance')
   async attendance(@Req() req: any) {
     const s = await this.me(req);
     return this.ask('attendance', 'getByStudent', { studentId: s.id }); // { sessions }
   }
 
+  @Feature('portal.student.payments')
   @Get('payments')
   async payments(@Req() req: any) {
     const s = await this.me(req);
     return this.ask('payments', 'getByStudent', { studentId: s.id }); // { payments }
   }
 
+  @Feature('portal.student.exams')
   @Get('exams')
   async exams(@Req() req: any) {
     const s = await this.me(req);
@@ -249,18 +266,21 @@ export class StudentPortalController extends PortalBase {
     return { exams };
   }
 
+  @Feature('portal.student.competencies')
   @Get('competencies')
   async competencies(@Req() req: any) {
     const s = await this.me(req);
     return this.ask('iso-competency', 'getStudentCompetencies', { studentId: s.id }); // { competencies }
   }
 
+  @Feature('portal.student.internships')
   @Get('internships')
   async internships(@Req() req: any) {
     const s = await this.me(req);
     return this.ask('internships', 'getByStudent', { studentId: s.id }); // { internships }
   }
 
+  @Feature('portal.student.documents')
   @Get('documents')
   async documents(@Req() req: any) {
     const s = await this.me(req);
@@ -268,6 +288,7 @@ export class StudentPortalController extends PortalBase {
   }
 
   /** Request a document for MYSELF — the studentId is forced to the caller's own profile. */
+  @Feature('portal.student.documents')
   @Post('documents')
   async requestDocument(@Req() req: any, @Body() body: { typeId?: string; notes?: string }) {
     const s = await this.me(req);
@@ -309,18 +330,21 @@ export class ParentPortalController extends PortalBase {
     return this.ask('parents', 'getStudentsForParent', { parentId: p.id }); // { children }
   }
 
+  @Feature('portal.parent.grades')
   @Get('child/:studentId/grades')
   async childGrades(@Req() req: any, @Param('studentId') studentId: string) {
     await this.assertChild(req, studentId);
     return this.ask('grades', 'getByStudent', { studentId }); // { grades }
   }
 
+  @Feature('portal.parent.attendance')
   @Get('child/:studentId/attendance')
   async childAttendance(@Req() req: any, @Param('studentId') studentId: string) {
     await this.assertChild(req, studentId);
     return this.ask('attendance', 'getByStudent', { studentId }); // { sessions }
   }
 
+  @Feature('portal.parent.payments')
   @Get('child/:studentId/payments')
   async childPayments(@Req() req: any, @Param('studentId') studentId: string) {
     await this.assertChild(req, studentId);
@@ -328,6 +352,7 @@ export class ParentPortalController extends PortalBase {
   }
 
   /** All document requests across this parent's children (for the e-signature inbox). */
+  @Feature('portal.parent.documents')
   @Get('documents')
   async documents(@Req() req: any) {
     const p = await this.me(req);
@@ -341,6 +366,7 @@ export class ParentPortalController extends PortalBase {
   }
 
   /** E-sign a child's document. The child link is verified BEFORE signing. */
+  @Feature('portal.parent.documents')
   @Post('documents/:id/sign')
   async signDocument(@Req() req: any, @Param('id') id: string) {
     const { request } = await this.ask('documents', 'getRequestById', { id });

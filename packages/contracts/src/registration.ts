@@ -115,6 +115,25 @@ export const AdminResetPasswordSchema = z.object({
 export type AdminResetPasswordDto = z.infer<typeof AdminResetPasswordSchema>;
 
 /**
+ * `AdminSetPasswordSchema` — an Admin gives a student/teacher/parent a password,
+ * whether or not they already have a login. Superset of AdminResetPasswordSchema:
+ * when no account exists for `email` in the caller's tenant, one is CREATED with
+ * `role` (records imported in bulk often have no account yet). `role` is only
+ * consulted on creation — it never re-roles an existing user, so this endpoint
+ * can't be used to escalate someone to Admin.
+ */
+export const ADMIN_SETTABLE_ROLES = ['Student', 'Teacher', 'Parent'] as const;
+export type AdminSettableRole = (typeof ADMIN_SETTABLE_ROLES)[number];
+
+export const AdminSetPasswordSchema = z.object({
+  email: z.string().email(),
+  newPassword: z.string().min(6),
+  role: z.enum(ADMIN_SETTABLE_ROLES),
+  fullName: z.string().trim().min(1).max(200).optional(),
+});
+export type AdminSetPasswordDto = z.infer<typeof AdminSetPasswordSchema>;
+
+/**
  * Email verification (opt-in via EMAIL_VERIFICATION_ENFORCED).
  *
  * `VerifyEmailSchema` — activate an account with the token sent by email.

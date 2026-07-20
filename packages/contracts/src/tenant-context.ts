@@ -8,6 +8,8 @@ export interface RequestContext {
   readonly tenantId: string;
   readonly correlationId: string;
   readonly userId?: string;
+  /** The authenticated user's email, from the verified JWT (used for identity-scoped access). */
+  readonly email?: string | null;
   /** The authenticated user's role name (RBAC), from the verified JWT. */
   readonly role?: string | null;
   /** The id of the message currently being processed (for causation chaining). */

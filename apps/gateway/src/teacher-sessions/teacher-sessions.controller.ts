@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { ScopeService } from '../scope/scope.service';
 
 /** Shared bus-forwarding base for the two teacher-sessions controllers. */
 abstract class TeacherSessionsBase {
@@ -52,8 +53,38 @@ abstract class TeacherSessionsBase {
 @Controller('teacher-sessions')
 @UseGuards(AuthGuard)
 export class TeacherSessionsController extends TeacherSessionsBase {
-  constructor(bus: EventBus, context: RequestContextService) {
+  constructor(
+    bus: EventBus,
+    context: RequestContextService,
+    private readonly scope: ScopeService,
+  ) {
     super(bus, context);
+  }
+
+  /**
+   * The clock may only be run on the caller's OWN session.
+   *
+   * Previously these routes had no ownership check at all, so any authenticated
+   * user could start or end any teacher's session — and clocked hours feed
+   * hourly pay (teacher-payments.calculateFromSessions), so this was a route to
+   * altering someone else's salary. The portal equivalent
+   * (portal.controllers assertOwnSession) always enforced it; the module route
+   * did not, which is exactly the gap that made "just use the module route"
+   * unsafe.
+   *
+   * Unscoped callers (Admin/Manager) pass straight through — they legitimately
+   * clock on a teacher's behalf. A scoped non-teacher (Student/Parent) has a
+   * null teacherId, so `ownsTeacher` is false and they are refused.
+   *
+   * The refusal is 404, not 403, matching ScopeService.denyRow: a 403 would
+   * confirm the session id exists.
+   */
+  private async assertOwnSession(id: string): Promise<void> {
+    const scope = await this.scope.resolve();
+    if (!scope.scoped) return; // Admin/Manager
+    const payload = await this.call('getSessionById', { id });
+    const teacherId = (payload as { session?: { teacherId?: unknown } })?.session?.teacherId;
+    this.scope.assertTeacher(scope, teacherId);
   }
 
   @Get()
@@ -87,22 +118,26 @@ export class TeacherSessionsController extends TeacherSessionsBase {
   }
 
   @Post(':id/start')
-  start(@Param('id') id: string, @Body() body: { at?: string }) {
+  async start(@Param('id') id: string, @Body() body: { at?: string }) {
+    await this.assertOwnSession(id);
     return this.call('startSession', { id, ...(body?.at ? { at: body.at } : {}) });
   }
 
   @Post(':id/end')
-  end(@Param('id') id: string, @Body() body: { at?: string }) {
+  async end(@Param('id') id: string, @Body() body: { at?: string }) {
+    await this.assertOwnSession(id);
     return this.call('endSession', { id, ...(body?.at ? { at: body.at } : {}) });
   }
 
   @Post(':id/cancel')
-  cancel(@Param('id') id: string) {
+  async cancel(@Param('id') id: string) {
+    await this.assertOwnSession(id);
     return this.call('cancelSession', { id });
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
+  async remove(@Param('id') id: string) {
+    await this.assertOwnSession(id);
     return this.call('deleteSession', { id });
   }
 }

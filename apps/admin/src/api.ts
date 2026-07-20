@@ -6,7 +6,14 @@
  * below mirror the contract shapes by hand (the server re-validates everything).
  */
 
-const BASE = import.meta.env.VITE_GATEWAY_URL ?? 'http://localhost:4010';
+// Same-origin '/api' by DEFAULT, on purpose. The backoffice must only ever talk
+// to the LIVE gateway (127.0.0.1:4020 → the eduscola2_prod database), and it is
+// served by a loopback-only nginx vhost that proxies /api there. The old
+// default pointed at localhost:4010 — the DEV gateway on the `eduscola2`
+// database — which silently showed stale data (feedback submitted on the live
+// site never appeared here). `npm run dev:admin` proxies /api to 4020 too, see
+// vite.config.ts. Do not reintroduce an absolute gateway URL.
+const BASE = import.meta.env.VITE_GATEWAY_URL ?? '/api';
 // A distinct storage key from the tenant app so both can be open in one browser.
 const TOKEN_KEY = 'eduscola.admin.token';
 const EMAIL_KEY = 'eduscola.admin.email';

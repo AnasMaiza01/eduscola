@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { GraduationCap, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { GraduationCap, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, KeyRound } from 'lucide-react';
 import {
   apiListTeachers,
   apiCreateTeacher,
+  apiAdminSetPassword,
   apiUpdateTeacher,
   apiDeleteTeacher,
   Teacher,
 } from '../api';
+import { SetPasswordModal } from '../components/SetPasswordModal';
+import { useSubscription } from '../subscription';
 
 const PAGE_SIZE = 5;
 
@@ -16,6 +19,9 @@ const PAGE_SIZE = 5;
  * Teachers plugin over the bus. Every call carries the real JWT (via api.ts).
  */
 export function TeachersPage() {
+  // Whether the caller's role may create/edit teachers (else the page is read-only).
+  const { canWrite } = useSubscription();
+  const mayWrite = canWrite('teachers');
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -23,6 +29,7 @@ export function TeachersPage() {
 
   // Modal: null = closed; {teacher:null} = create; {teacher} = edit.
   const [editing, setEditing] = useState<{ teacher: Teacher | null } | null>(null);
+  const [pwTarget, setPwTarget] = useState<Teacher | null>(null);
   const [deleting, setDeleting] = useState<Teacher | null>(null);
 
   async function reload() {
@@ -70,9 +77,11 @@ export function TeachersPage() {
           <h1 className="text-2xl font-bold tracking-tight">Teachers</h1>
           <p className="mt-1 text-surface-500">Manage your school's teaching staff.</p>
         </div>
-        <button className="btn-primary" onClick={() => setEditing({ teacher: null })}>
-          <Plus size={16} className="mr-1.5" /> Add Teacher
-        </button>
+        {mayWrite && (
+          <button className="btn-primary" onClick={() => setEditing({ teacher: null })}>
+            <Plus size={16} className="mr-1.5" /> Add Teacher
+          </button>
+        )}
       </div>
 
       {error && (
@@ -112,20 +121,34 @@ export function TeachersPage() {
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{t.subject ?? '—'}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
-                        <button
-                          className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                          title="Edit"
-                          onClick={() => setEditing({ teacher: t })}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                          title="Delete"
-                          onClick={() => setDeleting(t)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {mayWrite ? (
+                          <>
+                            <button
+                              className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800"
+                              title={t.email ? 'Set or reset password' : 'No email on this record'}
+                              onClick={() => setPwTarget(t)}
+                              disabled={!t.email}
+                            >
+                              <KeyRound size={15} />
+                            </button>
+                            <button
+                              className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                              title="Edit"
+                              onClick={() => setEditing({ teacher: t })}
+                            >
+                              <Pencil size={15} />
+                            </button>
+                            <button
+                              className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                              title="Delete"
+                              onClick={() => setDeleting(t)}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </>
+                        ) : (
+                          <span className="text-xs text-surface-400">—</span>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -157,6 +180,8 @@ export function TeachersPage() {
           </>
         )}
       </div>
+
+      {pwTarget && <SetPasswordModal person={pwTarget} role="Teacher" onClose={() => setPwTarget(null)} />}
 
       {editing && (
         <TeacherModal
@@ -193,6 +218,9 @@ function TeacherModal({
   const [name, setName] = useState(teacher?.name ?? '');
   const [email, setEmail] = useState(teacher?.email ?? '');
   const [subject, setSubject] = useState(teacher?.subject ?? '');
+  // Only used when CREATING — editing an existing teacher keeps the Password
+  // action on the row for changing credentials.
+  const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -209,6 +237,14 @@ function TeacherModal({
         });
       } else {
         await apiCreateTeacher(name.trim(), email.trim(), subject.trim());
+        // Second call by design: the teachers plugin may not touch the control
+        // plane, so the login is created through the auth endpoint. A failure
+        // here must not discard the teacher record that already saved.
+        try {
+          await apiAdminSetPassword(email.trim(), password, 'Teacher', name.trim());
+        } catch (pwErr) {
+          setError(`Teacher created, but the login could not be set: ${(pwErr as Error).message}`);
+        }
       }
       await onSaved();
     } catch (err) {
@@ -241,6 +277,22 @@ function TeacherModal({
           </label>
           <input className="field" value={subject} onChange={(e) => setSubject(e.target.value)} />
         </div>
+        {!teacher && (
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Password</label>
+            <input
+              className="field"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+              minLength={6}
+              required
+              placeholder="At least 6 characters"
+            />
+            <p className="mt-1 text-xs text-surface-400">Creates the teacher's login and emails it to them.</p>
+          </div>
+        )}
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <button

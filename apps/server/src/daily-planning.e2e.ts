@@ -73,7 +73,9 @@ async function main(): Promise<void> {
     await db.tenantQuery('acme', `DELETE FROM ${tbl}`);
   }
 
-  const acme = jwt.sign({ userId: 'e2e-dp', email: 'dp@acme.test', tenantId: 'acme' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
+  // role: creating slots requires Admin/Manager (@Roles on the timetable write
+  // handlers). This suite covers week-parity planning, not authorization.
+  const acme = jwt.sign({ userId: 'e2e-dp', email: 'dp@acme.test', tenantId: 'acme', role: 'Admin' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
 
   const PORT = Number(process.env.E2E_DAILY_PLANNING_PORT ?? 4130);
   await app.listen(PORT);

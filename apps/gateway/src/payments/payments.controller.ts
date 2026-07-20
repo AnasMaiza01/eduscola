@@ -16,6 +16,7 @@ import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
+import { ScopeService } from '../scope/scope.service';
 
 /**
  * Payments routes: CRUD + mark-paid + by-student / overdue / summary lookups.
@@ -30,6 +31,7 @@ export class PaymentsController {
   constructor(
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
+    private readonly scope: ScopeService,
   ) {}
 
   private call(operation: string, payload: Record<string, unknown>) {
@@ -58,25 +60,50 @@ export class PaymentsController {
       ...(studentId ? { studentId } : {}),
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
-    return res.payload; // { payments: [...] }
+    // A student sees their own payments, a parent their children's. A TEACHER
+    // sees none: money is not part of class authority (their role preset also
+    // withholds the feature, this is the row-level backstop).
+    return { payments: this.scope.filterPayments(await this.scope.resolve(), ((res.payload as any)?.payments ?? []) as any[]) };
   }
 
   @Get('overdue')
   async overdue() {
     const res = await this.call('getOverdue', {});
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getOverdue failed');
-    return res.payload; // { payments: [...] }
+    return { payments: this.scope.filterPayments(await this.scope.resolve(), ((res.payload as any)?.payments ?? []) as any[]) };
   }
 
   @Get('summary')
   async summary(@Query('studentId') studentId?: string) {
+    const scope = await this.scope.resolve();
+    this.scope.assertNoTeacherMoney(scope);
+    if (studentId) this.scope.assertStudent(scope, studentId);
+    // An UNFILTERED summary is tenant-wide, so a scoped caller must never get the
+    // plugin's default: aggregate over their own students instead (a student has
+    // exactly one, a parent one per child). Returning 400 here would break the
+    // Payments page for them, and passing it through would leak the tenant total.
+    if (!studentId && scope.scoped) return { summary: await this.summaryForOwnStudents(scope.studentIds) };
     const res = await this.call('getSummary', { ...(studentId ? { studentId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getSummary failed');
     return res.payload; // { summary }
   }
 
+  /** Sum the per-student summaries the caller is entitled to see. */
+  private async summaryForOwnStudents(studentIds: Set<string>): Promise<Record<string, number>> {
+    const total: Record<string, number> = { totalDue: 0, totalPaid: 0, overdueCount: 0 };
+    for (const id of studentIds) {
+      const res = await this.call('getSummary', { studentId: id });
+      const s = (res.payload as { summary?: Record<string, unknown> })?.summary ?? {};
+      for (const key of Object.keys(total)) total[key] += Number(s[key] ?? 0);
+    }
+    return total;
+  }
+
   @Get('student/:studentId')
   async byStudent(@Param('studentId') studentId: string) {
+    const scope = await this.scope.resolve();
+    this.scope.assertNoTeacherMoney(scope);
+    this.scope.assertStudent(scope, studentId);
     const res = await this.call('getByStudent', { studentId });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getByStudent failed');
     return res.payload; // { payments: [...] }
@@ -86,7 +113,11 @@ export class PaymentsController {
   async getById(@Param('id') id: string) {
     const res = await this.call('getById', { id });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
-    if (!(res.payload as { payment?: unknown }).payment) throw new NotFoundException('payment not found');
+    const payment = (res.payload as { payment?: { studentId?: unknown; student_id?: unknown } }).payment;
+    if (!payment) throw new NotFoundException('payment not found');
+    const scope = await this.scope.resolve();
+    this.scope.assertNoTeacherMoney(scope);
+    this.scope.assertStudent(scope, payment.studentId ?? payment.student_id);
     return res.payload; // { payment }
   }
 

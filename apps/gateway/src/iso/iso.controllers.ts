@@ -18,6 +18,7 @@ import { ResponseEnvelope } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
+import { ScopeService } from '../scope/scope.service';
 
 /**
  * ISO 21001 & Competency HTTP surface. Thin controllers forwarding to the
@@ -144,9 +145,23 @@ export class IsoAuditsController extends IsoBase {
 }
 
 // ----------------------------------------------------------- competencies ----
+/**
+ * Competencies are gated by `competency`, NOT `iso`.
+ *
+ * Both concepts live in the iso-competency plugin, but they have different
+ * audiences: ISO 21001 requirements/audits/compliance are management records,
+ * while a competency framework is something a teacher, student or parent can
+ * legitimately see. Sharing one key meant granting a student their competency
+ * levels would also hand them ISO administration.
+ *
+ * `competency` is not a new key — it already existed in ENTERPRISE_FEATURES and
+ * MANAGEABLE_FEATURES (labelled "Competencies") and is already shown on the
+ * Subscription and Roles pages; no controller had ever enforced it. Same tier
+ * (enterprise), so no tenant gains or loses anything by this split.
+ */
 @Controller('iso/competencies')
 @UseGuards(AuthGuard, FeatureGuard)
-@Feature('iso')
+@Feature('competency')
 export class IsoCompetenciesController extends IsoBase {
   constructor(bus: EventBus, context: RequestContextService) { super(bus, context); }
 
@@ -214,19 +229,57 @@ export class IsoCompetenciesController extends IsoBase {
 @UseGuards(AuthGuard, FeatureGuard)
 @Feature('iso')
 export class IsoController extends IsoBase {
-  constructor(bus: EventBus, context: RequestContextService) { super(bus, context); }
+  constructor(
+    bus: EventBus,
+    context: RequestContextService,
+    private readonly scope: ScopeService,
+  ) { super(bus, context); }
 
   @Get('compliance')
   async compliance() { return this.ok('reqSummary', {}, 'summary failed'); }
+}
+
+/**
+ * The competency-shaped routes that also live under /iso, split out so they can
+ * be gated by `competency` instead of `iso`.
+ *
+ * They MUST be a separate class: FeatureGuard MERGES the controller-level and
+ * handler-level @Feature keys and requires ALL of them (getAllAndMerge), so a
+ * handler can never be granted a weaker requirement than its controller. Two
+ * controllers may share the '/iso' prefix — their paths do not overlap.
+ *
+ * Row-level checks are unchanged: a teacher still only reaches courses they
+ * teach, a student only themselves, a parent only their children, and
+ * assertMayWrite still stops a student or parent from assessing anyone.
+ */
+@Controller('iso')
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('competency')
+export class IsoStudentCompetenciesController extends IsoBase {
+  constructor(
+    bus: EventBus,
+    context: RequestContextService,
+    private readonly scope: ScopeService,
+  ) { super(bus, context); }
 
   @Get('courses/:courseId/competencies')
-  async forCourse(@Param('courseId') courseId: string) { return this.ok('compForCourse', { courseId }, 'lookup failed'); }
+  async forCourse(@Param('courseId') courseId: string) {
+    // A teacher may inspect competencies for the courses they teach only.
+    this.scope.assertCourse(await this.scope.resolve(), courseId);
+    return this.ok('compForCourse', { courseId }, 'lookup failed');
+  }
 
   @Get('students/:id/competencies')
-  async studentCompetencies(@Param('id') id: string) { return this.ok('getStudentCompetencies', { studentId: id }, 'lookup failed'); }
+  async studentCompetencies(@Param('id') id: string) {
+    this.scope.assertStudent(await this.scope.resolve(), id);
+    return this.ok('getStudentCompetencies', { studentId: id }, 'lookup failed');
+  }
 
   @Post('students/:id/assess')
   async assess(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const scope = await this.scope.resolve();
+    this.scope.assertMayWrite(scope); // students/parents never assess
+    this.scope.assertStudent(scope, id);
     const res = await this.call('assess', { ...body, studentId: id });
     if (!res.ok) return this.fail(res.error?.message ?? 'assess failed');
     return res.payload;

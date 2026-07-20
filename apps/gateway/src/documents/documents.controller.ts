@@ -15,6 +15,9 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
+import { ScopeService } from '../scope/scope.service';
 import { CoreClient } from '../core-client.service';
 import { PdfService } from './pdf.service';
 
@@ -31,6 +34,7 @@ export class DocumentsController {
   constructor(
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
+    private readonly scope: ScopeService,
     private readonly core: CoreClient,
     private readonly pdf: PdfService,
   ) {}
@@ -63,16 +67,22 @@ export class DocumentsController {
     return this.call('documents', 'listTypes', {}); // { types }
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Post('types')
   createType(@Body() body: Record<string, unknown>) {
     return this.call('documents', 'createType', body);
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Patch('types/:id')
   updateType(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.call('documents', 'updateType', { ...body, id });
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Delete('types/:id')
   deleteType(@Param('id') id: string) {
     return this.call('documents', 'deleteType', { id });
@@ -80,25 +90,38 @@ export class DocumentsController {
 
   // --------------------------------------------------------- requests ------
   @Get('requests')
-  listRequests(@Query('status') status?: string, @Query('studentId') studentId?: string) {
-    return this.call('documents', 'listRequests', { ...(status ? { status } : {}), ...(studentId ? { studentId } : {}) });
+  async listRequests(@Query('status') status?: string, @Query('studentId') studentId?: string) {
+    const scope = await this.scope.resolve();
+    if (studentId) this.scope.assertStudent(scope, studentId);
+    const res = await this.call('documents', 'listRequests', { ...(status ? { status } : {}), ...(studentId ? { studentId } : {}) });
+    // A scoped caller sees only their own / their children's / their roster's
+    // requests — these carry PII (certificates, attestations), so filter hard.
+    return { requests: this.scope.filterByStudent(scope, (res?.requests ?? []) as any[], 'studentId') };
   }
 
   @Post('requests')
-  request(@Body() body: Record<string, unknown>) {
+  async request(@Body() body: Record<string, unknown>) {
+    // A student may request a document for THEMSELVES (self-service); anyone
+    // else's studentId requires staff reach.
+    this.scope.assertStudent(await this.scope.resolve(), (body as { studentId?: unknown })?.studentId);
     return this.call('documents', 'request', body);
   }
 
   @Get('requests/student/:studentId')
-  byStudent(@Param('studentId') studentId: string) {
+  async byStudent(@Param('studentId') studentId: string) {
+    this.scope.assertStudent(await this.scope.resolve(), studentId);
     return this.call('documents', 'getByStudent', { studentId }); // { requests }
   }
 
   @Get('requests/:id')
-  getRequest(@Param('id') id: string) {
-    return this.call('documents', 'getRequestById', { id }); // { request }
+  async getRequest(@Param('id') id: string) {
+    const res = await this.call('documents', 'getRequestById', { id });
+    this.scope.assertStudent(await this.scope.resolve(), res?.request?.studentId);
+    return res; // { request }
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   @Patch('requests/:id/status')
   updateStatus(@Param('id') id: string, @Body() body: { status?: string }) {
     return this.call('documents', 'updateStatus', { id, status: body?.status });
@@ -121,6 +144,12 @@ export class DocumentsController {
     const ctx = this.context.get();
     const tenant = await this.core.getTenantBranding(ctx.tenantId).catch(() => null);
     const header = { schoolName: (tenant as any)?.name ?? ctx.tenantId, tenantId: ctx.tenantId };
+
+    // EVERY pdf kind renders one student's record (certificate, transcript,
+    // receipt, attendance). Authorise BEFORE rendering: this endpoint used to
+    // accept any studentId from any authenticated caller.
+    const pdfScope = await this.scope.resolve();
+    if (studentId) this.scope.assertStudent(pdfScope, studentId);
 
     const findStudent = async (): Promise<{ id: string; name: string; email?: string | null; programName?: string | null }> => {
       if (!studentId) throw new BadRequestException('studentId is required');

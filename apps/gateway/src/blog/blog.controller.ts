@@ -36,7 +36,7 @@ import { resolvePublicTenant } from '../public/public-tenant';
  */
 @Controller('blog')
 @UseGuards(AuthGuard, RolesGuard, FeatureGuard)
-@Roles('Admin')
+@Roles('Admin', 'Manager')
 @Feature('blog')
 export class BlogController {
   constructor(

@@ -107,6 +107,21 @@ For just Postgres+NATS + the ts-node dev workflow, use `docker-compose.dev.yml`.
    org + schema and redirects the new admin to `{code}.eduscola.com/dashboard`
    (the session is handed off in a URL fragment across the origin). **No manual DNS
    per tenant** — the wildcard covers it. `code` is DNS-validated by `TENANT_CODE_RE`.
+6. **Login is host-agnostic, then redirects.** `POST /auth/login` resolves the tenant
+   from the *email* (globally unique), so the shared login page works on the apex and
+   on any subdomain. On success the SPA moves the session to `{code}.eduscola.com`
+   via the same fragment handoff (`landOnTenantSubdomain`, `apps/web/src/api.ts`);
+   SSO does the equivalent server-side (`SsoController.tenantWebBase`). Without this
+   a user signing in on the wrong host gets a valid token that then 403s on every
+   call — so the SPA also treats a wrong-subdomain 403 as a redirect signal
+   (`handleUnauthorized`), gated on a local code mismatch so ordinary permission
+   403s are untouched.
+
+> **Both prod edges now serve `*.{PUBLIC_DOMAIN}`.** `deploy/Caddyfile.prod`
+> (same-origin `/api`, used by `docker-compose.prod.yml`) gained the wildcard vhost
+> with on-demand TLS. The wildcard **DNS A record is a hard prerequisite** — without
+> it the post-login redirect sends users to a host that does not resolve. Run
+> `caddy validate --config deploy/Caddyfile.prod --adapter caddyfile` before deploying.
 
 ---
 
@@ -346,3 +361,23 @@ Deploy runbook additions:
    **EduScola — API** dashboard shows request-rate data (target UP in
    Prometheus → Status → Targets).
 5. `npm run e2e:monitoring` sanity-checks the `/metrics` output + config files.
+
+## Production deploy (deploy.sh)
+
+`./deploy.sh` at the repo root is the ONE deploy script. It targets this
+host's live layout — nginx serving the SPA from `/var/www/test.admin.iteam.courses`,
+pm2 running the gateway as `eduscola2-prod` on 127.0.0.1:4020, system Postgres —
+and does: config check -> `npm install` -> prisma migrate (control plane + every
+tenant) -> typecheck -> build web + backoffice -> rsync -> `pm2 restart` -> wait
+for `/health`. It is idempotent; run it after every change.
+
+`scripts/redeploy.sh` (called by the AI Fixer watcher) forwards to it, so there
+is exactly one deploy path.
+
+A second script, `deploy.sh`, used to stand up a self-contained Docker Compose
+stack (postgres + nats + caddy, auto-HTTPS) on a fresh VPS. It was removed: this
+host runs pm2 behind the pre-existing nginx and has no Docker daemon, so that
+path was never exercised. `docker-compose.prod.yml` and `deploy/Caddyfile.prod`
+are still in the tree as a starting point if a containerised host is ever wanted,
+but there is no orchestrator for them any more.
+

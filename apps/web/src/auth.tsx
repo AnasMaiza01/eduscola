@@ -8,8 +8,12 @@ import { apiLogin, apiRegister, apiLogout, RegisterInput, RegisterResult, LoginR
  */
 interface AuthValue {
   user: SessionUser | null;
-  /** Returns 'ok' on full login, or 'mfa' + the challenge token when MFA is required. */
-  login: (username: string, password: string) => Promise<{ status: 'ok' } | { status: 'mfa'; mfaToken: string }>;
+  /**
+   * Returns 'ok' + the session user on full login, or 'mfa' + the challenge
+   * token when MFA is required. The user comes back so the caller can land the
+   * session on that tenant's own subdomain before routing.
+   */
+  login: (username: string, password: string) => Promise<{ status: 'ok'; user: SessionUser } | { status: 'mfa'; mfaToken: string }>;
   /** Adopt a session obtained from the MFA second step. */
   adoptSession: (token: string, user: SessionUser) => void;
   register: (input: RegisterInput) => Promise<RegisterResult>;
@@ -29,12 +33,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function login(
     username: string,
     password: string,
-  ): Promise<{ status: 'ok' } | { status: 'mfa'; mfaToken: string }> {
+  ): Promise<{ status: 'ok'; user: SessionUser } | { status: 'mfa'; mfaToken: string }> {
     const result: LoginResult = await apiLogin(username, password);
     if ('mfaRequired' in result) return { status: 'mfa', mfaToken: result.mfaToken };
     saveSession(result.token, result.user);
     setUser(result.user);
-    return { status: 'ok' };
+    return { status: 'ok', user: result.user };
   }
 
   /** Complete a login after the MFA second step (or any flow that yields a session). */

@@ -10,20 +10,154 @@ import {
   apiGetSession,
   apiMarkAttendance,
   apiGetClassStudents,
+  apiStudentAttendance,
+  apiParentChildAttendance,
   ClassItem,
   AttendanceSession,
   RosterStudent,
 } from '../api';
+import { useSubscription } from '../subscription';
+import { useModuleLabel } from '../hooks/useModuleLabel';
+import { useAuth } from '../auth';
+import { useChild } from '../child-context';
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
 /**
- * Attendance workspace. A "Today's sessions" panel (Teacher Portal — filtered to
+ * Attendance workspace. A "Today's sessions" panel (teacher view — filtered to
  * the logged-in teacher when their email matches a teacher), plus a class view:
  * list sessions, create a new one, and take attendance in a roster modal with
  * per-student present/absent toggles + "Mark all present". Bulk save in one call.
  */
+/**
+ * One route, two views.
+ *
+ * A Student or Parent is not doing a lighter version of the teacher's job —
+ * they are answering a different question ("was I there?" vs "who is here?").
+ * The staff workspace is built around picking a class and marking a roster; for
+ * a learner it renders an empty class picker, a "today's sessions" panel that is
+ * always empty, and a 403 banner from the staff-only calls it makes on mount.
+ * Hiding its buttons was not enough — the page itself is the wrong page.
+ *
+ * So the branch happens BEFORE any of the staff effects run, which is what stops
+ * the failing requests rather than merely hiding their result.
+ */
 export function AttendancePage() {
+  const { user } = useAuth();
+  const moduleTitle = useModuleLabel('attendance');
+  const learner = user?.role === 'Student' || user?.role === 'Parent';
+  return learner ? <MyAttendance moduleTitle={moduleTitle} /> : <StaffAttendance moduleTitle={moduleTitle} />;
+}
+
+/** Read-only attendance for the signed-in student, or the selected child. */
+function MyAttendance({ moduleTitle }: { moduleTitle: string }) {
+  const { user } = useAuth();
+  const { isParent, selectedChildId, children } = useChild();
+  const [sessions, setSessions] = useState<AttendanceSession[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    setSessions(null);
+    setError(null);
+    // Self-scoped reads. These are the portal endpoints, which were KEPT when
+    // the portal UI was removed — they resolve identity from the JWT, so a
+    // student never has to know their own studentId (they cannot read
+    // /students at all).
+    const load = isParent
+      ? (selectedChildId ? apiParentChildAttendance(selectedChildId).then((r) => r.sessions) : Promise.resolve([]))
+      : apiStudentAttendance().then((r) => r.sessions);
+    load
+      .then((rows) => { if (live) setSessions(rows); })
+      .catch((e) => { if (live) { setError((e as Error).message); setSessions([]); } });
+    return () => { live = false; };
+  }, [isParent, selectedChildId, user?.role]);
+
+  // A record is per (session, student); for a learner the API returns only
+  // their own, so the first record IS their status for that session.
+  const statusOf = (s: AttendanceSession): string => s.records[0]?.status ?? '—';
+  const rate = useMemo(() => {
+    if (!sessions || sessions.length === 0) return null;
+    const marked = sessions.map(statusOf).filter((x) => x !== '—');
+    if (marked.length === 0) return null;
+    return Math.round((marked.filter((x) => x === 'present').length / marked.length) * 100);
+  }, [sessions]);
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
+        <p className="mt-1 text-surface-500">
+          {isParent ? "Your children's attendance record." : 'Your attendance record, session by session.'}
+        </p>
+      </div>
+
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+
+      {isParent && children.length === 0 && (
+        <div className="card py-10 text-center text-sm text-surface-500">
+          No children are linked to your account yet. Contact the school to link them.
+        </div>
+      )}
+
+      {rate !== null && (
+        <div className="card">
+          <p className="text-xs font-medium uppercase tracking-wide text-surface-400">Attendance rate</p>
+          <p className="mt-1 text-2xl font-bold text-brand-700 dark:text-brand-300">{rate}%</p>
+        </div>
+      )}
+
+      <div className="card p-0 overflow-hidden">
+        {sessions === null ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+        ) : sessions.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center">
+            <CalendarCheck size={26} className="text-surface-400" />
+            <p className="text-sm text-surface-500">No attendance has been recorded yet.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">Date</th>
+                  <th className="px-4 py-3 font-medium">Class</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sessions.map((s) => {
+                  const st = statusOf(s);
+                  return (
+                    <tr key={s.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                      <td className="px-4 py-3">{s.date}{s.time ? ` · ${s.time}` : ''}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{s.className ?? '—'}</td>
+                      <td className="px-4 py-3">
+                        <span className={'rounded-md px-2 py-0.5 text-xs font-semibold ' + (STATUS_TONE[st] ?? 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300')}>{st}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const STATUS_TONE: Record<string, string> = {
+  present: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
+  absent: 'bg-red-100 text-red-700 dark:bg-red-500/10 dark:text-red-300',
+  late: 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
+  justified: 'bg-sky-100 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300',
+};
+
+function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
+  // Students/parents never reach this component (see AttendancePage above);
+  // `canWrite` still gates a read-only staff role such as a restricted Manager.
+  const mayWrite = useSubscription().canWrite('attendance');
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [myTeacherId, setMyTeacherId] = useState<string | null>(null);
   const [selected, setSelected] = useState('');
@@ -106,11 +240,11 @@ export function AttendancePage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Attendance</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
         <p className="mt-1 text-surface-500">Hold a session per class date, then mark who's present.</p>
       </div>
 
-      {/* Teacher Portal — today's sessions */}
+      {/* Teacher view — today's sessions */}
       <div className="card">
         <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-surface-700 dark:text-surface-300">
           <Sun size={16} className="text-amber-500" /> Today's sessions
@@ -160,10 +294,12 @@ export function AttendancePage() {
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Time</label>
           <input className="field" type="time" value={newTime} onChange={(e) => setNewTime(e.target.value)} />
         </div>
-        <button className="btn-primary" onClick={createSession} disabled={!selected || creating}>
-          {creating ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Plus size={16} className="mr-1.5" />}
-          New session
-        </button>
+        {mayWrite && (
+          <button className="btn-primary" onClick={createSession} disabled={!selected || creating}>
+            {creating ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Plus size={16} className="mr-1.5" />}
+            New session
+          </button>
+        )}
       </div>
 
       <div className="card p-0 overflow-hidden">

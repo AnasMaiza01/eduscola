@@ -90,7 +90,10 @@ async function main(): Promise<void> {
   }
 
   const token = (tenantId: string) =>
-    jwt.sign({ userId: `e2e-${tenantId}`, email: `${tenantId}@e2e.test`, tenantId }, secret, { algorithm: 'HS256', expiresIn: 3600 });
+    // role: building the timetable is Admin/Manager work (@Roles on the
+    // POST/PATCH/DELETE slot handlers). This suite exercises conflict detection,
+    // not authorization, so it signs in as the role that really does the work.
+    jwt.sign({ userId: `e2e-${tenantId}`, email: `${tenantId}@e2e.test`, tenantId, role: 'Admin' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
   const acme = token('acme');
   const globex = token('globex');
 

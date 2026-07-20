@@ -26,7 +26,7 @@ import { Feature } from '../auth/feature.decorator';
  */
 @Controller('parents')
 @UseGuards(AuthGuard, RolesGuard, FeatureGuard)
-@Roles('Admin')
+@Roles('Admin', 'Manager')
 @Feature('parent-portal')
 export class ParentsController {
   constructor(

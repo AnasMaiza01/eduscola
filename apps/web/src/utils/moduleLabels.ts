@@ -1,0 +1,223 @@
+/**
+ * The module × role label matrix — one route per module, labelled for who is
+ * looking at it. "Courses" for staff, "My Courses" for a teacher or student,
+ * "My Children's Courses" for a parent: same route, same page, same API, only
+ * the wording and the data scope differ.
+ *
+ * WHAT THIS FILE DECIDES: wording, and the ROUTE each module lives at.
+ *
+ * WHAT IT DELIBERATELY DOES NOT DECIDE: whether a role may actually see a
+ * module. That is not static — it lives in `control_plane.roles.permissions`
+ * per tenant and is edited by Admins at /dashboard/roles (Phase 21). A tenant
+ * that grants its Students access to Exams must get Exams in the Student nav,
+ * and a hardcoded table here would silently override that. So `modulesForRole`
+ * describes the DEFAULT shape of a role, and `useVisibleModules` intersects it
+ * with the live `hasFeature()` permissions — the database stays authoritative.
+ *
+ * Custom roles (tenants may create their own beyond the five defaults) fall
+ * through to the full module list and are governed purely by their granted
+ * permissions, so inventing a "Registrar" role does not require editing this file.
+ */
+
+/** Stable module identifiers. These are UI concepts, not plugin ids. */
+export type ModuleId =
+  | 'dashboard' | 'students' | 'teachers' | 'courses' | 'classes' | 'grades'
+  | 'attendance' | 'exams' | 'timetable' | 'payments' | 'admissions'
+  | 'documents' | 'messages' | 'iso' | 'competencies' | 'settings';
+
+/** The five roles seeded into every tenant (DEFAULT_ROLE_NAMES in contracts). */
+export type RoleName = 'Admin' | 'Manager' | 'Teacher' | 'Student' | 'Parent';
+
+const KNOWN_ROLES: readonly string[] = ['Admin', 'Manager', 'Teacher', 'Student', 'Parent'];
+
+export interface ModuleDef {
+  id: ModuleId;
+  /** Route under /dashboard. NOTE: these are the REAL existing paths. */
+  path: string;
+  /**
+   * The subscription/permission key this module is gated by, as understood by
+   * `hasFeature`. Null means "no feature gate" (Dashboard, Settings).
+   */
+  feature: string | null;
+  /** Sidebar grouping. */
+  group: 'main' | 'academic' | 'finance' | 'admin';
+  /** Label per role; `default` covers Admin/Manager and any custom role. */
+  labels: { default: string } & Partial<Record<RoleName, string>>;
+}
+
+/**
+ * The 16 modules. Paths are verified against the existing router — note that
+ * Admissions lives at `applicants` and Timetable's feature key is `timetabling`;
+ * a Student's Payments is gated by `student-payments`, not `payments`, so that
+ * key is resolved per role by `moduleFeature()` below.
+ */
+export const MODULES: readonly ModuleDef[] = [
+  {
+    id: 'dashboard', path: '', feature: null, group: 'main',
+    labels: { default: 'Dashboard' },
+  },
+  {
+    id: 'students', path: 'students', feature: 'students', group: 'academic',
+    labels: { default: 'Students', Teacher: 'My Students' },
+  },
+  {
+    id: 'teachers', path: 'teachers', feature: 'teachers', group: 'academic',
+    labels: { default: 'Teachers' },
+  },
+  {
+    id: 'courses', path: 'courses', feature: 'courses', group: 'academic',
+    labels: {
+      default: 'Courses', Teacher: 'My Courses', Student: 'My Courses',
+      Parent: "My Children's Courses",
+    },
+  },
+  {
+    id: 'classes', path: 'classes', feature: 'classes', group: 'academic',
+    labels: {
+      default: 'Classes', Teacher: 'My Classes', Student: 'My Classes',
+      Parent: "My Children's Classes",
+    },
+  },
+  {
+    id: 'grades', path: 'grades', feature: 'grades', group: 'academic',
+    labels: {
+      default: 'Grades', Teacher: "My Classes' Grades", Student: 'My Grades',
+      Parent: "My Children's Grades",
+    },
+  },
+  {
+    id: 'attendance', path: 'attendance', feature: 'attendance', group: 'academic',
+    labels: {
+      default: 'Attendance', Teacher: "My Classes' Attendance", Student: 'My Attendance',
+      Parent: "My Children's Attendance",
+    },
+  },
+  {
+    id: 'exams', path: 'exams', feature: 'exams', group: 'academic',
+    labels: {
+      default: 'Exams', Teacher: "My Classes' Exams", Student: 'My Exams',
+      Parent: "My Children's Exams",
+    },
+  },
+  {
+    id: 'timetable', path: 'timetable', feature: 'timetabling', group: 'academic',
+    labels: {
+      default: 'Timetable', Teacher: 'My Schedule', Student: 'My Schedule',
+      Parent: "My Children's Schedule",
+    },
+  },
+  {
+    id: 'competencies', path: 'competencies', feature: 'competencies', group: 'academic',
+    labels: {
+      default: 'Competencies', Teacher: 'My Competencies', Student: 'My Competencies',
+      Parent: "My Children's Competencies",
+    },
+  },
+  {
+    id: 'payments', path: 'payments', feature: 'payments', group: 'finance',
+    labels: {
+      default: 'Payments', Student: 'My Payments', Parent: "My Children's Payments",
+    },
+  },
+  {
+    id: 'documents', path: 'documents', feature: 'documents', group: 'academic',
+    labels: {
+      default: 'Documents', Teacher: 'My Documents', Student: 'My Documents',
+      Parent: "My Children's Documents",
+    },
+  },
+  {
+    // Internal mail is ungated on purpose: MessagesController carries no
+    // @Feature, so every role can send and receive. There is no 'messages'
+    // subscription key to check — inventing one here would hide the module.
+    id: 'messages', path: 'messages', feature: null, group: 'main',
+    labels: { default: 'Messages' },
+  },
+  {
+    id: 'admissions', path: 'applicants', feature: 'admissions', group: 'admin',
+    labels: { default: 'Admissions' },
+  },
+  {
+    id: 'iso', path: 'iso', feature: 'iso', group: 'admin',
+    labels: { default: 'ISO' },
+  },
+  {
+    id: 'settings', path: 'settings', feature: null, group: 'admin',
+    labels: { default: 'Settings' },
+  },
+];
+
+const BY_ID = new Map<ModuleId, ModuleDef>(MODULES.map((m) => [m.id, m]));
+
+/**
+ * Default module set per role — the ❌ column of the matrix. Roles absent from
+ * this map (custom tenant roles) get every module, filtered by permissions.
+ */
+const ROLE_MODULES: Record<RoleName, ModuleId[]> = {
+  Admin: MODULES.map((m) => m.id),
+  Manager: MODULES.map((m) => m.id),
+  Teacher: [
+    'dashboard', 'students', 'courses', 'classes', 'grades', 'attendance',
+    'exams', 'timetable', 'documents', 'messages', 'competencies',
+  ],
+  Student: [
+    'dashboard', 'courses', 'classes', 'grades', 'attendance', 'exams',
+    'timetable', 'payments', 'documents', 'messages', 'competencies',
+  ],
+  Parent: [
+    'dashboard', 'courses', 'classes', 'grades', 'attendance', 'exams',
+    'timetable', 'payments', 'documents', 'messages', 'competencies',
+  ],
+};
+
+/** Look up a module definition. */
+export function moduleById(id: ModuleId): ModuleDef | undefined {
+  return BY_ID.get(id);
+}
+
+/** Full route for a module, e.g. `/dashboard/courses`. */
+export function modulePath(id: ModuleId): string {
+  const path = BY_ID.get(id)?.path ?? '';
+  return path ? `/dashboard/${path}` : '/dashboard';
+}
+
+/**
+ * The label a given role sees for a module. Unknown/custom roles get the
+ * default (staff) wording — never a "My …" label, which would wrongly imply
+ * the data is scoped to them.
+ */
+export function moduleLabel(id: ModuleId, role: string | null | undefined): string {
+  const def = BY_ID.get(id);
+  if (!def) return '';
+  if (role && KNOWN_ROLES.includes(role)) {
+    return def.labels[role as RoleName] ?? def.labels.default;
+  }
+  return def.labels.default;
+}
+
+/**
+ * The permission key to check for this module AND role. Payments is the one
+ * module whose key differs by audience: staff read the tenant-wide `payments`
+ * feature, while a Student/Parent reads `student-payments` (their own fees).
+ * Getting this wrong shows a nav item that 403s on click.
+ */
+export function moduleFeature(id: ModuleId, role: string | null | undefined): string | null {
+  if (id === 'payments' && (role === 'Student' || role === 'Parent')) return 'student-payments';
+  return BY_ID.get(id)?.feature ?? null;
+}
+
+/**
+ * Modules a role may see BY DEFAULT. This is the matrix, not the final answer —
+ * callers must still intersect it with the tenant's live permissions (see
+ * `useVisibleModules`), because an Admin can grant or revoke any of these.
+ */
+export function modulesForRole(role: string | null | undefined): ModuleId[] {
+  if (role && role in ROLE_MODULES) return [...ROLE_MODULES[role as RoleName]];
+  // Custom role: offer everything and let permissions decide.
+  return MODULES.map((m) => m.id);
+}
+
+/** Whether the matrix grants this role the module (before permission checks). */
+export function roleHasModule(id: ModuleId, role: string | null | undefined): boolean {
+  return modulesForRole(role).includes(id);
+}

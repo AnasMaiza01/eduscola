@@ -19,6 +19,8 @@ import {
   Student,
 } from '../api';
 import { useI18n } from '../i18n';
+import { useSubscription } from '../subscription';
+import { useModuleLabel } from '../hooks/useModuleLabel';
 
 const PAGE_SIZE = 5;
 
@@ -28,6 +30,12 @@ const PAGE_SIZE = 5;
  * confirmation. Course/teacher/student names are resolved server-side over the bus.
  */
 export function ClassesPage() {
+  // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
+  // student, "My Children's Courses" for a parent — one route, one page.
+  const moduleTitle = useModuleLabel('classes');
+  // Students/parents reach this page read-only: the API filters their rows,
+  // and `canWrite` hides every mutating control (the backend enforces too).
+  const mayWrite = useSubscription().canWrite('classes');
   const { t } = useI18n();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -76,12 +84,14 @@ export function ClassesPage() {
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">{t('Classes')}</h1>
+          <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
           <p className="mt-1 text-surface-500">{t('Course offerings with a teacher and a student roster.')}</p>
         </div>
-        <button className="btn-primary" onClick={() => setEditing({ item: null })}>
-          <Plus size={16} className="mr-1.5" /> {t('Add Class')}
-        </button>
+        {mayWrite && (
+          <button className="btn-primary" onClick={() => setEditing({ item: null })}>
+            <Plus size={16} className="mr-1.5" /> {t('Add Class')}
+          </button>
+        )}
       </div>
 
       {error && (
@@ -123,27 +133,31 @@ export function ClassesPage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
-                        <button
-                          className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                          title={t('Roster')}
-                          onClick={() => setRoster(c)}
-                        >
-                          <Users size={15} />
-                        </button>
-                        <button
-                          className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                          title={t('Edit')}
-                          onClick={() => setEditing({ item: c })}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                          title={t('Delete')}
-                          onClick={() => setDeleting(c)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {mayWrite && (
+                          <>
+                            <button
+                              className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                              title={t('Roster')}
+                              onClick={() => setRoster(c)}
+                            >
+                              <Users size={15} />
+                            </button>
+                            <button
+                              className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                              title={t('Edit')}
+                              onClick={() => setEditing({ item: c })}
+                            >
+                              <Pencil size={15} />
+                            </button>
+                            <button
+                              className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                              title={t('Delete')}
+                              onClick={() => setDeleting(c)}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>

@@ -25,8 +25,49 @@ const PROFESSIONAL_FEATURES = [
   'modules',
   'student-payments',
 ] as const;
+/**
+ * Portal TAB feature keys. Each tab of the teacher/student/parent portals is its
+ * own grantable feature, so an Admin can decide (per role) that e.g. students may
+ * see their grades but not their payments. A tab requires BOTH the portal key
+ * (`student-portal`) and its own key — FeatureGuard merges the controller-level
+ * and handler-level `@Feature(...)` and demands all of them.
+ */
+export const PORTAL_TABS = {
+  teacher: ['classes', 'schedule', 'students', 'exams', 'grades', 'attendance', 'honoraires', 'internships', 'sessions'],
+  student: ['classes', 'schedule', 'grades', 'attendance', 'payments', 'exams', 'internships', 'documents', 'competencies'],
+  parent: ['grades', 'attendance', 'payments', 'documents'],
+} as const;
+
+/** Display labels for the tab keys above (shared by every portal). */
+const PORTAL_TAB_LABELS: Record<string, string> = {
+  classes: 'Classes',
+  schedule: 'Schedule',
+  students: 'Students',
+  exams: 'Exams',
+  grades: 'Grades',
+  attendance: 'Attendance',
+  honoraires: 'Honoraires',
+  internships: 'Internships',
+  sessions: 'Sessions',
+  payments: 'Payments',
+  documents: 'Documents',
+  competencies: 'Competencies',
+};
+
+/** `portalTabFeature('student', 'payments')` → `'portal.student.payments'`. */
+export function portalTabFeature(portal: keyof typeof PORTAL_TABS, tab: string): string {
+  return `portal.${portal}.${tab}`;
+}
+
+const PORTAL_TAB_FEATURES: string[] = Object.entries(PORTAL_TABS).flatMap(([portal, tabs]) =>
+  tabs.map((tab) => portalTabFeature(portal as keyof typeof PORTAL_TABS, tab)),
+);
+
 const ENTERPRISE_FEATURES = [
   ...PROFESSIONAL_FEATURES,
+  ...PORTAL_TAB_FEATURES,
+  'internships',
+  'documents',
   'teacher-payments',
   'admissions',
   'timetabling',
@@ -74,8 +115,18 @@ export const MANAGEABLE_FEATURES: { key: string; label: string; group: string }[
   { key: 'ai', label: 'AI & Analytics', group: 'Insights' },
   { key: 'iso', label: 'ISO 21001', group: 'Insights' },
   { key: 'competency', label: 'Competencies', group: 'Insights' },
+  { key: 'internships', label: 'Internships', group: 'People' },
+  { key: 'documents', label: 'Documents', group: 'People' },
   { key: 'blog', label: 'Blog', group: 'Website' },
   { key: 'contact', label: 'Contact Inbox', group: 'Website' },
+  // One row per portal tab, so an Admin can hide individual tabs per role.
+  ...Object.entries(PORTAL_TABS).flatMap(([portal, tabs]) =>
+    tabs.map((tab) => ({
+      key: portalTabFeature(portal as keyof typeof PORTAL_TABS, tab),
+      label: PORTAL_TAB_LABELS[tab] ?? tab,
+      group: `${portal.charAt(0).toUpperCase()}${portal.slice(1)} Portal Tabs`,
+    })),
+  ),
 ];
 export const MANAGEABLE_FEATURE_KEYS: string[] = MANAGEABLE_FEATURES.map((f) => f.key);
 

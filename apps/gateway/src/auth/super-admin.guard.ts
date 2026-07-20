@@ -1,5 +1,6 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { UserClaims } from './auth.service';
+import { clientIp } from '../client-ip';
 
 /**
  * The platform-owner bouncer for the Super Admin backoffice. Runs after
@@ -20,10 +21,9 @@ import { UserClaims } from './auth.service';
  * /admin request from an IP not on the list is refused before auth is even
  * considered. Empty (default) = no network restriction.
  */
-function clientIp(req: { headers?: Record<string, string | undefined>; ip?: string; socket?: { remoteAddress?: string } }): string {
-  const fwd = req.headers?.['x-forwarded-for']?.split(',')[0]?.trim();
-  return fwd || req.ip || req.socket?.remoteAddress || '';
-}
+// The IP this allow-list trusts comes from the single shared resolver — see
+// client-ip.ts for why X-Real-IP wins and why the FIRST X-Forwarded-For entry
+// must never be used (it is attacker-controlled and defeated this check).
 
 @Injectable()
 export class SuperAdminGuard implements CanActivate {

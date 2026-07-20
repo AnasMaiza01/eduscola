@@ -3,13 +3,15 @@ import { Loader2, BookMarked, Briefcase, CalendarClock, Play, Square, Timer, Use
 import {
   apiTeacherMe, apiTeacherClasses, apiTeacherStudents, apiTeacherSchedule, apiTeacherExams, apiTeacherGrades, apiTeacherAttendanceToday, apiTeacherHonoraires, apiMyInternships, apiMyTeacherSessions, apiMySessionClock,
   Teacher, ClassItem, Student, TimetableSlot, Exam, Grade, AttendanceSession, TeacherPayment, TeacherPaymentSummary, Internship, TeacherSession,
+  portalTabFeature,
 } from '../api';
+import { useSubscription } from '../subscription';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const money = (n: number) => `${n.toFixed(2)} DT`;
 
 type Tab = 'classes' | 'schedule' | 'students' | 'exams' | 'grades' | 'attendance' | 'honoraires' | 'internships' | 'sessions';
-const TABS: Array<{ key: Tab; label: string; icon: ReactNode }> = [
+const ALL_TABS: Array<{ key: Tab; label: string; icon: ReactNode }> = [
   { key: 'classes', label: 'My Classes', icon: <BookMarked size={16} /> },
   { key: 'schedule', label: 'My Schedule', icon: <CalendarClock size={16} /> },
   { key: 'students', label: 'My Students', icon: <Users size={16} /> },
@@ -22,13 +24,22 @@ const TABS: Array<{ key: Tab; label: string; icon: ReactNode }> = [
 ];
 
 export function TeacherPortalPage() {
+  const { hasFeature } = useSubscription();
   const [teacher, setTeacher] = useState<Teacher | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('classes');
+  // Each tab is its own grantable feature (portal.teacher.<tab>) — an Admin can
+  // hide individual tabs per role from the Roles page.
+  const TABS = ALL_TABS.filter((t) => hasFeature(portalTabFeature('teacher', t.key)));
+  const [tab, setTab] = useState<Tab>(TABS[0]?.key ?? 'classes');
 
   useEffect(() => {
     apiTeacherMe().then((r) => setTeacher(r.teacher)).catch((e) => setError((e as Error).message));
   }, []);
+  // Permissions arrive asynchronously — snap off any tab that isn't granted.
+  const tabKeys = TABS.map((t) => t.key).join(',');
+  useEffect(() => {
+    if (TABS.length > 0 && !TABS.some((t) => t.key === tab)) setTab(TABS[0].key);
+  }, [tabKeys]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <PortalError title="Teacher Portal" message={error} />;
 

@@ -1,5 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { PluginManifest, DEFAULT_ROLE_NAMES, SubscriptionTier, TIER_LIMITS, FEATURES_MAP, encryptField, decryptField } from '@eduscola/contracts';
+import {
+  PluginManifest,
+  DEFAULT_ROLE_NAMES,
+  DEFAULT_ROLE_PERMISSIONS,
+  RolePermissions,
+  normalizeRolePermissions,
+  SubscriptionTier,
+  TIER_LIMITS,
+  FEATURES_MAP,
+  encryptField,
+  decryptField,
+} from '@eduscola/contracts';
 import { v4 as uuid } from 'uuid';
 import { Database } from '../database/database.service';
 import { TenantCacheService } from '../cache/cache.service';
@@ -104,7 +115,8 @@ export interface RoleRow {
   name: string;
   description: string | null;
   is_default: boolean;
-  permissions: string[] | null;
+  /** View/write feature grants; null = unrestricted. Always normalized on read. */
+  permissions: RolePermissions | null;
   user_count: number;
   created_at: string;
   updated_at: string;
@@ -832,15 +844,28 @@ export class ControlPlaneRepo {
   // four DEFAULT_ROLE_NAMES are seeded per tenant with is_default=true and cannot
   // be deleted via the API.
 
-  /** Seed the four system roles for a tenant. Idempotent (ON CONFLICT DO NOTHING). */
+  /**
+   * Seed the system roles for a tenant with their default view/write grants.
+   * Idempotent (ON CONFLICT DO NOTHING) — re-seeding an existing tenant never
+   * clobbers permissions an Admin may have customised. Admin/Manager seed with
+   * NULL permissions (unrestricted); Teacher/Parent/Student get sensible presets.
+   */
   async seedDefaultRoles(tenantId: string): Promise<void> {
     for (const name of DEFAULT_ROLE_NAMES) {
+      const preset = DEFAULT_ROLE_PERMISSIONS[name] ?? null;
       await this.db.controlQuery(
-        `INSERT INTO roles (id, tenant_id, name, is_default) VALUES ($1,$2,$3,true)
+        `INSERT INTO roles (id, tenant_id, name, is_default, permissions)
+         VALUES ($1,$2,$3,true,$4::jsonb)
          ON CONFLICT (tenant_id, name) DO NOTHING`,
-        [uuid(), tenantId, name],
+        [uuid(), tenantId, name, preset === null ? null : JSON.stringify(preset)],
       );
     }
+  }
+
+  /** Coerce a raw DB row's `permissions` (JSONB) into the canonical shape. */
+  private static hydrateRole<T extends { permissions: unknown }>(row: T): T {
+    row.permissions = normalizeRolePermissions(row.permissions) as T['permissions'];
+    return row;
   }
 
   // Every role read carries userCount (users assigned) — resolved server-side so
@@ -858,24 +883,25 @@ export class ControlPlaneRepo {
       params.push(`%${search}%`);
       where += ` AND (r.name ILIKE $${params.length} OR r.description ILIKE $${params.length})`;
     }
-    return this.db.controlQuery<RoleRow>(
+    const rows = await this.db.controlQuery<RoleRow>(
       `${ControlPlaneRepo.ROLE_SELECT} ${where} ORDER BY r.is_default DESC, r.name ASC`,
       params,
     );
+    return rows.map((r) => ControlPlaneRepo.hydrateRole(r));
   }
   async getRoleById(tenantId: string, id: string): Promise<RoleRow | null> {
     const rows = await this.db.controlQuery<RoleRow>(
       `${ControlPlaneRepo.ROLE_SELECT} WHERE r.tenant_id=$1 AND r.id=$2`,
       [tenantId, id],
     );
-    return rows[0] ?? null;
+    return rows[0] ? ControlPlaneRepo.hydrateRole(rows[0]) : null;
   }
   async getRoleByName(tenantId: string, name: string): Promise<RoleRow | null> {
     const rows = await this.db.controlQuery<RoleRow>(
       `${ControlPlaneRepo.ROLE_SELECT} WHERE r.tenant_id=$1 AND r.name=$2`,
       [tenantId, name],
     );
-    return rows[0] ?? null;
+    return rows[0] ? ControlPlaneRepo.hydrateRole(rows[0]) : null;
   }
 
   async createRole(tenantId: string, name: string, description: string | null): Promise<RoleRow> {
@@ -893,7 +919,7 @@ export class ControlPlaneRepo {
   async updateRole(
     tenantId: string,
     id: string,
-    patch: { name?: string; description?: string | null; permissions?: string[] | null },
+    patch: { name?: string; description?: string | null; permissions?: RolePermissions | string[] | null },
   ): Promise<RoleRow> {
     // Renaming to a name already used by ANOTHER role in this tenant → conflict.
     if (patch.name !== undefined) {
@@ -901,7 +927,11 @@ export class ControlPlaneRepo {
       if (clash && clash.id !== id) throw new Error(`a role named "${patch.name}" already exists`);
     }
     // is_default is deliberately NOT updatable here — the flag is protected.
-    // permissions: $6::boolean flags "provided", $7 is the JSONB value (null = unrestricted).
+    // permissions: $6::boolean flags "provided", $7 is the JSONB value (null =
+    // unrestricted). Any incoming shape (object or legacy array) is normalized to
+    // the canonical { view, write } before it is stored.
+    const permProvided = patch.permissions !== undefined;
+    const permValue = permProvided ? normalizeRolePermissions(patch.permissions) : null;
     const rows = await this.db.controlQuery<{ id: string }>(
       `UPDATE roles
           SET name        = COALESCE($3, name),
@@ -913,7 +943,7 @@ export class ControlPlaneRepo {
       [
         tenantId, id, patch.name ?? null,
         patch.description !== undefined, patch.description ?? null,
-        patch.permissions !== undefined, patch.permissions == null ? null : JSON.stringify(patch.permissions),
+        permProvided, permValue === null ? null : JSON.stringify(permValue),
       ],
     );
     if (!rows[0]) throw new Error('role not found');

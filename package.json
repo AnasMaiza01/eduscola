@@ -2,7 +2,7 @@
   "name": "eduscola2",
   "version": "0.1.0",
   "private": true,
-  "description": "eduscola2 — the platform foundation (\"operating system for plugins\") for the eduscola multi-tenant education ERP. Phase 1: core platform, plugin runtime, event backbone, data/tenancy layer, contract enforcement, observability.",
+  "description": "eduscola2 \u2014 the platform foundation (\"operating system for plugins\") for the eduscola multi-tenant education ERP. Phase 1: core platform, plugin runtime, event backbone, data/tenancy layer, contract enforcement, observability.",
   "engines": {
     "node": ">=20"
   },
@@ -54,6 +54,10 @@
     "e2e:marketing": "ts-node -r tsconfig-paths/register apps/server/src/marketing.e2e.ts",
     "e2e:website": "ts-node -r tsconfig-paths/register apps/server/src/website.e2e.ts",
     "e2e:rbac": "ts-node -r tsconfig-paths/register apps/server/src/rbac.e2e.ts",
+    "e2e:scoping": "ts-node -r tsconfig-paths/register apps/server/src/scoping.e2e.ts",
+    "e2e:navigation": "ts-node -r tsconfig-paths/register apps/server/src/navigation.e2e.ts",
+    "e2e:rbac-data": "ts-node -r tsconfig-paths/register apps/server/src/rbac-data.e2e.ts",
+    "e2e:rbac-complete": "ts-node -r tsconfig-paths/register apps/server/src/rbac-complete.e2e.ts",
     "e2e:ai-fixer": "ts-node -r tsconfig-paths/register apps/server/src/ai-fixer.e2e.ts",
     "e2e:registration": "ts-node -r tsconfig-paths/register apps/server/src/registration.e2e.ts",
     "e2e:backoffice": "ts-node -r tsconfig-paths/register apps/server/src/backoffice.e2e.ts",

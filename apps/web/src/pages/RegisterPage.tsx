@@ -366,7 +366,7 @@ export function RegisterPage() {
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 autoComplete="tel"
-                placeholder="+33 6 12 34 56 78"
+                placeholder="+216 20 123 456"
               />
             </Field>
 

@@ -9,6 +9,7 @@ import {
   Student,
   Transcript,
 } from '../api';
+import { useStaffWrite } from '../hooks/useStaffWrite';
 
 const fmt = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n.toFixed(2));
 const when = (iso: string) => iso.replace('T', ' ').slice(0, 16);
@@ -19,8 +20,16 @@ const when = (iso: string) => iso.replace('T', ' ').slice(0, 16);
  * a clean, printable layout (print → save-as-PDF via the browser).
  */
 export function TranscriptsPage() {
+  /**
+   * Generating and deleting report cards is staff work. A scoped role reaching
+   * this page (its route carries no AdminOnly wrapper) should see its own
+   * transcripts read-only, never the Generate button or a Delete icon — both
+   * previously rendered for every caller.
+   */
+  const mayWrite = useStaffWrite('transcripts');
   const [students, setStudents] = useState<Student[]>([]);
   const [studentId, setStudentId] = useState('');
+  const [studentQuery, setStudentQuery] = useState('');
   const [transcripts, setTranscripts] = useState<Transcript[]>([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
@@ -73,6 +82,21 @@ export function TranscriptsPage() {
 
   const studentName = useMemo(() => students.find((s) => String(s.id) === studentId)?.name, [students, studentId]);
 
+  /**
+   * Keyword filter for the student picker. A plain <select> listing every
+   * student is unusable once a school has thousands of them (iTeam University
+   * has ~2k), which is what the report on this page was about.
+   *
+   * The currently-selected student is always kept in the list: filtering it out
+   * would leave the <select> with a value matching no option, which silently
+   * renders as blank and looks like the selection was lost.
+   */
+  const filteredStudents = useMemo(() => {
+    const q = studentQuery.trim().toLowerCase();
+    if (!q) return students;
+    return students.filter((s) => String(s.id) === studentId || (s.name ?? '').toLowerCase().includes(q));
+  }, [students, studentQuery, studentId]);
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
@@ -83,19 +107,33 @@ export function TranscriptsPage() {
       <div className="card flex flex-wrap items-end gap-4">
         <div className="min-w-[240px] flex-1">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Student</label>
+          <input
+            className="field mb-2"
+            value={studentQuery}
+            onChange={(e) => setStudentQuery(e.target.value)}
+            placeholder="Search students by name…"
+            aria-label="Search students by name"
+          />
           <select className="field" value={studentId} onChange={(e) => setStudentId(e.target.value)}>
             <option value="">All students (admin)</option>
-            {students.map((s) => (
+            {filteredStudents.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
             ))}
           </select>
+          {studentQuery && (
+            <p className="mt-1 text-xs text-surface-400">
+              {filteredStudents.length} of {students.length} students
+            </p>
+          )}
         </div>
-        <button className="btn-primary" onClick={generate} disabled={!studentId || generating}>
-          {generating ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <FilePlus2 size={16} className="mr-1.5" />}
-          Generate {studentName ? `for ${studentName}` : 'transcript'}
-        </button>
+        {mayWrite && (
+          <button className="btn-primary" onClick={generate} disabled={!studentId || generating}>
+            {generating ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <FilePlus2 size={16} className="mr-1.5" />}
+            Generate {studentName ? `for ${studentName}` : 'transcript'}
+          </button>
+        )}
       </div>
 
       {error && (
@@ -141,13 +179,15 @@ export function TranscriptsPage() {
                       >
                         <Eye size={15} />
                       </button>
-                      <button
-                        className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                        title="Delete"
-                        onClick={() => remove(t.id)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                      {mayWrite && (
+                        <button
+                          className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                          title="Delete"
+                          onClick={() => remove(t.id)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

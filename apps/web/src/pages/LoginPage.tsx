@@ -1,7 +1,7 @@
 import { useState, useEffect, FormEvent } from 'react';
 import { useNavigate, Navigate, Link } from 'react-router-dom';
 import { useAuth } from '../auth';
-import { apiMfaLogin, apiMfaRecovery, ssoProviders, ssoEnabled, ssoLoginUrl } from '../api';
+import { apiMfaLogin, apiMfaRecovery, ssoProviders, ssoEnabled, ssoLoginUrl, landOnTenantSubdomain } from '../api';
 import { AuthShell } from '../components/AuthShell';
 import { Button } from '../components/ui/Button';
 
@@ -22,8 +22,8 @@ const SSO_ERRORS: Record<string, string> = {
 export function LoginPage() {
   const { user, login, adoptSession } = useAuth();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('admin');
-  const [password, setPassword] = useState('admin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   // Set when the server refuses an unverified account (it auto-resends the link).
   const [needsVerify, setNeedsVerify] = useState(false);
@@ -48,7 +48,12 @@ export function LoginPage() {
     if (mfa || err) history.replaceState(null, '', window.location.pathname + window.location.search);
   }, []);
 
-  if (user) return <Navigate to="/dashboard" replace />;
+  // Already signed in. If this session belongs to a different tenant than the
+  // host we're on, send it home rather than into a dashboard that would 403.
+  if (user) {
+    if (landOnTenantSubdomain(user)) return null; // navigating away
+    return <Navigate to="/dashboard" replace />;
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -61,6 +66,11 @@ export function LoginPage() {
         setMfaToken(result.mfaToken);
         return; // show the OTP step
       }
+      // Sign-in is host-agnostic (the server resolves the tenant from the email),
+      // so the session may have been minted on the apex or on someone else's
+      // subdomain. Land it on its own before routing — otherwise the gateway's
+      // subdomain guard 403s every call from here on.
+      if (landOnTenantSubdomain(result.user)) return; // navigating away
       navigate('/dashboard', { replace: true });
     } catch (err) {
       const msg = (err as Error).message;
@@ -82,6 +92,7 @@ export function LoginPage() {
         ? await apiMfaRecovery(mfaToken, code.trim())
         : await apiMfaLogin(mfaToken, code.trim());
       adoptSession(token, u);
+      if (landOnTenantSubdomain(u)) return; // navigating away
       navigate('/dashboard', { replace: true });
     } catch (err) {
       setError((err as Error).message);
@@ -195,7 +206,6 @@ export function LoginPage() {
         <Button type="submit" size="lg" className="w-full" loading={busy}>
           {busy ? 'Signing in…' : 'Sign in'}
         </Button>
-        <p className="text-center text-xs text-surface-400">Test user: admin / admin</p>
       </form>
 
       {ssoEnabled && (

@@ -17,9 +17,14 @@ function Protected({ children }: { children: ReactNode }) {
   return <Layout>{children}</Layout>;
 }
 
+/**
+ * BASE_URL is Vite's `base` (see vite.config.ts): '/' in dev, '/backoffice/'
+ * when built as a sub-path. Without the basename every route would resolve
+ * against the domain root and 404 through nginx.
+ */
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/dashboard" element={<Protected><DashboardPage /></Protected>} />

@@ -10,6 +10,12 @@ prisma/generated/
 .env.local
 .env.production
 .env.staging
+# Timestamped backups made by deploy/ops scripts — these are copies of the
+# files above and carry the same secrets, but the patterns above do not match
+# them (`.env.bak.<ts>` is not `.env`). Committing one would publish AUTH_SECRET
+# and DATA_ENCRYPTION_KEY.
+.env.bak.*
+.env.*.bak.*
 !.env.example
 !.env.production.template
 .DS_Store

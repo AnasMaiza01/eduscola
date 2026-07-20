@@ -1,0 +1,117 @@
+# EduScola — SINGLE-DOMAIN production stack (self-contained). NOT currently
+# deployed by anything: its orchestrator deploy.sh was removed because this host
+# runs pm2 behind nginx, not Docker. Kept as a starting point for a containerised
+# host; ./deploy.sh is the live deploy path. See DEPLOYMENT.md.
+#
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d
+#
+# One host (PUBLIC_DOMAIN) serves the SPA + the API behind Caddy (auto-HTTPS).
+# A dedicated Postgres container + volume (eduscola2_prod) — SEPARATE from the
+# dev database. Only Caddy publishes ports (80/443); everything else is on the
+# internal network. This is distinct from docker-compose.yml (the wildcard
+# multi-tenant edge); pick ONE per host.
+#
+# Runtime config (secrets, flags) comes from .env.production via `env_file`;
+# topology-critical values (service hostnames) are pinned in `environment` so
+# they're always correct regardless of the env file.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file: [.env.production]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-eduscola2}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}
+      POSTGRES_DB: ${POSTGRES_DB:-eduscola2_prod}
+    volumes:
+      - pgdata_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-eduscola2} -d ${POSTGRES_DB:-eduscola2_prod}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [internal]
+
+  nats:
+    image: nats:2-alpine
+    restart: unless-stopped
+    command: ["-js", "-m", "8222"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8222/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [internal]
+
+  core:
+    build: { context: ., dockerfile: apps/core/Dockerfile }
+    image: ${REGISTRY:-eduscola}/core:${TAG:-prod}
+    restart: unless-stopped
+    env_file: [.env.production]
+    environment:
+      NODE_ENV: production
+      EVENT_TRANSPORT: nats
+      NATS_URL: nats://nats:4222
+      DATABASE_URL: postgres://${POSTGRES_USER:-eduscola2}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-eduscola2_prod}
+      LOG_PRETTY: "false"
+    depends_on:
+      postgres: { condition: service_healthy }
+      nats: { condition: service_healthy }
+    networks: [internal]
+
+  gateway:
+    build: { context: ., dockerfile: apps/gateway/Dockerfile }
+    image: ${REGISTRY:-eduscola}/gateway:${TAG:-prod}
+    restart: unless-stopped
+    env_file: [.env.production]
+    environment:
+      NODE_ENV: production
+      EVENT_TRANSPORT: nats
+      NATS_URL: nats://nats:4222
+      GATEWAY_PORT: 4010
+      LOG_PRETTY: "false"
+    depends_on:
+      core: { condition: service_started }
+      nats: { condition: service_healthy }
+    expose: ["4010"]
+    networks: [internal]
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        # Vite bakes these at BUILD time. Same-origin API via the /api path.
+        VITE_GATEWAY_URL: ${VITE_GATEWAY_URL:-https://test.admin.courses/api}
+        VITE_PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-test.admin.courses}
+    image: ${REGISTRY:-eduscola}/web:${TAG:-prod}
+    restart: unless-stopped
+    expose: ["80"]
+    depends_on: [gateway]
+    networks: [internal]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    env_file: [.env.production]
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-test.admin.courses}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@eduscola.com}
+    volumes:
+      - ./deploy/Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - caddy_data_prod:/data
+      - caddy_config_prod:/config
+    depends_on: [gateway, web]
+    networks: [internal]
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  pgdata_prod:
+  caddy_data_prod:
+  caddy_config_prod:

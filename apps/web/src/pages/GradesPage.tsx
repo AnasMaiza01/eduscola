@@ -7,6 +7,8 @@ import {
   apiGradesByStudent,
   apiBulkCreateGrades,
   apiListTeachers,
+  apiStudentGrades,
+  apiParentChildGrades,
   apiAuthMe,
   weightedAverage,
   ClassItem,
@@ -15,6 +17,10 @@ import {
   GradeCategory,
 } from '../api';
 import { useI18n } from '../i18n';
+import { useSubscription } from '../subscription';
+import { useModuleLabel } from '../hooks/useModuleLabel';
+import { useAuth } from '../auth';
+import { useChild } from '../child-context';
 
 const fmt = (n: number | null) => (n === null ? '—' : n.toFixed(2));
 
@@ -26,7 +32,134 @@ const fmt = (n: number | null) => (n === null ? '—' : n.toFixed(2));
  * Teacher View: if the logged-in user's email matches a teacher, the class list
  * is filtered to that teacher's classes; otherwise all classes are shown.
  */
+/**
+ * One route, two views — same split as AttendancePage.
+ *
+ * The staff view is a bulk grade-ENTRY workspace: pick a class, then type a mark
+ * for every student on the roster. A learner is asking the opposite question
+ * ("what did I get?"), and the staff page cannot answer it: its class picker is
+ * empty for them, and it calls apiListTeachers() on mount, which 403s for a
+ * Student and paints a "your role has no access" banner over a page they were
+ * just invited into by the sidebar.
+ *
+ * Branching here — before the staff effects run — is what stops those calls,
+ * rather than hiding their fallout.
+ */
 export function GradesPage() {
+  const { user } = useAuth();
+  const moduleTitle = useModuleLabel('grades');
+  const learner = user?.role === 'Student' || user?.role === 'Parent';
+  return learner ? <MyGrades moduleTitle={moduleTitle} /> : <StaffGrades moduleTitle={moduleTitle} />;
+}
+
+/** Read-only marks for the signed-in student, or the selected child. */
+function MyGrades({ moduleTitle }: { moduleTitle: string }) {
+  const { t } = useI18n();
+  const { isParent, selectedChildId, children } = useChild();
+  const [grades, setGrades] = useState<Grade[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    setGrades(null);
+    setError(null);
+    // Self-scoped reads (portal endpoints, retained when the portal UI went).
+    // Identity comes from the JWT, so a student never needs their own id —
+    // they cannot read /students at all.
+    const load = isParent
+      ? (selectedChildId ? apiParentChildGrades(selectedChildId).then((r) => r.grades) : Promise.resolve([] as Grade[]))
+      : apiStudentGrades().then((r) => r.grades);
+    load
+      .then((rows) => { if (live) setGrades(rows); })
+      .catch((e) => { if (live) { setError((e as Error).message); setGrades([]); } });
+    return () => { live = false; };
+  }, [isParent, selectedChildId]);
+
+  const average = useMemo(() => (grades && grades.length ? weightedAverage(grades) : null), [grades]);
+
+  // Group by class so a learner reads "Maths: 14, 16" rather than a flat list.
+  const byClass = useMemo(() => {
+    const m = new Map<string, Grade[]>();
+    for (const g of grades ?? []) {
+      const key = g.class_name ?? g.course_name ?? `#${g.class_id}`;
+      m.set(key, [...(m.get(key) ?? []), g]);
+    }
+    return [...m.entries()];
+  }, [grades]);
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
+        <p className="mt-1 text-surface-500">
+          {isParent ? "Your children's marks, by class." : 'Your marks, by class.'}
+        </p>
+      </div>
+
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+
+      {isParent && children.length === 0 && (
+        <div className="card py-10 text-center text-sm text-surface-500">
+          No children are linked to your account yet. Contact the school to link them.
+        </div>
+      )}
+
+      {average !== null && (
+        <div className="card">
+          <p className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Overall average')}</p>
+          <p className="mt-1 text-2xl font-bold text-brand-700 dark:text-brand-300">{average.toFixed(2)}/20</p>
+        </div>
+      )}
+
+      {grades === null ? (
+        <div className="card flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
+      ) : grades.length === 0 ? (
+        <div className="card flex flex-col items-center gap-2 py-12 text-center">
+          <ClipboardList size={26} className="text-surface-400" />
+          <p className="text-sm text-surface-500">{t('No grades yet.')}</p>
+        </div>
+      ) : (
+        byClass.map(([className, rows]) => (
+          <div key={className} className="card p-0 overflow-hidden">
+            <div className="flex items-center justify-between border-b border-surface-200 px-4 py-3 dark:border-surface-800">
+              <p className="font-semibold">{className}</p>
+              <p className="text-sm text-surface-500">
+                {t('Avg')} <span className="font-semibold text-surface-800 dark:text-surface-200">{weightedAverage(rows)?.toFixed(2) ?? '—'}</span>
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                    <th className="px-4 py-2.5 font-medium">{t('Type')}</th>
+                    <th className="px-4 py-2.5 font-medium">{t('Value')}</th>
+                    <th className="px-4 py-2.5 font-medium">{t('Coef')}</th>
+                    <th className="px-4 py-2.5 font-medium">{t('Date')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((g) => (
+                    <tr key={g.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                      <td className="px-4 py-2.5 text-surface-600 dark:text-surface-300">{g.type ?? g.category ?? '—'}</td>
+                      <td className="px-4 py-2.5 font-semibold">{g.value}</td>
+                      <td className="px-4 py-2.5 text-surface-500">{g.coefficient}</td>
+                      <td className="px-4 py-2.5 text-surface-500">{g.date?.slice(0, 10) ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
+  // Students/parents never reach this component (see GradesPage above);
+  // `canWrite` still gates a read-only staff role such as a restricted Manager.
+  const mayWrite = useSubscription().canWrite('grades');
   const { t } = useI18n();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [myTeacherId, setMyTeacherId] = useState<string | null>(null);
@@ -133,7 +266,7 @@ export function GradesPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">{t('Grades')}</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
         <p className="mt-1 text-surface-500">
           {t('Select a class, then enter a grade for each student and save them all at once.')}
         </p>
@@ -165,10 +298,12 @@ export function GradesPage() {
             <option value="project">{t('Project')}</option>
           </select>
         </div>
-        <button className="btn-primary" onClick={saveAll} disabled={!selected || saving}>
-          {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={16} className="mr-1.5" />}
-          {t('Save all grades')}
-        </button>
+        {mayWrite && (
+          <button className="btn-primary" onClick={saveAll} disabled={!selected || saving}>
+            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={16} className="mr-1.5" />}
+            {t('Save all grades')}
+          </button>
+        )}
       </div>
 
       {error && (
@@ -223,6 +358,12 @@ export function GradesPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3 font-semibold">{fmt(weightedAverage(gs))}</td>
+                    {/* Only the Save button was gated before, so a read-only
+                        caller could type grades into every row and lose the lot
+                        on submit. `mayWrite` is canWrite('grades') — NOT a
+                        staff-role check: entering grades is exactly what a
+                        Teacher is for. It excludes Students/Parents, who do not
+                        hold write on `grades`. */}
                     <td className="px-4 py-3">
                       <input
                         className="field h-9 w-20"
@@ -230,7 +371,9 @@ export function GradesPage() {
                         step="0.25"
                         value={inputs[s.id]?.value ?? ''}
                         onChange={(e) => setInput(s.id, 'value', e.target.value)}
-                        placeholder="—"
+                        placeholder={mayWrite ? '—' : ''}
+                        readOnly={!mayWrite}
+                        disabled={!mayWrite}
                       />
                     </td>
                     <td className="px-4 py-3">
@@ -241,7 +384,9 @@ export function GradesPage() {
                         min="0"
                         value={inputs[s.id]?.coef ?? ''}
                         onChange={(e) => setInput(s.id, 'coef', e.target.value)}
-                        placeholder="1"
+                        placeholder={mayWrite ? '1' : ''}
+                        readOnly={!mayWrite}
+                        disabled={!mayWrite}
                       />
                     </td>
                     <td className="px-4 py-3 text-right">

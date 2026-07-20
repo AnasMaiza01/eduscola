@@ -18,6 +18,13 @@ ARG VITE_PUBLIC_DOMAIN=eduscola.com
 ENV VITE_GATEWAY_URL=$VITE_GATEWAY_URL \
     VITE_PUBLIC_DOMAIN=$VITE_PUBLIC_DOMAIN
 COPY package.json package-lock.json ./
+# The web workspace's manifest MUST be present before `npm ci`: apps/web is the
+# only workspace that keeps its own deps (react, vite, …) instead of hoisting
+# them to the root package.json. Without this line npm installs root deps only,
+# and the build dies on `error TS2688: Cannot find type definition file for
+# 'vite/client'`. Copied separately from the sources below so the (slow)
+# install layer stays cached across source-only changes.
+COPY apps/web/package.json apps/web/
 RUN npm ci --ignore-scripts
 COPY . .
 RUN npm run build --workspace @eduscola/web

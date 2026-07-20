@@ -15,6 +15,7 @@ import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
+import { ScopeService } from '../scope/scope.service';
 
 /**
  * Courses routes. Like the other module controllers, this holds NO business
@@ -29,6 +30,7 @@ export class CoursesController {
   constructor(
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
+    private readonly scope: ScopeService,
   ) {}
 
   private call(operation: string, payload: Record<string, unknown>) {
@@ -48,11 +50,15 @@ export class CoursesController {
   async list() {
     const res = await this.call('list', {});
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
-    return res.payload; // { courses: [...] }
+    const scope = await this.scope.resolve();
+    // Teachers see the courses they teach; students/parents the ones they (or
+    // their children) are enrolled in — both reached through their classes.
+    return { courses: this.scope.filterByCourse(scope, ((res.payload as any)?.courses ?? []) as any[]) };
   }
 
   @Get(':id')
   async getById(@Param('id') id: string) {
+    this.scope.assertCourse(await this.scope.resolve(), id);
     const res = await this.call('getById', { id });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
     if (!(res.payload as { course?: unknown }).course) throw new NotFoundException('course not found');

@@ -1,4 +1,4 @@
-import { Outlet, NavLink } from 'react-router-dom';
+import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import { LayoutDashboard, Users, GraduationCap, BookOpen, BookMarked, Briefcase, CalendarDays, ClipboardList, Gavel, FileText, FileUp, CalendarCheck, FileSignature, FileSpreadsheet, Wallet, Banknote, UserPlus, DoorOpen, CalendarRange, CalendarClock, Layers, Boxes, ScrollText, ShieldCheck, Settings, Timer, CreditCard, Heart, BarChart3, BadgeCheck, Target, Newspaper, Inbox, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth';
@@ -12,6 +12,9 @@ import { ChangePasswordModal } from '../components/ChangePasswordModal';
 import { LogoutConfirmModal } from '../components/LogoutConfirmModal';
 import { PageSkeleton } from '../components/Skeleton';
 import { startAutoTranslate } from '../autotranslate';
+import { ModuleId, moduleLabel } from '../utils/moduleLabels';
+import { useVisibleModules } from '../hooks/useModuleLabel';
+import { ChildSelector } from '../child-context';
 import { useI18n, LanguageSwitcher } from '../i18n';
 import { AcademicYearSelector } from '../academic-year';
 import { apiAuthMe, apiPaymentSummary, apiTeacherPaymentSummary, apiUnreadCount, AuthMeResponse } from '../api';
@@ -61,6 +64,37 @@ export function AppShell() {
 
   const role = me?.role ?? user?.role;
   const isAdmin = role === 'Admin';
+  // A Manager is an INSTITUTIONAL admin: same modules as an Admin minus the
+  // system-level ones (users/roles, subscription, tenant settings) — mirrors the
+  // gateway's @Roles('Admin', 'Manager') split, which is what actually enforces it.
+  const isStaffAdmin = isAdmin || role === 'Manager';
+  // Matrix modules the caller may see, resolved against the tenant's live
+  // role permissions (not a hardcoded table) — see hooks/useModuleLabel.ts.
+  const visibleModuleIds = new Set(useVisibleModules().map((m) => m.id));
+
+  /**
+   * Where the child-selector belongs: the modules whose data is per-student.
+   * Courses/Classes/Timetable are shared across a parent's children, and
+   * Messages/Profile/Settings have no student dimension at all, so the pills
+   * would be a control that changes nothing.
+   */
+  const { pathname } = useLocation();
+  const CHILD_SCOPED_PATHS = ['/dashboard/grades', '/dashboard/attendance', '/dashboard/exams', '/dashboard/payments', '/dashboard/documents', '/dashboard/competencies'];
+  const showChildSelector = CHILD_SCOPED_PATHS.some((p) => pathname.startsWith(p));
+
+  /**
+   * Unified navigation (Tasks 3–4). The 16 matrix modules take their label and
+   * their visibility from utils/moduleLabels.ts + the live permissions, so a
+   * Teacher sees "My Courses", a Parent "My Children's Courses", and everyone
+   * uses the SAME route. There is no longer a "Portals" section — a teacher
+   * works in the modules, not in a separate portal.
+   *
+   * Modules outside the matrix (Programs, Deliberation, Rooms, Audit, …) keep
+   * their existing hasFeature/isStaffAdmin gates: the matrix covers the 16
+   * shared modules, not the whole admin surface.
+   */
+  const mLabel = (id: ModuleId) => t(moduleLabel(id, role));
+  const mShow = (id: ModuleId) => visibleModuleIds.has(id);
 
   /**
    * Grouped sidebar. `show` gates by subscription feature and/or role; a
@@ -85,40 +119,48 @@ export function AppShell() {
       items: [
         { to: '/dashboard/programs', icon: Layers, label: 'Programs', show: hasFeature('programs') },
         { to: '/dashboard/modules', icon: Boxes, label: 'Modules', show: hasFeature('modules') },
-        { to: '/dashboard/courses', icon: BookMarked, label: 'Courses', show: hasFeature('courses') },
-        { to: '/dashboard/classes', icon: CalendarDays, label: 'Classes', show: hasFeature('classes') },
-        { to: '/dashboard/grades', icon: ClipboardList, label: 'Grades', show: hasFeature('grades') },
-        { to: '/dashboard/deliberation', icon: Gavel, label: 'Deliberation', show: isAdmin && hasFeature('grades') },
-        { to: '/dashboard/transcripts', icon: FileText, label: 'Transcripts', show: hasFeature('transcripts') },
-        { to: '/dashboard/exams', icon: FileSpreadsheet, label: 'Exams', show: hasFeature('exams') },
-        { to: '/dashboard/attendance', icon: CalendarCheck, label: 'Attendance', show: hasFeature('attendance') },
+        { to: '/dashboard/courses', icon: BookMarked, label: mLabel('courses'), show: mShow('courses') },
+        { to: '/dashboard/classes', icon: CalendarDays, label: mLabel('classes'), show: mShow('classes') },
+        { to: '/dashboard/grades', icon: ClipboardList, label: mLabel('grades'), show: mShow('grades') },
+        { to: '/dashboard/deliberation', icon: Gavel, label: 'Deliberation', show: isStaffAdmin && hasFeature('grades') },
+        { to: '/dashboard/transcripts', icon: FileText, label: 'Transcripts', show: hasFeature('transcripts') && hasFeature('students') },
+        { to: '/dashboard/exams', icon: FileSpreadsheet, label: mLabel('exams'), show: mShow('exams') },
+        { to: '/dashboard/attendance', icon: CalendarCheck, label: mLabel('attendance'), show: mShow('attendance') },
       ],
     },
     {
       label: 'People',
       items: [
-        { to: '/dashboard/students', icon: Users, label: 'Students', show: hasFeature('students') },
-        { to: '/dashboard/teachers', icon: BookOpen, label: 'Teachers', show: hasFeature('teachers') },
-        { to: '/dashboard/parents', icon: Heart, label: 'Parents', show: isAdmin && hasFeature('parent-portal') },
-        { to: '/dashboard/applicants', icon: UserPlus, label: 'Admissions', show: isAdmin && hasFeature('admissions') },
-        { to: '/dashboard/internships', icon: Briefcase, label: 'Internships' },
+        { to: '/dashboard/students', icon: Users, label: mLabel('students'), show: mShow('students') },
+        { to: '/dashboard/teachers', icon: BookOpen, label: mLabel('teachers'), show: mShow('teachers') },
+        { to: '/dashboard/parents', icon: Heart, label: 'Parents', show: isStaffAdmin && hasFeature('parent-portal') },
+        { to: '/dashboard/applicants', icon: UserPlus, label: mLabel('admissions'), show: mShow('admissions') },
+        { to: '/dashboard/internships', icon: Briefcase, label: 'Internships', show: hasFeature('internships') },
       ],
     },
     {
       label: 'Planning',
       items: [
-        { to: '/dashboard/rooms', icon: DoorOpen, label: 'Rooms' },
-        { to: '/dashboard/calendar', icon: CalendarRange, label: 'Calendar' },
-        { to: '/dashboard/timetable', icon: CalendarClock, label: 'Timetable', show: hasFeature('timetabling') },
-        { to: '/dashboard/daily-planning', icon: CalendarDays, label: 'Daily Planning', show: hasFeature('timetabling') },
-        { to: '/dashboard/teacher-sessions', icon: Timer, label: 'Teacher Sessions' },
+        // Rooms and Calendar manage institution-wide resources: staff only. They
+        // are NOT gated on 'timetabling' — Teacher and Student both hold that key
+        // (they read their own timetable), so it would leave these visible.
+        { to: '/dashboard/rooms', icon: DoorOpen, label: 'Rooms', show: isStaffAdmin },
+        { to: '/dashboard/calendar', icon: CalendarRange, label: 'Calendar', show: isStaffAdmin },
+        { to: '/dashboard/timetable', icon: CalendarClock, label: mLabel('timetable'), show: mShow('timetable') },
+        // Staff planning tool. NOT hasStaffPage('timetabling') — that is
+        // `timetabling && classes`, and Students/Parents now hold BOTH keys
+        // (migration 0027), which silently put this in their sidebar.
+        { to: '/dashboard/daily-planning', icon: CalendarDays, label: 'Daily Planning', show: isStaffAdmin && hasFeature('timetabling') },
+        // Teachers clock their own sessions here, so this is staff + teachers —
+        // 'teacher-portal' is exactly that set (Student/Parent don't hold it).
+        { to: '/dashboard/teacher-sessions', icon: Timer, label: 'Teacher Sessions', show: hasFeature('teacher-portal') },
       ],
     },
     {
       label: 'Finance',
       items: [
         {
-          to: '/dashboard/payments', icon: Wallet, label: 'Payments', show: hasFeature('student-payments'),
+          to: '/dashboard/payments', icon: Wallet, label: mLabel('payments'), show: mShow('payments'),
           badge: overdue, badgeCls: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300',
         },
         {
@@ -131,42 +173,37 @@ export function AppShell() {
       label: 'Communication',
       items: [
         {
-          to: '/dashboard/messages', icon: Mail, label: 'Messages',
+          to: '/dashboard/messages', icon: Mail, label: mLabel('messages'),
           badge: unreadMessages, badgeCls: 'bg-brand-100 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300',
         },
-        { to: '/dashboard/documents', icon: FileSignature, label: 'Documents' },
-        { to: '/dashboard/lms', icon: MonitorPlay, label: 'E-Learning' },
+        // Staff document catalogue + request queue; a Student requests documents
+        // from the "My Documents" tab of their portal instead.
+        { to: '/dashboard/documents', icon: FileSignature, label: mLabel('documents'), show: mShow('documents') },
+        // Moodle admin — the gateway's /lms routes are @Roles('Admin').
+        { to: '/dashboard/lms', icon: MonitorPlay, label: 'E-Learning', show: isAdmin },
       ],
     },
     {
       label: 'Insights',
       items: [
         { to: '/dashboard/analytics', icon: BarChart3, label: 'Analytics', show: hasFeature('ai') },
-        { to: '/dashboard/iso', icon: BadgeCheck, label: 'ISO 21001', show: isAdmin && hasFeature('iso') },
-        { to: '/dashboard/competencies', icon: Target, label: 'Competencies', show: isAdmin && hasFeature('iso') },
-      ],
-    },
-    {
-      label: 'Portals',
-      items: [
-        { to: '/dashboard/teacher', icon: GraduationCap, label: 'Teacher Portal', show: hasFeature('teacher-portal') },
-        { to: '/dashboard/student', icon: BookOpen, label: 'Student Portal', show: hasFeature('student-portal') },
-        { to: '/dashboard/parent', icon: Heart, label: 'Parent Portal', show: hasFeature('parent-portal') },
+        { to: '/dashboard/iso', icon: BadgeCheck, label: mLabel('iso'), show: mShow('iso') },
+        { to: '/dashboard/competencies', icon: Target, label: mLabel('competencies'), show: mShow('competencies') },
       ],
     },
     {
       label: 'Website',
       items: [
-        { to: '/dashboard/blog', icon: Newspaper, label: 'Blog', show: isAdmin && hasFeature('blog') },
-        { to: '/dashboard/contact', icon: Inbox, label: 'Contact Inbox', show: isAdmin && hasFeature('contact') },
-        { to: '/dashboard/feedback', icon: MessagesSquare, label: 'Feedback', show: isAdmin },
+        { to: '/dashboard/blog', icon: Newspaper, label: 'Blog', show: isStaffAdmin && hasFeature('blog') },
+        { to: '/dashboard/contact', icon: Inbox, label: 'Contact Inbox', show: isStaffAdmin && hasFeature('contact') },
+        { to: '/dashboard/feedback', icon: MessagesSquare, label: 'Feedback', show: isStaffAdmin },
       ],
     },
     {
       label: 'Administration',
       items: [
-        { to: '/dashboard/import', icon: FileUp, label: 'Data Import', show: isAdmin },
-        { to: '/dashboard/audit', icon: ScrollText, label: 'Audit & Errors', show: isAdmin },
+        { to: '/dashboard/import', icon: FileUp, label: 'Data Import', show: isStaffAdmin },
+        { to: '/dashboard/audit', icon: ScrollText, label: 'Audit & Errors', show: isStaffAdmin },
         { to: '/dashboard/users', icon: Users, label: 'Users', show: isAdmin },
         { to: '/dashboard/roles', icon: ShieldCheck, label: 'Roles', show: isAdmin },
         { to: '/dashboard/subscription', icon: CreditCard, label: 'Subscription', show: isAdmin },
@@ -340,6 +377,21 @@ export function AppShell() {
             the whole window being replaced by the root fallback. */}
         <main ref={mainRef} className="flex-1 overflow-auto p-4 sm:p-6">
           <MfaReminderBanner isAdmin={user?.role === 'Admin'} />
+          {/*
+            The Parent child-selector. It lives in the SHELL rather than being
+            copied into each module for two reasons: the choice persists as a
+            parent moves between Grades, Attendance and Payments (nine separate
+            copies would each reset it), and a module page never has to know the
+            caller is a parent. It renders null for every other role, and for a
+            parent with a single child, so it costs nothing elsewhere.
+            `useChildSelectorRoute` keeps it off pages where a child is
+            meaningless (Messages, Profile, Settings).
+          */}
+          {showChildSelector && (
+            <div className="mx-auto mb-4 max-w-6xl">
+              <ChildSelector />
+            </div>
+          )}
           <Suspense fallback={<PageSkeleton />}>
             <Outlet />
           </Suspense>

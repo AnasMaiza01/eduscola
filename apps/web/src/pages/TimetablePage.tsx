@@ -6,6 +6,9 @@ import {
   TimetableSlot, TimetableSlotInput, ClassItem, Room, Teacher,
 } from '../api';
 import { useAcademicYear } from '../academic-year';
+import { useStaffWrite } from '../hooks/useStaffWrite';
+import { useModuleLabel } from '../hooks/useModuleLabel';
+import { useAuth } from '../auth';
 
 const DAY_LABELS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const HOURS = Array.from({ length: 12 }, (_, i) => 8 + i); // 08:00 – 19:00
@@ -36,6 +39,9 @@ type ViewMode = 'all' | 'class' | 'teacher' | 'room';
  * time and warns before saving; the server also rejects real conflicts (409).
  */
 export function TimetablePage() {
+  // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
+  // student, "My Children's Courses" for a parent — one route, one page.
+  const moduleTitle = useModuleLabel('timetable');
   const [slots, setSlots] = useState<TimetableSlot[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -49,7 +55,36 @@ export function TimetablePage() {
 
   const [editing, setEditing] = useState<{ slot: TimetableSlot | null; day?: number; start?: string } | null>(null);
 
+  /**
+   * Building the timetable is Admin/Manager work — the backend now enforces that
+   * with @Roles on createSlot/updateSlot/deleteSlot. Mirror it here so a Teacher
+   * or Student, who legitimately holds `timetabling` to SEE their grid, is not
+   * shown an "Add Slot" button or click-to-edit cells that would 403.
+   */
+  const mayWrite = useStaffWrite('timetabling');
+
+  /**
+   * A learner reads their OWN week; staff build the school's.
+   *
+   * Unlike Grades/Attendance the grid itself is already right for both — the
+   * gateway's filterTimetable narrows slots by class MEMBERSHIP, so a student
+   * or parent receives exactly their own. What was wrong was everything around
+   * it: an "École entière / by class / by teacher / by room" selector, a
+   * subtitle describing how to ASSIGN classes to rooms, and three reference
+   * loads on mount — one of which (apiListTeachers) 403s for a Student and
+   * painted a permissions banner over a page they had just been sent to.
+   *
+   * So this is a narrower fix than the other two: no second component, because
+   * duplicating the grid would buy nothing. Just: don't fetch what only the
+   * selector needs, don't render the selector, and say what the page is.
+   */
+  const { user } = useAuth();
+  const learner = user?.role === 'Student' || user?.role === 'Parent';
+
   useEffect(() => {
+    // Only the view selector needs these, and apiListTeachers 403s for a
+    // Student — so a learner must not request them at all.
+    if (learner) return;
     apiListClasses().then(setClasses).catch(() => setClasses([]));
     apiListRooms().then(setRooms).catch(() => setRooms([]));
     apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
@@ -90,15 +125,25 @@ export function TimetablePage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Timetable</h1>
-          <p className="mt-1 text-surface-500">Assign classes to weekly time slots and rooms. Conflicts are prevented automatically.</p>
+          <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
+          <p className="mt-1 text-surface-500">{learner
+            ? "Your weekly schedule."
+            : 'Assign classes to weekly time slots and rooms. Conflicts are prevented automatically.'}</p>
         </div>
-        <button className="btn-primary" onClick={() => setEditing({ slot: null })}>
-          <Plus size={16} className="mr-1.5" /> Add Slot
-        </button>
+        {mayWrite && (
+          <button className="btn-primary" onClick={() => setEditing({ slot: null })}>
+            <Plus size={16} className="mr-1.5" /> Add Slot
+          </button>
+        )}
       </div>
 
       <div className="card flex flex-wrap items-end gap-4">
+        {/* Staff pick WHOSE timetable to look at. A learner has exactly one —
+            their own — so the selector would be a control with a single
+            outcome, and its "by teacher"/"by room" options are not theirs to
+            browse. The weekend toggle below stays: that is a display choice
+            anyone benefits from. */}
+        {!learner && (
         <div className="min-w-[150px]">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">View</label>
           <select className="field" value={view} onChange={(e) => { setView(e.target.value as ViewMode); setViewId(''); }}>
@@ -108,7 +153,8 @@ export function TimetablePage() {
             <option value="room">By room</option>
           </select>
         </div>
-        {view !== 'all' && (
+        )}
+        {!learner && view !== 'all' && (
           <div className="min-w-[200px] flex-1">
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{view[0].toUpperCase() + view.slice(1)}</label>
             <select className="field" value={viewId} onChange={(e) => setViewId(e.target.value)}>
@@ -130,6 +176,14 @@ export function TimetablePage() {
           <div className="flex items-center justify-center gap-2 py-16 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
         ) : view !== 'all' && !viewId ? (
           <div className="flex flex-col items-center gap-2 py-16 text-center"><CalendarClock size={26} className="text-surface-400" /><p className="text-sm text-surface-500">Pick a {view} to view its timetable.</p></div>
+        ) : learner && slots.length === 0 ? (
+          // A blank 5x12 grid explains nothing. Staff keep the empty grid: for
+          // them it is a canvas to click into, which is why this is learner-only.
+          <div className="flex flex-col items-center gap-2 py-16 text-center">
+            <CalendarClock size={26} className="text-surface-400" />
+            <p className="text-sm text-surface-500">No scheduled sessions yet.</p>
+            <p className="text-xs text-surface-400">Your timetable appears here once your classes have slots.</p>
+          </div>
         ) : (
           <table className="w-full border-collapse text-sm">
             <thead>
@@ -147,12 +201,15 @@ export function TimetablePage() {
                   {days.map((d) => {
                     const cellSlots = byCell.get(`${d}-${h}`) ?? [];
                     return (
-                      <td key={d} className="min-w-[120px] cursor-pointer border-b border-l border-surface-100 p-1 align-top hover:bg-surface-50 dark:border-surface-800/60 dark:hover:bg-surface-800/30"
-                        onClick={() => setEditing({ slot: null, day: d, start: `${pad(h)}:00` })}>
+                      // Read-only callers get a plain grid: no click-to-add on the
+                      // cell, and slots render as static blocks rather than buttons.
+                      <td key={d} className={'min-w-[120px] border-b border-l border-surface-100 p-1 align-top dark:border-surface-800/60' + (mayWrite ? ' cursor-pointer hover:bg-surface-50 dark:hover:bg-surface-800/30' : '')}
+                        onClick={mayWrite ? () => setEditing({ slot: null, day: d, start: `${pad(h)}:00` }) : undefined}>
                         <div className="space-y-1">
                           {cellSlots.map((s) => (
-                            <button key={s.id} className={`block w-full rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight ${colorFor(s.classId)}`}
-                              onClick={(e) => { e.stopPropagation(); setEditing({ slot: s }); }}>
+                            <button key={s.id} disabled={!mayWrite}
+                              className={`block w-full rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight ${colorFor(s.classId)}` + (mayWrite ? '' : ' cursor-default')}
+                              onClick={(e) => { e.stopPropagation(); if (mayWrite) setEditing({ slot: s }); }}>
                               <span className="block font-semibold">{s.className ?? `#${s.classId}`}</span>
                               <span className="block opacity-80">{s.startTime}–{s.endTime}</span>
                               {s.teacherName && <span className="block opacity-70">{s.teacherName}</span>}

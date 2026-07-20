@@ -15,7 +15,12 @@ import {
   Menu,
   X,
   Newspaper,
+  Target,
+  Heart,
+  ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
+import { ContactSection, CONTACT_EMAIL } from '../components/ContactSection';
 import { Logo } from '../components/Logo';
 import { Button } from '../components/ui/Button';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -43,6 +48,7 @@ const fadeUp = {
 } as const;
 
 export function LandingPage() {
+  useHashScroll();
   return (
     <div className="min-h-full bg-white text-surface-900">
       <Seo
@@ -57,10 +63,12 @@ export function LandingPage() {
         <FeaturedPrograms />
         <HowItWorks />
         <Audiences />
+        <About />
         <LatestPosts />
         <Pricing />
         <Testimonials />
         <FAQ />
+        <Contact />
         <CTA />
       </main>
       <MarketingFooter />
@@ -68,14 +76,32 @@ export function LandingPage() {
   );
 }
 
+/**
+ * Scroll the section matching the URL hash into view after the lazy-loaded page
+ * has painted. /about and /contact redirect here as /#about and /#contact, and
+ * a browser will not scroll to an anchor that did not exist at navigation time.
+ */
+function useHashScroll(): void {
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!id) return;
+    // Two frames: one for this render, one for the sections below the fold.
+    const raf = requestAnimationFrame(() =>
+      requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })),
+    );
+    return () => cancelAnimationFrame(raf);
+  }, []);
+}
+
 // ── Navbar ──────────────────────────────────────────────────────────────────
 // A mix of in-page anchors (marketing sections) and route links (the public
 // marketing pages). Items with `to` render as <Link>; `href` as an anchor.
 const NAV: { to?: string; href?: string; label: string }[] = [
-  { to: '/programs', label: 'Programs' },
-  { to: '/blog', label: 'Blog' },
+  { href: '#features', label: 'Features' },
+  { href: '#how', label: 'How it works' },
   { href: '#pricing', label: 'Pricing' },
-  { to: '/contact', label: 'Contact' },
+  { href: '#about', label: 'About' },
+  { href: '#contact', label: 'Contact' },
   { to: '/apply', label: 'Apply' },
 ];
 
@@ -656,9 +682,72 @@ function FAQ() {
 }
 
 // ── CTA ─────────────────────────────────────────────────────────────────────
+// ── About ───────────────────────────────────────────────────────────────────
+// Folded in from the old /about route so the story lives on the one page.
+// Copy stays ENGLISH — autotranslate renders French and restores English from
+// the DOM, so a French literal here would make English unreachable.
+const VALUES = [
+  {
+    icon: <Target size={22} />,
+    title: 'Purpose-built for schools',
+    body: 'Every feature is designed around how institutions actually run — admissions, academics, and administration in one connected platform.',
+  },
+  {
+    icon: <Heart size={22} />,
+    title: 'Student-first',
+    body: 'We measure success by student outcomes. Our tools free educators from busywork so they can focus on teaching.',
+  },
+  {
+    icon: <ShieldCheck size={22} />,
+    title: 'Secure and private',
+    body: 'Multi-tenant isolation, role-based access, and data protection are built into the foundation — not bolted on.',
+  },
+  {
+    icon: <Sparkles size={22} />,
+    title: 'Always improving',
+    body: 'A modular, plugin-based architecture means new capabilities ship continuously without disrupting your workflow.',
+  },
+];
+
+function About() {
+  return (
+    <section id="about" className="scroll-mt-16 border-y border-surface-200/70 bg-surface-50">
+      <div className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+        <SectionHeading
+          eyebrow="About us"
+          title="Built in Tunisia, for schools everywhere"
+          subtitle="EduScola brings admissions, academics, and administration together in one place — so your team spends less time on paperwork and more time on students."
+        />
+        <div className="mt-12 grid gap-6 sm:grid-cols-2">
+          {VALUES.map((v) => (
+            <motion.div key={v.title} {...fadeUp} className="rounded-2xl border border-surface-200 bg-white p-6">
+              <div className="grid h-12 w-12 place-items-center rounded-xl bg-brand-50 text-brand-600">{v.icon}</div>
+              <h3 className="mt-4 text-lg font-semibold">{v.title}</h3>
+              <p className="mt-2 text-sm text-surface-500">{v.body}</p>
+            </motion.div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ── Contact ─────────────────────────────────────────────────────────────────
+// The same ContactSection the /contact route renders, so the published address
+// and the form stay in one place.
+function Contact() {
+  return (
+    <section id="contact" className="scroll-mt-16 bg-white">
+      <div className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+        <ContactSection />
+      </div>
+    </section>
+  );
+}
+
 function CTA() {
   return (
-    <section id="contact" className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+    <section className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-brand-600 to-accent-600 px-6 py-12 text-center text-white sm:px-8 sm:py-14">
         <div className="bg-grid absolute inset-0 opacity-20" />
         <div className="relative">
@@ -672,7 +761,7 @@ function CTA() {
                 Get started
               </Button>
             </Link>
-            <a href="mailto:hello@eduscola.com" className="block">
+            <a href={`mailto:${CONTACT_EMAIL}`} className="block">
               <Button
                 size="lg"
                 variant="outline"
@@ -689,10 +778,37 @@ function CTA() {
 }
 
 // ── Footer ──────────────────────────────────────────────────────────────────
-const FOOTER_COLS = [
-  { title: 'Product', links: ['Features', 'How it works', 'Pricing', 'Roadmap'] },
-  { title: 'Company', links: ['About', 'Careers', 'Blog', 'Contact'] },
-  { title: 'Legal', links: ['Privacy', 'Terms', 'DPA', 'Status'] },
+// Every entry resolves to something real: an in-page anchor, a route, or a
+// mailto. The previous version rendered all twelve as href="#" dead links —
+// don't reintroduce a link here without a destination that exists.
+const FOOTER_COLS: { title: string; links: { label: string; to?: string; href?: string }[] }[] = [
+  {
+    title: 'Product',
+    links: [
+      { label: 'Features', href: '#features' },
+      { label: 'How it works', href: '#how' },
+      { label: 'Pricing', href: '#pricing' },
+      { label: 'FAQ', href: '#faq' },
+    ],
+  },
+  {
+    title: 'Company',
+    links: [
+      { label: 'About', href: '#about' },
+      { label: 'Blog', to: '/blog' },
+      { label: 'Programs', to: '/programs' },
+      { label: 'Contact', href: '#contact' },
+    ],
+  },
+  {
+    title: 'Get started',
+    links: [
+      { label: 'Apply now', to: '/apply' },
+      { label: 'Create institution', to: '/register' },
+      { label: 'Sign in', to: '/login' },
+      { label: CONTACT_EMAIL, href: `mailto:${CONTACT_EMAIL}` },
+    ],
+  },
 ];
 
 function MarketingFooter() {
@@ -711,10 +827,16 @@ function MarketingFooter() {
               <p className="text-sm font-semibold text-surface-900">{col.title}</p>
               <ul className="mt-3 space-y-1">
                 {col.links.map((l) => (
-                  <li key={l}>
-                    <a href="#" className="inline-block py-1 text-sm text-surface-500 hover:text-surface-900">
-                      {l}
-                    </a>
+                  <li key={l.label}>
+                    {l.to ? (
+                      <Link to={l.to} className="inline-block py-1 text-sm text-surface-500 hover:text-surface-900">
+                        {l.label}
+                      </Link>
+                    ) : (
+                      <a href={l.href} className="inline-block py-1 text-sm text-surface-500 hover:text-surface-900">
+                        {l.label}
+                      </a>
+                    )}
                   </li>
                 ))}
               </ul>

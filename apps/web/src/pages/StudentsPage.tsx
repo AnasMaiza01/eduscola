@@ -1,13 +1,33 @@
-import { useEffect, useState, FormEvent } from 'react';
-import { Users, Plus, Loader2 } from 'lucide-react';
-import { apiListStudents, apiCreateStudent, apiListPrograms, Student, Program } from '../api';
+import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Users, Plus, Loader2, KeyRound, Pencil, ChevronRight } from 'lucide-react';
+import {
+  apiListStudents, apiCreateStudent, apiAdminSetPassword, apiListPrograms, apiListCohorts,
+  Student, Program, Cohort,
+} from '../api';
+import { SetPasswordModal } from '../components/SetPasswordModal';
+import { useSubscription } from '../subscription';
+import { useAuth } from '../auth';
 
 /**
  * Real Students page: lists this tenant's students in a table and lets you add
  * one. It talks ONLY to the gateway (apiListStudents / apiCreateStudent), which
  * forwards to the Students plugin. Data is tenant-scoped and survives refresh.
+ * The table is searchable and paginated client-side (see `filtered`/`pageItems`).
  */
+
+/** Rows per page. The full list is fetched, only a slice is rendered. */
+const PAGE_SIZE = 25;
 export function StudentsPage() {
+  // Whether the caller's role may create/edit students (else the page is read-only).
+  const { canWrite } = useSubscription();
+  const mayWrite = canWrite('students');
+  const navigate = useNavigate();
+  // The detail record is Admin/Manager only (GET /students/:id is role-gated),
+  // so only staff get clickable rows — a Teacher clicking through would 403.
+  const { user } = useAuth();
+  const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
+  const [cohorts, setCohorts] = useState<Cohort[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -18,6 +38,34 @@ export function StudentsPage() {
   const [programId, setProgramId] = useState('');
   const [programs, setPrograms] = useState<Program[]>([]);
   const [saving, setSaving] = useState(false);
+  const [query, setQuery] = useState('');
+  const [password, setPassword] = useState('');
+  const [pwTarget, setPwTarget] = useState<Student | null>(null);
+  const [page, setPage] = useState(1);
+
+  /**
+   * Search + pagination are CLIENT-side: the gateway's GET /students returns the
+   * whole list (no limit/offset in the plugin contract), and rendering every row
+   * is what made this page unusable — iTeam University has ~2k students.
+   * Server-side paging would be the better fix, but it means changing the
+   * students plugin op + controller + client, so this keeps the blast radius to
+   * one page.
+   */
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return students;
+    return students.filter(
+      (s) => (s.name ?? '').toLowerCase().includes(q) || (s.email ?? '').toLowerCase().includes(q),
+    );
+  }, [students, query]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  // Clamp rather than store a corrected page: filtering can shrink the list
+  // below the current page, and a stale `page` would render an empty table.
+  const safePage = Math.min(page, totalPages);
+  const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const rangeStart = filtered.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
+  const rangeEnd = Math.min(safePage * PAGE_SIZE, filtered.length);
 
   async function reload() {
     setLoading(true);
@@ -36,7 +84,15 @@ export function StudentsPage() {
     apiListPrograms()
       .then(setPrograms)
       .catch(() => setPrograms([]));
-  }, []);
+    // Staff-only endpoint; for anyone else it 403s and the Class column simply
+    // stays blank rather than showing a raw id.
+    if (isStaff) apiListCohorts().then(setCohorts).catch(() => setCohorts([]));
+  }, [isStaff]);
+
+  const cohortName = useMemo(() => {
+    const m = new Map(cohorts.map((c) => [String(c.id), c.name]));
+    return (id: unknown) => (id == null || id === '' ? '' : m.get(String(id)) ?? `#${id}`);
+  }, [cohorts]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -44,9 +100,19 @@ export function StudentsPage() {
     setError(null);
     try {
       await apiCreateStudent(name.trim(), email.trim(), programId || undefined);
+      // Second call by design: the students plugin may not touch the control
+      // plane, so the login is created through the auth endpoint. If it fails
+      // the student record still exists — surface the error and let the admin
+      // retry with the row's Password button rather than losing the record.
+      try {
+        await apiAdminSetPassword(email.trim(), password, 'Student', name.trim());
+      } catch (pwErr) {
+        setError(`Student created, but the login could not be set: ${(pwErr as Error).message}`);
+      }
       setName('');
       setEmail('');
       setProgramId('');
+      setPassword('');
       setShowForm(false);
       await reload(); // show it instantly
     } catch (err) {
@@ -57,18 +123,20 @@ export function StudentsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Students</h1>
           <p className="mt-1 text-surface-500">Manage your school's students.</p>
         </div>
-        <button className="btn-primary" onClick={() => setShowForm((s) => !s)}>
-          <Plus size={16} className="mr-1.5" /> Add Student
-        </button>
+        {mayWrite && (
+          <button className="btn-primary" onClick={() => setShowForm((s) => !s)}>
+            <Plus size={16} className="mr-1.5" /> Add Student
+          </button>
+        )}
       </div>
 
-      {showForm && (
+      {mayWrite && showForm && (
         <form onSubmit={onSubmit} className="card space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -88,6 +156,22 @@ export function StudentsPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 required
               />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+                Password
+              </label>
+              <input
+                className="field"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password"
+                minLength={6}
+                required
+                placeholder="At least 6 characters"
+              />
+              <p className="mt-1 text-xs text-surface-400">Creates the student's login and emails it to them.</p>
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
@@ -126,6 +210,20 @@ export function StudentsPage() {
       )}
 
       <div className="card p-0 overflow-hidden">
+        {!loading && students.length > 0 && (
+          <div className="border-b border-surface-200 p-3 dark:border-surface-800">
+            <input
+              className="field"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1); // a new search must start at the first page
+              }}
+              placeholder="Search students by name or email…"
+              aria-label="Search students by name or email"
+            />
+          </div>
+        )}
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
             <Loader2 size={18} className="animate-spin" /> Loading…
@@ -135,27 +233,137 @@ export function StudentsPage() {
             <Users size={26} className="text-surface-400" />
             <p className="text-sm text-surface-500">No students yet. Click “Add Student”.</p>
           </div>
+        ) : filtered.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center">
+            <Users size={26} className="text-surface-400" />
+            <p className="text-sm text-surface-500">No students match “{query.trim()}”.</p>
+            <button className="text-sm font-medium text-brand-600 hover:underline" onClick={() => setQuery('')}>
+              Clear search
+            </button>
+          </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">#</th>
-                <th className="px-4 py-3 font-medium">Name</th>
-                <th className="px-4 py-3 font-medium">Email</th>
-              </tr>
-            </thead>
-            <tbody>
-              {students.map((s) => (
-                <tr key={s.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                  <td className="px-4 py-3 text-surface-400">{s.id}</td>
-                  <td className="px-4 py-3 font-medium">{s.name}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{s.email}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">#</th>
+                  <th className="px-4 py-3 font-medium">Name</th>
+                  <th className="px-4 py-3 font-medium">Email</th>
+                  {isStaff && <th className="px-4 py-3 font-medium">Class</th>}
+                  {isStaff && <th className="px-4 py-3 font-medium">Year</th>}
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {pageItems.map((s) => (
+                  <tr
+                    key={s.id}
+                    // Staff open the full record by clicking anywhere on the row.
+                    // Keyboard users get the same via the row being focusable \u2014
+                    // the Actions buttons stopPropagation so they don't navigate.
+                    onClick={isStaff ? () => navigate(`/dashboard/students/${s.id}`) : undefined}
+                    onKeyDown={
+                      isStaff
+                        ? (e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              navigate(`/dashboard/students/${s.id}`);
+                            }
+                          }
+                        : undefined
+                    }
+                    tabIndex={isStaff ? 0 : undefined}
+                    role={isStaff ? 'link' : undefined}
+                    aria-label={isStaff ? `Open ${s.name}` : undefined}
+                    className={
+                      'border-b border-surface-100 last:border-0 dark:border-surface-800/60' +
+                      (isStaff
+                        ? ' cursor-pointer transition hover:bg-surface-50 focus:outline-none focus-visible:bg-surface-50 dark:hover:bg-surface-800/50 dark:focus-visible:bg-surface-800/50'
+                        : '')
+                    }
+                  >
+                    <td className="px-4 py-3 text-surface-400">{s.id}</td>
+                    <td className="px-4 py-3 font-medium">
+                      <span className="inline-flex items-center gap-1">
+                        {s.name}
+                        {isStaff && <ChevronRight size={13} className="text-surface-300 dark:text-surface-600" />}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{s.email}</td>
+                    {isStaff && (
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                        {cohortName(s.class_id) || <span className="text-surface-300 dark:text-surface-600">\u2014</span>}
+                      </td>
+                    )}
+                    {isStaff && (
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                        {s.year || <span className="text-surface-300 dark:text-surface-600">\u2014</span>}
+                      </td>
+                    )}
+                    <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-1.5">
+                        {isStaff && mayWrite && (
+                          <button
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-surface-200 px-2.5 py-1.5 text-xs font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
+                            onClick={() => navigate(`/dashboard/students/${s.id}`)}
+                            title="Open this student's record to edit it"
+                          >
+                            <Pencil size={13} /> Edit
+                          </button>
+                        )}
+                        {mayWrite ? (
+                          <button
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-surface-200 px-2.5 py-1.5 text-xs font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
+                            onClick={() => setPwTarget(s)}
+                            disabled={!s.email}
+                            title={s.email ? 'Set or reset this student\u2019s password' : 'No email on this record'}
+                          >
+                            <KeyRound size={13} /> Password
+                          </button>
+                        ) : (
+                          !isStaff && <span className="text-xs text-surface-400">\u2014</span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {!loading && filtered.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 px-4 py-3 text-sm dark:border-surface-800">
+            <span className="text-surface-500">
+              {rangeStart}–{rangeEnd} of {filtered.length}
+              {query.trim() && ` (filtered from ${students.length})`}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={safePage <= 1}
+              >
+                Previous
+              </button>
+              <span className="text-surface-500">
+                Page {safePage} of {totalPages}
+              </span>
+              <button
+                className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={safePage >= totalPages}
+              >
+                Next
+              </button>
+            </div>
+          </div>
         )}
       </div>
+
+      {pwTarget && (
+        <SetPasswordModal person={pwTarget} role="Student" onClose={() => setPwTarget(null)} />
+      )}
     </div>
   );
 }

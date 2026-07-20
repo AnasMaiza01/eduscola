@@ -1,0 +1,67 @@
+# EduScola — production edge (path-based routing, multi-tenant subdomains).
+#
+# Every host serves BOTH the SPA and the API on the same origin:
+#   https://<host>/         → web (Nginx SPA)
+#   https://<host>/api/*    → gateway (the /api prefix is STRIPPED)
+#   https://<host>/health   → gateway health probe
+#
+# Hosts served:
+#   {$PUBLIC_DOMAIN}, www.*  → apex: marketing site + the shared /login page
+#   *.{$PUBLIC_DOMAIN}       → one per tenant ({code}.domain), the app itself
+#
+# Same-origin on purpose: keeping /api under each tenant host means the session
+# cookie stays first-party per subdomain and no CORS preflight is involved.
+# (Contrast deploy/Caddyfile, which splits the API onto api.{DOMAIN}.)
+#
+# Automatic HTTPS via Let's Encrypt (HTTP-01). Tenant subdomains use ON-DEMAND
+# TLS — a cert is issued the first time a new subdomain is hit, so adding a
+# tenant needs no redeploy and no wildcard cert / DNS plugin.
+#
+# Prerequisite DNS: A record {$PUBLIC_DOMAIN} -> <server IP>, plus a WILDCARD
+# A record *.{$PUBLIC_DOMAIN} -> <same IP>. Ports 80+443 must be reachable.
+{
+	email {$ACME_EMAIL}
+	on_demand_tls {
+		# Caddy asks before issuing a cert for an unknown host. The gateway
+		# answers 200 only for the apex/reserved hosts and for subdomains that
+		# are REAL tenants, which prevents cert-issuance abuse.
+		ask http://gateway:4010/internal/tls-check
+	}
+}
+
+# Shared routing, imported by every host below (apex and tenant subdomains).
+(app) {
+	encode gzip zstd
+
+	# API — strip the /api prefix so the gateway sees its real routes
+	# (/api/auth/login → /auth/login). handle_path does the stripping.
+	handle_path /api/* {
+		reverse_proxy gateway:4010
+	}
+
+	# Health probe straight to the gateway, so `curl https://DOMAIN/health` works.
+	handle /health {
+		reverse_proxy gateway:4010
+	}
+
+	# Everything else → the SPA (Nginx serves the static build + SPA fallback).
+	handle {
+		reverse_proxy web:80
+	}
+}
+
+# --- apex + www → marketing site and the shared login page ------------------
+# Managed certs; these hostnames are known at startup.
+{$PUBLIC_DOMAIN}, www.{$PUBLIC_DOMAIN} {
+	import app
+}
+
+# --- every tenant subdomain → the same SPA, on-demand cert per subdomain -----
+# Login redirects users here ({code}.{$PUBLIC_DOMAIN}); the SPA reads the
+# subdomain client-side and sends it to the gateway as X-Tenant-Code.
+*.{$PUBLIC_DOMAIN} {
+	tls {
+		on_demand
+	}
+	import app
+}

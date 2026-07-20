@@ -6,6 +6,8 @@ import {
   Competency, CompetencyInput, CompetencyLevel, MappedCourse, StudentCompetency, StudentCompetencyLevel, Course, Student,
 } from '../api';
 import { useI18n } from '../i18n';
+import { useStaffWrite } from '../hooks/useStaffWrite';
+import { useModuleLabel } from '../hooks/useModuleLabel';
 
 const LEVELS: CompetencyLevel[] = ['beginner', 'intermediate', 'advanced', 'expert'];
 const SC_LEVELS: StudentCompetencyLevel[] = ['not-assessed', 'beginner', 'intermediate', 'advanced', 'expert'];
@@ -17,12 +19,15 @@ const LEVEL_CLS: Record<string, string> = {
 };
 
 export function CompetenciesPage() {
+  // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
+  // student, "My Children's Courses" for a parent — one route, one page.
+  const moduleTitle = useModuleLabel('competencies');
   const { t } = useI18n();
   const [tab, setTab] = useState<'list' | 'assess'>('list');
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">{t('Competencies')}</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
         <p className="mt-1 text-surface-500">{t('Define competencies, map them to courses, and assess student levels (ISO 21001 clause 7.2).')}</p>
       </div>
       <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
@@ -36,6 +41,11 @@ export function CompetenciesPage() {
 
 function CompetencyList() {
   const { t } = useI18n();
+  // Catalogue authoring is staff work. Everything here rendered unconditionally
+  // before — the route's AdminOnly wrapper was the only thing preventing a
+  // scoped role from seeing Add/Edit/Delete/Map, which is a fragile place for
+  // the guarantee to live.
+  const mayWrite = useStaffWrite('competency');
   const [rows, setRows] = useState<Competency[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ comp: Competency | null } | null>(null);
@@ -46,7 +56,7 @@ function CompetencyList() {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end"><button className="btn-primary" onClick={() => setEditing({ comp: null })}><Plus size={16} className="mr-1.5" /> {t('Add Competency')}</button></div>
+      {mayWrite && <div className="flex justify-end"><button className="btn-primary" onClick={() => setEditing({ comp: null })}><Plus size={16} className="mr-1.5" /> {t('Add Competency')}</button></div>}
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
       <div className="card p-0 overflow-hidden overflow-x-auto">
         {rows === null ? <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
@@ -63,9 +73,11 @@ function CompetencyList() {
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.category ?? '—'}</td>
                     <td className="px-4 py-3 text-surface-500"><span className="inline-flex items-center gap-1"><BookMarked size={14} />{c.courseCount}</span></td>
                     <td className="px-4 py-3"><div className="flex items-center justify-end gap-1">
-                      <button className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setMapping(c)}><Link2 size={13} /> {t('Courses')}</button>
-                      <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setEditing({ comp: c })}><Pencil size={15} /></button>
-                      <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" onClick={async () => { await apiDeleteCompetency(c.id).catch((e) => setError((e as Error).message)); await reload(); }}><Trash2 size={15} /></button>
+                      {mayWrite ? (<>
+                        <button className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setMapping(c)}><Link2 size={13} /> {t('Courses')}</button>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setEditing({ comp: c })}><Pencil size={15} /></button>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" onClick={async () => { await apiDeleteCompetency(c.id).catch((e) => setError((e as Error).message)); await reload(); }}><Trash2 size={15} /></button>
+                      </>) : <span className="text-xs text-surface-400">—</span>}
                     </div></td>
                   </tr>
                 ))}
@@ -153,6 +165,7 @@ function MappingModal({ comp, onClose, onChanged }: { comp: Competency; onClose:
 }
 
 function AssessTab() {
+  const mayWrite = useStaffWrite('competency');
   const [students, setStudents] = useState<Student[]>([]);
   const [competencies, setCompetencies] = useState<Competency[]>([]);
   const [studentId, setStudentId] = useState('');
@@ -204,9 +217,17 @@ function AssessTab() {
                       <td className="px-4 py-3 font-mono font-medium">{c.code}</td>
                       <td className="px-4 py-3">{c.name}</td>
                       <td className="px-4 py-3">
-                        <select className="field h-9 w-40 py-0" value={levels.get(String(c.id)) ?? 'not-assessed'} onChange={(e) => setLevel(String(c.id), e.target.value as StudentCompetencyLevel)}>
-                          {SC_LEVELS.map((l) => (<option key={l} value={l}>{l}</option>))}
-                        </select>
+                        {/* Read-only callers see the level, not an editable control.
+                            The backend already refuses the write (iso.controllers
+                            calls scope.assertMayWrite), so an enabled select was
+                            only ever an invitation to a failed save. */}
+                        {mayWrite ? (
+                          <select className="field h-9 w-40 py-0" value={levels.get(String(c.id)) ?? 'not-assessed'} onChange={(e) => setLevel(String(c.id), e.target.value as StudentCompetencyLevel)}>
+                            {SC_LEVELS.map((l) => (<option key={l} value={l}>{l}</option>))}
+                          </select>
+                        ) : (
+                          <span className="text-surface-600 dark:text-surface-300">{levels.get(String(c.id)) ?? 'not-assessed'}</span>
+                        )}
                       </td>
                     </tr>
                   ))}

@@ -76,15 +76,12 @@ export function FeedbackPage() {
     load();
   }, [load]);
 
-  async function queueFix(f: AdminFeedbackItem) {
-    try {
-      const { message: msg } = await fixFeedback(f.tenantId, f.id);
-      setMessage(msg);
-      load();
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
+  // NOTE: the "Fix" action was deliberately removed from this page. Queueing an
+  // item sent it to `analyzing` and asked the AI Fixer to write code from
+  // user-submitted text; triage here is status-only now. The backend
+  // (POST /admin/feedback/:tenant/:id/fix → adminQueueFeedbackFix → the
+  // feedback plugin's queueForFix op) is intentionally left in place for the
+  // automation watcher — do not re-add a UI trigger for it.
 
   const counts = data?.statusCounts ?? {};
   const totalAll = Object.values(counts).reduce((a, b) => a + b, 0);
@@ -167,9 +164,6 @@ export function FeedbackPage() {
                   <td className="whitespace-nowrap px-4 py-3 text-surface-500">{fmtDate(f.createdAt)}</td>
                   <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center justify-end gap-2">
-                      <button className="btn-primary" title="Queue for the AI Fixer" onClick={() => queueFix(f)}>
-                        <Wrench size={14} /> Fix
-                      </button>
                       <button
                         className="btn-secondary"
                         title="View & manage"

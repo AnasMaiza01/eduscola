@@ -3,8 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import {
   Users, BookOpen, CalendarDays, Mail, ClipboardList, CalendarClock, DoorOpen,
   BookMarked, FileSignature, Wallet, CalendarRange, ChevronLeft, ChevronRight,
+  GraduationCap, CalendarCheck, Heart, FileSpreadsheet,
 } from 'lucide-react';
-import { apiAuthMe, apiUnreadCount, AuthMeResponse } from '../api';
+import {
+  apiAuthMe, apiUnreadCount, AuthMeResponse,
+  apiTeacherClasses, apiTeacherStudents, apiStudentClasses, apiStudentGrades, apiStudentAttendance,
+  apiParentPortalChildren, weightedAverage,
+} from '../api';
 import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
 import { useI18n } from '../i18n';
@@ -137,7 +142,11 @@ function MiniCalendar() {
 
 function UsageWidget() {
   const { t } = useI18n();
+  const { user } = useAuth();
   const { subscription, usage } = useSubscription();
+  // Plan usage + tier belong to the subscription, which is Admin-owned — a
+  // Manager runs the institution but does not manage the plan.
+  if (user?.role !== 'Admin') return null;
   if (!subscription || !usage) return null;
   const rows: Array<{ label: string; used: number; max: number | null }> = [
     { label: 'Students', used: usage.studentCount, max: usage.maxStudents },
@@ -209,7 +218,13 @@ function QuickActions() {
   );
 }
 
-export function DashboardPage() {
+/**
+ * The Admin / Manager home: institution-wide counts, plan usage and shortcuts to
+ * the management pages. Scoped roles get their OWN dashboard below — showing
+ * them tenant-wide totals would both leak institution size and link them to
+ * pages their role cannot open.
+ */
+function AdminDashboard() {
   const { user } = useAuth();
   const { t } = useI18n();
   const { usage } = useSubscription();
@@ -249,4 +264,178 @@ export function DashboardPage() {
       </div>
     </div>
   );
+}
+
+// ---------------------------------------------------------------------------
+// Role dashboards
+//
+// Every scoped role gets a home built from the PORTAL endpoints, which the
+// gateway already filters by identity (ScopeService) — so these widgets cannot
+// show another person's data even if the UI asked for it. The portal feature is
+// enterprise-gated, so every fetch degrades to "—" rather than throwing.
+// ---------------------------------------------------------------------------
+
+/** Shared shell: greeting, a row of stat tiles, shortcuts and the calendar. */
+function RoleDashboardShell({
+  tiles,
+  actions,
+}: {
+  tiles: React.ReactNode;
+  actions: Array<{ label: string; icon: React.ReactNode; to: string }>;
+}) {
+  const { user } = useAuth();
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const [identity, setIdentity] = useState<AuthMeResponse | null>(null);
+  useEffect(() => { apiAuthMe().then(setIdentity).catch(() => undefined); }, []);
+  const displayName = useMemo(() => {
+    const email = identity?.email;
+    if (!email) return null;
+    return email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  }, [identity]);
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <GreetingClock name={displayName} school={user?.school} />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{tiles}</div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="space-y-4 lg:col-span-2">
+          <div className="card">
+            <p className="mb-3 text-sm font-medium text-surface-700 dark:text-surface-300">{t('Quick actions')}</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {actions.map((a) => (
+                <button
+                  key={a.to}
+                  onClick={() => navigate(a.to)}
+                  className="flex items-center gap-2 rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-medium text-surface-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 dark:border-surface-700 dark:text-surface-300 dark:hover:border-brand-500/40 dark:hover:bg-brand-500/10 dark:hover:text-brand-300"
+                >
+                  <span className="text-brand-600 dark:text-brand-400">{a.icon}</span>
+                  <span className="truncate">{t(a.label)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <MiniCalendar />
+      </div>
+    </div>
+  );
+}
+
+/** Load a scoped portal value, degrading to null when the portal is locked/absent. */
+function useScopedValue<T>(load: () => Promise<T>, deps: unknown[] = []): T | null {
+  const [value, setValue] = useState<T | null>(null);
+  useEffect(() => { load().then(setValue).catch(() => setValue(null)); }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+  return value;
+}
+
+function TeacherDashboard() {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const classes = useScopedValue(() => apiTeacherClasses().then((r) => r.classes));
+  const students = useScopedValue(() => apiTeacherStudents().then((r) => r.students));
+  const [unread, setUnread] = useState<number | null>(null);
+  useEffect(() => { apiUnreadCount().then(setUnread).catch(() => undefined); }, []);
+
+  return (
+    <RoleDashboardShell
+      tiles={
+        <>
+          <StatTile icon={<CalendarDays size={22} />} label={t('My classes')} value={classes?.length ?? '—'} loading={classes === null} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/classes')} />
+          <StatTile icon={<Users size={22} />} label={t('My students')} value={students?.length ?? '—'} loading={students === null} tone="bg-accent-50 text-accent-600 dark:bg-accent-500/10" onClick={() => navigate('/dashboard/students')} />
+          <StatTile icon={<ClipboardList size={22} />} label={t('Grades')} value={t('Enter')} tone="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10" onClick={() => navigate('/dashboard/grades')} />
+          <StatTile icon={<Mail size={22} />} label={t('Unread messages')} value={unread ?? '—'} loading={unread === null} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" onClick={() => navigate('/dashboard/messages')} />
+        </>
+      }
+      actions={[
+        { label: 'My Classes', icon: <GraduationCap size={18} />, to: '/dashboard/classes' },
+        { label: 'Grades', icon: <ClipboardList size={18} />, to: '/dashboard/grades' },
+        { label: 'Attendance', icon: <CalendarCheck size={18} />, to: '/dashboard/attendance' },
+        { label: 'Exams', icon: <FileSpreadsheet size={18} />, to: '/dashboard/exams' },
+        { label: 'Timetable', icon: <CalendarClock size={18} />, to: '/dashboard/timetable' },
+        { label: 'Messages', icon: <Mail size={18} />, to: '/dashboard/messages' },
+      ]}
+    />
+  );
+}
+
+function StudentDashboard() {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const classes = useScopedValue(() => apiStudentClasses().then((r) => r.classes));
+  const grades = useScopedValue(() => apiStudentGrades().then((r) => r.grades));
+  const sessions = useScopedValue(() => apiStudentAttendance().then((r) => r.sessions));
+  const [unread, setUnread] = useState<number | null>(null);
+  useEffect(() => { apiUnreadCount().then(setUnread).catch(() => undefined); }, []);
+
+  const average = grades ? weightedAverage(grades) : null;
+  // Attendance rate across the sessions the portal returns for this student.
+  const rate = useMemo(() => {
+    if (!sessions || sessions.length === 0) return null;
+    const records = sessions.flatMap((s) => (s as { records?: Array<{ status?: string }> }).records ?? []);
+    if (records.length === 0) return null;
+    return Math.round((records.filter((r) => r.status === 'present').length / records.length) * 100);
+  }, [sessions]);
+
+  return (
+    <RoleDashboardShell
+      tiles={
+        <>
+          <StatTile icon={<BookMarked size={22} />} label={t('My classes')} value={classes?.length ?? '—'} loading={classes === null} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/classes')} />
+          <StatTile icon={<ClipboardList size={22} />} label={t('My average')} value={average !== null ? `${average.toFixed(2)}/20` : '—'} loading={grades === null} tone="bg-accent-50 text-accent-600 dark:bg-accent-500/10" onClick={() => navigate('/dashboard/grades')} />
+          <StatTile icon={<CalendarCheck size={22} />} label={t('Attendance')} value={rate !== null ? `${rate}%` : '—'} loading={sessions === null} tone="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10" onClick={() => navigate('/dashboard/attendance')} />
+          <StatTile icon={<Mail size={22} />} label={t('Unread messages')} value={unread ?? '—'} loading={unread === null} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" onClick={() => navigate('/dashboard/messages')} />
+        </>
+      }
+      actions={[
+        { label: 'My Grades', icon: <BookOpen size={18} />, to: '/dashboard/grades' },
+        { label: 'My Documents', icon: <FileSignature size={18} />, to: '/dashboard/documents' },
+        { label: 'My Schedule', icon: <CalendarClock size={18} />, to: '/dashboard/timetable' },
+        { label: 'My Payments', icon: <Wallet size={18} />, to: '/dashboard/payments' },
+        { label: 'Messages', icon: <Mail size={18} />, to: '/dashboard/messages' },
+      ]}
+    />
+  );
+}
+
+function ParentDashboard() {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const children = useScopedValue(() => apiParentPortalChildren().then((r) => r.children));
+  const [unread, setUnread] = useState<number | null>(null);
+  useEffect(() => { apiUnreadCount().then(setUnread).catch(() => undefined); }, []);
+
+  return (
+    <RoleDashboardShell
+      tiles={
+        <>
+          <StatTile icon={<Heart size={22} />} label={t('My children')} value={children?.length ?? '—'} loading={children === null} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/students')} />
+          <StatTile icon={<ClipboardList size={22} />} label={t('Grades')} value={t('View')} tone="bg-accent-50 text-accent-600 dark:bg-accent-500/10" onClick={() => navigate('/dashboard/grades')} />
+          <StatTile icon={<FileSignature size={22} />} label={t('Documents')} value={t('Sign')} tone="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10" onClick={() => navigate('/dashboard/documents')} />
+          <StatTile icon={<Mail size={22} />} label={t('Unread messages')} value={unread ?? '—'} loading={unread === null} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" onClick={() => navigate('/dashboard/messages')} />
+        </>
+      }
+      actions={[
+        { label: "My Children's Grades", icon: <Heart size={18} />, to: '/dashboard/grades' },
+        { label: "My Children's Documents", icon: <FileSignature size={18} />, to: '/dashboard/documents' },
+        { label: "My Children's Payments", icon: <Wallet size={18} />, to: '/dashboard/payments' },
+        { label: 'Messages', icon: <Mail size={18} />, to: '/dashboard/messages' },
+      ]}
+    />
+  );
+}
+
+/**
+ * Dashboard router. Admin and Manager share the institution view; Teacher,
+ * Student and Parent each get an identity-scoped one. An unknown/absent role
+ * falls back to the institution view, which the API filters anyway.
+ */
+export function DashboardPage() {
+  const { user } = useAuth();
+  switch (user?.role) {
+    case 'Teacher': return <TeacherDashboard />;
+    case 'Student': return <StudentDashboard />;
+    case 'Parent': return <ParentDashboard />;
+    default: return <AdminDashboard />;
+  }
 }

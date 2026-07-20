@@ -34,6 +34,22 @@ export class SsoController {
   private webBase(): string {
     return (process.env.SSO_WEB_BASE || process.env.WEB_ORIGIN || 'http://localhost:5180').replace(/\/$/, '');
   }
+  /**
+   * Where to land a COMPLETED SSO session. With PUBLIC_DOMAIN configured that is
+   * the tenant's own subdomain ({code}.domain): the subdomain guard compares that
+   * label against the token's tenantId, so a session dropped on any other host
+   * would 403 on its first authenticated call. Falls back to the single web
+   * origin (dev / single-host deploys), which the guard exempts.
+   *
+   * The code is re-validated even though it comes from our own database — it is
+   * being interpolated into a redirect target, so a malformed one must not be
+   * able to steer the redirect off-domain.
+   */
+  private tenantWebBase(tenantId: string): string {
+    const domain = (process.env.PUBLIC_DOMAIN ?? '').trim();
+    if (!domain || !/^[a-z][a-z0-9_]*$/.test(tenantId)) return this.webBase();
+    return `${this.webBase().startsWith('http://') ? 'http' : 'https'}://${tenantId}.${domain}`;
+  }
   private callbackUri(req: any, provider: string): string {
     const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
     const host = req.headers['host'];
@@ -118,7 +134,7 @@ export class SsoController {
       maxAge: Number(process.env.JWT_EXPIRY ?? 28800) * 1000,
     });
     const session = { token, user: { userId: user.id, tenantId: user.tenant_id, school: tenant?.name ?? '', role: user.role ?? null } };
-    res.redirect(302, `${this.webBase()}/dashboard#session=${encodeURIComponent(JSON.stringify(session))}`);
+    res.redirect(302, `${this.tenantWebBase(user.tenant_id)}/dashboard#session=${encodeURIComponent(JSON.stringify(session))}`);
   }
 
   /** Auto-provision an account from an SSO profile into the resolved tenant. */

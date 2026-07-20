@@ -13,6 +13,8 @@ import {
   Program,
   Module,
 } from '../api';
+import { useSubscription } from '../subscription';
+import { useModuleLabel } from '../hooks/useModuleLabel';
 
 const PAGE_SIZE = 5;
 
@@ -23,6 +25,12 @@ const PAGE_SIZE = 5;
  * teacher name shown per course is resolved server-side over the bus.
  */
 export function CoursesPage() {
+  // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
+  // student, "My Children's Courses" for a parent — one route, one page.
+  const moduleTitle = useModuleLabel('courses');
+  // Students/parents reach this page read-only: the API filters their rows,
+  // and `canWrite` hides every mutating control (the backend enforces too).
+  const mayWrite = useSubscription().canWrite('courses');
   const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -69,12 +77,14 @@ export function CoursesPage() {
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Courses</h1>
+          <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
           <p className="mt-1 text-surface-500">Manage your school's course catalog.</p>
         </div>
-        <button className="btn-primary" onClick={() => setEditing({ course: null })}>
-          <Plus size={16} className="mr-1.5" /> Add Course
-        </button>
+        {mayWrite && (
+          <button className="btn-primary" onClick={() => setEditing({ course: null })}>
+            <Plus size={16} className="mr-1.5" /> Add Course
+          </button>
+        )}
       </div>
 
       {error && (
@@ -116,20 +126,24 @@ export function CoursesPage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
-                        <button
-                          className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                          title="Edit"
-                          onClick={() => setEditing({ course: c })}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                          title="Delete"
-                          onClick={() => setDeleting(c)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {mayWrite && (
+                          <>
+                            <button
+                              className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                              title="Edit"
+                              onClick={() => setEditing({ course: c })}
+                            >
+                              <Pencil size={15} />
+                            </button>
+                            <button
+                              className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                              title="Delete"
+                              onClick={() => setDeleting(c)}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>

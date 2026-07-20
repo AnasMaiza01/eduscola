@@ -1,6 +1,8 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { FileText, FileSignature, FileDown, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { useStaffWrite } from '../hooks/useStaffWrite';
+import { useModuleLabel } from '../hooks/useModuleLabel';
 import {
   apiCreateDocumentType,
   apiDeleteDocumentType,
@@ -41,12 +43,15 @@ const NEXT_STATUS: Record<DocumentRequestStatus, DocumentRequestStatus[]> = {
 };
 
 export function DocumentsPage() {
+  // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
+  // student, "My Children's Courses" for a parent — one route, one page.
+  const moduleTitle = useModuleLabel('documents');
   const { t } = useI18n();
   const [tab, setTab] = useState<'requests' | 'types'>('requests');
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">{t('Documents')}</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
         <p className="text-sm text-surface-500">{t('Administrative documents — requests, delivery workflow, e-signatures and PDF generation.')}</p>
       </div>
       <div className="flex gap-2">
@@ -70,6 +75,7 @@ export function DocumentsPage() {
 
 function RequestsTab() {
   const { t } = useI18n();
+  const mayManage = useStaffWrite('documents');
   const [requests, setRequests] = useState<DocumentRequest[]>([]);
   const [filter, setFilter] = useState<DocumentRequestStatus | 'all'>('all');
   const [loading, setLoading] = useState(true);
@@ -175,7 +181,11 @@ function RequestsTab() {
                           <FileDown size={13} /> {t('PDF')}
                         </button>
                       )}
-                      {NEXT_STATUS[r.status].map((s) => (
+                      {/* Advancing a request through requested→ready→delivered/
+                          rejected is registrar work: the backend enforces
+                          @Roles('Admin','Manager') on PATCH requests/:id/status,
+                          so these rendered for everyone and 403'd on click. */}
+                      {(mayManage ? NEXT_STATUS[r.status] : []).map((s) => (
                         <button
                           key={s}
                           onClick={() => setStatus(r, s)}
@@ -205,6 +215,14 @@ function RequestsTab() {
 
 function NewRequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n();
+  // Staff request on a student's behalf and need the picker. Everyone else is
+  // requesting for themselves (or, as a parent, for one of their children) —
+  // `apiListStudents` is scope-filtered, so the options ARE the caller's own
+  // reachable students. With a single option there is nothing to choose, so the
+  // control is replaced by the name. The backend enforces this regardless
+  // (documents.controller `assertStudent` on POST /documents/requests); this
+  // just stops the UI implying a choice the caller does not have.
+  const mayRequestForOthers = useStaffWrite('documents');
   const [students, setStudents] = useState<Student[]>([]);
   const [types, setTypes] = useState<DocumentType[]>([]);
   const [studentId, setStudentId] = useState('');
@@ -214,7 +232,12 @@ function NewRequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: (
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiListStudents().then(setStudents).catch(() => undefined);
+    apiListStudents().then((list) => {
+      setStudents(list);
+      // Exactly one reachable student (the caller themselves) → preselect it, so
+      // a self-service request never depends on picking yourself from a list.
+      if (list.length === 1) setStudentId(String(list[0].id));
+    }).catch(() => undefined);
     apiListDocumentTypes().then(setTypes).catch(() => undefined);
   }, []);
 
@@ -241,10 +264,17 @@ function NewRequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: (
         </div>
         <label className="text-sm font-medium">
           {t('Student')}
-          <select value={studentId} onChange={(e) => setStudentId(e.target.value)} required className={input}>
-            <option value="">{t('Select a student…')}</option>
-            {students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
+          {!mayRequestForOthers && students.length === 1 ? (
+            // Self-service: no choice to make, so show who the request is for.
+            <p className={input + ' bg-surface-50 text-surface-600 dark:bg-surface-800 dark:text-surface-300'}>
+              {students[0].name}
+            </p>
+          ) : (
+            <select value={studentId} onChange={(e) => setStudentId(e.target.value)} required className={input}>
+              <option value="">{t('Select a student…')}</option>
+              {students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          )}
         </label>
         <label className="text-sm font-medium">
           {t('Document type')}
@@ -270,6 +300,9 @@ function NewRequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: (
 }
 
 function TypesTab() {
+  // The type catalogue is registrar configuration, not user data. Backend
+  // enforces @Roles('Admin','Manager') on POST/PATCH/DELETE types.
+  const mayManage = useStaffWrite('documents');
   const [types, setTypes] = useState<DocumentType[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -303,11 +336,13 @@ function TypesTab() {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex justify-end">
-        <button onClick={() => setCreating(true)} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
-          <Plus size={16} /> New type
-        </button>
-      </div>
+      {mayManage && (
+        <div className="flex justify-end">
+          <button onClick={() => setCreating(true)} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+            <Plus size={16} /> New type
+          </button>
+        </div>
+      )}
       {error && <p className="text-sm text-red-600">{error}</p>}
       <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
         {loading ? (
@@ -334,8 +369,10 @@ function TypesTab() {
                   <td className="px-4 py-3 text-xs">{t.pdfKind ?? 'manual'}</td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">
-                      <button onClick={() => setEditing(t)} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><Pencil size={14} /></button>
-                      <button onClick={() => onDelete(t)} className="rounded-lg p-1.5 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"><Trash2 size={14} /></button>
+                      {mayManage ? (<>
+                        <button onClick={() => setEditing(t)} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><Pencil size={14} /></button>
+                        <button onClick={() => onDelete(t)} className="rounded-lg p-1.5 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"><Trash2 size={14} /></button>
+                      </>) : <span className="text-xs text-surface-400">—</span>}
                     </div>
                   </td>
                 </tr>

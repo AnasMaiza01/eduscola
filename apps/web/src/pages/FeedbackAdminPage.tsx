@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bug, Image as ImageIcon, Loader2, MessagesSquare, ScrollText, Wrench, X } from 'lucide-react';
-import { apiAdminListFeedback, apiTriggerFeedbackFix, apiUpdateFeedbackStatus, Feedback, FeedbackStatus, FeedbackType } from '../api';
+import { apiAdminListFeedback, apiUpdateFeedbackStatus, Feedback, FeedbackStatus, FeedbackType } from '../api';
 
 /**
  * Admin feedback triage (/dashboard/feedback, Admin-only + @Feature('ai-fixer')).
- * Lists all user feedback with its AI-fix status. "Fix Now" queues the item for
- * the AI Fixer (Claude CLI on the server); the drawer shows the screenshot and
- * the resolution log the fixer recorded. The list polls while a fix is running.
+ * Lists user feedback with its status; the drawer shows the screenshot and any
+ * resolution log. Triage is STATUS-ONLY — there is no button that hands a report
+ * to the AI Fixer (see the note in the component). The list polls while an item
+ * is still analyzing/fixing, e.g. when the out-of-band watcher is working.
  */
 
 const STATUS_META: Record<FeedbackStatus, { label: string; cls: string }> = {
@@ -40,7 +41,6 @@ export function FeedbackAdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Feedback | null>(null);
-  const [fixing, setFixing] = useState<string | null>(null);
   const openRef = useRef<Feedback | null>(null);
   openRef.current = open;
 
@@ -73,18 +73,11 @@ export function FeedbackAdminPage() {
     return () => clearInterval(id);
   }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function fixNow(f: Feedback) {
-    setFixing(f.id);
-    setError(null);
-    try {
-      await apiTriggerFeedbackFix(f.id);
-      await reload(false);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setFixing(null);
-    }
-  }
+  // NOTE: the "Fix Now" action was deliberately removed. Queueing an item sent
+  // it to `analyzing` and asked the AI Fixer to write code from user-submitted
+  // text; triage is status-only now. The backend (POST /feedback/:id/fix and the
+  // plugin's queueForFix op) is intentionally still there for the automation
+  // watcher — do not re-add a UI trigger for it.
 
   async function setStatus(f: Feedback, status: FeedbackStatus) {
     try {
@@ -155,15 +148,9 @@ export function FeedbackAdminPage() {
                         {busy && <Loader2 size={11} className="animate-spin" />}{STATUS_META[f.status].label}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        onClick={(e) => { e.stopPropagation(); fixNow(f); }}
-                        disabled={busy || fixing === f.id}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-brand-700 disabled:opacity-50"
-                        title="Queue this feedback for an AI fix"
-                      >
-                        {fixing === f.id || busy ? <Loader2 size={13} className="animate-spin" /> : <Wrench size={13} />} Fix Now
-                      </button>
+                    <td className="px-4 py-3 text-right text-xs text-surface-400">
+                      {/* "Fix Now" removed — see the note on fixNow(). Open the row to triage. */}
+                      Open to manage
                     </td>
                   </tr>
                 );
@@ -202,13 +189,6 @@ export function FeedbackAdminPage() {
               )}
             </div>
             <div className="flex items-center gap-2 border-t border-surface-200 p-4 dark:border-surface-800">
-              <button
-                onClick={() => fixNow(open)}
-                disabled={ACTIVE.includes(open.status) || fixing === open.id}
-                className="btn-primary"
-              >
-                {fixing === open.id || ACTIVE.includes(open.status) ? <Loader2 size={16} className="animate-spin" /> : <Wrench size={16} />} Fix Now
-              </button>
               <select
                 value={open.status}
                 onChange={(e) => setStatus(open, e.target.value as FeedbackStatus)}
