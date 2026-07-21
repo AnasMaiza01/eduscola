@@ -1,4 +1,5 @@
-import { useEffect, useState, FormEvent } from 'react';
+import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Heart, Plus, Loader2, Pencil, Trash2, X, Link2, Users, KeyRound } from 'lucide-react';
 import {
   apiListParents, apiCreateParent, apiAdminSetPassword, apiUpdateParent, apiDeleteParent, apiParentChildren, apiLinkParentStudent, apiUnlinkParentStudent, apiListStudents,
@@ -10,7 +11,11 @@ import { SetPasswordModal } from '../components/SetPasswordModal';
  * Parents administration (Admin, Enterprise). Manage parent records and link them
  * to students so the linked parent can see their children in the Parent Portal.
  */
+/** Rows per page. The full list is fetched; only a slice is rendered. */
+const PAGE_SIZE = 25;
+
 export function ParentsPage() {
+  const navigate = useNavigate();
   const [parents, setParents] = useState<Parent[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
@@ -19,6 +24,15 @@ export function ParentsPage() {
   const [pwTarget, setPwTarget] = useState<Parent | null>(null);
   const [managing, setManaging] = useState<Parent | null>(null);
   const [deleting, setDeleting] = useState<Parent | null>(null);
+  /**
+   * Client-side search + pagination, mirroring StudentsPage: GET /parents
+   * returns the whole list (no limit/offset in the plugin contract), and one
+   * parent per student means this list grows with the school. Server-side
+   * paging would be the better fix but it changes the plugin op, controller and
+   * client — this keeps the blast radius to one page.
+   */
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
 
   async function reload() {
     setLoading(true);
@@ -33,6 +47,24 @@ export function ParentsPage() {
   }
   useEffect(() => { reload(); apiListStudents().then(setStudents).catch(() => setStudents([])); }, []);
 
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return parents;
+    return parents.filter(
+      (p) => (p.name ?? '').toLowerCase().includes(q)
+        || (p.email ?? '').toLowerCase().includes(q)
+        || (p.phone ?? '').toLowerCase().includes(q),
+    );
+  }, [parents, query]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  // Clamp rather than store a corrected page: filtering can shrink the list
+  // below the current page, and a stale `page` would render an empty table.
+  const safePage = Math.min(page, totalPages);
+  const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const rangeStart = filtered.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
+  const rangeEnd = Math.min(safePage * PAGE_SIZE, filtered.length);
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex items-center justify-between">
@@ -46,10 +78,27 @@ export function ParentsPage() {
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
       <div className="card p-0 overflow-hidden">
+        {!loading && parents.length > 0 && (
+          <div className="border-b border-surface-200 p-3 dark:border-surface-800">
+            <input
+              className="field"
+              value={query}
+              onChange={(e) => { setQuery(e.target.value); setPage(1); }}
+              placeholder="Search parents by name, email or phone…"
+              aria-label="Search parents by name, email or phone"
+            />
+          </div>
+        )}
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
         ) : parents.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center"><Heart size={26} className="text-surface-400" /><p className="text-sm text-surface-500">No parents yet.</p></div>
+        ) : filtered.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center">
+            <Heart size={26} className="text-surface-400" />
+            <p className="text-sm text-surface-500">No parents match “{query.trim()}”.</p>
+            <button className="text-sm font-medium text-brand-600 hover:underline" onClick={() => setQuery('')}>Clear search</button>
+          </div>
         ) : (
           <table className="w-full text-sm">
             <thead>
@@ -61,12 +110,37 @@ export function ParentsPage() {
               </tr>
             </thead>
             <tbody>
-              {parents.map((p) => (
-                <tr key={p.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+              {pageItems.map((p) => (
+                <tr
+                  key={p.id}
+                  // Click the row for the full record + children. The Actions
+                  // cell stops propagation so its buttons don't also navigate.
+                  tabIndex={0}
+                  onClick={() => navigate(`/dashboard/parents/${p.id}`)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      navigate(`/dashboard/parents/${p.id}`);
+                    }
+                  }}
+                  className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
+                >
                   <td className="px-4 py-3 font-medium">{p.name}{p.phone && <span className="block text-xs font-normal text-surface-400">{p.phone}</span>}</td>
                   <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.email}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300"><span className="inline-flex items-center gap-1"><Users size={14} className="text-surface-400" />{p.studentCount}</span></td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                    {/* A childless parent predates the "at least one student"
+                        rule (creation now enforces it) or lost its last link by
+                        unlinking. Either way the account can see nothing, so it
+                        is called out rather than shown as a quiet 0. */}
+                    {p.studentCount === 0 ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" title="This parent is linked to no student and will see an empty portal">
+                        <Users size={13} /> no children linked
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1"><Users size={14} className="text-surface-400" />{p.studentCount}</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center justify-end gap-1">
                       <button className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setManaging(p)}><Link2 size={13} /> Children</button>
                       <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" title={p.email ? 'Set or reset password' : 'No email on this record'} onClick={() => setPwTarget(p)} disabled={!p.email}><KeyRound size={15} /></button>
@@ -78,6 +152,32 @@ export function ParentsPage() {
               ))}
             </tbody>
           </table>
+        )}
+
+        {!loading && filtered.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 px-4 py-3 text-sm dark:border-surface-800">
+            <span className="text-surface-500">
+              {rangeStart}–{rangeEnd} of {filtered.length}
+              {query.trim() && ` (filtered from ${parents.length})`}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700"
+                onClick={() => setPage((x) => Math.max(1, x - 1))}
+                disabled={safePage <= 1}
+              >
+                Previous
+              </button>
+              <span className="text-surface-500">Page {safePage} of {totalPages}</span>
+              <button
+                className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700"
+                onClick={() => setPage((x) => Math.min(totalPages, x + 1))}
+                disabled={safePage >= totalPages}
+              >
+                Next
+              </button>
+            </div>
+          </div>
         )}
       </div>
 
@@ -104,6 +204,23 @@ function ParentModal({ parent, onClose, onSaved }: { parent: Parent | null; onCl
   const [form, setForm] = useState({ name: parent?.name ?? '', email: parent?.email ?? '', phone: parent?.phone ?? '' });
   // Create-only; editing keeps the row's Password action for credential changes.
   const [password, setPassword] = useState('');
+  /**
+   * The first child, chosen while creating. A parent account exists to see a
+   * child: without a link it can sign in and every screen is empty, so the
+   * server now rejects a childless create and the form asks for one up front.
+   * More children are added afterwards from the row's Children action.
+   */
+  const [students, setStudents] = useState<Student[]>([]);
+  const [firstChildId, setFirstChildId] = useState('');
+  const [studentQuery, setStudentQuery] = useState('');
+  useEffect(() => {
+    if (!parent) apiListStudents().then(setStudents).catch(() => setStudents([]));
+  }, [parent]);
+  const childOptions = useMemo(() => {
+    const q = studentQuery.trim().toLowerCase();
+    const base = q ? students.filter((x) => (x.name ?? '').toLowerCase().includes(q) || (x.email ?? '').toLowerCase().includes(q)) : students;
+    return base.slice(0, 50); // a 2k-row <select> is unusable; search narrows it
+  }, [students, studentQuery]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
@@ -116,7 +233,7 @@ function ParentModal({ parent, onClose, onSaved }: { parent: Parent | null; onCl
       const payload = { name: form.name.trim(), email: form.email.trim(), phone: form.phone.trim() || undefined };
       if (parent) await apiUpdateParent(parent.id, { ...payload, phone: form.phone.trim() || null });
       else {
-        await apiCreateParent(payload);
+        await apiCreateParent({ ...payload, studentIds: [firstChildId] });
         // Second call by design: the parents plugin may not touch the control
         // plane. The Parent role is created on demand server-side (tenants are
         // provisioned without one).
@@ -154,6 +271,25 @@ function ParentModal({ parent, onClose, onSaved }: { parent: Parent | null; onCl
             <input className="field" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
           </div>
         </div>
+        {!parent && (
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Child</label>
+            <input
+              className="field mb-2"
+              value={studentQuery}
+              onChange={(e) => setStudentQuery(e.target.value)}
+              placeholder="Search students by name or email…"
+              aria-label="Search students by name or email"
+            />
+            <select className="field" value={firstChildId} onChange={(e) => setFirstChildId(e.target.value)} required>
+              <option value="">Select a student…</option>
+              {childOptions.map((x) => (<option key={x.id} value={x.id}>{x.name} · {x.email}</option>))}
+            </select>
+            <p className="mt-1 text-xs text-surface-400">
+              A parent must be linked to at least one student. Add more later with the row's Children action.
+            </p>
+          </div>
+        )}
         {!parent && (
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Password</label>

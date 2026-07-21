@@ -81,6 +81,32 @@ export class StudentsController {
   }
 
   /**
+   * Every column for every student, for the Admin export.
+   *
+   * MUST be declared before `@Get(':id')`: Nest matches in declaration order, so
+   * below it this path would be swallowed by the :id route and answered as
+   * "student 'export' not found". Same Admin/Manager gate as the detail read,
+   * for the same reason — this payload is the whole PII surface at once.
+   */
+  @Get('export')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async exportAll() {
+    const ctx = this.context.get();
+    const res = await this.bus.request({
+      targetPlugin: 'students',
+      operation: 'listFull',
+      version: 1,
+      tenantId: ctx.tenantId,
+      source: 'gateway',
+      correlationId: ctx.correlationId,
+      payload: {},
+    });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'export failed');
+    return res.payload; // { students }
+  }
+
+  /**
    * Full student record — every column, including CIN/passport, home address,
    * parent contacts and fees.
    *

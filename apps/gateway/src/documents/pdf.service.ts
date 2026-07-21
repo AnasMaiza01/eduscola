@@ -165,4 +165,254 @@ export class PdfService {
     doc.end();
     return done;
   }
+
+  // ===========================================================================
+  // Deliberation printables (PV, émargement, lauréat, rattrapage)
+  //
+  // These are physical artefacts a Tunisian university files and signs, so they
+  // are laid out as real ruled tables with repeating headers rather than the
+  // free-flowing text used by the certificates above. A jury sheet that silently
+  // truncated at the bottom of page 1 would be worse than useless.
+  // ===========================================================================
+
+  /** A ruled, paginated table. Widths are fractions of the content width and must sum to 1. */
+  private table(
+    doc: PDFKit.PDFDocument,
+    columns: Array<{ label: string; width: number; align?: 'left' | 'right' | 'center' }>,
+    rows: string[][],
+    opts: { rowHeight?: number; minRowsBeforeBreak?: number } = {},
+  ): void {
+    const left = doc.page.margins.left;
+    const total = doc.page.width - left - doc.page.margins.right;
+    const rowHeight = opts.rowHeight ?? 18;
+    const bottom = doc.page.height - doc.page.margins.bottom - 40; // leave room for the footer
+
+    const drawHeader = () => {
+      doc.font('Helvetica-Bold').fontSize(9.5);
+      let x = left;
+      const y = doc.y;
+      columns.forEach((c) => {
+        doc.text(c.label, x + 3, y + 4, { width: c.width * total - 6, align: c.align ?? 'left' });
+        x += c.width * total;
+      });
+      const lineY = y + rowHeight - 2;
+      doc.moveTo(left, lineY).lineTo(left + total, lineY).lineWidth(1).strokeColor('#333333').stroke();
+      doc.y = lineY + 3;
+      doc.font('Helvetica').fontSize(9.5);
+    };
+
+    drawHeader();
+    for (const row of rows) {
+      if (doc.y + rowHeight > bottom) {
+        doc.addPage();
+        drawHeader();
+      }
+      const y = doc.y;
+      let x = left;
+      columns.forEach((c, i) => {
+        doc.text(row[i] ?? '', x + 3, y + 4, { width: c.width * total - 6, align: c.align ?? 'left', ellipsis: true, lineBreak: false });
+        x += c.width * total;
+      });
+      const lineY = y + rowHeight - 2;
+      doc.moveTo(left, lineY).lineTo(left + total, lineY).lineWidth(0.4).strokeColor('#cccccc').stroke();
+      doc.y = lineY + 3;
+    }
+    doc.strokeColor('#000000');
+  }
+
+  /** Shared identification block: class, course, teacher, date. */
+  private classBlock(
+    doc: PDFKit.PDFDocument,
+    meta: { className?: string | null; courseName?: string | null; teacherName?: string | null; date?: string | null },
+  ): void {
+    doc.fontSize(11).font('Helvetica');
+    doc.text(`Classe / Groupe : ${meta.className ?? '—'}`);
+    doc.text(`Matière / Module : ${meta.courseName ?? '—'}`);
+    doc.text(`Enseignant(e) : ${meta.teacherName ?? '—'}`);
+    doc.text(`Date : ${meta.date ?? new Date().toISOString().slice(0, 10)}`);
+    doc.moveDown(0.8);
+  }
+
+  /** Jury signature lines — the reason a PV exists on paper at all. */
+  private jurySignatures(doc: PDFKit.PDFDocument): void {
+    const left = doc.page.margins.left;
+    const total = doc.page.width - left - doc.page.margins.right;
+    // Keep the block whole: a signature line orphaned onto its own page is not
+    // a valid document.
+    if (doc.y + 110 > doc.page.height - doc.page.margins.bottom) doc.addPage();
+    doc.moveDown(1.5);
+    doc.fontSize(10).font('Helvetica-Bold').text('Membres du jury', left, doc.y);
+    doc.moveDown(1.2);
+    const roles = ['Président(e) du jury', 'Membre', 'Membre'];
+    const colW = total / roles.length;
+    const y = doc.y;
+    roles.forEach((role, i) => {
+      const x = left + i * colW;
+      doc.moveTo(x, y + 26).lineTo(x + colW - 18, y + 26).lineWidth(0.6).strokeColor('#333333').stroke();
+      doc.font('Helvetica').fontSize(9).fillColor('#444444').text(role, x, y + 30, { width: colW - 18 });
+    });
+    doc.fillColor('#000000');
+    doc.y = y + 48;
+  }
+
+  private static fmt(n: number | null | undefined): string {
+    return n === null || n === undefined ? '—' : `${Number(n).toFixed(2)}`;
+  }
+
+  private static readonly DECISION_LABEL: Record<string, string> = {
+    admis: 'Admis',
+    rattrapage: 'Rattrapage',
+    ajourne: 'Ajourné',
+  };
+
+  /**
+   * PV (procès-verbal) — the official signed results summary for a class.
+   * Every student on the roster appears, including ungraded ones: a PV that
+   * silently omitted a student would misrepresent the jury's record.
+   */
+  async deliberationPv(
+    header: PdfSchoolHeader,
+    meta: { className?: string | null; courseName?: string | null; teacherName?: string | null },
+    data: {
+      results: Array<{ studentName: string | null; studentId: string; ccAverage: number | null; examAverage: number | null; finalAverage: number | null; decision: string | null; mention: string | null }>;
+      summary?: { total: number; admis: number; rattrapage: number; ajourne: number; ungraded: number; classAverage: number | null };
+    },
+  ): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'PROCÈS-VERBAL DE DÉLIBÉRATION');
+    this.classBlock(doc, meta);
+
+    const rows = (data.results ?? []).map((r, i) => [
+      String(i + 1),
+      r.studentName ?? `#${r.studentId}`,
+      PdfService.fmt(r.ccAverage),
+      PdfService.fmt(r.examAverage),
+      PdfService.fmt(r.finalAverage),
+      r.decision ? PdfService.DECISION_LABEL[r.decision] ?? r.decision : '—',
+      r.mention ?? '—',
+    ]);
+    this.table(
+      doc,
+      [
+        { label: 'N°', width: 0.06, align: 'right' },
+        { label: 'Étudiant(e)', width: 0.34 },
+        { label: 'CC', width: 0.1, align: 'right' },
+        { label: 'Examen', width: 0.11, align: 'right' },
+        { label: 'Moyenne', width: 0.12, align: 'right' },
+        { label: 'Décision', width: 0.14 },
+        { label: 'Mention', width: 0.13 },
+      ],
+      rows,
+    );
+
+    const s = data.summary;
+    if (s) {
+      doc.moveDown(0.8);
+      doc.fontSize(10).font('Helvetica-Bold').text('Synthèse');
+      doc.font('Helvetica').fontSize(10);
+      doc.text(`Inscrits : ${s.total}    Admis : ${s.admis}    Rattrapage : ${s.rattrapage}    Ajournés : ${s.ajourne}    Non notés : ${s.ungraded}`);
+      doc.text(`Moyenne de la classe : ${PdfService.fmt(s.classAverage)}/20`);
+    }
+    this.jurySignatures(doc);
+    doc.end();
+    return done;
+  }
+
+  /**
+   * Émargement — the signature sheet students sign at the exam.
+   *
+   * Driven by the EXAM SEATING plan, not the class roster: the sheet must list
+   * who is actually assigned to sit the exam, in seat order, so an invigilator
+   * can walk the room. The signature column is intentionally left blank.
+   */
+  async deliberationEmargement(
+    header: PdfSchoolHeader,
+    meta: { className?: string | null; courseName?: string | null; examName?: string | null; room?: string | null; date?: string | null },
+    seating: Array<{ seatNumber: number; studentName: string | null; studentId: string }>,
+  ): Promise<Buffer> {
+    const { doc, done } = this.start(header, "LISTE D'ÉMARGEMENT");
+    doc.fontSize(11).font('Helvetica');
+    doc.text(`Classe / Groupe : ${meta.className ?? '—'}`);
+    doc.text(`Matière / Module : ${meta.courseName ?? '—'}`);
+    doc.text(`Épreuve : ${meta.examName ?? '—'}`);
+    doc.text(`Salle : ${meta.room ?? '—'}`);
+    doc.text(`Date : ${meta.date ?? new Date().toISOString().slice(0, 10)}`);
+    doc.moveDown(0.8);
+
+    const rows = seating.map((s) => [String(s.seatNumber), s.studentName ?? `#${s.studentId}`, '']);
+    this.table(
+      doc,
+      [
+        { label: 'Place', width: 0.1, align: 'right' },
+        { label: 'Étudiant(e)', width: 0.45 },
+        { label: 'Signature', width: 0.45 },
+      ],
+      rows,
+      { rowHeight: 26 }, // taller: a person has to sign inside it
+    );
+
+    doc.moveDown(1);
+    doc.fontSize(10).font('Helvetica').text(`Nombre d'étudiants convoqués : ${seating.length}`);
+    doc.moveDown(1.5);
+    doc.fontSize(10).text('Surveillant(e) — nom et signature :', { continued: false });
+    doc.moveDown(1.5);
+    doc.end();
+    return done;
+  }
+
+  /** Lauréat — students who passed (moyenne ≥ 10/20), with mention. */
+  async deliberationLaureat(
+    header: PdfSchoolHeader,
+    meta: { className?: string | null; courseName?: string | null; teacherName?: string | null },
+    passed: Array<{ studentName: string | null; studentId: string; finalAverage: number | null; mention: string | null }>,
+  ): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'LISTE DES LAURÉATS');
+    this.classBlock(doc, meta);
+    if (!passed.length) {
+      doc.fontSize(11).text('Aucun étudiant admis pour cette session.');
+    } else {
+      this.table(
+        doc,
+        [
+          { label: 'N°', width: 0.08, align: 'right' },
+          { label: 'Étudiant(e)', width: 0.52 },
+          { label: 'Moyenne', width: 0.18, align: 'right' },
+          { label: 'Mention', width: 0.22 },
+        ],
+        passed.map((r, i) => [String(i + 1), r.studentName ?? `#${r.studentId}`, `${PdfService.fmt(r.finalAverage)}/20`, r.mention ?? '—']),
+      );
+      doc.moveDown(0.8);
+      doc.fontSize(10).font('Helvetica-Bold').text(`Total admis : ${passed.length}`);
+    }
+    this.jurySignatures(doc);
+    doc.end();
+    return done;
+  }
+
+  /** Rattrapage — students summoned to the resit session. */
+  async deliberationRattrapage(
+    header: PdfSchoolHeader,
+    meta: { className?: string | null; courseName?: string | null; teacherName?: string | null },
+    resit: Array<{ studentName: string | null; studentId: string; finalAverage: number | null }>,
+  ): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'LISTE DES ÉTUDIANTS EN RATTRAPAGE');
+    this.classBlock(doc, meta);
+    if (!resit.length) {
+      doc.fontSize(11).text('Aucun étudiant en rattrapage pour cette session.');
+    } else {
+      this.table(
+        doc,
+        [
+          { label: 'N°', width: 0.08, align: 'right' },
+          { label: 'Étudiant(e)', width: 0.62 },
+          { label: 'Moyenne', width: 0.3, align: 'right' },
+        ],
+        resit.map((r, i) => [String(i + 1), r.studentName ?? `#${r.studentId}`, `${PdfService.fmt(r.finalAverage)}/20`]),
+      );
+      doc.moveDown(0.8);
+      doc.fontSize(10).font('Helvetica-Bold').text(`Total convoqués au rattrapage : ${resit.length}`);
+    }
+    this.jurySignatures(doc);
+    doc.end();
+    return done;
+  }
 }

@@ -1,7 +1,8 @@
 import { useEffect, useState, FormEvent } from 'react';
-import { FileText, FileSignature, FileDown, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { FileText, FileSignature, FileDown, Loader2, Pencil, Plus, Trash2, X , Download } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useStaffWrite } from '../hooks/useStaffWrite';
+import { downloadCsv } from '../utils/exportCsv';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import {
   apiCreateDocumentType,
@@ -97,6 +98,18 @@ function RequestsTab() {
     reload();
   }, [filter]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const exportCsv = () => downloadCsv('document-requests', requests, [
+    { header: 'ID', value: (r) => r.id },
+    { header: 'Student', value: (r) => r.studentName ?? r.studentId },
+    { header: 'Document', value: (r) => r.typeName },
+    { header: 'Status', value: (r) => r.status },
+    { header: 'Requires signature', value: (r) => (r.requiresSignature ? 'yes' : 'no') },
+    { header: 'Signed by', value: (r) => r.signedBy },
+    { header: 'Signed at', value: (r) => r.signedAt },
+    { header: 'Requested', value: (r) => r.createdAt },
+    { header: 'Notes', value: (r) => r.notes },
+  ]);
+
   async function setStatus(r: DocumentRequest, status: DocumentRequestStatus) {
     try {
       await apiUpdateDocumentRequestStatus(r.id, status);
@@ -123,9 +136,18 @@ function RequestsTab() {
             </button>
           ))}
         </div>
-        <button onClick={() => setCreating(true)} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
-          <Plus size={16} /> {t('New request')}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={exportCsv} disabled={requests.length === 0}
+            className="flex items-center gap-2 rounded-lg border border-surface-200 px-4 py-2 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
+            title="Download the current list as a CSV (opens in Excel)"
+          >
+            <Download size={16} /> {t('Export')}
+          </button>
+          <button onClick={() => setCreating(true)} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+            <Plus size={16} /> {t('New request')}
+          </button>
+        </div>
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}

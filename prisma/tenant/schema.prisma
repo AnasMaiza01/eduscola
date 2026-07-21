@@ -111,6 +111,11 @@ model ClassesClass {
   created_at          DateTime              @default(now()) @db.Timestamptz(6)
   updated_at          DateTime              @default(now()) @db.Timestamptz(6)
   hours_per_week      Decimal               @default(0) @db.Decimal
+  /// Per-class CC/Exam split overriding the program's grade_formula. NULL = no
+  /// override. On BOTH this and ClassesCohort because a grade's class_id may
+  /// point at either (see the classes plugin's 0004 migration).
+  cc_weight           Int?
+  exam_weight         Int?
   classesClassStudent ClassesClassStudent[]
 
   @@map("classes__class")
@@ -752,6 +757,10 @@ model ClassesCohort {
   created_at       DateTime  @default(now()) @db.Timestamptz(6)
   updated_at       DateTime  @default(now()) @db.Timestamptz(6)
   deleted_at       DateTime? @db.Timestamptz(6)
+  /// See ClassesClass.cc_weight — the same override, for tenants whose grades
+  /// reference cohorts rather than classes__class rows.
+  cc_weight        Int?
+  exam_weight      Int?
 
   @@map("classes__cohort")
 }

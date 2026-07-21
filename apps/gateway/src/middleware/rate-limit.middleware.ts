@@ -7,6 +7,7 @@ import { clientIp as resolveClientIp } from '../client-ip';
  * OPT-IN and default OFF (RATE_LIMIT=true to enable), so it never interferes with
  * the e2e suites or a single-tenant dev box. Three buckets, each configurable:
  *   - auth attempts  (login/register/verify/resend): 5 per 15 min   [RATE_LIMIT_LOGIN]
+ *     (admin-token /auth/admin/* is exempt — see below; it guesses no secret)
  *   - authenticated API calls:                        100 per min    [RATE_LIMIT_AUTH]
  *   - unauthenticated API calls:                      10 per min     [RATE_LIMIT_ANON]
  * Over the limit → 429 with a Retry-After hint.
@@ -59,7 +60,20 @@ export class RateLimitMiddleware implements NestMiddleware {
     const path: string = req.originalUrl || req.url || '';
 
     let retry = 0;
-    if (req.method === 'POST' && path.startsWith('/auth/')) {
+    if (req.method === 'POST' && path.startsWith('/auth/admin/') && req.headers['authorization']) {
+      /**
+       * Admin-only auth operations (currently /auth/admin/set-password) are NOT
+       * a brute-force surface: they require an Admin token and involve guessing
+       * no secret. Sharing the 5-per-15-min login bucket meant an admin
+       * provisioning users in bulk was cut off after the fifth account, with the
+       * user row created and its login silently missing.
+       *
+       * Deliberately narrow: only `/auth/admin/*`, and only WITH a token. Plain
+       * /auth/login, /auth/register and /auth/change-password keep the strict
+       * window — those DO involve guessing a password.
+       */
+      retry = this.over(`auth:${ip}`, this.num(process.env.RATE_LIMIT_AUTH, 100), 60_000, now);
+    } else if (req.method === 'POST' && path.startsWith('/auth/')) {
       // Brute-force surface: strict window on auth attempts.
       retry = this.over(`login:${ip}`, this.num(process.env.RATE_LIMIT_LOGIN, 5), 15 * 60_000, now);
     } else if (path.startsWith('/admin')) {

@@ -164,6 +164,52 @@ async function main(): Promise<void> {
   check('teacher.created / updated / deleted all published + consumed', gotCreated && gotUpdated && gotDeleted);
 
   // ==========================================================================
+  banner('5. Full teacher record (detail page)');
+  const t2 = (await (await req('POST', '/teachers', acme, { name: 'Marie Curie', email: 'marie@acme.test', subject: 'Physics' })).json() as any).teacher;
+
+  // getById returns the WHOLE record, not just the four list columns.
+  const full1 = (await (await req('GET', `/teachers/${t2.id}`, acme)).json() as any).teacher;
+  check(
+    'getById exposes the full column set',
+    ['first_name', 'last_name', 'phone', 'specialization', 'title', 'type', 'email_pro', 'qualification', 'program_id', 'is_active'].every((k) => k in full1),
+  );
+
+  const patched = await req('PATCH', `/teachers/${t2.id}`, acme, {
+    first_name: 'Marie', last_name: 'Curie', phone: '+216 20 000 000',
+    specialization: 'Radioactivity', title: 'Prof.', type: 'permanent',
+    email_pro: 'm.curie@univ.test', qualification: 'PhD', is_active: true,
+  });
+  const pb = ((await patched.json()) as any).teacher;
+  check(
+    'PATCH writes every new field and returns them',
+    patched.ok && pb.phone === '+216 20 000 000' && pb.specialization === 'Radioactivity'
+      && pb.title === 'Prof.' && pb.type === 'permanent' && pb.email_pro === 'm.curie@univ.test'
+      && pb.qualification === 'PhD' && pb.is_active === true,
+  );
+  // name is derived from first/last so the LIST never drifts from the detail page.
+  check('name recomposed from first_name + last_name', pb.name === 'Marie Curie');
+
+  // The list stays narrow: it feeds pickers and is what scoped roles reach.
+  const listRow = (((await (await req('GET', '/teachers', acme)).json()) as any).teachers as any[]).find((x) => String(x.id) === String(t2.id));
+  check('list is NOT widened (no phone/qualification leaked into it)', !!listRow && !('phone' in listRow) && !('qualification' in listRow));
+
+  // '' clears an optional column but must never null a NOT NULL one.
+  const cleared = (await (await req('PATCH', `/teachers/${t2.id}`, acme, { specialization: '' })).json() as any).teacher;
+  check("'' clears an optional column", cleared.specialization === null);
+  const keptName = (await (await req('PATCH', `/teachers/${t2.id}`, acme, { name: '', phone: '+216 21 111 111' })).json() as any).teacher;
+  check("'' on the NOT NULL name is ignored, not written", keptName.name === 'Marie Curie' && keptName.phone === '+216 21 111 111');
+
+  // Unknown keys are ignored rather than written — a stale client cannot reach a
+  // column by guessing its name.
+  const junk = await req('PATCH', `/teachers/${t2.id}`, acme, { phone: '+216 22 222 222', not_a_column: 'x' });
+  check('unknown keys are ignored, known ones still applied', junk.ok && ((await junk.json()) as any).teacher.phone === '+216 22 222 222');
+  check('a patch of ONLY unknown keys → 4xx', (await req('PATCH', `/teachers/${t2.id}`, acme, { not_a_column: 'x' })).status >= 400);
+
+  check("another tenant cannot read this teacher's record", (await req('GET', `/teachers/${t2.id}`, globex)).status === 404);
+  check('GET /teachers/:id without a token → 401', (await req('GET', `/teachers/${t2.id}`)).status === 401);
+  await req('DELETE', `/teachers/${t2.id}`, acme);
+
+  // ==========================================================================
   banner('Teachers plugin — Phase 4 E2E');
   const allPass = Object.values(results).every(Boolean);
   for (const [k, v] of Object.entries(results)) console.log(`  ${v ? '✓' : '✗'} ${k}`);

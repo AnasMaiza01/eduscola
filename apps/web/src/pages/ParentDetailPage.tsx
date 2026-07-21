@@ -1,0 +1,189 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
+import { Users, Loader2, UserPlus, Trash2, ChevronRight } from 'lucide-react';
+import {
+  apiGetParent, apiUpdateParent, apiParentChildren, apiListStudents,
+  apiLinkParentStudent, apiUnlinkParentStudent,
+  Parent, ParentChild, Student,
+} from '../api';
+import { useSubscription } from '../subscription';
+import { RecordDetail, DetailSection } from '../components/RecordDetail';
+
+/**
+ * The full record for one parent.
+ *
+ * Unlike students and teachers there are NO hidden columns to surface — the
+ * parents table is only name/email/phone. What a parent record actually means
+ * is WHO THEIR CHILDREN ARE, so the substance of this page is the linked
+ * students: listed, navigable to each child's own detail page, and editable
+ * (link / unlink) in place.
+ *
+ * Every route behind it is Admin/Manager (the parents controller carries a
+ * class-level @Roles), which is why children link straight through to the
+ * student detail page — the same audience may open both.
+ */
+const SECTIONS: DetailSection[] = [
+  {
+    title: 'Contact',
+    fields: [
+      { key: 'name', label: 'Full name' },
+      { key: 'email', label: 'Email', kind: 'email' },
+      { key: 'phone', label: 'Phone', kind: 'tel' },
+    ],
+  },
+];
+
+export function ParentDetailPage() {
+  const { id = '' } = useParams();
+  const navigate = useNavigate();
+  const { canWrite } = useSubscription();
+  const mayWrite = canWrite('parents');
+
+  const [parent, setParent] = useState<Parent | null>(null);
+  const [children, setChildren] = useState<ParentChild[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [linking, setLinking] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function loadChildren() {
+    setChildren(await apiParentChildren(id).catch(() => []));
+  }
+
+  useEffect(() => {
+    let live = true;
+    setLoading(true);
+    setError(null);
+    apiGetParent(id)
+      .then((p) => { if (live) setParent(p); })
+      .catch((e) => { if (live) setError((e as Error).message); })
+      .finally(() => { if (live) setLoading(false); });
+    apiParentChildren(id).then((c) => live && setChildren(c)).catch(() => undefined);
+    apiListStudents().then((s) => live && setStudents(s)).catch(() => undefined);
+    return () => { live = false; };
+  }, [id]);
+
+  /** Students not already linked — linking one twice is a 4xx, so don't offer it. */
+  const linkable = useMemo(() => {
+    const taken = new Set(children.map((c) => String(c.id)));
+    return students.filter((s) => !taken.has(String(s.id)));
+  }, [students, children]);
+
+  async function link() {
+    if (!linking) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiLinkParentStudent(id, linking);
+      setLinking('');
+      await loadChildren();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unlink(studentId: string) {
+    // A parent must keep at least one child (enforced at creation); removing the
+    // last link here would leave a parent who can see nothing.
+    if (children.length <= 1) {
+      setError('A parent must stay linked to at least one student. Link another child first.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await apiUnlinkParentStudent(id, studentId);
+      await loadChildren();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading) {
+    return <div className="flex items-center justify-center gap-2 py-16 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>;
+  }
+  if (error && !parent) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-4">
+        <button onClick={() => navigate('/dashboard/parents')} className="text-sm font-medium text-surface-500 hover:text-surface-800">← Back to parents</button>
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
+      </div>
+    );
+  }
+  if (!parent) return null;
+
+  return (
+    <RecordDetail
+      record={parent as unknown as Record<string, unknown>}
+      sections={SECTIONS}
+      mayWrite={mayWrite}
+      editLabel="Edit parent"
+      backTo="/dashboard/parents"
+      backLabel="Back to parents"
+      icon={<Users size={18} />}
+      title={parent.name}
+      subtitle={<>{parent.email} · <span className="text-surface-400">#{parent.id}</span></>}
+      onSave={async (changed) => { setParent(await apiUpdateParent(parent.id, changed)); }}
+    >
+      <div className="card space-y-3">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">
+          Children ({children.length})
+        </h2>
+
+        {error && parent && (
+          <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
+        )}
+
+        {children.length === 0 ? (
+          <p className="text-sm text-surface-500">No students are linked to this parent.</p>
+        ) : (
+          <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+            {children.map((c) => (
+              <li key={c.id} className="flex items-center justify-between gap-3 py-2.5">
+                <Link
+                  to={`/dashboard/students/${c.id}`}
+                  className="group flex min-w-0 flex-col text-sm hover:text-brand-700 dark:hover:text-brand-300"
+                >
+                  <span className="truncate font-medium">
+                    {c.name ?? `#${c.id}`}
+                    <ChevronRight size={13} className="ml-0.5 inline opacity-0 transition group-hover:opacity-100" />
+                  </span>
+                  {c.email && <span className="truncate text-xs text-surface-500">{c.email}</span>}
+                </Link>
+                {mayWrite && (
+                  <button
+                    onClick={() => unlink(String(c.id))}
+                    disabled={busy}
+                    title="Unlink this child"
+                    className="rounded-lg p-1.5 text-surface-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:hover:bg-red-500/10"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {mayWrite && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-surface-100 pt-3 dark:border-surface-800">
+            <select className="field max-w-xs" value={linking} onChange={(e) => setLinking(e.target.value)}>
+              <option value="">Link another child…</option>
+              {linkable.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}{s.email ? ` · ${s.email}` : ''}</option>
+              ))}
+            </select>
+            <button className="btn-primary" onClick={link} disabled={!linking || busy}>
+              {busy ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <UserPlus size={15} className="mr-1.5" />} Link
+            </button>
+          </div>
+        )}
+      </div>
+    </RecordDetail>
+  );
+}

@@ -127,11 +127,47 @@ export class DocumentsController {
     return this.call('documents', 'updateStatus', { id, status: body?.status });
   }
 
+  /** Class identification for a printable header (course/teacher resolved by the plugin). */
+  private async classMeta(classId: string): Promise<{ className: string | null; courseName: string | null; teacherName: string | null }> {
+    const { class: cls } = await this.call('classes', 'getById', { id: classId });
+    if (!cls) throw new NotFoundException('class not found');
+    return {
+      className: cls.name ?? null,
+      // A cohort carries no course or teacher and returns '' for them — render
+      // an em dash rather than an empty label on an official document.
+      courseName: cls.course_name || null,
+      teacherName: cls.teacher_name || null,
+    };
+  }
+
+  /**
+   * Compute the deliberation for a class, for the printables.
+   *
+   * Uses `compute` (live) rather than the newest saved snapshot on purpose: the
+   * jury prints these WHILE deliberating, and a stale snapshot would produce a
+   * PV that disagrees with the screen the jury is looking at. `save`/`validatePV`
+   * remain the way to freeze an official record.
+   */
+  private async deliberationFor(classId: string | undefined, pdfScope: Awaited<ReturnType<ScopeService['resolve']>>) {
+    if (!classId) throw new BadRequestException('classId is required');
+    this.scope.assertClass(pdfScope, classId);
+    const meta = await this.classMeta(classId);
+    const { deliberation } = await this.call('deliberation', 'compute', { classId });
+    return { data: deliberation as any, meta };
+  }
+
   // ---------------------------------------------------------- PDFs ---------
   /**
-   * Render a document as PDF. Kinds: enrollment-certificate,
-   * success-attestation, transcript (?transcriptId= or latest for student),
-   * payment-receipt (?paymentId=), attendance-report.
+   * Render a document as PDF.
+   *
+   * Student-level kinds (?studentId=, authorised with assertStudent):
+   *   enrollment-certificate, success-attestation, transcript (?transcriptId=),
+   *   payment-receipt (?paymentId=), attendance-report.
+   *
+   * Class-level jury kinds (?classId=, authorised with assertClass — these list
+   * every student's marks, so they need class AUTHORITY, not membership):
+   *   deliberation-pv, deliberation-laureat, deliberation-rattrapage,
+   *   deliberation-emargement (?examId=, defaults to the class's latest exam).
    */
   @Get('pdf/:kind')
   async renderPdf(
@@ -139,6 +175,8 @@ export class DocumentsController {
     @Query('studentId') studentId: string | undefined,
     @Query('paymentId') paymentId: string | undefined,
     @Query('transcriptId') transcriptId: string | undefined,
+    @Query('classId') classId: string | undefined,
+    @Query('examId') examId: string | undefined,
     @Res() res: any,
   ) {
     const ctx = this.context.get();
@@ -203,6 +241,67 @@ export class DocumentsController {
         const { sessions } = await this.call('attendance', 'getByStudent', { studentId: s.id });
         buffer = await this.pdf.attendanceReport(header, s.name, (sessions as any[]) ?? []);
         filename = `releve-assiduite-${s.id}.pdf`;
+        break;
+      }
+      // ------------------------------------------------ deliberation printables
+      /**
+       * The four jury documents. Unlike every kind above, these are CLASS-level
+       * and list EVERY student's marks — so they are authorised with
+       * `assertClass`, which demands class AUTHORITY. Admin/Manager and a
+       * teacher of that class pass; a student or parent never does, even for
+       * their own class, because the sheet carries their classmates' results.
+       */
+      case 'deliberation-pv':
+      case 'deliberation-laureat':
+      case 'deliberation-rattrapage': {
+        const { data, meta } = await this.deliberationFor(classId, pdfScope);
+        const results = (data.results ?? []) as any[];
+        if (kind === 'deliberation-pv') {
+          buffer = await this.pdf.deliberationPv(header, meta, { results, summary: data.summary });
+          filename = `pv-deliberation-${classId}.pdf`;
+        } else if (kind === 'deliberation-laureat') {
+          buffer = await this.pdf.deliberationLaureat(header, meta, results.filter((r) => r.decision === 'admis'));
+          filename = `laureats-${classId}.pdf`;
+        } else {
+          // 'rattrapage', NOT "everything under 10": a student below 8 is
+          // `ajourne` and is NOT summoned to the resit. Summoning them would be
+          // an administratively wrong document.
+          buffer = await this.pdf.deliberationRattrapage(header, meta, results.filter((r) => r.decision === 'rattrapage'));
+          filename = `rattrapage-${classId}.pdf`;
+        }
+        break;
+      }
+      case 'deliberation-emargement': {
+        if (!classId) throw new BadRequestException('classId is required');
+        this.scope.assertClass(pdfScope, classId);
+        const cls = await this.classMeta(classId);
+        // Seating is per EXAM, so resolve which exam: the caller's, or the
+        // class's most recent.
+        let exam: any;
+        if (examId) {
+          exam = (await this.call('exams', 'getById', { id: examId })).exam;
+          if (!exam) throw new NotFoundException('exam not found');
+          if (String(exam.classId ?? exam.class_id) !== String(classId)) {
+            throw new BadRequestException('that exam does not belong to this class');
+          }
+        } else {
+          const { exams } = await this.call('exams', 'getByClass', { classId });
+          exam = ((exams as any[]) ?? [])[0]; // getByClass orders date DESC
+          if (!exam) throw new NotFoundException('this class has no exam to build an émargement from');
+        }
+        const { seating } = await this.call('exams', 'getSeating', { examId: String(exam.id) });
+        const seats = ((seating as any[]) ?? []).filter((s) => s.studentName !== undefined);
+        // An empty sheet would defeat the point of sourcing this from seating:
+        // it must reflect who is actually assigned to sit. Say so instead.
+        if (!seats.length) {
+          throw new BadRequestException('no seating plan generated for this exam yet — generate the seating first');
+        }
+        buffer = await this.pdf.deliberationEmargement(
+          header,
+          { className: cls.className, courseName: cls.courseName, examName: exam.name ?? null, room: exam.room ?? exam.roomName ?? null, date: exam.date ?? null },
+          seats,
+        );
+        filename = `emargement-${classId}-${exam.id}.pdf`;
         break;
       }
       default:

@@ -71,8 +71,10 @@ const students: PluginModule = {
       { operation: 'create', version: 1 },
       { operation: 'list', version: 1 },
       { operation: 'get', version: 1 },
+      { operation: 'listFull', version: 1 },
       { operation: 'update', version: 1 },
       { operation: 'getCountByProgram', version: 1 },
+      { operation: 'getCountsByClass', version: 1 },
       { operation: 'createFromApplicant', version: 1 },
     ],
     entitlement: 'students',
@@ -196,6 +198,21 @@ const students: PluginModule = {
       return { students };
     });
 
+    /**
+     * Every column for EVERY student — the data source for the Admin export.
+     *
+     * Deliberately a SEPARATE op from `list`: `list` is the one scoped roles
+     * reach (a teacher gets their roster through it) and is kept free of CIN,
+     * passport, address, parent contacts and fees. Widening `list` to serve the
+     * export would have leaked all of that to every teacher.
+     */
+    reg.onRequest('listFull', 1, async (_payload, ctx) => {
+      const students = await ctx.db.query(
+        `SELECT ${FULL_COLUMNS} FROM students__student ORDER BY id`,
+      );
+      return { students };
+    });
+
     // Full record for ONE student — every column the table holds. The gateway
     // gates this to Admin/Manager; the plugin itself stays policy-free.
     reg.onRequest('get', 1, async (payload, ctx) => {
@@ -294,6 +311,38 @@ const students: PluginModule = {
         [programId],
       );
       return { count: rows[0]?.count ?? 0 };
+    });
+
+    /**
+     * Roster sizes keyed by `class_id`, in ONE query.
+     *
+     * Exists for the Classes plugin's cohort fallback: when a tenant tracks
+     * groups as cohorts rather than classes__class rows, enrollment is not in
+     * classes__class_student — it is the students' own `class_id`. Counting that
+     * is the students plugin's business, hence an RPC rather than Classes
+     * reaching into students__student (which it must never do).
+     *
+     * Grouped server-side and returned as a map so the caller makes one bus call
+     * for any number of classes, not one per class.
+     */
+    reg.onRequest('getCountsByClass', 1, async (payload, ctx) => {
+      const raw = (payload as { classIds?: unknown }).classIds;
+      const ids = Array.isArray(raw) ? raw.map((x) => String(x)).filter(Boolean) : null;
+      const rows = ids
+        ? ids.length
+          ? await ctx.db.query<{ class_id: string; count: number }>(
+              `SELECT class_id::text AS class_id, count(*)::int AS count
+                 FROM students__student WHERE class_id::text = ANY($1::text[]) GROUP BY class_id`,
+              [ids],
+            )
+          : [] // an explicit empty list asks for nothing — don't scan the table
+        : await ctx.db.query<{ class_id: string; count: number }>(
+            `SELECT class_id::text AS class_id, count(*)::int AS count
+               FROM students__student WHERE class_id IS NOT NULL GROUP BY class_id`,
+          );
+      const counts: Record<string, number> = {};
+      for (const r of rows) counts[String(r.class_id)] = r.count;
+      return { counts };
     });
 
     // Consume our own event — proof the backbone delivers it.

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { Wallet, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Wallet, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, CheckCircle2, AlertTriangle , Download } from 'lucide-react';
 import {
   apiListPayments,
   apiCreatePayment,
@@ -16,6 +16,7 @@ import {
 } from '../api';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
+import { downloadCsv } from '../utils/exportCsv';
 
 const PAGE_SIZE = 8;
 
@@ -83,6 +84,19 @@ export function PaymentsPage() {
   const pageCount = Math.max(1, Math.ceil(payments.length / PAGE_SIZE));
   const current = useMemo(() => payments.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [payments, page]);
 
+  // Exports the whole FILTERED set, not just the visible page — an export of
+  // "page 3 of 12" is not what anyone means by Export.
+  const exportCsv = () => downloadCsv('payments', payments, [
+    { header: 'ID', value: (r: any) => r.id },
+    { header: 'Student', value: (r: any) => r.studentName ?? r.studentId },
+    { header: 'Description', value: (r: any) => r.description },
+    { header: 'Amount', value: (r: any) => r.amount },
+    { header: 'Due date', value: (r: any) => r.dueDate },
+    { header: 'Status', value: (r: any) => r.status },
+    { header: 'Method', value: (r: any) => r.method },
+    { header: 'Paid at', value: (r: any) => r.paidAt },
+  ]);
+
   async function onDeleteConfirmed() {
     if (!deleting) return;
     try {
@@ -114,11 +128,20 @@ export function PaymentsPage() {
           <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
           <p className="mt-1 text-surface-500">Track tuition &amp; fees. Record offline payments and follow up on overdue balances.</p>
         </div>
-        {mayWrite && (
-          <button className="btn-primary" onClick={() => setEditing({ payment: null })}>
-            <Plus size={16} className="mr-1.5" /> Record Payment
+        <div className="flex items-center gap-2">
+          <button
+            className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
+            onClick={exportCsv} disabled={payments.length === 0}
+            title="Download the current list as a CSV (opens in Excel)"
+          >
+            <Download size={16} className="mr-1.5" /> Export
           </button>
-        )}
+          {mayWrite && (
+            <button className="btn-primary" onClick={() => setEditing({ payment: null })}>
+              <Plus size={16} className="mr-1.5" /> Record Payment
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Summary bar (scoped to the student filter when one is selected) */}

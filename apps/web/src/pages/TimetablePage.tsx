@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, FormEvent } from 'react';
-import { CalendarClock, Plus, Loader2, X, Trash2, AlertTriangle, Clock } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, FormEvent } from 'react';
+import { CalendarClock, Plus, Loader2, X, Trash2, AlertTriangle, Clock, Undo2, Redo2, Check, GripVertical } from 'lucide-react';
 import {
   apiListTimetable, apiTimetableBy, apiCreateSlot, apiUpdateSlot, apiDeleteSlot, apiCheckConflicts,
   apiListClasses, apiListRooms, apiListTeachers,
@@ -8,12 +8,17 @@ import {
 import { useAcademicYear } from '../academic-year';
 import { useStaffWrite } from '../hooks/useStaffWrite';
 import { useModuleLabel } from '../hooks/useModuleLabel';
+import { useTimetableHistory } from '../hooks/useTimetableHistory';
+import { predictConflicts, existingConflictIds, conflictReason, reasonLabel, Candidate } from '../utils/timetableConflicts';
 import { useAuth } from '../auth';
 
 const DAY_LABELS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const HOURS = Array.from({ length: 12 }, (_, i) => 8 + i); // 08:00 – 19:00
 const pad = (n: number) => String(n).padStart(2, '0');
 const hourOf = (t: string) => Number(t.slice(0, 2));
+const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const fromMinutes = (m: number) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+const DAY_END = 24 * 60 - 1;
 
 // A stable-ish colour per class for visual grouping.
 const PALETTE = [
@@ -32,16 +37,41 @@ function colorFor(classId: string): string {
 
 type ViewMode = 'all' | 'class' | 'teacher' | 'room';
 
+// There is no .btn-icon utility in index.css — spelled out here rather than
+// adding a global class for two buttons.
+const ICON_BTN = 'inline-flex h-9 w-9 items-center justify-center rounded-lg border border-surface-200 text-surface-600 hover:bg-surface-100 disabled:opacity-40 disabled:hover:bg-transparent dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800';
+
+/** What is currently being dragged: an existing slot (move) or a class chip (create). */
+type DragPayload =
+  | { kind: 'slot'; slot: TimetableSlot }
+  | { kind: 'class'; classId: string; className: string; teacherName: string | null };
+
+/** A drop that the server says would collide — parked until the user decides. */
+interface PendingDrop {
+  drag: DragPayload;
+  candidate: Candidate;
+  conflicts: TimetableSlot[];
+}
+
 /**
- * Timetable Builder — a weekly grid (days × hours). Click an empty cell to add a
- * slot; click a slot to edit/delete. Filter the grid by class, teacher or room.
- * The add/edit modal checks for conflicts (same class, teacher or room) in real
- * time and warns before saving; the server also rejects real conflicts (409).
+ * Timetable Builder — a weekly grid (days × hours).
+ *
+ * Two ways to build, because they suit different moments:
+ *  - DRAG: drag a class from the palette into a cell to schedule it, or drag an
+ *    existing slot to move it. Saves immediately (no Save button), with live
+ *    conflict shading while the pointer moves.
+ *  - FORM: click a cell (or "Add Slot") for the full modal, where room, term and
+ *    week parity can be set. Kept because those fields have no drag gesture.
+ *
+ * Conflicts (same class, teacher or room) are predicted client-side for instant
+ * feedback, re-checked against the server on drop, and finally enforced by the
+ * server itself, which refuses to write one.
  */
 export function TimetablePage() {
   // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
   // student, "My Children's Courses" for a parent — one route, one page.
   const moduleTitle = useModuleLabel('timetable');
+  const { selected: selectedYear } = useAcademicYear();
   const [slots, setSlots] = useState<TimetableSlot[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -53,7 +83,16 @@ export function TimetablePage() {
   const [view, setView] = useState<ViewMode>('all');
   const [viewId, setViewId] = useState('');
 
-  const [editing, setEditing] = useState<{ slot: TimetableSlot | null; day?: number; start?: string } | null>(null);
+  const [editing, setEditing] = useState<{ slot: TimetableSlot | null; day?: number; start?: string; end?: string; classId?: string } | null>(null);
+
+  // --- drag state -----------------------------------------------------------
+  const [drag, setDrag] = useState<DragPayload | null>(null);
+  const [hover, setHover] = useState<{ d: number; h: number } | null>(null);
+  const [pending, setPending] = useState<PendingDrop | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const history = useTimetableHistory(10);
 
   /**
    * Building the timetable is Admin/Manager work — the backend now enforces that
@@ -90,7 +129,7 @@ export function TimetablePage() {
     apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
   }, []);
 
-  async function reload() {
+  const reload = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -101,11 +140,19 @@ export function TimetablePage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [view, viewId]);
 
   useEffect(() => {
     reload();
-  }, [view, viewId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [reload]);
+
+  const flash = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 2200);
+  }, []);
+
+  useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
 
   const days = weekend ? [0, 1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4];
   const byCell = useMemo(() => {
@@ -119,7 +166,180 @@ export function TimetablePage() {
     return map;
   }, [slots]);
 
+  /** Slots that already clash with each other — flagged even when nothing is being dragged. */
+  const flagged = useMemo(() => existingConflictIds(slots), [slots]);
+
   const viewOptions = view === 'class' ? classes.map((c) => ({ id: c.id, label: c.name })) : view === 'teacher' ? teachers.map((t) => ({ id: t.id, label: t.name })) : view === 'room' ? rooms.map((r) => ({ id: r.id, label: `${r.name} (${r.code})` })) : [];
+
+  // ---------------------------------------------------------------- dragging --
+
+  /** What the dragged thing WOULD look like if dropped on (day, hour). */
+  const candidateFor = useCallback((d: DragPayload, day: number, hour: number): Candidate => {
+    const start = hour * 60;
+    if (d.kind === 'slot') {
+      const duration = Math.max(15, toMinutes(d.slot.endTime) - toMinutes(d.slot.startTime));
+      return {
+        classId: d.slot.classId,
+        roomId: d.slot.roomId,
+        teacherName: d.slot.teacherName,
+        dayOfWeek: day,
+        startTime: fromMinutes(start),
+        endTime: fromMinutes(Math.min(start + duration, DAY_END)),
+        weekParity: d.slot.weekParity,
+      };
+    }
+    // A class chip has no room or parity yet — one hour, every week, no room.
+    return {
+      classId: d.classId,
+      roomId: null,
+      teacherName: d.teacherName,
+      dayOfWeek: day,
+      startTime: fromMinutes(start),
+      endTime: fromMinutes(Math.min(start + 60, DAY_END)),
+      weekParity: 'all',
+    };
+  }, []);
+
+  // Live prediction for the cell under the pointer. Recomputed per render rather
+  // than stored, so it can never go stale against `slots`.
+  const hoverCandidate = drag && hover ? candidateFor(drag, hover.d, hover.h) : null;
+  const hoverConflicts = hoverCandidate
+    ? predictConflicts(hoverCandidate, slots, drag?.kind === 'slot' ? drag.slot.id : undefined)
+    : [];
+  const hoverConflictIds = useMemo(() => new Set(hoverConflicts.map((c) => String(c.id))), [hoverConflicts]);
+
+  const endDrag = useCallback(() => { setDrag(null); setHover(null); }, []);
+
+  /** Commit a drop. Assumes the conflict decision has already been made. */
+  const commit = useCallback(async (d: DragPayload, cand: Candidate) => {
+    setBusy(true);
+    setError(null);
+    try {
+      if (d.kind === 'slot') {
+        const box = history.boxFor(String(d.slot.id));
+        const before = { dayOfWeek: d.slot.dayOfWeek, startTime: d.slot.startTime, endTime: d.slot.endTime };
+        const after = { dayOfWeek: cand.dayOfWeek, startTime: cand.startTime, endTime: cand.endTime };
+        await apiUpdateSlot(box.id, after);
+        history.record({
+          label: `Move ${d.slot.className ?? 'slot'}`,
+          undo: async () => { await apiUpdateSlot(box.id, before); await reload(); },
+          redo: async () => { await apiUpdateSlot(box.id, after); await reload(); },
+        });
+        flash('Saved');
+      } else {
+        const input: TimetableSlotInput = {
+          classId: cand.classId,
+          dayOfWeek: cand.dayOfWeek,
+          startTime: cand.startTime,
+          endTime: cand.endTime,
+          term: selectedYear?.name ?? undefined,
+        };
+        const created = await apiCreateSlot(input);
+        const box = history.boxFor(String(created.id));
+        history.record({
+          label: `Add ${created.className ?? d.className}`,
+          undo: async () => { await apiDeleteSlot(box.id); await reload(); },
+          // Re-creating yields a NEW row — rebind so any earlier entry in this
+          // slot's lineage follows it (see useTimetableHistory).
+          redo: async () => { const s = await apiCreateSlot(input); history.rebind(box, String(s.id)); await reload(); },
+        });
+        flash('Saved');
+      }
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }, [history, reload, flash, selectedYear]);
+
+  /** Drop handler: authoritative server check, then commit or park for a decision. */
+  const onDropCell = useCallback(async (day: number, hour: number) => {
+    const d = drag;
+    endDrag();
+    if (!d || !mayWrite) return;
+    const cand = candidateFor(d, day, hour);
+    // Dropping a slot back where it started is a no-op, not an edit.
+    if (d.kind === 'slot' && d.slot.dayOfWeek === day && d.slot.startTime === cand.startTime) return;
+
+    setBusy(true);
+    try {
+      const check = await apiCheckConflicts({
+        classId: cand.classId,
+        roomId: cand.roomId ?? undefined,
+        dayOfWeek: cand.dayOfWeek,
+        startTime: cand.startTime,
+        endTime: cand.endTime,
+        excludeSlotId: d.kind === 'slot' ? d.slot.id : undefined,
+      });
+      if (check.hasConflict) {
+        setPending({ drag: d, candidate: cand, conflicts: check.conflicts });
+        return;
+      }
+    } catch {
+      // The advisory check is best-effort; the server still refuses a real
+      // conflict on write, so fall through and let that be the arbiter.
+    } finally {
+      setBusy(false);
+    }
+    await commit(d, cand);
+  }, [drag, mayWrite, candidateFor, commit, endDrag]);
+
+  // ------------------------------------------------------------ undo / redo --
+
+  const runHistory = useCallback(async (dir: 'undo' | 'redo') => {
+    setBusy(true);
+    setError(null);
+    try {
+      const label = dir === 'undo' ? await history.undo() : await history.redo();
+      if (label) flash(dir === 'undo' ? `Undone: ${label}` : `Redone: ${label}`);
+    } catch (e) {
+      // The inverse can legitimately fail — e.g. the slot's old position was
+      // filled in the meantime. Say so and leave the stacks untouched.
+      setError(`Could not ${dir}: ${(e as Error).message}`);
+      await reload();
+    } finally {
+      setBusy(false);
+    }
+  }, [history, flash, reload]);
+
+  useEffect(() => {
+    if (!mayWrite) return;
+    function onKey(e: KeyboardEvent) {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return;
+      const el = e.target as HTMLElement | null;
+      // Never steal undo from a field the user is typing in.
+      if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      e.preventDefault();
+      if (e.shiftKey) { if (history.canRedo) runHistory('redo'); }
+      else if (history.canUndo) runHistory('undo');
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mayWrite, history.canUndo, history.canRedo, runHistory]);
+
+  /** Delete routed through the page so it lands on the undo stack. */
+  const deleteSlot = useCallback(async (slot: TimetableSlot) => {
+    const box = history.boxFor(String(slot.id));
+    const input: TimetableSlotInput = {
+      classId: slot.classId,
+      dayOfWeek: slot.dayOfWeek,
+      startTime: slot.startTime,
+      endTime: slot.endTime,
+      roomId: slot.roomId,
+      term: slot.term,
+      weekParity: slot.weekParity,
+    };
+    await apiDeleteSlot(box.id);
+    history.record({
+      label: `Delete ${slot.className ?? 'slot'}`,
+      undo: async () => { const s = await apiCreateSlot(input); history.rebind(box, String(s.id)); await reload(); },
+      redo: async () => { await apiDeleteSlot(box.id); await reload(); },
+    });
+    flash('Deleted');
+  }, [history, reload, flash]);
+
+  const draggableClasses = classes.filter((c) => !!c.id);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -127,15 +347,51 @@ export function TimetablePage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
           <p className="mt-1 text-surface-500">{learner
-            ? "Your weekly schedule."
-            : 'Assign classes to weekly time slots and rooms. Conflicts are prevented automatically.'}</p>
+            ? 'Your weekly schedule.'
+            : 'Drag a class onto the grid to schedule it, or drag a slot to move it. Changes save automatically.'}</p>
         </div>
         {mayWrite && (
-          <button className="btn-primary" onClick={() => setEditing({ slot: null })}>
-            <Plus size={16} className="mr-1.5" /> Add Slot
-          </button>
+          <div className="flex items-center gap-2">
+            <button className={ICON_BTN} title={history.undoLabel ? `Undo: ${history.undoLabel}` : 'Nothing to undo'}
+              onClick={() => runHistory('undo')} disabled={!history.canUndo || busy} aria-label="Undo">
+              <Undo2 size={16} />
+            </button>
+            <button className={ICON_BTN} title={history.redoLabel ? `Redo: ${history.redoLabel}` : 'Nothing to redo'}
+              onClick={() => runHistory('redo')} disabled={!history.canRedo || busy} aria-label="Redo">
+              <Redo2 size={16} />
+            </button>
+            <button className="btn-primary" onClick={() => setEditing({ slot: null })}>
+              <Plus size={16} className="mr-1.5" /> Add Slot
+            </button>
+          </div>
         )}
       </div>
+
+      {/* Class palette — the drag SOURCE for creating slots. Only meaningful for
+          a writer looking at the whole school; in a filtered view the grid shows
+          one class/teacher/room, so dragging a different class in would push the
+          new slot straight out of the current view. */}
+      {mayWrite && view === 'all' && draggableClasses.length > 0 && (
+        <div className="card">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-surface-400">Drag a class onto the grid</p>
+          <div className="flex flex-wrap gap-2">
+            {draggableClasses.map((c) => (
+              <div key={c.id} draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'copy';
+                  e.dataTransfer.setData('text/plain', `class:${c.id}`);
+                  setDrag({ kind: 'class', classId: String(c.id), className: c.name, teacherName: c.teacher_name ?? null });
+                }}
+                onDragEnd={endDrag}
+                className={`flex cursor-grab items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium active:cursor-grabbing ${colorFor(String(c.id))}`}
+                title={c.teacher_name ? `${c.name} · ${c.teacher_name}` : c.name}>
+                <GripVertical size={12} className="opacity-50" />
+                {c.name}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="card flex flex-wrap items-end gap-4">
         {/* Staff pick WHOSE timetable to look at. A learner has exactly one —
@@ -171,6 +427,12 @@ export function TimetablePage() {
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
+      {mayWrite && flagged.size > 0 && (
+        <p className="flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+          <AlertTriangle size={15} /> {flagged.size} slot(s) overlap on the same class, teacher or room — outlined in red below.
+        </p>
+      )}
+
       <div className="card overflow-x-auto p-0">
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-16 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
@@ -200,22 +462,50 @@ export function TimetablePage() {
                   <td className="border-b border-surface-100 p-1 text-right align-top text-[11px] text-surface-400 dark:border-surface-800/60">{pad(h)}:00</td>
                   {days.map((d) => {
                     const cellSlots = byCell.get(`${d}-${h}`) ?? [];
+                    const isHovered = !!drag && hover?.d === d && hover?.h === h;
+                    const dropBad = isHovered && hoverConflicts.length > 0;
+                    // Drop-zone shading: green = free, red = would collide.
+                    const dropClass = !isHovered ? ''
+                      : dropBad ? ' bg-red-50 outline outline-2 -outline-offset-2 outline-red-400 dark:bg-red-500/10'
+                        : ' bg-emerald-50 outline outline-2 -outline-offset-2 outline-emerald-400 dark:bg-emerald-500/10';
                     return (
                       // Read-only callers get a plain grid: no click-to-add on the
                       // cell, and slots render as static blocks rather than buttons.
-                      <td key={d} className={'min-w-[120px] border-b border-l border-surface-100 p-1 align-top dark:border-surface-800/60' + (mayWrite ? ' cursor-pointer hover:bg-surface-50 dark:hover:bg-surface-800/30' : '')}
-                        onClick={mayWrite ? () => setEditing({ slot: null, day: d, start: `${pad(h)}:00` }) : undefined}>
+                      <td key={d} className={'min-w-[120px] border-b border-l border-surface-100 p-1 align-top dark:border-surface-800/60' + (mayWrite ? ' cursor-pointer hover:bg-surface-50 dark:hover:bg-surface-800/30' : '') + dropClass}
+                        onClick={mayWrite ? () => setEditing({ slot: null, day: d, start: `${pad(h)}:00` }) : undefined}
+                        onDragOver={mayWrite ? (e) => {
+                          if (!drag) return; // let non-slot drags (files, text) fall through
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = drag.kind === 'slot' ? 'move' : 'copy';
+                          if (hover?.d !== d || hover?.h !== h) setHover({ d, h });
+                        } : undefined}
+                        onDrop={mayWrite ? (e) => { e.preventDefault(); onDropCell(d, h); } : undefined}>
                         <div className="space-y-1">
-                          {cellSlots.map((s) => (
-                            <button key={s.id} disabled={!mayWrite}
-                              className={`block w-full rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight ${colorFor(s.classId)}` + (mayWrite ? '' : ' cursor-default')}
-                              onClick={(e) => { e.stopPropagation(); if (mayWrite) setEditing({ slot: s }); }}>
-                              <span className="block font-semibold">{s.className ?? `#${s.classId}`}</span>
-                              <span className="block opacity-80">{s.startTime}–{s.endTime}</span>
-                              {s.teacherName && <span className="block opacity-70">{s.teacherName}</span>}
-                              {s.roomName && <span className="block opacity-70">📍 {s.roomName}</span>}
-                            </button>
-                          ))}
+                          {cellSlots.map((s) => {
+                            const clashing = hoverConflictIds.has(String(s.id)) || flagged.has(String(s.id));
+                            const beingDragged = drag?.kind === 'slot' && String(drag.slot.id) === String(s.id);
+                            return (
+                              <button key={s.id} disabled={!mayWrite}
+                                draggable={mayWrite}
+                                onDragStart={mayWrite ? (e) => {
+                                  e.dataTransfer.effectAllowed = 'move';
+                                  e.dataTransfer.setData('text/plain', `slot:${s.id}`);
+                                  setDrag({ kind: 'slot', slot: s });
+                                } : undefined}
+                                onDragEnd={mayWrite ? endDrag : undefined}
+                                className={`block w-full rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight ${colorFor(s.classId)}`
+                                  + (mayWrite ? ' cursor-grab active:cursor-grabbing' : ' cursor-default')
+                                  + (clashing ? ' ring-2 ring-red-400' : '')
+                                  + (beingDragged ? ' opacity-40' : '')}
+                                title={clashing ? 'Overlaps another slot (same class, teacher or room)' : undefined}
+                                onClick={(e) => { e.stopPropagation(); if (mayWrite) setEditing({ slot: s }); }}>
+                                <span className="block font-semibold">{s.className ?? `#${s.classId}`}</span>
+                                <span className="block opacity-80">{s.startTime}–{s.endTime}</span>
+                                {s.teacherName && <span className="block opacity-70">{s.teacherName}</span>}
+                                {s.roomName && <span className="block opacity-70">📍 {s.roomName}</span>}
+                              </button>
+                            );
+                          })}
                         </div>
                       </td>
                     );
@@ -227,37 +517,120 @@ export function TimetablePage() {
         )}
       </div>
 
+      {pending && (
+        <ConflictDialog
+          pending={pending}
+          onCancel={() => setPending(null)}
+          onAdjust={() => {
+            // The server will not double-book, so there is no "force". What it
+            // CAN do is accept the same move with a different room or week
+            // parity — so hand the user the form, pre-filled at the new slot.
+            const { drag: d, candidate } = pending;
+            setPending(null);
+            setEditing({
+              slot: d.kind === 'slot' ? d.slot : null,
+              day: candidate.dayOfWeek,
+              start: candidate.startTime,
+              end: candidate.endTime,
+              // Carried on `editing`, not read back off `pending` — `pending` is
+              // cleared on the line above, so reading it at render time would
+              // always find null and silently drop the class pre-selection.
+              classId: d.kind === 'class' ? d.classId : undefined,
+            });
+          }}
+        />
+      )}
+
       {editing && (
         <SlotModal
           slot={editing.slot}
           defaultDay={editing.day}
           defaultStart={editing.start}
+          defaultEnd={editing.end}
+          defaultClassId={editing.classId}
           classes={classes}
           rooms={rooms}
           onClose={() => setEditing(null)}
-          onSaved={async () => { setEditing(null); await reload(); }}
+          onDelete={deleteSlot}
+          onSaved={async (msg) => { setEditing(null); flash(msg); await reload(); }}
         />
+      )}
+
+      {toast && (
+        <div className="fixed bottom-6 right-6 z-[60] flex items-center gap-1.5 rounded-lg bg-surface-900 px-3 py-2 text-sm font-medium text-white shadow-lg dark:bg-surface-100 dark:text-surface-900">
+          <Check size={15} /> {toast}
+        </div>
       )}
     </div>
   );
 }
 
-function SlotModal({ slot, defaultDay, defaultStart, classes, rooms, onClose, onSaved }: {
+/**
+ * Shown when a drop would collide. There is deliberately no "force" button: the
+ * scheduling plugin refuses to write a conflicting slot, so a force button would
+ * be one that always fails. "Adjust…" opens the form instead, where changing the
+ * room or the week parity genuinely resolves the clash.
+ */
+function ConflictDialog({ pending, onCancel, onAdjust }: { pending: PendingDrop; onCancel: () => void; onAdjust: () => void }) {
+  const { candidate, conflicts, drag } = pending;
+  const what = drag.kind === 'slot' ? (drag.slot.className ?? 'this slot') : drag.className;
+  return (
+    <Overlay onClose={onCancel}>
+      <div className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center gap-2">
+          <AlertTriangle size={18} className="text-amber-500" />
+          <h2 className="text-lg font-semibold">Scheduling conflict</h2>
+        </div>
+        <p className="text-sm text-surface-600 dark:text-surface-400">
+          Putting <strong>{what}</strong> on {DAY_LABELS[candidate.dayOfWeek]} {candidate.startTime}–{candidate.endTime} clashes with {conflicts.length} existing slot(s):
+        </p>
+        <ul className="space-y-1.5 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
+          {conflicts.map((c) => {
+            const reason = conflictReason(candidate, c);
+            return (
+              <li key={c.id} className="flex items-center gap-1">
+                <Clock size={11} />
+                {c.className ?? `#${c.classId}`} · {DAY_LABELS[c.dayOfWeek]} {c.startTime}–{c.endTime}
+                {c.roomName ? ` · ${c.roomName}` : ''}{c.teacherName ? ` · ${c.teacherName}` : ''}
+                {reason ? <span className="font-semibold"> — {reasonLabel(reason)}</span> : null}
+              </li>
+            );
+          })}
+        </ul>
+        <p className="text-xs text-surface-500">
+          A class, teacher or room cannot be in two places at once, so this cannot be saved as-is. Adjust the room or the week (even/odd) to resolve it.
+        </p>
+        <div className="flex justify-end gap-2 pt-1">
+          <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel}>Cancel</button>
+          <button className="btn-primary" onClick={onAdjust}>Adjust…</button>
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
+function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId, classes, rooms, onClose, onSaved, onDelete }: {
   slot: TimetableSlot | null;
   defaultDay?: number;
   defaultStart?: string;
+  defaultEnd?: string;
+  defaultClassId?: string;
   classes: ClassItem[];
   rooms: Room[];
   onClose: () => void;
-  onSaved: () => void | Promise<void>;
+  onSaved: (message: string) => void | Promise<void>;
+  onDelete: (slot: TimetableSlot) => Promise<void>;
 }) {
   // New slots default their term to the academic year selected in the header.
   const { selected: selectedYear } = useAcademicYear();
-  const startInit = slot?.startTime ?? defaultStart ?? '08:00';
-  const endInit = slot?.endTime ?? (defaultStart ? `${pad(hourOf(defaultStart) + 1)}:00` : '09:00');
+  // Defaults WIN over the slot's own values: when the form is opened from a
+  // rejected drop it must show where the user was trying to put the slot, not
+  // where it currently sits. Defaults are only ever passed with that intent.
+  const startInit = defaultStart ?? slot?.startTime ?? '08:00';
+  const endInit = defaultEnd ?? slot?.endTime ?? (defaultStart ? `${pad(hourOf(defaultStart) + 1)}:00` : '09:00');
   const [form, setForm] = useState<TimetableSlotInput>({
-    classId: slot?.classId ?? '',
-    dayOfWeek: slot?.dayOfWeek ?? defaultDay ?? 0,
+    classId: slot?.classId ?? defaultClassId ?? '',
+    dayOfWeek: defaultDay ?? slot?.dayOfWeek ?? 0,
     startTime: startInit,
     endTime: endInit,
     roomId: slot?.roomId ?? '',
@@ -311,10 +684,11 @@ function SlotModal({ slot, defaultDay, defaultStart, classes, rooms, onClose, on
         endTime: form.endTime,
         roomId: form.roomId || null,
         term: (form.term ?? '').toString().trim() || null,
+        weekParity: form.weekParity ?? 'all',
       };
       if (slot) await apiUpdateSlot(slot.id, payload);
       else await apiCreateSlot({ ...payload, roomId: payload.roomId ?? undefined, term: payload.term ?? undefined });
-      await onSaved();
+      await onSaved('Saved');
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -322,12 +696,13 @@ function SlotModal({ slot, defaultDay, defaultStart, classes, rooms, onClose, on
     }
   }
 
-  async function onDelete() {
+  async function onDeleteClick() {
     if (!slot) return;
     setDeleting(true);
     try {
-      await apiDeleteSlot(slot.id);
-      await onSaved();
+      // Routed through the page so the delete lands on the undo stack.
+      await onDelete(slot);
+      await onSaved('Deleted');
     } catch (err) {
       setError((err as Error).message);
       setDeleting(false);
@@ -405,7 +780,7 @@ function SlotModal({ slot, defaultDay, defaultStart, classes, rooms, onClose, on
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex items-center justify-between pt-2">
           {slot ? (
-            <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10" onClick={onDelete} disabled={deleting || saving}>
+            <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10" onClick={onDeleteClick} disabled={deleting || saving}>
               {deleting ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />} Delete
             </button>
           ) : <span />}

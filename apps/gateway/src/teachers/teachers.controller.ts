@@ -78,17 +78,21 @@ export class TeachersController {
     return res.payload; // { teacher }
   }
 
+  /**
+   * Patch a teacher. Forwards the whole body: the plugin honours only the keys
+   * in its EDITABLE_COLUMNS and ignores anything else, so this cannot be used to
+   * write a column by guessing its name.
+   *
+   * `assertTeacher` is new here. With the default roles it changes nothing —
+   * Teacher has no write permission on `teachers`, so only Admin/Manager (both
+   * unscoped) reach this. It matters for a CUSTOM role that was granted write:
+   * without it, such a user could patch any teacher in the tenant.
+   */
   @Patch(':id')
-  async update(
-    @Param('id') id: string,
-    @Body() body: { name?: string; email?: string; subject?: string | null },
-  ) {
-    const res = await this.call('update', {
-      id,
-      ...(body.name !== undefined ? { name: body.name } : {}),
-      ...(body.email !== undefined ? { email: body.email } : {}),
-      ...(body.subject !== undefined ? { subject: body.subject } : {}),
-    });
+  async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    this.scope.assertTeacher(await this.scope.resolve(), id);
+    const { id: _ignored, ...patch } = body ?? {};
+    const res = await this.call('update', { ...patch, id });
     if (!res.ok) {
       const msg = res.error?.message ?? 'update failed';
       if (msg.includes('not found')) throw new NotFoundException(msg);

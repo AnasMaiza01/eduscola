@@ -37,6 +37,7 @@ const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ 
 const StudentsPage = lazy(() => import('./pages/StudentsPage').then((m) => ({ default: m.StudentsPage })));
 const StudentDetailPage = lazy(() => import('./pages/StudentDetailPage').then((m) => ({ default: m.StudentDetailPage })));
 const TeachersPage = lazy(() => import('./pages/TeachersPage').then((m) => ({ default: m.TeachersPage })));
+const TeacherDetailPage = lazy(() => import('./pages/TeacherDetailPage').then((m) => ({ default: m.TeacherDetailPage })));
 const CoursesPage = lazy(() => import('./pages/CoursesPage').then((m) => ({ default: m.CoursesPage })));
 const ClassesPage = lazy(() => import('./pages/ClassesPage').then((m) => ({ default: m.ClassesPage })));
 const GradesPage = lazy(() => import('./pages/GradesPage').then((m) => ({ default: m.GradesPage })));
@@ -57,6 +58,7 @@ const TimetablePage = lazy(() => import('./pages/TimetablePage').then((m) => ({ 
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const SubscriptionPage = lazy(() => import('./pages/SubscriptionPage').then((m) => ({ default: m.SubscriptionPage })));
 const ParentsPage = lazy(() => import('./pages/ParentsPage').then((m) => ({ default: m.ParentsPage })));
+const ParentDetailPage = lazy(() => import('./pages/ParentDetailPage').then((m) => ({ default: m.ParentDetailPage })));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
 const IsoPage = lazy(() => import('./pages/IsoPage').then((m) => ({ default: m.IsoPage })));
 const CompetenciesPage = lazy(() => import('./pages/CompetenciesPage').then((m) => ({ default: m.CompetenciesPage })));
@@ -133,6 +135,10 @@ export default function App() {
                     fees — staff only, mirroring GET /students/:id. */}
                 <Route path="students/:id" element={<StaffOnly><StudentDetailPage /></StaffOnly>} />
                 <Route path="teachers" element={<ModuleGuard module="teachers"><TeachersPage /></ModuleGuard>} />
+                {/* NOT StaffOnly, unlike students/:id — GET /teachers/:id is
+                    scoped with assertTeacher, so a Teacher may open their OWN
+                    record here and this doubles as their profile page. */}
+                <Route path="teachers/:id" element={<ModuleGuard module="teachers"><TeacherDetailPage /></ModuleGuard>} />
                 <Route path="courses" element={<ModuleGuard module="courses"><CoursesPage /></ModuleGuard>} />
                 <Route path="classes" element={<ModuleGuard module="classes"><ClassesPage /></ModuleGuard>} />
                 <Route path="grades" element={<FeatureGate feature={withClasses('grades')} title="Grades"><GradesPage /></FeatureGate>} />
@@ -163,6 +169,7 @@ export default function App() {
                 <Route path="student" element={<Navigate to="/dashboard" replace />} />
                 <Route path="parent" element={<Navigate to="/dashboard" replace />} />
                 <Route path="parents" element={<AdminOnly><FeatureGate feature="parent-portal" title="Parents"><ParentsPage /></FeatureGate></AdminOnly>} />
+                <Route path="parents/:id" element={<AdminOnly><FeatureGate feature="parent-portal" title="Parents"><ParentDetailPage /></FeatureGate></AdminOnly>} />
                 <Route path="blog" element={<AdminOnly><FeatureGate feature="blog" title="Blog"><BlogAdminPage /></FeatureGate></AdminOnly>} />
                 <Route path="contact" element={<AdminOnly><FeatureGate feature="contact" title="Contact"><ContactInboxPage /></FeatureGate></AdminOnly>} />
                 <Route path="feedback" element={<AdminOnly><FeedbackAdminPage /></AdminOnly>} />

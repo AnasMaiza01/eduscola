@@ -126,7 +126,7 @@ async function main(): Promise<void> {
   const a = await mk(admin);
   await mk(bAdmin, '-b'); // tenant B gets distinct emails: ids COLLIDE across schemas
   // Parent p1 is linked to student s1 only.
-  const p1 = (await send('POST', '/parents', admin, { name: 'P One', email: 'p1@rd.test' })).body.parent?.id;
+  const p1 = (await send('POST', '/parents', admin, { name: 'P One', email: 'p1@rd.test', studentIds: [String(a.s1)] })).body.parent?.id;
   if (p1) await send('POST', `/parents/${p1}/students`, admin, { studentId: a.s1 });
   check('seed produced courses/teachers/classes/students in both tenants', !!a.k1 && !!a.k2 && !!a.s1 && !!a.s2 && !!a.t1);
 
@@ -189,7 +189,7 @@ async function main(): Promise<void> {
   // A parent with TWO children sees both children's payments and NOTHING else —
   // the single-child case can pass even if the filter accidentally keys on the
   // caller rather than on the child set.
-  const p2 = (await send('POST', '/parents', admin, { name: 'P Two', email: 'p2@rd.test' })).body.parent?.id;
+  const p2 = (await send('POST', '/parents', admin, { name: 'P Two', email: 'p2@rd.test', studentIds: [String(a.s2)] })).body.parent?.id;
   if (p2) {
     await send('POST', `/parents/${p2}/students`, admin, { studentId: a.s1 });
     await send('POST', `/parents/${p2}/students`, admin, { studentId: a.s2 });

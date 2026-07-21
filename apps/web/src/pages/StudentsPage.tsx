@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, Plus, Loader2, KeyRound, Pencil, ChevronRight } from 'lucide-react';
+import { Users, Plus, Loader2, KeyRound, Pencil, ChevronRight, Download } from 'lucide-react';
 import {
   apiListStudents, apiCreateStudent, apiAdminSetPassword, apiListPrograms, apiListCohorts,
-  Student, Program, Cohort,
+  Student, Program, Cohort, StudentDetail,
+  apiExportStudents,
 } from '../api';
 import { SetPasswordModal } from '../components/SetPasswordModal';
+import { downloadCsv } from '../utils/exportCsv';
 import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
 
@@ -28,6 +30,67 @@ export function StudentsPage() {
   const { user } = useAuth();
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
   const [cohorts, setCohorts] = useState<Cohort[]>([]);
+  const [exporting, setExporting] = useState(false);
+
+  /**
+   * Exports the FULL record (44 columns), not the 9 the table shows — an admin
+   * exporting students wants the file they would otherwise assemble by hand.
+   * That means a separate round-trip to /students/export rather than dumping
+   * what is already in memory.
+   */
+  async function exportCsv() {
+    setExporting(true);
+    setError(null);
+    try {
+      const rows: StudentDetail[] = await apiExportStudents();
+      const cohortName = new Map(cohorts.map((c) => [String(c.id), c.name]));
+      const programName = new Map(programs.map((p) => [String(p.id), `${p.code} — ${p.name}`]));
+      downloadCsv('students', rows, [
+        { header: 'ID', value: (r) => r.id },
+        { header: 'First name', value: (r) => r.first_name },
+        { header: 'Last name', value: (r) => r.last_name },
+        { header: 'Name', value: (r) => r.name },
+        { header: 'Email', value: (r) => r.email },
+        { header: 'Gender', value: (r) => r.gender },
+        { header: 'Nationality', value: (r) => r.nationality },
+        { header: 'Date of birth', value: (r) => r.date_of_birth },
+        { header: 'Place of birth', value: (r) => r.place_of_birth },
+        { header: 'CIN', value: (r) => r.cin },
+        { header: 'Passport', value: (r) => r.passport },
+        // ids resolved to names — an export full of raw ids is not usable in Excel
+        { header: 'Class', value: (r) => (r.class_id ? cohortName.get(String(r.class_id)) ?? `#${r.class_id}` : '') },
+        { header: 'Program', value: (r) => (r.program_id ? programName.get(String(r.program_id)) ?? `#${r.program_id}` : '') },
+        { header: 'Academic year', value: (r) => r.year },
+        { header: 'Phone', value: (r) => r.phone1 },
+        { header: 'Phone (alt)', value: (r) => r.phone2 },
+        { header: 'Address', value: (r) => r.address },
+        { header: 'Professional email', value: (r) => r.email_pro },
+        { header: 'Father', value: (r) => r.father_name },
+        { header: 'Mother', value: (r) => r.mother_name },
+        { header: 'Parent phone', value: (r) => r.parent_phone },
+        { header: 'Parent email', value: (r) => r.parent_email },
+        { header: 'Bac type', value: (r) => r.bac_type },
+        { header: 'Bac year', value: (r) => r.bac_year },
+        { header: 'Bac mention', value: (r) => r.bac_mention },
+        { header: 'Previous school', value: (r) => r.previous_school },
+        { header: 'Previous program', value: (r) => r.previous_program },
+        { header: 'Previous level', value: (r) => r.previous_level },
+        { header: 'Total due', value: (r) => r.total_due },
+        { header: 'Total paid', value: (r) => r.total_paid },
+        { header: 'Scholarship', value: (r) => (r.is_scholarship ? 'yes' : 'no') },
+        { header: 'Repeating', value: (r) => (r.is_redoublant ? 'yes' : 'no') },
+        { header: 'Definitive', value: (r) => (r.is_definitive ? 'yes' : 'no') },
+        { header: 'File complete', value: (r) => (r.is_complete ? 'yes' : 'no') },
+        { header: 'Cancelled', value: (r) => (r.is_cancelled ? 'yes' : 'no') },
+        { header: 'Arrival date', value: (r) => r.arrival_date },
+        { header: 'Pre-registration date', value: (r) => r.pre_registration_date },
+      ]);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  }
   const [students, setStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -129,11 +192,24 @@ export function StudentsPage() {
           <h1 className="text-2xl font-bold tracking-tight">Students</h1>
           <p className="mt-1 text-surface-500">Manage your school's students.</p>
         </div>
-        {mayWrite && (
-          <button className="btn-primary" onClick={() => setShowForm((s) => !s)}>
-            <Plus size={16} className="mr-1.5" /> Add Student
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {isStaff && (
+            <button
+              className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
+              onClick={exportCsv}
+              disabled={exporting}
+              title="Download every student with all their details"
+            >
+              {exporting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Download size={16} className="mr-1.5" />}
+              Export
+            </button>
+          )}
+          {mayWrite && (
+            <button className="btn-primary" onClick={() => setShowForm((s) => !s)}>
+              <Plus size={16} className="mr-1.5" /> Add Student
+            </button>
+          )}
+        </div>
       </div>
 
       {mayWrite && showForm && (

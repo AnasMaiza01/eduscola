@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { GraduationCap, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, KeyRound } from 'lucide-react';
 import {
   apiListTeachers,
@@ -19,6 +20,7 @@ const PAGE_SIZE = 5;
  * Teachers plugin over the bus. Every call carries the real JWT (via api.ts).
  */
 export function TeachersPage() {
+  const navigate = useNavigate();
   // Whether the caller's role may create/edit teachers (else the page is read-only).
   const { canWrite } = useSubscription();
   const mayWrite = canWrite('teachers');
@@ -26,6 +28,7 @@ export function TeachersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const [query, setQuery] = useState('');
 
   // Modal: null = closed; {teacher:null} = create; {teacher} = edit.
   const [editing, setEditing] = useState<{ teacher: Teacher | null } | null>(null);
@@ -48,10 +51,26 @@ export function TeachersPage() {
     reload();
   }, []);
 
-  const pageCount = Math.max(1, Math.ceil(teachers.length / PAGE_SIZE));
+  /**
+   * Search feeds the EXISTING pagination rather than replacing it: 129 teachers
+   * at 5 per page is 26 pages to click through, which is what made finding one
+   * impractical. Client-side, like Students and Parents — GET /teachers returns
+   * the whole list and the plugin contract has no limit/offset.
+   */
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return teachers;
+    return teachers.filter(
+      (t) => (t.name ?? '').toLowerCase().includes(q)
+        || (t.email ?? '').toLowerCase().includes(q)
+        || (t.subject ?? '').toLowerCase().includes(q),
+    );
+  }, [teachers, query]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = useMemo(
-    () => teachers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    [teachers, page],
+    () => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filtered, page],
   );
   // Keep the page in range as the list shrinks (e.g. after a delete).
   useEffect(() => {
@@ -91,6 +110,17 @@ export function TeachersPage() {
       )}
 
       <div className="card p-0 overflow-hidden">
+        {!loading && teachers.length > 0 && (
+          <div className="border-b border-surface-200 p-3 dark:border-surface-800">
+            <input
+              className="field"
+              value={query}
+              onChange={(e) => { setQuery(e.target.value); setPage(1); }}
+              placeholder="Search teachers by name, email or subject…"
+              aria-label="Search teachers by name, email or subject"
+            />
+          </div>
+        )}
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
             <Loader2 size={18} className="animate-spin" /> Loading…
@@ -99,6 +129,12 @@ export function TeachersPage() {
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <GraduationCap size={26} className="text-surface-400" />
             <p className="text-sm text-surface-500">No teachers yet. Click “Add Teacher”.</p>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center">
+            <GraduationCap size={26} className="text-surface-400" />
+            <p className="text-sm text-surface-500">No teachers match “{query.trim()}”.</p>
+            <button className="text-sm font-medium text-brand-600 hover:underline" onClick={() => setQuery('')}>Clear search</button>
           </div>
         ) : (
           <>
@@ -114,12 +150,26 @@ export function TeachersPage() {
               </thead>
               <tbody>
                 {current.map((t) => (
-                  <tr key={t.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                  <tr
+                    key={t.id}
+                    // Click anywhere on the row to open the full record. The
+                    // Actions cell stops propagation so its buttons don't also
+                    // navigate; Enter/Space give keyboard users the same route.
+                    tabIndex={0}
+                    onClick={() => navigate(`/dashboard/teachers/${t.id}`)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        navigate(`/dashboard/teachers/${t.id}`);
+                      }
+                    }}
+                    className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
+                  >
                     <td className="px-4 py-3 text-surface-400">{t.id}</td>
                     <td className="px-4 py-3 font-medium">{t.name}</td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{t.email}</td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{t.subject ?? '—'}</td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1">
                         {mayWrite ? (
                           <>
@@ -158,7 +208,8 @@ export function TeachersPage() {
 
             <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
               <span>
-                {teachers.length} teacher{teachers.length === 1 ? '' : 's'} · page {page} of {pageCount}
+                {filtered.length} teacher{filtered.length === 1 ? '' : 's'}
+                {query.trim() && ` (filtered from ${teachers.length})`} · page {page} of {pageCount}
               </span>
               <div className="flex items-center gap-1">
                 <button

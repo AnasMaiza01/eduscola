@@ -119,7 +119,7 @@ async function main(): Promise<void> {
   const s2Id = String((await send('POST', '/students', admin, { name: 'Lina', email: 's2@navt.test' })).body.student?.id ?? '');
   await send('POST', `/classes/${k1}/students`, admin, { studentId: s1Id });
   await send('POST', `/classes/${k2}/students`, admin, { studentId: s2Id });
-  const parentRes = await send('POST', '/parents', admin, { name: 'Parent One', email: 'p1@navt.test' });
+  const parentRes = await send('POST', '/parents', admin, { name: 'Parent One', email: 'p1@navt.test', studentIds: [s1Id] });
   const p1Id = String(parentRes.body.parent?.id ?? '');
   if (p1Id) await send('POST', `/parents/${p1Id}/students`, admin, { studentId: s1Id });
   await send('POST', '/exams', admin, { classId: k1, name: 'Midterm K1', date: '2026-06-01', startTime: '09:00', endTime: '11:00' });

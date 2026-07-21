@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import * as zlib from 'zlib';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import {
@@ -20,6 +21,7 @@ import gradesPlugin from '@eduscola/plugin-grades';
 import programsPlugin from '@eduscola/plugin-programs';
 import modulesPlugin from '@eduscola/plugin-modules';
 import deliberationPlugin from '@eduscola/plugin-deliberation';
+import examsPlugin from '@eduscola/plugin-exams';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 
@@ -52,6 +54,59 @@ async function waitFor(pred: () => boolean, timeoutMs = 5000): Promise<boolean> 
   return false;
 }
 
+/**
+ * Extract readable text from a pdfkit PDF.
+ *
+ * pdfkit Flate-compresses its content streams, so "does the PDF contain this
+ * student's name" cannot be answered by grepping the raw bytes. This inflates
+ * every stream object and reassembles the text-showing operators.
+ *
+ * The non-obvious part: pdfkit does NOT emit `(Ada Lovelace) Tj`. It emits a
+ * KERNED array of HEX strings —
+ *     [<494e462d4120416461204c6f> 15 <76> 25 <656c6163652031342e3030>] TJ
+ * — where the numbers are kerning adjustments that split a single word across
+ * chunks. So chunks inside one array are concatenated with NO separator (that
+ * is what rebuilds "Lovelace" from "Lo" + "v" + "elace"), and a space is
+ * inserted only at each text-showing operator, which keeps separate cells from
+ * being welded into one token.
+ *
+ * Deliberately tolerant: a stream that is not Flate (an image, say) is skipped
+ * rather than throwing. Good enough to assert content; not a general parser.
+ */
+function pdfText(buf: Buffer): string {
+  const out: string[] = [];
+  let idx = 0;
+  for (;;) {
+    const start = buf.indexOf('stream', idx);
+    if (start === -1) break;
+    // Skip the EOL that must follow the `stream` keyword (\r\n or \n).
+    let s = start + 'stream'.length;
+    if (buf[s] === 0x0d) s++;
+    if (buf[s] === 0x0a) s++;
+    const end = buf.indexOf('endstream', s);
+    if (end === -1) break;
+    idx = end + 1;
+    let text: string;
+    try {
+      text = zlib.inflateSync(buf.subarray(s, end)).toString('latin1');
+    } catch {
+      continue; // not a Flate stream — nothing to read here
+    }
+    // Hex string | literal string | a text-showing operator.
+    for (const m of text.matchAll(/<([0-9A-Fa-f\s]*)>|\(((?:\\.|[^\\()])*)\)|\b(TJ|Tj)\b/g)) {
+      if (m[1] !== undefined) {
+        const hex = m[1].replace(/[^0-9A-Fa-f]/g, '');
+        out.push(Buffer.from(hex.length % 2 ? hex.slice(0, -1) : hex, 'hex').toString('latin1'));
+      } else if (m[2] !== undefined) {
+        out.push(m[2].replace(/\\([()\\])/g, '$1'));
+      } else {
+        out.push(' '); // end of one drawn run — keep adjacent cells apart
+      }
+    }
+  }
+  return out.join('');
+}
+
 async function main(): Promise<void> {
   loadDotenv(process.cwd());
   const secret = process.env.AUTH_SECRET;
@@ -72,7 +127,9 @@ async function main(): Promise<void> {
   ] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  const plugins = [studentsPlugin, teachersPlugin, coursesPlugin, classesPlugin, gradesPlugin, programsPlugin, modulesPlugin, deliberationPlugin];
+  // examsPlugin is here for the emargement printable, which is sourced from the
+  // exam SEATING plan rather than the class roster.
+  const plugins = [studentsPlugin, teachersPlugin, coursesPlugin, classesPlugin, gradesPlugin, programsPlugin, modulesPlugin, deliberationPlugin, examsPlugin];
   for (const p of plugins) await runtime.register(p);
   for (const t of ['acme', 'globex']) await repo.updateSubscription(t, 'enterprise');
   for (const t of ['acme', 'globex']) {
@@ -81,6 +138,8 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     for (const tbl of [
+      'exams__seating',
+      'exams__exam',
       'deliberation__deliberation',
       'grades__grade',
       'classes__class_student',
@@ -194,6 +253,53 @@ async function main(): Promise<void> {
   check('debts include per-module averages < 10 only', debts.every((d) => d.average < 10));
 
   // ==========================================================================
+  banner('4b. Per-class grading formula (overrides the program formula)');
+
+  // Baseline: no override yet, so the program formula decides.
+  const noOverride = (await send('GET', `/classes/${cls.id}/grading-formula`, acme)).body;
+  check('a class with no override reports null weights', noOverride.ccWeight === null && noOverride.examWeight === null);
+  const beforeOverride = (await send('POST', '/deliberation/compute', acme, { classId: cls.id })).body.deliberation;
+  const adaBefore = beforeOverride.results.find((r: any) => String(r.studentId) === String(ada.id));
+
+  // Validation happens before anything is written.
+  check('weights that do not total 100 → 4xx',
+    (await send('PATCH', `/classes/${cls.id}/grading-formula`, acme, { ccWeight: 30, examWeight: 60 })).status >= 400);
+  check('non-integer weights → 4xx',
+    (await send('PATCH', `/classes/${cls.id}/grading-formula`, acme, { ccWeight: 33.5, examWeight: 66.5 })).status >= 400);
+  const stillNull = (await send('GET', `/classes/${cls.id}/grading-formula`, acme)).body;
+  check('a rejected update writes nothing', stillNull.ccWeight === null && stillNull.examWeight === null);
+
+  // Set a deliberately lopsided split so the effect on the average is unmistakable.
+  const setRes = await send('PATCH', `/classes/${cls.id}/grading-formula`, acme, { ccWeight: 80, examWeight: 20 });
+  check('Admin can set 80/20', setRes.ok && setRes.body.ccWeight === 80 && setRes.body.examWeight === 20);
+  check('the override reads back', (await send('GET', `/classes/${cls.id}/grading-formula`, acme)).body.ccWeight === 80);
+
+  const afterOverride = (await send('POST', '/deliberation/compute', acme, { classId: cls.id })).body.deliberation;
+  const adaAfter = afterOverride.results.find((r: any) => String(r.studentId) === String(ada.id));
+  check('the class override CHANGES the computed average', adaBefore.finalAverage !== adaAfter.finalAverage);
+  // cc and exam averages are unchanged — only the weighting moved.
+  check('cc/exam components are untouched by the reweighting',
+    adaBefore.ccAverage === adaAfter.ccAverage && adaBefore.examAverage === adaAfter.examAverage);
+  check('the reported formula reflects the class, not the program', adaAfter.gradeFormula === 'CC_80_EX_20');
+  // Recompute the expectation independently of the implementation.
+  const expected = Math.round((adaAfter.ccAverage * 80 + Math.max(adaAfter.examAverage ?? 0, adaAfter.rattrapageAverage ?? 0) * 20) / 100 * 100) / 100;
+  check('the average matches an independently computed 80/20', Math.abs(adaAfter.finalAverage - expected) < 0.011);
+
+  // Clearing restores the program formula — the fallback path.
+  check('both null clears the override',
+    (await send('PATCH', `/classes/${cls.id}/grading-formula`, acme, { ccWeight: null, examWeight: null })).ok);
+  const cleared = (await send('POST', '/deliberation/compute', acme, { classId: cls.id })).body.deliberation;
+  const adaCleared = cleared.results.find((r: any) => String(r.studentId) === String(ada.id));
+  check('after clearing, the average returns to the program formula', adaCleared.finalAverage === adaBefore.finalAverage);
+
+  // Authorisation: a student may READ the weighting behind their own average
+  // but must never set it.
+  check('Student PATCH grading-formula → 4xx',
+    (await send('PATCH', `/classes/${cls.id}/grading-formula`, acmeStudentRole, { ccWeight: 50, examWeight: 50 })).status >= 400);
+  check('grading-formula without a token → 401',
+    (await send('GET', `/classes/${cls.id}/grading-formula`)).status === 401);
+
+  // ==========================================================================
   banner('5. RBAC + auth');
   check('non-admin role → 403', (await send('POST', '/deliberation/compute', acmeStudentRole, { classId: cls.id })).status === 403);
   check('no token → 401', (await send('GET', '/deliberation')).status === 401);
@@ -202,6 +308,98 @@ async function main(): Promise<void> {
   banner('6. Events emitted on the backbone');
   const gotSaved = await waitFor(() => events.some((e) => e.type === 'deliberation.deliberation.saved' && e.tenantId === 'acme'));
   check('saved + pv.validated published', gotSaved && events.some((e) => e.type === 'deliberation.pv.validated'));
+
+  // ==========================================================================
+  banner('7. Deliberation printables (PV / émargement / lauréat / rattrapage)');
+  /**
+   * A third student, added HERE rather than with the other fixtures so the
+   * exact-arithmetic assertions in section 2 keep their known counts.
+   *
+   * Grace exists specifically to occupy the RATTRAPAGE band (8 ≤ x < 10):
+   * without her the resit list would test empty, and the assertion that Alan
+   * (7.5, ajourné) is EXCLUDED from it would pass vacuously.
+   */
+  const grace = (await send('POST', '/students', acme, { name: 'Grace Hopper', email: 'grace@acme.test', programId: program.id })).body.student;
+  await send('POST', `/classes/${cls.id}/students`, acme, { studentId: grace.id });
+  await send('POST', '/grades', acme, { classId: cls.id, studentId: grace.id, value: 9, category: 'cc' });
+  await send('POST', '/grades', acme, { classId: cls.id, studentId: grace.id, value: 9, category: 'exam' });
+  const withGrace = (await send('POST', '/deliberation/compute', acme, { classId: cls.id })).body.deliberation;
+  const graceRes = withGrace.results.find((r: any) => String(r.studentId) === String(grace.id));
+  check('Grace: 9/9 → final 9 → decision rattrapage', graceRes.finalAverage === 9 && graceRes.decision === 'rattrapage');
+
+  /** Fetch a PDF as raw bytes (fetch() JSON-parsing would corrupt it). */
+  const getPdf = async (path: string, tok?: string) => {
+    const r = await fetch(`${B}${path}`, { headers: tok ? { Authorization: `Bearer ${tok}` } : {} });
+    const buf = Buffer.from(await r.arrayBuffer());
+    return { status: r.status, type: r.headers.get('content-type') ?? '', buf };
+  };
+
+  /**
+   * Expected values are DERIVED from the computation above, never hardcoded:
+   * the sections between the fixtures and here add further grades, so Ada's
+   * numbers are legitimately no longer section 2's. Asserting a literal here
+   * would test the fixture history rather than the document.
+   */
+  const nameOf = (r: any) => String(r.studentName).split(' ')[0];
+  const admis = withGrace.results.filter((r: any) => r.decision === 'admis');
+  const resitters = withGrace.results.filter((r: any) => r.decision === 'rattrapage');
+  const others = (keep: any[]) => withGrace.results.filter((r: any) => !keep.includes(r));
+
+  const pv = await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}`, acme);
+  const pvText = pdfText(pv.buf);
+  check('PV → 200 application/pdf', pv.status === 200 && pv.type.includes('application/pdf'));
+  check('PV starts with the %PDF- magic bytes', pv.buf.subarray(0, 5).toString() === '%PDF-');
+  check('PV is a non-trivial document (>1KB)', pv.buf.length > 1024);
+  check('PV text contains the class name', pvText.includes('INF-A'));
+  check('PV names the course and the teacher', pvText.includes('Analyse') && pvText.includes('Dr Grade'));
+  check('PV lists EVERY student on the roster', withGrace.results.every((r: any) => pvText.includes(nameOf(r))));
+  check(
+    'PV prints each computed average to 2dp',
+    withGrace.results.every((r: any) => r.finalAverage === null || pvText.includes(Number(r.finalAverage).toFixed(2))),
+  );
+  check('PV shows all three decision labels present in the data', pvText.includes('Admis') && pvText.includes('Rattrapage') && pvText.includes('Ajourn'));
+  check('PV carries the jury signature block', pvText.includes('jury'));
+  check('PV carries the synthèse totals', pvText.includes(`Inscrits : ${withGrace.summary.total}`));
+
+  const laureat = await getPdf(`/documents/pdf/deliberation-laureat?classId=${cls.id}`, acme);
+  const laureatText = pdfText(laureat.buf);
+  check('Lauréat → 200 PDF', laureat.status === 200 && laureat.buf.subarray(0, 5).toString() === '%PDF-');
+  // The whole point of the document: ONLY those who passed.
+  check('Lauréat lists every admis student with their mention', admis.length > 0 && admis.every((r: any) => laureatText.includes(nameOf(r)) && (!r.mention || laureatText.includes(r.mention))));
+  check('Lauréat excludes everyone who did not pass', others(admis).every((r: any) => !laureatText.includes(nameOf(r))));
+
+  const ratt = await getPdf(`/documents/pdf/deliberation-rattrapage?classId=${cls.id}`, acme);
+  const rattText = pdfText(ratt.buf);
+  check('Rattrapage → 200 PDF', ratt.status === 200 && ratt.buf.subarray(0, 5).toString() === '%PDF-');
+  check('Rattrapage lists every resit-eligible student (8 ≤ x < 10)', resitters.length > 0 && resitters.every((r: any) => rattText.includes(nameOf(r))));
+  // An ajourné student is NOT summoned to the resit — including one would be an
+  // administratively wrong document, not merely a cosmetic bug.
+  check('Rattrapage excludes ajournés and admis alike', others(resitters).every((r: any) => !rattText.includes(nameOf(r))));
+
+  // --- émargement: sourced from the exam SEATING plan ------------------------
+  const exam = (await send('POST', '/exams', acme, {
+    classId: cls.id, name: 'Examen Analyse S1', date: '2027-01-15', startTime: '09:00', endTime: '11:00', room: 'B-101', coefficient: 1,
+  })).body.exam;
+  const noSeating = await getPdf(`/documents/pdf/deliberation-emargement?classId=${cls.id}`, acme);
+  check('émargement without a seating plan → 4xx, not a blank sheet', noSeating.status >= 400 && noSeating.status < 500);
+
+  await send('POST', `/exams/${exam.id}/seating/generate`, acme, {});
+  const emarg = await getPdf(`/documents/pdf/deliberation-emargement?classId=${cls.id}`, acme);
+  const emargText = pdfText(emarg.buf);
+  check('émargement → 200 PDF once seating exists', emarg.status === 200 && emarg.buf.subarray(0, 5).toString() === '%PDF-');
+  check('émargement names the exam and room', emargText.includes('Analyse') && emargText.includes('B-101'));
+  check('émargement lists the seated students', ['Ada', 'Alan', 'Grace'].every((n) => emargText.includes(n)));
+  check('émargement has a Signature column to sign', emargText.includes('Signature'));
+
+  // --- authorisation --------------------------------------------------------
+  // These sheets carry EVERY student's marks, so they need class AUTHORITY.
+  check('PV as a Student role → 4xx', (await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}`, acmeStudentRole)).status >= 400);
+  check('PV without a token → 401', (await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}`)).status === 401);
+  check('PV without classId → 400', (await getPdf('/documents/pdf/deliberation-pv', acme)).status === 400);
+  check(
+    "another tenant's class → 4xx",
+    (await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}`, token('globex', 'Admin'))).status >= 400,
+  );
 
   // ==========================================================================
   banner('Deliberation plugin — E2E');

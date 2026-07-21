@@ -9,6 +9,8 @@ import {
   apiEnrollStudent,
   apiUnenrollStudent,
   apiListCourses,
+  apiGetGradingFormula,
+  apiSetGradingFormula,
   apiListTeachers,
   apiListStudents,
   ClassItem,
@@ -240,10 +242,61 @@ function ClassModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  /**
+   * Grading formula. Kept OUT of the main class payload because it has its own
+   * endpoint and its own authorisation: a Teacher may set the weighting on a
+   * class they teach without being allowed to rename it or move its room.
+   * Empty strings mean "no override" — fall back to the program formula.
+   */
+  const [ccW, setCcW] = useState('');
+  const [exW, setExW] = useState('');
+  const [formulaSaving, setFormulaSaving] = useState(false);
+  const [formulaMsg, setFormulaMsg] = useState<string | null>(null);
+
   useEffect(() => {
     apiListCourses().then(setCourses).catch(() => setCourses([]));
     apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
-  }, []);
+    if (item) {
+      apiGetGradingFormula(item.id)
+        .then((f) => {
+          setCcW(f.ccWeight === null ? '' : String(f.ccWeight));
+          setExW(f.examWeight === null ? '' : String(f.examWeight));
+        })
+        .catch(() => undefined);
+    }
+  }, [item]);
+
+  /** Typing one weight fills the other, because they must total 100. */
+  function setCc(v: string) {
+    setCcW(v);
+    setFormulaMsg(null);
+    const n = Number(v);
+    setExW(v === '' ? '' : Number.isFinite(n) ? String(Math.max(0, Math.min(100, 100 - n))) : exW);
+  }
+  function setEx(v: string) {
+    setExW(v);
+    setFormulaMsg(null);
+    const n = Number(v);
+    setCcW(v === '' ? '' : Number.isFinite(n) ? String(Math.max(0, Math.min(100, 100 - n))) : ccW);
+  }
+
+  async function saveFormula(clear = false) {
+    if (!item) return;
+    setFormulaSaving(true);
+    setFormulaMsg(null);
+    try {
+      const f = clear
+        ? await apiSetGradingFormula(item.id, null, null)
+        : await apiSetGradingFormula(item.id, Number(ccW), Number(exW));
+      setCcW(f.ccWeight === null ? '' : String(f.ccWeight));
+      setExW(f.examWeight === null ? '' : String(f.examWeight));
+      setFormulaMsg(clear ? 'Using the program formula.' : 'Grading formula saved.');
+    } catch (e) {
+      setFormulaMsg((e as Error).message);
+    } finally {
+      setFormulaSaving(false);
+    }
+  }
 
   const set = <K extends keyof ClassInput>(k: K, v: ClassInput[K]) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -333,6 +386,52 @@ function ClassModal({
           </label>
           <input className="field" value={form.schedule ?? ''} onChange={(e) => set('schedule', e.target.value)} placeholder={t('e.g. Mon/Wed 10:00')} />
         </div>
+        {/*
+          Grading formula. Only on EDIT: it needs a class id, and saving it is a
+          separate request from the class fields above — so it has its own Save
+          rather than riding on the form's submit, which would imply the two
+          succeed or fail together when they do not.
+        */}
+        {item && (
+          <div className="rounded-lg border border-surface-200 p-3 dark:border-surface-800">
+            <p className="text-sm font-semibold">{t('Grading formula')}</p>
+            <p className="mt-0.5 text-xs text-surface-500">
+              {t('Leave empty to use the program formula. The two weights must total 100.')}
+            </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('CC weight')} (%)</label>
+                <input className="field" type="number" min={0} max={100} value={ccW} onChange={(e) => setCc(e.target.value)} placeholder="—" />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Exam weight')} (%)</label>
+                <input className="field" type="number" min={0} max={100} value={exW} onChange={(e) => setEx(e.target.value)} placeholder="—" />
+              </div>
+            </div>
+            {formulaMsg && <p className="mt-2 text-xs text-surface-600 dark:text-surface-300">{formulaMsg}</p>}
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                className="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-40"
+                onClick={() => saveFormula(false)}
+                disabled={formulaSaving || ccW === '' || exW === '' || Number(ccW) + Number(exW) !== 100}
+                title={ccW === '' || exW === '' ? 'Enter both weights' : Number(ccW) + Number(exW) !== 100 ? 'The weights must total 100' : ''}
+              >
+                {formulaSaving ? t('Saving…') : t('Save formula')}
+              </button>
+              {(ccW !== '' || exW !== '') && (
+                <button
+                  type="button"
+                  className="rounded-lg px-3 py-1.5 text-xs font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
+                  onClick={() => saveFormula(true)}
+                  disabled={formulaSaving}
+                >
+                  {t('Use program formula')}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>

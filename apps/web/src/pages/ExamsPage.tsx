@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { Armchair, FileSpreadsheet, Plus, Loader2, Pencil, Printer, Trash2, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { Armchair, FileSpreadsheet, Plus, Loader2, Pencil, Printer, Trash2, ChevronLeft, ChevronRight, X , Download } from 'lucide-react';
 import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, apiListTeachers, apiListRooms, apiGenerateExamSeating, apiGetExamSeating, Exam, ExamInput, ExamSeat, ClassItem, Teacher, Room } from '../api';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
+import { downloadCsv } from '../utils/exportCsv';
 import { useAuth } from '../auth';
 import { useChild } from '../child-context';
 
@@ -168,6 +169,21 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
   const pageCount = Math.max(1, Math.ceil(exams.length / PAGE_SIZE));
   const current = useMemo(() => exams.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [exams, page]);
 
+  // The whole filtered set (class + date-range filters), not the visible page.
+  const exportCsv = () => downloadCsv('exams', exams, [
+    { header: 'ID', value: (r) => r.id },
+    { header: 'Exam', value: (r) => r.name },
+    { header: 'Class', value: (r) => r.className },
+    { header: 'Course', value: (r) => r.courseName },
+    { header: 'Teacher', value: (r) => r.teacherName },
+    { header: 'Date', value: (r) => r.date },
+    { header: 'Start', value: (r) => r.startTime },
+    { header: 'End', value: (r) => r.endTime },
+    { header: 'Room', value: (r) => r.roomName ?? r.room },
+    { header: 'Invigilators', value: (r) => (r.invigilatorNames ?? []).join(', ') },
+    { header: 'Coefficient', value: (r) => r.coefficient },
+  ]);
+
   async function onDeleteConfirmed() {
     if (!deleting) return;
     try {
@@ -187,11 +203,20 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
           <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
           <p className="mt-1 text-surface-500">Schedule assessments per class.</p>
         </div>
-        {mayWrite && (
-          <button className="btn-primary" onClick={() => setEditing({ exam: null })}>
-            <Plus size={16} className="mr-1.5" /> Schedule Exam
+        <div className="flex items-center gap-2">
+          <button
+            className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
+            onClick={exportCsv} disabled={exams.length === 0}
+            title="Download the current list as a CSV (opens in Excel)"
+          >
+            <Download size={16} className="mr-1.5" /> Export
           </button>
-        )}
+          {mayWrite && (
+            <button className="btn-primary" onClick={() => setEditing({ exam: null })}>
+              <Plus size={16} className="mr-1.5" /> Schedule Exam
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="card flex flex-wrap items-end gap-4">

@@ -79,10 +79,18 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('1. Admin creates parent + links to child');
-  const created = await send('POST', '/parents', setup, { name: 'Pat Parent', email: 'pat@acme.test', phone: '+216 20 000 000' });
+  const created = await send('POST', '/parents', setup, { name: 'Pat Parent', email: 'pat@acme.test', phone: '+216 20 000 000', studentIds: [String(samS.id)] });
   const patP = created.body.parent;
   check('create parent → 2xx', created.status === 201 && !!patP.id && patP.email === 'pat@acme.test');
-  check('duplicate parent email → 409', (await send('POST', '/parents', setup, { name: 'Dup', email: 'pat@acme.test' })).status === 409);
+  // A parent exists to see a child. Creating one with no link produced an
+  // account that could sign in and reach nothing — now rejected at the contract.
+  const childless = await send('POST', '/parents', setup, { name: 'No Kids', email: 'nokids@acme.test' });
+  check('parent with NO studentIds → 400', childless.status === 400);
+  check('  …and the message says why', String(childless.body?.message ?? '').includes('at least one student'));
+  const emptyArr = await send('POST', '/parents', setup, { name: 'No Kids', email: 'nokids2@acme.test', studentIds: [] });
+  check('parent with an EMPTY studentIds array → 400', emptyArr.status === 400);
+  check('the rejected parents were not created', ((await send('GET', '/parents', setup)).body.parents as any[]).every((x) => !String(x.email).startsWith('nokids')));
+  check('duplicate parent email → 409', (await send('POST', '/parents', setup, { name: 'Dup', email: 'pat@acme.test', studentIds: [String(samS.id)] })).status === 409);
   const linked = await send('POST', `/parents/${patP.id}/students`, setup, { studentId: samS.id });
   check('link parent → child → 2xx', linked.ok && linked.body.linked === true);
   const kids = (await send('GET', `/parents/${patP.id}/students`, setup)).body.children as any[];
@@ -108,8 +116,17 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('4. No-match + isolation + auth + gating');
   check('email with no parent profile → 404', (await send('GET', '/portal/parent/me', tokenFor('acme', 'nobody@acme.test'))).status === 404);
-  await send('POST', '/parents', gsetup, { name: 'GX Parent', email: 'gparent@globex.test' });
-  check('globex parent has no acme children (isolation)', ((await send('GET', '/portal/parent/children', gparent)).body.children as any[]).length === 0);
+  // The globex parent needs a globex child of their own; the assertion below
+  // is that they see no ACME children, not that they see nothing at all.
+  const gKid = (await send('POST', '/students', gsetup, { name: 'GX Kid', email: 'gkid@globex.test' })).body.student;
+  await send('POST', '/parents', gsetup, { name: 'GX Parent', email: 'gparent@globex.test', studentIds: [String(gKid.id)] });
+  // Isolation: the globex parent sees their OWN globex child and none of acme's.
+  // This used to assert an empty list, which only held because a parent could be
+  // created with no children at all — a weaker check that would also have passed
+  // if the endpoint were simply broken.
+  const gChildren = (await send('GET', '/portal/parent/children', gparent)).body.children as any[];
+  check('globex parent sees exactly their own globex child', gChildren.length === 1 && String(gChildren[0].id) === String(gKid.id));
+  check('globex parent sees NO acme children (isolation)', !gChildren.some((c) => String(c.id) === String(samS.id)));
   check('no token → 401', (await send('GET', '/portal/parent/children')).status === 401);
   await repo.updateSubscription('acme', 'professional'); // no parent-portal feature
   check('non-enterprise tenant → 403 (feature gated)', (await send('GET', '/portal/parent/children', pat)).status === 403);

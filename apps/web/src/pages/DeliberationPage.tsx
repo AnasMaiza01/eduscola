@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Gavel, Loader2, Save, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Gavel, Loader2, Printer, Save, ShieldCheck } from 'lucide-react';
 import {
   apiComputeDeliberation,
+  apiOpenDocumentPdf,
   apiListClasses,
   apiListDeliberations,
   apiModuleDebts,
@@ -10,6 +11,7 @@ import {
   ClassItem,
   Deliberation,
   DeliberationData,
+  DeliberationPdfKind,
   ModuleDebt,
 } from '../api';
 
@@ -61,11 +63,30 @@ function JuryTab() {
   const [data, setData] = useState<DeliberationData | null>(null);
   const [saved, setSaved] = useState<Deliberation[]>([]);
   const [busy, setBusy] = useState(false);
+  const [printing, setPrinting] = useState<DeliberationPdfKind | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     apiListClasses().then(setClasses).catch(() => undefined);
   }, []);
+
+  /**
+   * Open a jury printable. Errors are surfaced in the page's error line rather
+   * than thrown away: the émargement legitimately refuses when the exam has no
+   * seating plan yet, and "nothing happened" would leave the user stuck.
+   */
+  async function printDoc(kind: DeliberationPdfKind) {
+    if (!selected) return;
+    setPrinting(kind);
+    setError(null);
+    try {
+      await apiOpenDocumentPdf(kind, { classId: selected });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPrinting(null);
+    }
+  }
 
   async function loadSaved(classId: string) {
     try {
@@ -133,6 +154,31 @@ function JuryTab() {
           </button>
         )}
       </div>
+
+      {/* Printables — the physical jury documents. Shown as soon as a class is
+          picked (they render server-side from a fresh computation, so they do
+          not depend on Compute having been pressed), but only for a class:
+          every one of them is class-scoped. */}
+      {selected && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-surface-200 bg-surface-50 p-3 dark:border-surface-800 dark:bg-surface-900/50">
+          <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-surface-400">Documents à imprimer</span>
+          {([
+            { kind: 'deliberation-pv', label: 'Print PV' },
+            { kind: 'deliberation-emargement', label: 'Print Émargement' },
+            { kind: 'deliberation-laureat', label: 'Print Lauréat' },
+            { kind: 'deliberation-rattrapage', label: 'Print Rattrapage' },
+          ] as const).map((b) => (
+            <button
+              key={b.kind}
+              onClick={() => printDoc(b.kind)}
+              disabled={printing !== null}
+              className="flex items-center gap-1.5 rounded-lg border border-surface-200 bg-white px-3 py-1.5 text-sm font-medium text-surface-700 hover:bg-surface-100 disabled:opacity-50 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 dark:hover:bg-surface-700"
+            >
+              {printing === b.kind ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />} {b.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 

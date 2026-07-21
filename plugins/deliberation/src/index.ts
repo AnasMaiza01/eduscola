@@ -104,6 +104,19 @@ const deliberation: PluginModule = {
         ? (((gradesRes.payload as { grades?: Array<{ student_id: string; value: number; coefficient: number; category?: string }> }).grades) ?? [])
         : [];
 
+      /**
+       * Class-level override, if the class carries one. This is looked up ONCE
+       * for the whole deliberation because the weights belong to the class, not
+       * the student — every student on this roster is graded by the same rule.
+       * Null means no override, and the program formula stands.
+       */
+      const cfRes = await ctx.request('classes', 'getGradingFormula', 1, { id: classId });
+      const cf = cfRes.ok ? (cfRes.payload as { ccWeight?: number | null; examWeight?: number | null }) : null;
+      const classWeights =
+        cf && cf.ccWeight !== null && cf.ccWeight !== undefined && cf.examWeight !== null && cf.examWeight !== undefined
+          ? { cc: Number(cf.ccWeight), exam: Number(cf.examWeight) }
+          : null;
+
       // Program formula per student (program_id from students.list, deduped).
       const studentsRes = await ctx.request('students', 'list', 1, {});
       const programByStudent = new Map<string, string | null>();
@@ -133,8 +146,10 @@ const deliberation: PluginModule = {
         const exam = wavg(mine.filter((g) => g.category === 'exam'));
         const ratt = wavg(mine.filter((g) => g.category === 'rattrapage'));
         const programId = programByStudent.get(sid) ?? null;
-        const formulaStr = (programId && formulaByProgram.get(programId)) || 'CC_40_EX_60';
-        const { cc: ccW, exam: exW } = parseGradeFormula(formulaStr);
+        const programFormula = (programId && formulaByProgram.get(programId)) || 'CC_40_EX_60';
+        // Class override wins; otherwise the student's program decides.
+        const { cc: ccW, exam: exW } = classWeights ?? parseGradeFormula(programFormula);
+        const formulaStr = classWeights ? `CC_${classWeights.cc}_EX_${classWeights.exam}` : programFormula;
 
         // Rattrapage replaces the exam component when better (or when no exam exists).
         const examComponent = ratt !== null ? Math.max(exam ?? 0, ratt) : exam;

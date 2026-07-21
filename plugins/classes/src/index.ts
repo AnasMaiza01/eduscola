@@ -79,6 +79,99 @@ const SELECT_CLASS = `
          (SELECT count(*)::int FROM classes__class_student cs WHERE cs.class_id = c.id) AS student_count
     FROM classes__class c`;
 
+/**
+ * ------------------------------------------------------------------ cohorts --
+ *
+ * Some tenants never create a `classes__class` row: iTeam's import models a
+ * student group as a COHORT, and every one of its timetable slots, grades and
+ * student records references `classes__cohort` instead. For those tenants the
+ * Classes module was simply empty, and anything built on it (the timetable
+ * builder's class palette, slot names, the grading-formula editor) had nothing
+ * to work with.
+ *
+ * So `list`/`getById` FALL BACK to cohorts — but only when `classes__class` is
+ * completely empty, never merged. That predicate is doing real work:
+ *
+ *  - the two tables have independent BIGSERIAL/BIGINT id spaces, so id `5` can
+ *    exist in BOTH. Merging would make `getById('5')` ambiguous and could hand a
+ *    caller the wrong group's roster. With an empty-table fallback exactly one
+ *    source is ever live, so ids stay unique;
+ *  - tenants that DO use classes (every eduscola2 tenant, every e2e fixture) see
+ *    byte-identical behaviour — the fallback is unreachable for them.
+ *
+ * A cohort carries no course, teacher, room or date range, so those come back
+ * empty rather than invented. That is load-bearing downstream: `teacher_id: ''`
+ * matches no teacher, so `slotsByTeacher` and ScopeService's teacher-authority
+ * lookup correctly find nothing rather than wrongly granting authority.
+ */
+interface CohortRow {
+  id: string;
+  name: string;
+  capacity: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const SELECT_COHORT = `
+  SELECT c.id::text AS id, c.name, c.capacity, c.created_at, c.updated_at, c.deleted_at
+    FROM classes__cohort c`;
+
+const cohortToResponse = (row: CohortRow, studentCount: number): ClassResponse => ({
+  id: String(row.id),
+  course_id: '',
+  teacher_id: '',
+  name: row.name,
+  start_date: '',
+  end_date: '',
+  room: '',
+  capacity: row.capacity ?? 0,
+  schedule: null,
+  hours_per_week: 0,
+  course_name: null,
+  teacher_name: null,
+  student_count: studentCount,
+  created_at: row.created_at,
+  updated_at: row.updated_at,
+});
+
+/**
+ * Roster sizes for cohorts. Enrollment for a cohort is the student's own
+ * `class_id`, which lives in the students plugin — so this is a bus call, not a
+ * join. Best-effort: a missing students plugin yields zero counts, never an error
+ * that would take the whole class list down.
+ */
+async function cohortStudentCounts(ctx: PluginExecutionContext, ids: string[]): Promise<Record<string, number>> {
+  if (!ids.length) return {};
+  const res = await ctx.request('students', 'getCountsByClass', 1, { classIds: ids });
+  if (!res.ok) return {};
+  return ((res.payload as { counts?: Record<string, number> }).counts) ?? {};
+}
+
+/** True when this tenant has no classes__class rows at all — cohorts stand in. */
+async function cohortMode(ctx: PluginExecutionContext): Promise<boolean> {
+  const rows = await ctx.db.query<{ present: boolean }>('SELECT EXISTS(SELECT 1 FROM classes__class) AS present');
+  return !(rows[0]?.present ?? false);
+}
+
+/**
+ * Read cohorts, tolerating the table not being there.
+ *
+ * `classes__cohort` arrived in manifest migration 0003, so a tenant still at
+ * 0002 has `classes__class` but no cohort table. Without this guard such a
+ * tenant would get a 500 from a query for a table that does not exist — where
+ * before the fallback existed it simply saw an empty class list. Degrading to
+ * "no cohorts" keeps the fallback strictly additive: it can only ever ADD rows
+ * for tenants that have the table, never take a working list away.
+ */
+async function selectCohorts(ctx: PluginExecutionContext, where: string, params: unknown[]): Promise<CohortRow[]> {
+  try {
+    return await ctx.db.query<CohortRow>(`${SELECT_COHORT} ${where}`, params);
+  } catch (err) {
+    ctx.logger.warn('cohort fallback skipped', { reason: (err as Error).message });
+    return [];
+  }
+}
+
 const classes: PluginModule = {
   manifest: {
     id: 'classes',
@@ -107,6 +200,8 @@ const classes: PluginModule = {
       { operation: 'getByTeacher', version: 1 },
       { operation: 'getByStudent', version: 1 },
       { operation: 'listCohorts', version: 1 },
+      { operation: 'getGradingFormula', version: 1 },
+      { operation: 'setGradingFormula', version: 1 },
     ],
     entitlement: 'classes',
     migrations: [
@@ -166,6 +261,28 @@ const classes: PluginModule = {
             deleted_at       TIMESTAMPTZ
           );`,
       },
+      {
+        /**
+         * Per-class grading weights, overriding the program-level formula.
+         *
+         * On BOTH tables on purpose. A grade's `class_id` points at whichever
+         * concept the tenant actually uses: eduscola2 tenants grade against
+         * classes__class (a course section), while every one of iTeam's 1940
+         * imported grades points at classes__cohort. Putting the columns on only
+         * one of them would leave the feature inert for half the installed base.
+         *
+         * NULL means "no override" — fall back to the program's grade_formula.
+         * They are stored as two integers rather than a 'CC_40_EX_60' string
+         * because the UI edits them as two numbers and the sum must be checked;
+         * parsing a string to validate it would be work for nothing.
+         */
+        id: '0004_class_grading_weights',
+        up: `
+          ALTER TABLE classes__class  ADD COLUMN IF NOT EXISTS cc_weight   INTEGER,
+                                      ADD COLUMN IF NOT EXISTS exam_weight INTEGER;
+          ALTER TABLE classes__cohort ADD COLUMN IF NOT EXISTS cc_weight   INTEGER,
+                                      ADD COLUMN IF NOT EXISTS exam_weight INTEGER;`,
+      },
     ],
   },
 
@@ -200,23 +317,49 @@ const classes: PluginModule = {
       return { class: await resolved(ctx, row) };
     });
 
+    /**
+     * List classes, falling back to cohorts (see the block comment above).
+     *
+     * `rows.length` from the query this already runs IS the "classes__class is
+     * empty" predicate, so a tenant that uses classes pays no extra round-trip
+     * and takes the original code path unchanged.
+     *
+     * Soft-deleted cohorts are EXCLUDED here — an archived group should not be
+     * offered as something to schedule or enroll into. `getById` still resolves
+     * them, so an existing slot pointing at one keeps its name.
+     */
     reg.onRequest('list', 1, async (_payload, ctx) => {
       const rows = await ctx.db.query<ClassRow>(`${SELECT_CLASS} ORDER BY c.id DESC`);
-      // Resolve each unique course/teacher once.
-      const courseNames = new Map<string, string | null>();
-      const teacherNames = new Map<string, string | null>();
-      for (const cid of new Set(rows.map((r) => r.course_id))) courseNames.set(cid, await resolveName(ctx, 'courses', cid, 'course'));
-      for (const tid of new Set(rows.map((r) => r.teacher_id))) teacherNames.set(tid, await resolveName(ctx, 'teachers', tid, 'teacher'));
-      const classes = rows.map((r) => toResponse(r, courseNames.get(r.course_id) ?? null, teacherNames.get(r.teacher_id) ?? null));
-      return { classes };
+      if (rows.length) {
+        // Resolve each unique course/teacher once.
+        const courseNames = new Map<string, string | null>();
+        const teacherNames = new Map<string, string | null>();
+        for (const cid of new Set(rows.map((r) => r.course_id))) courseNames.set(cid, await resolveName(ctx, 'courses', cid, 'course'));
+        for (const tid of new Set(rows.map((r) => r.teacher_id))) teacherNames.set(tid, await resolveName(ctx, 'teachers', tid, 'teacher'));
+        return { classes: rows.map((r) => toResponse(r, courseNames.get(r.course_id) ?? null, teacherNames.get(r.teacher_id) ?? null)) };
+      }
+      const cohorts = await selectCohorts(ctx, 'WHERE c.deleted_at IS NULL ORDER BY c.name', []);
+      if (!cohorts.length) return { classes: [] };
+      const counts = await cohortStudentCounts(ctx, cohorts.map((c) => String(c.id)));
+      return { classes: cohorts.map((c) => cohortToResponse(c, counts[String(c.id)] ?? 0)) };
     });
 
     reg.onRequest('getById', 1, async (payload, ctx) => {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
       const row = await fetchRow(ctx, id);
-      if (!row) return { class: null };
-      return { class: await resolved(ctx, row) };
+      if (row) return { class: await resolved(ctx, row) };
+      // Gated on cohortMode, not just "no class row with this id": in a tenant
+      // that uses classes, an id free in classes__class must keep resolving to
+      // null. Otherwise every caller that validates an id by calling getById
+      // (createSlot, ScopeService) would start accepting cohort ids as classes.
+      if (!(await cohortMode(ctx))) return { class: null };
+      // No deleted_at filter — a slot or grade may still point at an archived
+      // cohort, and "Cohort #1039" tells the user less than its name does.
+      const cohort = await selectCohorts(ctx, 'WHERE c.id::text = $1', [id]);
+      if (!cohort[0]) return { class: null };
+      const counts = await cohortStudentCounts(ctx, [id]);
+      return { class: cohortToResponse(cohort[0], counts[id] ?? 0) };
     });
 
     // Resolve course/teacher names for a set of class rows (deduped) — used by the
@@ -260,6 +403,53 @@ const classes: PluginModule = {
            FROM classes__cohort ORDER BY name`,
       );
       return { cohorts };
+    });
+
+    /**
+     * Grading weights for a class id, looked up in BOTH tables because a grade's
+     * class_id may point at either (see the 0004 migration). Returns nulls when
+     * no override is set — the caller then falls back to the program formula.
+     */
+    reg.onRequest('getGradingFormula', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query<{ cc_weight: number | null; exam_weight: number | null }>(
+        `SELECT cc_weight, exam_weight FROM classes__class  WHERE id = $1
+         UNION ALL
+         SELECT cc_weight, exam_weight FROM classes__cohort WHERE id = $1`,
+        [id],
+      );
+      const hit = rows.find((r) => r.cc_weight !== null && r.exam_weight !== null) ?? rows[0];
+      return { ccWeight: hit?.cc_weight ?? null, examWeight: hit?.exam_weight ?? null };
+    });
+
+    /**
+     * Set or clear the override. Both null clears it (back to the program
+     * formula); otherwise the two must be whole numbers summing to exactly 100 —
+     * a 30/60 split would silently lose 10% of every mark.
+     */
+    reg.onRequest('setGradingFormula', 1, async (payload, ctx) => {
+      const p = (payload ?? {}) as { id?: unknown; ccWeight?: unknown; examWeight?: unknown };
+      const id = String(p.id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const clearing = p.ccWeight === null && p.examWeight === null;
+      let cc: number | null = null;
+      let exam: number | null = null;
+      if (!clearing) {
+        cc = Number(p.ccWeight);
+        exam = Number(p.examWeight);
+        if (!Number.isInteger(cc) || !Number.isInteger(exam) || cc < 0 || exam < 0) {
+          throw new Error('ccWeight and examWeight must be whole numbers');
+        }
+        if (cc + exam !== 100) throw new Error('ccWeight and examWeight must sum to 100');
+      }
+      // The id belongs to exactly one of the two tables; update both and check
+      // that something was actually hit, rather than guessing which one first.
+      const a = await ctx.db.query('UPDATE classes__class  SET cc_weight = $2, exam_weight = $3 WHERE id = $1 RETURNING id', [id, cc, exam]);
+      const b = await ctx.db.query('UPDATE classes__cohort SET cc_weight = $2, exam_weight = $3 WHERE id = $1 RETURNING id', [id, cc, exam]);
+      if (a.length === 0 && b.length === 0) throw new Error('class not found');
+      ctx.logger.info('class grading formula set', { id, cc, exam });
+      return { ccWeight: cc, examWeight: exam };
     });
 
     reg.onRequest('update', 1, async (payload, ctx) => {
@@ -365,11 +555,39 @@ const classes: PluginModule = {
       const res = await ctx.request('students', 'list', 1, {});
       const list = (res.ok ? ((res.payload as { students?: Array<{ id: string; name: string; email: string }> }).students ?? []) : []);
       const byId = new Map(list.map((s) => [String(s.id), s]));
-      const students: EnrolledStudent[] = rows.map((r) => {
-        const s = byId.get(String(r.student_id));
-        return { id: r.student_id, name: s?.name ?? null, email: s?.email ?? null, enrolled_at: r.enrolled_at };
-      });
-      return { students };
+      if (rows.length) {
+        const students: EnrolledStudent[] = rows.map((r) => {
+          const s = byId.get(String(r.student_id));
+          return { id: r.student_id, name: s?.name ?? null, email: s?.email ?? null, enrolled_at: r.enrolled_at };
+        });
+        return { students };
+      }
+
+      /**
+       * Cohort roster — the third arm of the cohort fallback (see the block
+       * comment at the top of this file). A cohort has no rows in
+       * classes__class_student: membership IS the student's own `class_id`.
+       *
+       * Gated on cohortMode so a genuinely EMPTY class keeps returning an empty
+       * roster rather than accidentally matching students by id collision.
+       *
+       * This is what makes the deliberation printables (PV / lauréat /
+       * rattrapage) non-empty for a cohort tenant — they are all built from
+       * this roster.
+       */
+      if (!(await cohortMode(ctx))) return { students: [] };
+      const members = (list as Array<{ id: string; name?: string; email?: string; class_id?: string | null; created_at?: string }>)
+        .filter((s) => String(s.class_id ?? '') === classId);
+      return {
+        students: members.map<EnrolledStudent>((s) => ({
+          id: String(s.id),
+          name: s.name ?? null,
+          email: s.email ?? null,
+          // A cohort records no enrolment date; the student's own creation date
+          // is the closest true fact rather than inventing "today".
+          enrolled_at: s.created_at ?? '',
+        })),
+      };
     });
 
     // Total teaching hours for a teacher across [from, to]: for each of the

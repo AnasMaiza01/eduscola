@@ -71,9 +71,18 @@ export function RoomsPage() {
       </div>
 
       <div className="card">
-        <div className="relative max-w-sm">
+        {/* Full width, like every other list page's search (Students, Teachers,
+            Parents). It was capped at max-w-sm, which left ~two thirds of the
+            card empty next to it. */}
+        <div className="relative">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
-          <input className="field pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or code" />
+          <input
+            className="field pl-9"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by name or code"
+            aria-label="Search rooms by name or code"
+          />
         </div>
       </div>
 

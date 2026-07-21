@@ -99,8 +99,16 @@ const parents: PluginModule = {
 
     reg.onRequest('create', 1, async (payload, ctx) => {
       const parsed = CreateParentSchema.safeParse(payload);
-      if (!parsed.success) throw new Error('name and a valid email are required');
+      if (!parsed.success) {
+        // Surface the studentIds rule distinctly — "name and email are required"
+        // would be actively misleading when those were both supplied.
+        const issue = parsed.error.issues.find((i) => i.path[0] === 'studentIds');
+        throw new Error(issue ? 'a parent must be linked to at least one student' : 'name and a valid email are required');
+      }
       const p = parsed.data;
+      // Parent row + first link in ONE transaction: a parent with no children
+      // cannot see anything, so a create that commits without its link would
+      // leave exactly the dead account this rule exists to prevent.
       const id = await ctx.tx(async (t) => {
         const dup = await t.query('SELECT 1 FROM parents__parent WHERE email = $1', [p.email.trim().toLowerCase()]);
         if (dup.length) throw new Error('a parent with that email already exists');
@@ -108,8 +116,16 @@ const parents: PluginModule = {
           `INSERT INTO parents__parent (name, email, phone) VALUES ($1,$2,$3) RETURNING id`,
           [p.name.trim(), p.email.trim().toLowerCase(), p.phone?.trim() ?? null],
         );
-        t.emit('parents.parent.created', 1, { id: rows[0].id, email: p.email });
-        return rows[0].id;
+        const parentId = rows[0].id;
+        for (const studentId of [...new Set(p.studentIds.map((x) => String(x).trim()).filter(Boolean))]) {
+          await t.query(
+            `INSERT INTO parents__student_parent (parent_id, student_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
+            [parentId, studentId],
+          );
+          t.emit('parents.link.created', 1, { parentId, studentId });
+        }
+        t.emit('parents.parent.created', 1, { id: parentId, email: p.email });
+        return parentId;
       });
       ctx.logger.info('parent created', { id });
       return { parent: toParent((await fetchParent(ctx, id))!) };

@@ -570,6 +570,51 @@ export async function apiUpdateStudent(
   return (await res.json()).student as StudentDetail;
 }
 
+/**
+ * GET /students/export — every column for every student, for the CSV export.
+ * Admin/Manager only (403 otherwise); a separate endpoint from the list because
+ * the list is intentionally free of PII that teachers must not see.
+ */
+export async function apiExportStudents(): Promise<StudentDetail[]> {
+  const res = await fetch(`${BASE}/students/export`, { headers: authHeader() });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error('Failed to export students');
+  }
+  return (await res.json()).students as StudentDetail[];
+}
+
+/** Per-class CC/Exam split. Nulls mean "no override — use the program formula". */
+export interface GradingFormula {
+  ccWeight: number | null;
+  examWeight: number | null;
+}
+
+/** GET /classes/:id/grading-formula */
+export async function apiGetGradingFormula(classId: string): Promise<GradingFormula> {
+  const res = await fetch(`${BASE}/classes/${encodeURIComponent(classId)}/grading-formula`, { headers: authHeader() });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error('Failed to load the grading formula');
+  }
+  return (await res.json()) as GradingFormula;
+}
+
+/** PATCH /classes/:id/grading-formula — pass both null to clear the override. */
+export async function apiSetGradingFormula(classId: string, ccWeight: number | null, examWeight: number | null): Promise<GradingFormula> {
+  const res = await fetch(`${BASE}/classes/${encodeURIComponent(classId)}/grading-formula`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ ccWeight, examWeight }),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Failed to save the grading formula');
+  }
+  return (await res.json()) as GradingFormula;
+}
+
 /** GET /classes/cohorts — reference data for resolving class_id to a name. */
 export async function apiListCohorts(): Promise<Cohort[]> {
   const res = await fetch(`${BASE}/classes/cohorts`, { headers: authHeader() });
@@ -644,17 +689,46 @@ export async function apiCreateTeacher(name: string, email: string, subject: str
 }
 
 /** PATCH /teachers/:id — update the given fields of a teacher. */
+/**
+ * The full teacher record, as returned by GET /teachers/:id.
+ *
+ * A superset of `Teacher` (which is what the LIST returns). The list stays
+ * narrow because it feeds pickers everywhere and is what scoped roles reach;
+ * these extra columns come back only from the single-record read.
+ */
+export interface TeacherDetail extends Teacher {
+  first_name: string | null;
+  last_name: string | null;
+  phone: string | null;
+  specialization: string | null;
+  photo: string | null;
+  is_active: boolean | null;
+  type: string | null;
+  title: string | null;
+  email_pro: string | null;
+  qualification: string | null;
+  program_id: string | null;
+  deleted_at: string | null;
+}
+
+/** GET /teachers/:id — the full record for the detail page. */
+export async function apiGetTeacher(id: string): Promise<TeacherDetail> {
+  const res = await fetch(`${BASE}/teachers/${id}`, { headers: authHeader() });
+  if (!res.ok) return teacherError(res, 'Failed to load teacher');
+  return (await res.json()).teacher as TeacherDetail;
+}
+
 export async function apiUpdateTeacher(
   id: string,
-  patch: { name?: string; email?: string; subject?: string | null },
-): Promise<Teacher> {
+  patch: Record<string, unknown>,
+): Promise<TeacherDetail> {
   const res = await fetch(`${BASE}/teachers/${id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(patch),
   });
   if (!res.ok) return teacherError(res, 'Failed to update teacher');
-  return (await res.json()).teacher as Teacher;
+  return (await res.json()).teacher as TeacherDetail;
 }
 
 /** DELETE /teachers/:id — remove a teacher. */
@@ -2368,7 +2442,13 @@ export async function apiListParents(): Promise<Parent[]> {
   if (!res.ok) return parentError(res, 'Failed to load parents');
   return (await res.json()).parents as Parent[];
 }
-export async function apiCreateParent(input: { name: string; email: string; phone?: string }): Promise<Parent> {
+/** GET /parents/:id — one parent, for the detail page. */
+export async function apiGetParent(id: string): Promise<Parent> {
+  const res = await fetch(`${BASE}/parents/${id}`, { headers: authHeader() });
+  if (!res.ok) return parentError(res, 'Failed to load parent');
+  return (await res.json()).parent as Parent;
+}
+export async function apiCreateParent(input: { name: string; email: string; phone?: string; studentIds: string[] }): Promise<Parent> {
   const res = await fetch(`${BASE}/parents`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
   if (!res.ok) return parentError(res, 'Failed to create parent');
   return (await res.json()).parent as Parent;
@@ -3072,6 +3152,13 @@ export async function apiMyInternships(portal: 'teacher' | 'student'): Promise<I
 
 export type DocumentRequestStatus = 'requested' | 'ready' | 'delivered' | 'rejected';
 export type DocumentPdfKind = 'enrollment-certificate' | 'success-attestation' | 'transcript' | 'payment-receipt' | 'attendance-report';
+/**
+ * The jury printables. Deliberately NOT part of `DocumentPdfKind`: that union is
+ * what an Admin can attach to a student-requestable document TYPE, and these are
+ * class-wide sheets listing every student's marks. Putting them in the same
+ * union would offer "Procès-verbal" in the student document-request catalogue.
+ */
+export type DeliberationPdfKind = 'deliberation-pv' | 'deliberation-emargement' | 'deliberation-laureat' | 'deliberation-rattrapage';
 export interface DocumentType {
   id: string;
   name: string;
@@ -3142,7 +3229,10 @@ export async function apiUpdateDocumentRequestStatus(id: string, status: Documen
   return (await res.json()).request as DocumentRequest;
 }
 /** Open a server-rendered PDF in a new tab (fetches with auth, then object-URL). */
-export async function apiOpenDocumentPdf(kind: DocumentPdfKind, params: { studentId?: string; paymentId?: string; transcriptId?: string }): Promise<void> {
+export async function apiOpenDocumentPdf(
+  kind: DocumentPdfKind | DeliberationPdfKind,
+  params: { studentId?: string; paymentId?: string; transcriptId?: string; classId?: string; examId?: string },
+): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
   const res = await fetch(`${BASE}/documents/pdf/${kind}?${qs}`, { headers: authHeader() });
   if (!res.ok) await documentError(res, 'Failed to generate the PDF');

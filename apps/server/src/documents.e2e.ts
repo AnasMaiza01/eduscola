@@ -143,7 +143,7 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('3. Parent e-signature (child link enforced)');
-  const parent = (await send('POST', '/parents', acme, { name: 'Mother Lovelace', email: 'mother@acme.test' })).body.parent;
+  const parent = (await send('POST', '/parents', acme, { name: 'Mother Lovelace', email: 'mother@acme.test', studentIds: [String(ada.id)] })).body.parent;
   await send('POST', `/parents/${parent.id}/students`, acme, { studentId: ada.id });
   const signReq = (await send('POST', '/documents/requests', acme, { studentId: ada.id, typeId: signType.id })).body.request;
   check('signature request created awaiting signature', signReq.requiresSignature === true && signReq.signedBy === null);
@@ -157,7 +157,10 @@ async function main(): Promise<void> {
   check('signing a non-signature doc → 400', (await send('POST', `/portal/parent/documents/${request.id}/sign`, motherToken)).status === 400);
 
   // A parent NOT linked to the student cannot sign.
-  await send('POST', '/parents', acme, { name: 'Stranger', email: 'stranger@acme.test' });
+  // A parent must now have a child, so give the stranger their OWN child —
+  // linking them to Ada would defeat the check on the next lines.
+  const otherKid = (await send('POST', '/students', acme, { name: 'Unrelated Kid', email: 'unrelated@acme.test' })).body.student;
+  await send('POST', '/parents', acme, { name: 'Stranger', email: 'stranger@acme.test', studentIds: [String(otherKid.id)] });
   const strangerToken = token('acme', 'stranger@acme.test');
   const unsigned = (await send('POST', '/documents/requests', acme, { studentId: ada.id, typeId: signType.id })).body.request;
   check('unlinked parent sign → 403', (await send('POST', `/portal/parent/documents/${unsigned.id}/sign`, strangerToken)).status === 403);

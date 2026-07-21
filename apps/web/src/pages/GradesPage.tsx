@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ClipboardList, Loader2, Save, History, X } from 'lucide-react';
+import { ClipboardList, Loader2, Save, History, X, Download } from 'lucide-react';
 import {
   apiListClasses,
   apiGetClassStudents,
@@ -19,6 +19,7 @@ import {
 import { useI18n } from '../i18n';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
+import { downloadCsv } from '../utils/exportCsv';
 import { useAuth } from '../auth';
 import { useChild } from '../child-context';
 
@@ -174,6 +175,27 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<RosterStudent | null>(null);
 
+  /**
+   * Per-CLASS export: one row per (student, grade) for the selected class, which
+   * is the shape a teacher pastes into their own marks spreadsheet. Exporting
+   * the on-screen entry GRID instead would give a matrix that is awkward to
+   * filter or pivot once it is in Excel.
+   */
+  const exportClassCsv = () => {
+    const cls = classes.find((c) => String(c.id) === String(selected));
+    const nameOf = new Map(roster.map((r) => [String(r.id), r.name]));
+    downloadCsv(`grades-${(cls?.name ?? 'class').replace(/[^\w-]+/g, '_')}`, grades, [
+      { header: 'Student', value: (g) => nameOf.get(String(g.student_id)) ?? g.student_name ?? g.student_id },
+      { header: 'Class', value: (g) => g.class_name ?? cls?.name ?? '' },
+      { header: 'Course', value: (g) => g.course_name },
+      { header: 'Type', value: (g) => g.type },
+      { header: 'Category', value: (g) => g.category },
+      { header: 'Value', value: (g) => g.value },
+      { header: 'Coefficient', value: (g) => g.coefficient },
+      { header: 'Date', value: (g) => g.date },
+    ]);
+  };
+
   // Load classes + resolve "am I a teacher?" for the Teacher-View filter.
   useEffect(() => {
     (async () => {
@@ -298,12 +320,24 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
             <option value="project">{t('Project')}</option>
           </select>
         </div>
-        {mayWrite && (
-          <button className="btn-primary" onClick={saveAll} disabled={!selected || saving}>
-            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={16} className="mr-1.5" />}
-            {t('Save all grades')}
+        <div className="flex items-center gap-2">
+          {/* Export is available to any staff caller, including a read-only
+              Manager — reading marks out is not a write. */}
+          <button
+            className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
+            onClick={exportClassCsv}
+            disabled={!selected || grades.length === 0}
+            title="Download this class's grades as a CSV (opens in Excel)"
+          >
+            <Download size={16} className="mr-1.5" /> {t('Export')}
           </button>
-        )}
+          {mayWrite && (
+            <button className="btn-primary" onClick={saveAll} disabled={!selected || saving}>
+              {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={16} className="mr-1.5" />}
+              {t('Save all grades')}
+            </button>
+          )}
+        </div>
       </div>
 
       {error && (

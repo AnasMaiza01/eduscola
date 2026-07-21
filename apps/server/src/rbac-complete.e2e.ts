@@ -129,7 +129,7 @@ async function main(): Promise<void> {
   await send('POST', `/classes/${k2}/students`, admin, { studentId: s2 });
   await send('POST', '/grades/bulk', admin, { classId: k1, type: 'cc', grades: [{ studentId: s1, value: 15 }] });
   await send('POST', '/grades/bulk', admin, { classId: k2, type: 'cc', grades: [{ studentId: s2, value: 11 }] });
-  const p1 = (await send('POST', '/parents', admin, { name: 'P One', email: 'p1@rc.test' })).body.parent?.id;
+  const p1 = (await send('POST', '/parents', admin, { name: 'P One', email: 'p1@rc.test', studentIds: [String(s1)] })).body.parent?.id;
   if (p1) await send('POST', `/parents/${p1}/students`, admin, { studentId: s1 });
   check('seed ok', !!courseId && !!k1 && !!k2 && !!s1 && !!s2 && !!t1);
 

@@ -218,6 +218,61 @@ async function main(): Promise<void> {
   check('delete emits class.deleted', gotDeleted);
 
   // ==========================================================================
+  banner('6. Cohort fallback (tenants that model groups as cohorts, not classes)');
+  // Section 5 just deleted the only class, so acme now has an EMPTY
+  // classes__class — exactly the shape of the imported iTeam tenant, and the
+  // only shape in which the fallback is allowed to engage.
+  await db.tenantQuery('acme', 'DELETE FROM classes__class');
+  await db.tenantQuery(
+    'acme',
+    `INSERT INTO classes__cohort (id, name, capacity, deleted_at) VALUES
+       (900001, 'Cohort Alpha', 30, NULL),
+       (900002, 'Cohort Archived', 20, now())
+     ON CONFLICT (id) DO NOTHING`,
+  );
+  // Two students in the live cohort — enrollment for a cohort is the student's
+  // own class_id, NOT classes__class_student, so this also proves the roster
+  // count is coming over the bus from the students plugin.
+  await db.tenantQuery('acme', 'UPDATE students__student SET class_id = $1 WHERE id = $2', ['900001', s1.id]);
+  await db.tenantQuery('acme', 'UPDATE students__student SET class_id = $1 WHERE id = $2', ['900001', s2.id]);
+
+  const cohortList = await send('GET', '/classes', acme);
+  const cohortRows = (cohortList.body.classes ?? []) as Array<{ id: string; name: string; student_count: number }>;
+  check('empty classes__class → GET /classes falls back to cohorts', cohortRows.some((c) => c.name === 'Cohort Alpha'));
+  check('soft-deleted cohorts are not listed as schedulable', !cohortRows.some((c) => c.name === 'Cohort Archived'));
+  check(
+    'cohort roster count resolved over the bus from students.class_id',
+    cohortRows.find((c) => c.name === 'Cohort Alpha')?.student_count === 2,
+  );
+
+  const cohortById = await send('GET', '/classes/900001', acme);
+  check('GET /classes/:id resolves a cohort by name', cohortById.body?.class?.name === 'Cohort Alpha');
+  // Archived cohorts still resolve by id: a timetable slot or grade may point at
+  // one, and its name is more useful than a bare id.
+  check('GET /classes/:id still resolves an ARCHIVED cohort', (await send('GET', '/classes/900002', acme)).body?.class?.name === 'Cohort Archived');
+
+  // The predicate must DISENGAGE the moment the tenant has a real class — this
+  // is what keeps id spaces unambiguous (cohort 900001 and a class could
+  // otherwise both answer to the same id).
+  const realClass = await send('POST', '/classes', acme, {
+    courseId: course.id,
+    teacherId: teacher.id,
+    name: 'Real Class',
+    startDate: '2026-01-01',
+    endDate: '2026-06-30',
+    room: 'R1',
+    capacity: 10,
+  });
+  const afterList = ((await send('GET', '/classes', acme)).body.classes ?? []) as Array<{ name: string }>;
+  check('a real class DISENGAGES the fallback (no cohorts listed)', afterList.some((c) => c.name === 'Real Class') && !afterList.some((c) => c.name === 'Cohort Alpha'));
+  check('with classes present, a cohort id resolves to null, not a class', (await send('GET', '/classes/900001', acme)).status === 404);
+
+  // Leave the schema as we found it — this tenant is shared with other suites.
+  await send('DELETE', `/classes/${realClass.body?.class?.id}`, acme);
+  await db.tenantQuery('acme', 'UPDATE students__student SET class_id = NULL WHERE class_id = $1', ['900001']);
+  await db.tenantQuery('acme', 'DELETE FROM classes__cohort WHERE id IN (900001, 900002)');
+
+  // ==========================================================================
   banner('Classes plugin — Phase 4 E2E');
   const allPass = Object.values(results).every(Boolean);
   for (const [k, v] of Object.entries(results)) console.log(`  ${v ? '✓' : '✗'} ${k}`);

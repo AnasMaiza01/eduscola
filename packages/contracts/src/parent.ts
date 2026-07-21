@@ -8,10 +8,20 @@ import { z } from 'zod';
  * the bus. Isolation is by SCHEMA: rows live in t_<tenant>.parents__*.
  */
 
+/**
+ * `studentIds` is REQUIRED with at least one entry: a parent exists in order to
+ * see a child, so one with no children is not a lesser record — it is a login
+ * that can reach nothing, and every screen it lands on is empty. Creating the
+ * parent and the first link together also makes the two atomic, instead of a
+ * create that succeeds followed by a link that fails.
+ *
+ * Further children are added afterwards via POST /parents/:id/students.
+ */
 export const CreateParentSchema = z.object({
   name: z.string().min(1),
   email: z.string().email(),
   phone: z.string().min(1).optional(),
+  studentIds: z.array(z.string().min(1)).min(1, 'a parent must be linked to at least one student'),
 });
 export type CreateParentDto = z.infer<typeof CreateParentSchema>;
 

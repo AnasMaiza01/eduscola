@@ -95,6 +95,40 @@ export class ClassesController {
     return res.payload; // { class }
   }
 
+  /**
+   * Read the class's grading override. Any caller who may see the class may see
+   * how it is graded — a student is entitled to know the weighting behind their
+   * own average, so this is scoped, not role-gated.
+   */
+  @Get(':id/grading-formula')
+  async getGradingFormula(@Param('id') id: string) {
+    this.scope.assertEnrolledClass(await this.scope.resolve(), id);
+    const res = await this.call('getGradingFormula', { id });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
+    return res.payload; // { ccWeight, examWeight }
+  }
+
+  /**
+   * Set (or clear, with both null) the class's CC/Exam split.
+   *
+   * Admin/Manager may set it on any class; a Teacher only on a class they teach
+   * — assertClass requires class AUTHORITY, which is true for teachers and
+   * unscoped roles but never for a student or parent, so they are refused here
+   * even though they can READ the formula above.
+   */
+  @Patch(':id/grading-formula')
+  async setGradingFormula(@Param('id') id: string, @Body() body: { ccWeight?: number | null; examWeight?: number | null }) {
+    const scope = await this.scope.resolve();
+    this.scope.assertClass(scope, id);
+    const res = await this.call('setGradingFormula', {
+      id,
+      ccWeight: body?.ccWeight ?? null,
+      examWeight: body?.examWeight ?? null,
+    });
+    if (!res.ok) return this.fail(res.error?.message ?? 'update failed');
+    return res.payload; // { ccWeight, examWeight }
+  }
+
   @Post()
   async create(
     @Body()
