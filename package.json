@@ -63,6 +63,7 @@
     "e2e:backoffice": "ts-node -r tsconfig-paths/register apps/server/src/backoffice.e2e.ts",
     "e2e:monitoring": "ts-node -r tsconfig-paths/register apps/server/src/monitoring.e2e.ts",
     "e2e:verification": "ts-node -r tsconfig-paths/register apps/server/src/verification.e2e.ts",
+    "e2e:admin-activation": "ts-node -r tsconfig-paths/register apps/server/src/admin-activation.e2e.ts",
     "e2e:security": "ts-node -r tsconfig-paths/register apps/server/src/security.e2e.ts",
     "e2e:security-advanced": "ts-node -r tsconfig-paths/register apps/server/src/security-advanced.e2e.ts",
     "e2e:sso": "ts-node -r tsconfig-paths/register apps/server/src/sso.e2e.ts",

@@ -61,6 +61,41 @@ Copy `.env.production` to the server and fill it in. Every variable:
 > **Secrets** are injected as environment variables — never baked into images or
 > committed. Keep `.env.production` on the server only (it's gitignored).
 
+### 3.1 Email (Brevo / SMTP)
+
+Outbound email (verification links, admin password resets, notifications) is sent
+by core's `MailService`. Transport is chosen **once at boot** in this precedence:
+
+1. `MAIL_ENABLED=false` → **log-only** (nothing is transported; `sentLog` still records).
+2. `BREVO_API_KEY` set → **Brevo transactional API** (preferred — works where outbound SMTP ports are blocked).
+3. `MAIL_HOST` set → **SMTP** (nodemailer; point it at `smtp-relay.brevo.com` to use Brevo over SMTP).
+4. none of the above → **log-only** (the safe default; the platform boots without a mail provider).
+
+| Variable | Required | Description |
+|---|---|---|
+| `MAIL_ENABLED` | – | Kill-switch. `true` allows transport; `false` (or unset+no transport) = log-only. |
+| `BREVO_SENDER_NAME` | – | Display name on every email. Set to `EduScola`. Defaults to `EduScola` if unset. |
+| `BREVO_SENDER_EMAIL` | – | From address. Use a neutral business address, e.g. `noreply@iteam.tn`. |
+| `MAIL_FROM` | – | SMTP `From` header / fallback address, e.g. `EduScola <noreply@iteam.tn>`. |
+| `BREVO_REPLY_TO` | – | Optional `Reply-To` so replies to a `noreply@` reach a monitored inbox. |
+| `BREVO_API_KEY` | – | Brevo v3 API key → enables the API transport. Leave unset for log-only. |
+| `MAIL_HOST` / `MAIL_PORT` / `MAIL_USER` / `MAIL_PASS` | – | SMTP relay (alternative to the API key — configure one, not both). |
+
+**Sender identity is neutral by design** — no personal names appear in any header
+or template. To change it, set `BREVO_SENDER_NAME` / `BREVO_SENDER_EMAIL` (and
+`MAIL_FROM`); do not hardcode names in templates.
+
+> ⚠️ **Verify the sender domain in Brevo first.** In the Brevo dashboard
+> (*Senders, Domains & Dedicated IPs*), verify `iteam.tn` (SPF/DKIM). Until the
+> domain is authenticated, Brevo rejects sends from `noreply@iteam.tn` and the
+> platform silently falls back to log-only (sends are best-effort and never break
+> a request). After verifying, paste the key into `BREVO_API_KEY` and redeploy.
+
+To go live: set `MAIL_ENABLED=true`, `BREVO_SENDER_NAME=EduScola`,
+`BREVO_SENDER_EMAIL=noreply@iteam.tn`, uncomment `BREVO_API_KEY=<key>`, then
+trigger a registration (verification email) or an admin password reset to confirm
+the sender shows as **EduScola &lt;noreply@iteam.tn&gt;**.
+
 ---
 
 ## 4. Deploy (single command)

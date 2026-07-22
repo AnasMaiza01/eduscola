@@ -14,6 +14,7 @@ import { RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import { mustVerifyEmail } from '../auth/auth.controller';
 import { CoreClient, TeamsSyncSummary, UserRecord } from '../core-client.service';
 
 /**
@@ -111,7 +112,15 @@ export class UsersController {
     const tenantId = this.context.get().tenantId;
     const roleId = body.roleId ?? null; // null clears the user's role
     try {
-      await this.core.assignRole(tenantId, userId, roleId);
+      const updated = await this.core.assignRole(tenantId, userId, roleId);
+      // Promotion to Admin: an Admin must activate their email before they can
+      // sign in (ADMIN_EMAIL_VERIFICATION_ENFORCED). If the freshly-Admin user
+      // hasn't verified yet, send the activation link now. Already-verified users
+      // are left alone — no needless re-verification, no lockout. Best-effort:
+      // a mail hiccup never fails the role assignment.
+      if (updated && updated.role === 'Admin' && !updated.email_verified && mustVerifyEmail(updated.role)) {
+        await this.core.requestEmailVerification(userId).catch(() => undefined);
+      }
     } catch (e) {
       const msg = (e as Error).message;
       if (msg.includes('not found')) throw new NotFoundException(msg);

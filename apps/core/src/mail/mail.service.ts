@@ -80,10 +80,21 @@ export class MailService {
     return process.env.BREVO_SENDER_EMAIL || process.env.MAIL_FROM || 'noreply@eduscola.local';
   }
   private senderName(): string {
-    return process.env.BREVO_SENDER_NAME || 'eduscola';
+    return process.env.BREVO_SENDER_NAME || 'EduScola';
   }
   private replyToFor(mail: OutgoingMail): string | undefined {
     return mail.replyTo || process.env.BREVO_REPLY_TO || undefined;
+  }
+  /**
+   * RFC 5322 "From" header for the SMTP transport. Honours an explicit MAIL_FROM
+   * (which may already carry a display name, e.g. `EduScola <noreply@iteam.tn>`);
+   * otherwise composes `"<name>" <email>` so the professional sender name shows on
+   * SMTP too. The Brevo API path sets name/email directly in its JSON `sender`.
+   */
+  private fromHeader(): string {
+    const explicit = process.env.MAIL_FROM?.trim();
+    if (explicit) return explicit;
+    return `${this.senderName()} <${this.senderEmail()}>`;
   }
 
   /**
@@ -118,7 +129,7 @@ export class MailService {
     } else if (this.transporter) {
       try {
         await this.transporter.sendMail({
-          from: process.env.MAIL_FROM ?? this.senderEmail(),
+          from: this.fromHeader(),
           to: mail.to,
           subject: mail.subject,
           text: mail.text,

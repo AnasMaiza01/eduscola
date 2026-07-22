@@ -74,6 +74,27 @@ export function UsersPage() {
     }
   }
 
+  /**
+   * Email-activation status for Admin accounts. Admins must verify their email
+   * before they can sign in (when ADMIN_EMAIL_VERIFICATION_ENFORCED is on), so
+   * surface whether each admin has activated: "Active" once verified, "Pending
+   * Activation" until they click the emailed link.
+   */
+  function activationBadge(u: UserAccount) {
+    return u.emailVerified ? (
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+        <CheckCircle2 size={11} /> Active
+      </span>
+    ) : (
+      <span
+        className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
+        title="This admin has not verified their email yet and cannot sign in until they do."
+      >
+        <Clock3 size={11} /> Pending Activation
+      </span>
+    );
+  }
+
   function teamsBadge(u: UserAccount) {
     if (!teamsConfigured) {
       return (
@@ -180,7 +201,10 @@ export function UsersPage() {
                       {u.fullName && <div className="text-xs text-surface-500">{u.email}</div>}
                     </td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                      {u.role ?? <span className="text-surface-400">—</span>}
+                      <div className="flex flex-col items-start gap-1">
+                        <span>{u.role ?? <span className="text-surface-400">—</span>}</span>
+                        {u.role === 'Admin' && activationBadge(u)}
+                      </div>
                     </td>
                     <td className="px-4 py-3">{teamsBadge(u)}</td>
                     <td className="px-4 py-3">

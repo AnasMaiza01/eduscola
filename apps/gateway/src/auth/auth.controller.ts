@@ -63,6 +63,22 @@ export function verificationEnforced(): boolean {
   return process.env.EMAIL_VERIFICATION_ENFORCED === 'true';
 }
 
+/**
+ * Whether email verification is ENFORCED specifically for Admin accounts,
+ * independently of the global switch above. Default OFF → non-breaking. Set
+ * ADMIN_EMAIL_VERIFICATION_ENFORCED=true to require every Admin to activate
+ * their email before signing in WITHOUT forcing it on Teachers/Students/Parents
+ * (leave EMAIL_VERIFICATION_ENFORCED off to keep non-admins unenforced).
+ */
+export function adminVerificationEnforced(): boolean {
+  return process.env.ADMIN_EMAIL_VERIFICATION_ENFORCED === 'true';
+}
+
+/** Effective email-verification requirement for a user of the given role. */
+export function mustVerifyEmail(role: string | null | undefined): boolean {
+  return verificationEnforced() || (adminVerificationEnforced() && role === 'Admin');
+}
+
 /** Client IP for audit + fingerprinting — see client-ip.ts (spoof-resistant). */
 function clientIpOf(req?: { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } }): string {
   return clientIp(req, 'unknown');
@@ -206,9 +222,11 @@ export class AuthController {
     // Send the account-activation email (best-effort; never fails the signup).
     await this.core.requestEmailVerification(result.userId).catch(() => false);
 
-    // When verification is enforced, DON'T auto-login the new Admin: they must
-    // click the emailed link first. The web app shows a "check your inbox" notice.
-    if (verificationEnforced()) {
+    // When verification is enforced (globally, or for Admins specifically —
+    // registration always creates an Admin), DON'T auto-login the new Admin:
+    // they must click the emailed link first. The web app shows a "check your
+    // inbox" notice.
+    if (mustVerifyEmail(result.role)) {
       return { verificationRequired: true, email };
     }
 
@@ -268,7 +286,7 @@ export class AuthController {
     // Email-verification gate (opt-in). An unverified user cannot sign in; we
     // re-send a fresh activation link on the attempt so a stale/expired one is
     // never a dead end, then answer 403 with a clear, actionable message.
-    if (verificationEnforced() && !user.email_verified) {
+    if (mustVerifyEmail(user.role) && !user.email_verified) {
       await this.core.resendVerification(user.email).catch(() => undefined);
       throw new ForbiddenException(
         'Please verify your email before signing in. We just sent you a new verification link.',

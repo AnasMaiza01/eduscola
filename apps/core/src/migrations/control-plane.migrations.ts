@@ -585,4 +585,18 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
          AND jsonb_typeof(permissions->'write') = 'array'
          AND NOT (permissions->'write' @> '["competency"]');`,
   },
+  {
+    // Admin email activation (ADMIN_EMAIL_VERIFICATION_ENFORCED). Admins may be
+    // required to activate their email before signing in. Backfill EVERY existing
+    // Admin to verified so flipping that switch on never locks out an admin who
+    // predates the feature. One-time + idempotent (touches only rows still marked
+    // unverified). Non-admins are untouched.
+    id: '0028_admin_email_verified_backfill',
+    up: `
+      UPDATE users
+         SET email_verified = true,
+             email_verified_at = COALESCE(email_verified_at, now())
+       WHERE email_verified = false
+         AND role_id IN (SELECT id FROM roles WHERE name = 'Admin');`,
+  },
 ];
