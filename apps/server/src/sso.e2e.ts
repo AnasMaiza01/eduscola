@@ -64,6 +64,18 @@ async function main(): Promise<void> {
   process.env.SSO_WEB_BASE = 'http://web.test';
   process.env.SSO_DEFAULT_ROLE = 'Student';
   delete process.env.MICROSOFT_CLIENT_ID;
+  /**
+   * This suite asserts the PLAIN web base (`http://web.test/dashboard#session=`).
+   * SsoController.tenantWebBase redirects to `<tenant>.<PUBLIC_DOMAIN>` instead
+   * whenever PUBLIC_DOMAIN is set — and it IS set in a real .env (deploy.sh
+   * appends it), which loadDotenv pulls in. Set it EMPTY (not delete): loadDotenv
+   * only fills keys that are `undefined`, so a deleted var gets re-populated by the
+   * next load during module init, whereas an empty-but-defined value survives and
+   * tenantWebBase treats '' as "not configured". Without this the suite fails on
+   * any host configured for subdomain routing, which is every deployed one.
+   * Subdomain redirection has its own coverage: `npm run e2e:subdomain`.
+   */
+  process.env.PUBLIC_DOMAIN = '';
 
   const app = await NestFactory.create(TestBackendModule, { logger: false });
   const migrations = app.get(MigrationRunner);

@@ -87,14 +87,18 @@ export function PaymentsPage() {
   // Exports the whole FILTERED set, not just the visible page — an export of
   // "page 3 of 12" is not what anyone means by Export.
   const exportCsv = () => downloadCsv('payments', payments, [
-    { header: 'ID', value: (r: any) => r.id },
-    { header: 'Student', value: (r: any) => r.studentName ?? r.studentId },
-    { header: 'Description', value: (r: any) => r.description },
-    { header: 'Amount', value: (r: any) => r.amount },
-    { header: 'Due date', value: (r: any) => r.dueDate },
-    { header: 'Status', value: (r: any) => r.status },
-    { header: 'Method', value: (r: any) => r.method },
-    { header: 'Paid at', value: (r: any) => r.paidAt },
+    { header: 'ID', value: (r) => r.id },
+    { header: 'Student', value: (r) => r.studentName ?? r.studentId },
+    { header: 'Description', value: (r) => r.description },
+    { header: 'Amount', value: (r) => r.amount },
+    { header: 'Due date', value: (r) => r.dueDate },
+    { header: 'Status', value: (r) => r.status },
+    // Was `r.paidAt`, and there was a `Method` column reading `r.method`.
+    // Neither field exists on Payment, so both columns exported blanks — the
+    // `(r: any)` annotations that used to be here hid it from the compiler.
+    // Payments record no method at all, so that column is gone rather than
+    // permanently empty.
+    { header: 'Paid at', value: (r) => r.paymentDate },
   ]);
 
   async function onDeleteConfirmed() {

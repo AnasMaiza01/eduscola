@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { PluginManifest } from '@eduscola/contracts';
-import { LoggerService } from '@eduscola/bus';
 import { MigrationService } from './migration.service';
 
 /**
@@ -16,14 +15,7 @@ import { MigrationService } from './migration.service';
  */
 @Injectable()
 export class MigrationRunner {
-  private readonly log;
-
-  constructor(
-    private readonly migrations: MigrationService,
-    logger: LoggerService,
-  ) {
-    this.log = logger.forComponent('migration-runner');
-  }
+  constructor(private readonly migrations: MigrationService) {}
 
   /** Bootstrap the control-plane schema + its tables. Safe to run repeatedly. */
   async runControlPlane(): Promise<void> {

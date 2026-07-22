@@ -6,7 +6,6 @@ import {
   loadDotenv,
   MigrationRunner,
   ProvisioningService,
-  ControlPlaneRepo,
   Database,
 } from '@eduscola/core';
 import * as speakeasy from 'speakeasy';
@@ -122,7 +121,7 @@ async function main(): Promise<void> {
   // ==========================================================================
   banner('4. Device / session binding (opt-in)');
   process.env.DEVICE_FINGERPRINTING_ENABLED = 'true';
-  const u2 = await makeOrg(ORG2, E2); // register issues an fp-bound token (default UA)
+  await makeOrg(ORG2, E2); // register issues an fp-bound token (default UA)
   const bindLogin = await post('/auth/login', { email: E2, password: PW }, { 'User-Agent': 'DeviceA/1.0' });
   const boundToken = ((await bindLogin.json()) as { token?: string }).token ?? '';
   const sameUa = await get('/auth/me', { 'User-Agent': 'DeviceA/1.0' }, boundToken);

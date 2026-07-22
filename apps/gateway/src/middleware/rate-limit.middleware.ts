@@ -60,7 +60,24 @@ export class RateLimitMiddleware implements NestMiddleware {
     const path: string = req.originalUrl || req.url || '';
 
     let retry = 0;
-    if (req.method === 'POST' && path.startsWith('/auth/admin/') && req.headers['authorization']) {
+    if (req.method === 'POST' && path.startsWith('/auth/mfa/setup') && req.headers['authorization']) {
+      /**
+       * MFA ENROLMENT must never be rate-limited into a lockout.
+       *
+       * When MFA_ENFORCED is on, an account past its grace deadline gets 403
+       * MFA_SETUP_REQUIRED on every protected route, and MfaEnforcementMiddleware
+       * deliberately exempts /auth/mfa so enrolment stays reachable. But this
+       * limiter put /auth/mfa/setup in the 5-per-15-min LOGIN bucket, so a user
+       * who had just spent those attempts logging in hit 429 on the one route
+       * that could have unblocked them — locked out with no way to comply.
+       *
+       * Only `setup`, and only WITH a token: it requires a valid session and
+       * generates the secret server-side, guessing nothing. mfa/verify,
+       * mfa/login, mfa/recovery and mfa/disable all submit a code and stay in
+       * the strict bucket below, because those ARE brute-force surfaces.
+       */
+      retry = this.over(`auth:${ip}`, this.num(process.env.RATE_LIMIT_AUTH, 100), 60_000, now);
+    } else if (req.method === 'POST' && path.startsWith('/auth/admin/') && req.headers['authorization']) {
       /**
        * Admin-only auth operations (currently /auth/admin/set-password) are NOT
        * a brute-force surface: they require an Admin token and involve guessing

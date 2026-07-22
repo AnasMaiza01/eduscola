@@ -26,8 +26,13 @@ const TENANT = process.env.TENANT ?? 'iteam_university';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? 'anas.maiza@iteam-univ.tn';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 const DEMO_DOMAIN = process.env.DEMO_DOMAIN ?? 'demo.iteam-univ.tn';
-/** Long enough for PASSWORD_POLICY=strict (16+). Demo accounts share it. */
-const DEMO_PASSWORD = process.env.DEMO_PASSWORD ?? 'DemoParent2026!Iteam';
+/**
+ * The password every seeded demo parent shares. Env-only, with NO default:
+ * a literal here is a real, working credential for live accounts on the demo
+ * tenant, and committing one publishes it to everyone with repo access.
+ * Must satisfy PASSWORD_POLICY=strict (16+ characters).
+ */
+const DEMO_PASSWORD = process.env.DEMO_PASSWORD;
 
 const args = process.argv.slice(2);
 const argOf = (flag) => { const i = args.indexOf(flag); return i === -1 ? null : args[i + 1]; };
@@ -37,6 +42,14 @@ const LIMIT = Number(argOf('--limit') ?? 0);
 
 if (!COHORT) { console.error('--cohort "<name>" is required'); process.exit(1); }
 if (!ADMIN_PASSWORD) { console.error('ADMIN_PASSWORD env var is required'); process.exit(1); }
+if (!REMOVE && !DEMO_PASSWORD) {
+  console.error('DEMO_PASSWORD env var is required (16+ chars for PASSWORD_POLICY=strict)');
+  process.exit(1);
+}
+if (DEMO_PASSWORD && DEMO_PASSWORD.length < 16) {
+  console.error('DEMO_PASSWORD must be at least 16 characters (PASSWORD_POLICY=strict)');
+  process.exit(1);
+}
 
 /**
  * Prod runs with RATE_LIMIT=true and this script is a burst of writes, so it

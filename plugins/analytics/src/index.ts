@@ -10,7 +10,7 @@ import { PluginModule, PluginRegistration, PluginExecutionContext, AnalyticsResp
 async function listFrom(ctx: PluginExecutionContext, plugin: string, op: string, key: string): Promise<any[]> {
   try {
     const res = await ctx.request(plugin, op, 1, {});
-    if (res.ok) return ((res.payload as Record<string, unknown>)[key] as any[]) ?? [];
+    if (res.ok) return ((res.payload as Record<string, unknown>)[key] as Array<Record<string, unknown>>) ?? [];
   } catch {
     /* ignore */
   }

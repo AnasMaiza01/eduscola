@@ -1,10 +1,33 @@
-# eduscola2 — Platform Foundation (Phase 1)
+# EduScola2 — Multi-Tenant Education ERP
 
-> The **operating system for plugins**. This repository is *not* an ERP with
-> features — it is the platform that makes business plugins possible. Business
-> logic lives exclusively in plugins; `core` contains none.
+> The **operating system for plugins**. Business logic lives exclusively in
+> plugins; `core` contains none — it is the platform that makes them possible.
+> That invariant has held from the first commit to its current 30 plugins and
+> is enforced mechanically (`npm run boundaries`).
 
-## What Phase 1 delivers
+## What's here
+
+A schema-per-tenant education ERP: students, teachers, courses, classes, grades,
+exams, attendance, timetabling, payments, admissions, transcripts, deliberation
+(jury), documents, internships, messaging, ISO/competency, analytics and an AI
+assistant — each an independent plugin — behind a NestJS gateway, with two React
+SPAs (`apps/web` for tenants, `apps/admin` for the platform owner).
+
+| Piece | What it is | Where |
+|---|---|---|
+| **Gateway** | HTTP front door: auth, RBAC, feature gating, row-level scoping. Database-free. | `apps/gateway` |
+| **Core** | Platform library: tenancy, migrations, events, plugin runtime, mail | `apps/core` |
+| **Plugins** | All business logic, one namespace each, contracts-only deps | `plugins/*` |
+| **Web / Admin** | Tenant SPA (Vite+React) / super-admin backoffice | `apps/web`, `apps/admin` |
+| **Contracts / Bus** | Shared types + zod schemas; transport port and adapters | `packages/*` |
+| **Suites** | 57 `e2e:*` end-to-end suites + a Playwright browser suite | `apps/server/src`, `apps/web/tests` |
+
+Architecture, per-phase design notes and the invariants worth knowing before
+changing anything live in **[CLAUDE.md](./CLAUDE.md)**; database/schema workflow
+in **[prisma/README.md](./prisma/README.md)**; deployment in
+**[DEPLOYMENT.md](./DEPLOYMENT.md)**; threat model in **[SECURITY.md](./SECURITY.md)**.
+
+## Platform foundation
 
 | Layer | What it does | Where |
 |---|---|---|

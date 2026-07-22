@@ -17,6 +17,17 @@ import {
  * inbox (client + server reports) with stats and age-based cleanup.
  */
 
+/**
+ * `details` is a JSONB blob whose shape varies by action, so it is `unknown`.
+ * Read one string field defensively rather than casting the whole thing to
+ * `any` — a wrong key yields '' instead of a runtime crash on undefined.
+ */
+function detailField(details: unknown, key: string): string {
+  if (!details || typeof details !== 'object') return '';
+  const v = (details as Record<string, unknown>)[key];
+  return typeof v === 'string' ? v : '';
+}
+
 export function AuditLogsPage() {
   const [tab, setTab] = useState<'audit' | 'errors'>('audit');
   return (
@@ -134,7 +145,7 @@ function AuditTab() {
                     }>{l.action}</span>
                   </td>
                   <td className="px-4 py-2.5 font-medium">{l.entityType}{l.entityId ? ` #${l.entityId}` : ''}</td>
-                  <td className="px-4 py-2.5 text-xs text-surface-400">{(l.details as any)?.method} {(l.details as any)?.path}</td>
+                  <td className="px-4 py-2.5 text-xs text-surface-400">{detailField(l.details, 'method')} {detailField(l.details, 'path')}</td>
                 </tr>
               ))}
             </tbody>

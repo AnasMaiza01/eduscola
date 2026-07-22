@@ -16,6 +16,19 @@ import {
  * Adding a new searchable entity = one entry in SEARCHERS below.
  */
 
+/**
+ * A row as it arrives from another plugin's list op over the bus — genuinely
+ * unknown-shaped JSON, so an index signature rather than `any`. This still
+ * type-checks the accessors below (`r.name` is `unknown`, not silently valid),
+ * which is the whole point of not using `any` here.
+ */
+type SearchRow = Record<string, unknown>;
+
+/** Narrow an unknown bus field for display. `opt` treats '' as absent. */
+const str = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : String(v));
+const opt = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
+const num = (v: unknown): number => (typeof v === 'number' ? v : Number(v) || 0);
+
 interface Searcher {
   type: SearchResultType;
   plugin: string;
@@ -23,21 +36,21 @@ interface Searcher {
   key: string; // the array key in the plugin's list response
   fields: string[]; // fields to match the query against
   url: string; // navigation target (list route)
-  name: (row: any) => string;
-  description?: (row: any) => string | undefined;
+  name: (row: SearchRow) => string;
+  description?: (row: SearchRow) => string | undefined;
 }
 
 const SEARCHERS: Searcher[] = [
-  { type: 'student', plugin: 'students', op: 'list', key: 'students', fields: ['name', 'email'], url: '/students', name: (r) => r.name, description: (r) => r.email },
-  { type: 'teacher', plugin: 'teachers', op: 'list', key: 'teachers', fields: ['name', 'email', 'subject'], url: '/teachers', name: (r) => r.name, description: (r) => r.subject ?? r.email },
-  { type: 'course', plugin: 'courses', op: 'list', key: 'courses', fields: ['name', 'code'], url: '/courses', name: (r) => r.name, description: (r) => r.code },
-  { type: 'class', plugin: 'classes', op: 'list', key: 'classes', fields: ['name', 'course_name', 'teacher_name'], url: '/classes', name: (r) => r.name, description: (r) => r.course_name ?? undefined },
-  { type: 'grade', plugin: 'grades', op: 'list', key: 'grades', fields: ['student_name', 'class_name', 'type'], url: '/grades', name: (r) => `${r.student_name ?? 'Grade'} — ${r.value}`, description: (r) => r.class_name ?? undefined },
-  { type: 'attendance', plugin: 'attendance', op: 'listSessions', key: 'sessions', fields: ['className', 'courseName', 'date'], url: '/attendance', name: (r) => `${r.className ?? 'Session'} · ${r.date}`, description: (r) => `${r.presentCount}/${r.presentCount + r.absentCount} present` },
-  { type: 'payment', plugin: 'payments', op: 'list', key: 'payments', fields: ['studentName', 'description'], url: '/payments', name: (r) => `${r.studentName ?? 'Payment'} — ${r.amount} DT`, description: (r) => r.status },
+  { type: 'student', plugin: 'students', op: 'list', key: 'students', fields: ['name', 'email'], url: '/students', name: (r) => str(r.name), description: (r) => opt(r.email) },
+  { type: 'teacher', plugin: 'teachers', op: 'list', key: 'teachers', fields: ['name', 'email', 'subject'], url: '/teachers', name: (r) => str(r.name), description: (r) => opt(r.subject) ?? opt(r.email) },
+  { type: 'course', plugin: 'courses', op: 'list', key: 'courses', fields: ['name', 'code'], url: '/courses', name: (r) => str(r.name), description: (r) => opt(r.code) },
+  { type: 'class', plugin: 'classes', op: 'list', key: 'classes', fields: ['name', 'course_name', 'teacher_name'], url: '/classes', name: (r) => str(r.name), description: (r) => opt(r.course_name) },
+  { type: 'grade', plugin: 'grades', op: 'list', key: 'grades', fields: ['student_name', 'class_name', 'type'], url: '/grades', name: (r) => `${opt(r.student_name) ?? 'Grade'} — ${str(r.value)}`, description: (r) => opt(r.class_name) },
+  { type: 'attendance', plugin: 'attendance', op: 'listSessions', key: 'sessions', fields: ['className', 'courseName', 'date'], url: '/attendance', name: (r) => `${opt(r.className) ?? 'Session'} · ${str(r.date)}`, description: (r) => `${num(r.presentCount)}/${num(r.presentCount) + num(r.absentCount)} present` },
+  { type: 'payment', plugin: 'payments', op: 'list', key: 'payments', fields: ['studentName', 'description'], url: '/payments', name: (r) => `${opt(r.studentName) ?? 'Payment'} — ${str(r.amount)} DT`, description: (r) => opt(r.status) },
 ];
 
-const matches = (row: any, fields: string[], q: string): boolean =>
+const matches = (row: SearchRow, fields: string[], q: string): boolean =>
   fields.some((f) => {
     const v = row?.[f];
     return typeof v === 'string' && v.toLowerCase().includes(q);
@@ -68,10 +81,10 @@ const search: PluginModule = {
 
       const results: SearchResultItem[] = [];
       for (const s of active) {
-        let rows: any[] = [];
+        let rows: SearchRow[] = [];
         try {
           const res = await ctx.request(s.plugin, s.op, 1, {});
-          if (res.ok) rows = ((res.payload as Record<string, unknown>)[s.key] as any[]) ?? [];
+          if (res.ok) rows = ((res.payload as Record<string, unknown>)[s.key] as SearchRow[]) ?? [];
         } catch {
           rows = []; // a plugin being unavailable must not break the whole search
         }

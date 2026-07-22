@@ -6,7 +6,6 @@ import {
   TeacherPaymentResponse,
   TeacherPaymentStatus,
   CreateTeacherRateSchema,
-  UpdateTeacherRateSchema,
   GetCurrentRateSchema,
   CalculatePaymentSchema,
   CreateTeacherPaymentSchema,

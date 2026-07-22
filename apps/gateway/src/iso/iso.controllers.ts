@@ -229,11 +229,7 @@ export class IsoCompetenciesController extends IsoBase {
 @UseGuards(AuthGuard, FeatureGuard)
 @Feature('iso')
 export class IsoController extends IsoBase {
-  constructor(
-    bus: EventBus,
-    context: RequestContextService,
-    private readonly scope: ScopeService,
-  ) { super(bus, context); }
+  constructor(bus: EventBus, context: RequestContextService) { super(bus, context); }
 
   @Get('compliance')
   async compliance() { return this.ok('reqSummary', {}, 'summary failed'); }

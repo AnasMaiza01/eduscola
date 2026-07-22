@@ -10,6 +10,15 @@
     "strict": true,
     "strictNullChecks": true,
     "noImplicitAny": true,
+    // Dead-code gate. apps/web and apps/admin already set noUnusedLocals in
+    // their own tsconfigs; putting it in the base extends the same guarantee to
+    // the backend, so `npm run build` now FAILS on an unused import or variable
+    // instead of letting them accumulate.
+    // noUnusedParameters is safe here because the codebase already uses the
+    // `_payload` / `_ctx` underscore convention for intentionally-ignored
+    // arguments, which this rule exempts.
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,

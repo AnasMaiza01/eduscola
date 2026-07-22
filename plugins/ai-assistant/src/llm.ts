@@ -35,7 +35,16 @@ class MistralProvider implements LLMProvider {
     });
     const content = res.choices?.[0]?.message?.content;
     if (typeof content === 'string') return content.trim();
-    if (Array.isArray(content)) return content.map((c: any) => (typeof c === 'string' ? c : (c?.text ?? ''))).join('').trim();
+    // A content chunk is a string, a text chunk, or a non-text chunk (image,
+    // reference). Narrow on the `text` property rather than casting: the SDK's
+    // union genuinely includes chunks that carry no text, and those contribute
+    // nothing to an answer.
+    if (Array.isArray(content)) {
+      return content
+        .map((c) => (typeof c === 'string' ? c : 'text' in c && typeof c.text === 'string' ? c.text : ''))
+        .join('')
+        .trim();
+    }
     return 'I could not generate an answer.';
   }
 }

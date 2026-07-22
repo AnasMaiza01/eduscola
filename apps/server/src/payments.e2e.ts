@@ -44,7 +44,24 @@ async function waitFor(pred: () => boolean, timeoutMs = 5000): Promise<boolean> 
   }
   return false;
 }
-const today = () => new Date().toISOString().slice(0, 10);
+/**
+ * "Today" in the DATABASE's timezone, not UTC.
+ *
+ * markPaid stores `COALESCE($3::date, CURRENT_DATE)`, and Postgres evaluates
+ * CURRENT_DATE in the server's local zone (Europe/Berlin here, UTC+1/+2). The
+ * old implementation used `toISOString()`, which is always UTC — so every night
+ * between 00:00 and 02:00 local the database said "today" while the test still
+ * said "yesterday", and `mark-paid sets paymentDate to today` failed. It passed
+ * again by morning, which is what made it look flaky rather than wrong.
+ *
+ * Building the string from the LOCAL date parts matches what the database will
+ * write, at every hour of the day.
+ */
+const today = () => {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
 
 async function main(): Promise<void> {
   loadDotenv(process.cwd());
