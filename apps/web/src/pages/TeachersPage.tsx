@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { GraduationCap, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, KeyRound } from 'lucide-react';
+import { GraduationCap, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, KeyRound, Download } from 'lucide-react';
 import {
   apiListTeachers,
   apiCreateTeacher,
   apiAdminSetPassword,
   apiUpdateTeacher,
   apiDeleteTeacher,
+  apiExportTeachers,
   Teacher,
+  TeacherDetail,
 } from '../api';
 import { SetPasswordModal } from '../components/SetPasswordModal';
+import { downloadCsv } from '../utils/exportCsv';
 import { useSubscription } from '../subscription';
 
 const PAGE_SIZE = 5;
@@ -29,6 +32,7 @@ export function TeachersPage() {
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState('');
+  const [exporting, setExporting] = useState(false);
 
   // Modal: null = closed; {teacher:null} = create; {teacher} = edit.
   const [editing, setEditing] = useState<{ teacher: Teacher | null } | null>(null);
@@ -50,6 +54,40 @@ export function TeachersPage() {
   useEffect(() => {
     reload();
   }, []);
+
+  /**
+   * Exports the FULL record (all columns), not the 4 the table shows — an admin
+   * exporting teachers wants the file they'd otherwise assemble by hand. Parity
+   * with the Students export: a separate /teachers/export round-trip rather than
+   * dumping the narrow list already in memory. Photo (a data URI) is omitted.
+   */
+  async function exportCsv() {
+    setExporting(true);
+    setError(null);
+    try {
+      const rows: TeacherDetail[] = await apiExportTeachers();
+      downloadCsv('teachers', rows, [
+        { header: 'ID', value: (r) => r.id },
+        { header: 'Name', value: (r) => r.name },
+        { header: 'First name', value: (r) => r.first_name },
+        { header: 'Last name', value: (r) => r.last_name },
+        { header: 'Email', value: (r) => r.email },
+        { header: 'Pro email', value: (r) => r.email_pro },
+        { header: 'Phone', value: (r) => r.phone },
+        { header: 'Subject', value: (r) => r.subject },
+        { header: 'Specialization', value: (r) => r.specialization },
+        { header: 'Qualification', value: (r) => r.qualification },
+        { header: 'Title', value: (r) => r.title },
+        { header: 'Type', value: (r) => r.type },
+        { header: 'Program ID', value: (r) => r.program_id },
+        { header: 'Active', value: (r) => (r.is_active === null ? '' : r.is_active ? 'yes' : 'no') },
+      ]);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  }
 
   /**
    * Search feeds the EXISTING pagination rather than replacing it: 129 teachers
@@ -97,9 +135,15 @@ export function TeachersPage() {
           <p className="mt-1 text-surface-500">Manage your school's teaching staff.</p>
         </div>
         {mayWrite && (
-          <button className="btn-primary" onClick={() => setEditing({ teacher: null })}>
-            <Plus size={16} className="mr-1.5" /> Add Teacher
-          </button>
+          <div className="flex items-center gap-2">
+            <button className="btn-secondary" onClick={exportCsv} disabled={exporting || loading}>
+              {exporting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Download size={16} className="mr-1.5" />}
+              Export
+            </button>
+            <button className="btn-primary" onClick={() => setEditing({ teacher: null })}>
+              <Plus size={16} className="mr-1.5" /> Add Teacher
+            </button>
+          </div>
         )}
       </div>
 

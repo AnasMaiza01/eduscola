@@ -137,8 +137,14 @@ export class CoreClient {
   async getTenant(id: string): Promise<TenantRecord | null> {
     return ((await this.call('getTenantById', { id })).tenant as TenantRecord | null) ?? null;
   }
-  async insertUser(id: string, email: string, passwordHash: string, tenantId: string): Promise<void> {
-    await this.call('insertUser', { id, email, passwordHash, tenantId });
+  async insertUser(
+    id: string,
+    email: string,
+    passwordHash: string,
+    tenantId: string,
+    fullName?: string | null,
+  ): Promise<void> {
+    await this.call('insertUser', { id, email, passwordHash, tenantId, fullName: fullName ?? null });
   }
   /** Rotate a user's password hash (control-plane). Returns false if id unknown. */
   async updateUserPassword(id: string, passwordHash: string): Promise<boolean> {

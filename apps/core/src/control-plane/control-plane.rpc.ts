@@ -140,7 +140,13 @@ export class ControlPlaneRpc implements OnModuleInit {
     );
     await this.bus.respond('core', 'insertUser', 1, (req) =>
       this.handle(req, async (p) => {
-        await this.repo.insertUser(String(p.id), String(p.email), String(p.passwordHash), String(p.tenantId));
+        await this.repo.insertUser(
+          String(p.id),
+          String(p.email),
+          String(p.passwordHash),
+          String(p.tenantId),
+          p.fullName != null ? String(p.fullName) : undefined,
+        );
         // Teams account provisioning is best-effort and must never delay or
         // fail user creation (no-op when the integration isn't configured).
         this.teams.provisionInBackground(String(p.id));

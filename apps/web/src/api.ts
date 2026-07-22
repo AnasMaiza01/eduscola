@@ -718,6 +718,13 @@ export async function apiGetTeacher(id: string): Promise<TeacherDetail> {
   return (await res.json()).teacher as TeacherDetail;
 }
 
+/** GET /teachers/export — every column for every teacher (Admin/Manager only). */
+export async function apiExportTeachers(): Promise<TeacherDetail[]> {
+  const res = await fetch(`${BASE}/teachers/export`, { headers: authHeader() });
+  if (!res.ok) return teacherError(res, 'Failed to export teachers');
+  return (await res.json()).teachers as TeacherDetail[];
+}
+
 export async function apiUpdateTeacher(
   id: string,
   patch: Record<string, unknown>,
@@ -1643,6 +1650,30 @@ export async function apiListUsers(): Promise<{ users: UserAccount[]; teamsConfi
   if (!res.ok) return roleError(res, 'Failed to load users');
   const body = (await res.json()) as { users: UserAccount[]; teamsConfigured: boolean };
   return { users: body.users ?? [], teamsConfigured: Boolean(body.teamsConfigured) };
+}
+
+/**
+ * POST /users — create a new account in this tenant with any role (incl. Admin),
+ * the deliberate admin-creates-admin path. Returns the created user and whether
+ * an activation email was sent (Admins under enforced activation must verify).
+ */
+export interface CreateUserInput {
+  email: string;
+  password: string;
+  roleId: string;
+  fullName?: string;
+}
+export async function apiCreateUser(
+  input: CreateUserInput,
+): Promise<{ user: UserAccount | null; verificationSent: boolean }> {
+  const res = await fetch(`${BASE}/users`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return roleError(res, 'Failed to create user');
+  const body = (await res.json()) as { user: UserAccount | null; verificationSent: boolean };
+  return { user: body.user ?? null, verificationSent: Boolean(body.verificationSent) };
 }
 
 /** POST /users/:userId/teams/retry — (re-)provision one user's Teams account now. */

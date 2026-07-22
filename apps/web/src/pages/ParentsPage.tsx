@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Heart, Plus, Loader2, Pencil, Trash2, X, Link2, Users, KeyRound } from 'lucide-react';
+import { Heart, Plus, Loader2, Pencil, Trash2, X, Link2, Users, KeyRound, Download } from 'lucide-react';
+import { downloadCsv } from '../utils/exportCsv';
 import {
   apiListParents, apiCreateParent, apiAdminSetPassword, apiUpdateParent, apiDeleteParent, apiParentChildren, apiLinkParentStudent, apiUnlinkParentStudent, apiListStudents,
   Parent, ParentChild, Student,
@@ -33,6 +34,32 @@ export function ParentsPage() {
    */
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
+
+  /**
+   * Export every parent to CSV (parity with Students/Teachers). GET /parents
+   * already returns the full record, so this re-fetches fresh rather than
+   * dumping the in-memory page and downloads the lot.
+   */
+  async function exportCsv() {
+    setExporting(true);
+    setError(null);
+    try {
+      const rows: Parent[] = await apiListParents();
+      downloadCsv('parents', rows, [
+        { header: 'ID', value: (r) => r.id },
+        { header: 'Name', value: (r) => r.name },
+        { header: 'Email', value: (r) => r.email },
+        { header: 'Phone', value: (r) => r.phone },
+        { header: 'Linked students', value: (r) => r.studentCount },
+        { header: 'Created', value: (r) => r.createdAt.slice(0, 10) },
+      ]);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  }
 
   async function reload() {
     setLoading(true);
@@ -72,7 +99,13 @@ export function ParentsPage() {
           <h1 className="text-2xl font-bold tracking-tight">Parents</h1>
           <p className="mt-1 text-surface-500">Manage parents/guardians and link them to their children.</p>
         </div>
-        <button className="btn-primary" onClick={() => setEditing({ parent: null })}><Plus size={16} className="mr-1.5" /> Add Parent</button>
+        <div className="flex items-center gap-2">
+          <button className="btn-secondary" onClick={exportCsv} disabled={exporting || loading}>
+            {exporting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Download size={16} className="mr-1.5" />}
+            Export
+          </button>
+          <button className="btn-primary" onClick={() => setEditing({ parent: null })}><Plus size={16} className="mr-1.5" /> Add Parent</button>
+        </div>
       </div>
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}

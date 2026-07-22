@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, Search } from 'lucide-react';
-import { apiListUsers, apiRetryTeamsProvisioning, apiSyncAllTeams, UserAccount } from '../api';
+import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, Search, UserPlus, X } from 'lucide-react';
+import { apiListUsers, apiListRoles, apiCreateUser, apiRetryTeamsProvisioning, apiSyncAllTeams, Role, UserAccount } from '../api';
 import { useToast } from '../toast';
 
 /**
@@ -18,19 +18,56 @@ export function UsersPage() {
   const [error, setError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState({ fullName: '', email: '', password: '', roleId: '' });
   const toast = useToast();
 
   async function reload() {
     setLoading(true);
     setError(null);
     try {
-      const { users, teamsConfigured } = await apiListUsers();
+      const [{ users, teamsConfigured }, roleList] = await Promise.all([apiListUsers(), apiListRoles()]);
       setUsers(users);
       setTeamsConfigured(teamsConfigured);
+      setRoles(roleList);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
+    }
+  }
+
+  function openCreate() {
+    setForm({ fullName: '', email: '', password: '', roleId: roles.find((r) => r.name === 'Teacher')?.id ?? roles[0]?.id ?? '' });
+    setShowCreate(true);
+  }
+
+  async function onCreate() {
+    if (!form.email.trim() || !form.password || !form.roleId) {
+      toast('Email, password and role are required.', 'error');
+      return;
+    }
+    setCreating(true);
+    try {
+      const { user, verificationSent } = await apiCreateUser({
+        email: form.email.trim(),
+        password: form.password,
+        roleId: form.roleId,
+        fullName: form.fullName.trim() || undefined,
+      });
+      setShowCreate(false);
+      if (verificationSent) {
+        toast('An activation email has been sent to the user. They must verify their email before logging in.', 'success');
+      } else {
+        toast(`Created ${user?.email ?? form.email.trim()}.`, 'success');
+      }
+      await reload();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setCreating(false);
     }
   }
 
@@ -141,14 +178,22 @@ export function UsersPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Users</h1>
-          <p className="mt-1 text-surface-500">Your school's user accounts and their Microsoft Teams status.</p>
+          <p className="mt-1 text-surface-500">
+            Create and manage every account — admins, managers, teachers, students and parents — assign roles, and (when
+            configured) provision Microsoft Teams.
+          </p>
         </div>
-        {teamsConfigured && (
-          <button className="btn-primary" onClick={onSyncAll} disabled={syncing}>
-            {syncing ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <RefreshCw size={16} className="mr-1.5" />}
-            Sync All Users to Teams
+        <div className="flex items-center gap-2">
+          {teamsConfigured && (
+            <button className="btn-secondary" onClick={onSyncAll} disabled={syncing}>
+              {syncing ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <RefreshCw size={16} className="mr-1.5" />}
+              Sync All Users to Teams
+            </button>
+          )}
+          <button className="btn-primary" onClick={openCreate} disabled={loading || roles.length === 0}>
+            <UserPlus size={16} className="mr-1.5" /> New User
           </button>
-        )}
+        </div>
       </div>
 
       {!teamsConfigured && !loading && (
@@ -244,6 +289,86 @@ export function UsersPage() {
           </div>
         )}
       </div>
+
+      {showCreate && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !creating) setShowCreate(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+            <div className="mb-4 flex items-start justify-between">
+              <div>
+                <h2 className="text-xl font-bold tracking-tight">New user</h2>
+                <p className="text-sm text-surface-500">Create an account in your school and give it a role.</p>
+              </div>
+              <button onClick={() => setShowCreate(false)} disabled={creating} className="text-surface-400 hover:text-surface-600">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-surface-600 dark:text-surface-300">Full name</label>
+                <input
+                  className="field"
+                  placeholder="Optional"
+                  value={form.fullName}
+                  onChange={(e) => setForm((f) => ({ ...f, fullName: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-surface-600 dark:text-surface-300">Email</label>
+                <input
+                  className="field"
+                  type="email"
+                  autoComplete="off"
+                  value={form.email}
+                  onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-surface-600 dark:text-surface-300">Temporary password</label>
+                <input
+                  className="field"
+                  type="text"
+                  autoComplete="new-password"
+                  value={form.password}
+                  onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-surface-600 dark:text-surface-300">Role</label>
+                <select
+                  className="field"
+                  value={form.roleId}
+                  onChange={(e) => setForm((f) => ({ ...f, roleId: e.target.value }))}
+                >
+                  {roles.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+                {roles.find((r) => r.id === form.roleId)?.name === 'Admin' && (
+                  <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
+                    Admins must verify their email before signing in — an activation link is emailed on creation.
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button className="btn-secondary" onClick={() => setShowCreate(false)} disabled={creating}>
+                Cancel
+              </button>
+              <button className="btn-primary" onClick={onCreate} disabled={creating}>
+                {creating ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <UserPlus size={16} className="mr-1.5" />}
+                Create user
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

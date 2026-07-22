@@ -134,6 +134,22 @@ export const AdminSetPasswordSchema = z.object({
 export type AdminSetPasswordDto = z.infer<typeof AdminSetPasswordSchema>;
 
 /**
+ * `CreateUserSchema` — an Admin creates a brand-new account in their OWN tenant
+ * with ANY role, including Admin (this is the deliberate admin-creates-admin
+ * path, distinct from AdminSetPasswordSchema which forbids Admin). Guarded
+ * Admin-only + same-tenant in the controller; the role is chosen by id from the
+ * tenant's own roles. When the new account is an Admin and admin activation is
+ * enforced, it is created unverified and gets an activation email.
+ */
+export const CreateUserSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(6),
+  roleId: z.string().min(1),
+  fullName: z.string().trim().min(1).max(200).optional(),
+});
+export type CreateUserDto = z.infer<typeof CreateUserSchema>;
+
+/**
  * Email verification (opt-in via EMAIL_VERIFICATION_ENFORCED).
  *
  * `VerifyEmailSchema` — activate an account with the token sent by email.

@@ -49,7 +49,9 @@ const STUDENT = 'student@adminact.test'; // non-admin, must stay unaffected
 const PROMOTE = 'promote@adminact.test'; // created non-admin, then promoted to Admin
 const BACK_ADMIN = 'existing-admin@adminact.test'; // backfill target
 const BACK_STUDENT = 'existing-student@adminact.test'; // backfill must NOT touch
-const ALL_EMAILS = [OWNER, STUDENT, PROMOTE, BACK_ADMIN, BACK_STUDENT];
+const NEW_ADMIN = 'created-admin@adminact.test'; // created via POST /users
+const NEW_STUDENT = 'created-student@adminact.test'; // created via POST /users
+const ALL_EMAILS = [OWNER, STUDENT, PROMOTE, BACK_ADMIN, BACK_STUDENT, NEW_ADMIN, NEW_STUDENT];
 const PW = 's3cret-pw';
 
 async function main(): Promise<void> {
@@ -144,7 +146,8 @@ async function main(): Promise<void> {
   check('admin creates a Student login → 200', setPw.status === 200);
   check('Student created email_verified = false', (await verifiedOf(STUDENT)) === false);
   const studentLogin = await post('/auth/login', { email: STUDENT, password: PW });
-  check('UNVERIFIED Student logs in → 200 (not enforced)', studentLogin.ok && seg(((await studentLogin.json()) as { token?: string }).token ?? '') === 3);
+  const studentToken = ((await studentLogin.json()) as { token?: string }).token ?? '';
+  check('UNVERIFIED Student logs in → 200 (not enforced)', studentLogin.ok && seg(studentToken) === 3);
 
   // ==========================================================================
   banner('6. Promotion to Admin → activation email sent, and the promoted user is then gated');
@@ -177,6 +180,32 @@ async function main(): Promise<void> {
   check('backfill verified the existing admin', (await verifiedOf(BACK_ADMIN)) === true);
   check('backfill did NOT touch the non-admin', (await verifiedOf(BACK_STUDENT)) === false);
   check('backfilled admin can now log in → 200', (await post('/auth/login', { email: BACK_ADMIN, password: PW })).ok);
+
+  // ==========================================================================
+  banner('8. Admin creates ANOTHER Admin via POST /users → unverified + activation email + gated');
+  const adminRoleId = (await repo.getRoleByName(ORG, 'Admin'))!.id;
+  const createAdmin = await post('/users', { email: NEW_ADMIN, password: PW, roleId: adminRoleId, fullName: 'Created Admin' }, adminToken);
+  const createBody = (await createAdmin.json()) as { verificationSent?: boolean; user?: { role?: string; emailVerified?: boolean } };
+  check('POST /users (Admin) → 201', createAdmin.status === 201);
+  check('created admin is Admin + unverified + verificationSent', createBody.user?.role === 'Admin' && createBody.user?.emailVerified === false && createBody.verificationSent === true);
+  check('activation email sent to the created admin', activationMailsTo(NEW_ADMIN).length >= 1);
+  check('created admin cannot log in until verified → 403', (await post('/auth/login', { email: NEW_ADMIN, password: PW })).status === 403);
+  await activate(NEW_ADMIN);
+  check('created admin verifies → login 200', (await post('/auth/login', { email: NEW_ADMIN, password: PW })).ok);
+
+  // ==========================================================================
+  banner('9. Admin creates a non-admin (Student) via POST /users → logs in immediately');
+  const studentRoleId = (await repo.getRoleByName(ORG, 'Student'))!.id;
+  const createStudent = await post('/users', { email: NEW_STUDENT, password: PW, roleId: studentRoleId }, adminToken);
+  const createStudentBody = (await createStudent.json()) as { verificationSent?: boolean };
+  check('POST /users (Student) → 201, no activation email', createStudent.status === 201 && createStudentBody.verificationSent === false);
+  check('created (unverified) Student logs in → 200', (await post('/auth/login', { email: NEW_STUDENT, password: PW })).ok);
+
+  // ==========================================================================
+  banner('10. Only Admins may create users');
+  const forbid = await post('/users', { email: 'nope@adminact.test', password: PW, roleId: adminRoleId }, studentToken);
+  check('non-admin POST /users → 403', forbid.status === 403);
+  check('duplicate email → 409', (await post('/users', { email: NEW_STUDENT, password: PW, roleId: studentRoleId }, adminToken)).status === 409);
 
   // ==========================================================================
   banner('Admin activation E2E — summary');

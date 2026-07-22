@@ -347,11 +347,20 @@ export class ControlPlaneRepo {
   // --- users (global identity, Phase 3) ------------------------------------
   // Accounts live in the control plane; each is bound to exactly one tenant via
   // tenant_id, which is what a login uses to route into the right schema.
-  async insertUser(id: string, email: string, passwordHash: string, tenantId: string): Promise<void> {
+  async insertUser(
+    id: string,
+    email: string,
+    passwordHash: string,
+    tenantId: string,
+    fullName?: string | null,
+  ): Promise<void> {
+    // full_name is PII → encrypt at rest like everywhere else (passthrough when
+    // ENCRYPTION_AT_REST is off). Omitted (undefined) keeps the legacy 4-arg
+    // callers writing a NULL name exactly as before.
     await this.db.controlQuery(
-      `INSERT INTO users (id, email, password_hash, tenant_id) VALUES ($1,$2,$3,$4)
+      `INSERT INTO users (id, email, password_hash, tenant_id, full_name) VALUES ($1,$2,$3,$4,$5)
        ON CONFLICT (email) DO NOTHING`,
-      [id, email, passwordHash, tenantId],
+      [id, email, passwordHash, tenantId, fullName ? encryptField(fullName) : null],
     );
   }
   // The role NAME is resolved by a LEFT JOIN so a login can stamp it into the JWT.

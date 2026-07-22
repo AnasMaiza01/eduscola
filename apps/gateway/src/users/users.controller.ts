@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Get,
   HttpCode,
@@ -10,10 +11,13 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { v4 as uuid } from 'uuid';
+import { CreateUserSchema, validatePassword } from '@eduscola/contracts';
 import { RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import { AuthService } from '../auth/auth.service';
 import { mustVerifyEmail } from '../auth/auth.controller';
 import { CoreClient, TeamsSyncSummary, UserRecord } from '../core-client.service';
 
@@ -47,6 +51,7 @@ export class UsersController {
   constructor(
     private readonly core: CoreClient,
     private readonly context: RequestContextService,
+    private readonly auth: AuthService,
   ) {}
 
   private tenant(): string {
@@ -77,6 +82,51 @@ export class UsersController {
       this.core.teamsConfigured(tenantId),
     ]);
     return { users: users.map((u) => this.toResponse(u)), teamsConfigured };
+  }
+
+  /**
+   * Create a brand-new user in the caller's tenant with ANY role — including
+   * Admin. This is the deliberate admin-creates-admin path (unlike
+   * /auth/admin/set-password, which forbids Admin). Admin-only + same-tenant:
+   * the role is looked up from THIS tenant's roles, and the email must be free
+   * (emails are globally unique). When the new account is an Admin and admin
+   * activation is enforced, it is created unverified and gets an activation
+   * email — `verificationSent` tells the UI to show the "must verify" notice.
+   */
+  @Post()
+  @HttpCode(201)
+  async create(@Body() body: unknown): Promise<{ user: UserResponse | null; verificationSent: boolean }> {
+    const parsed = CreateUserSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid request');
+    const { ok, errors } = validatePassword(parsed.data.password);
+    if (!ok) throw new BadRequestException(errors[0]);
+
+    const tenantId = this.tenant();
+    const email = parsed.data.email.trim().toLowerCase();
+
+    // Validate the role belongs to THIS tenant BEFORE creating anything, so a bad
+    // roleId can never leave a freshly-created user stranded without a role.
+    const role = (await this.core.listRoles(tenantId)).find((r) => r.id === parsed.data.roleId);
+    if (!role) throw new BadRequestException('Unknown role for this tenant');
+
+    if (await this.core.getUserByEmail(email)) {
+      throw new ConflictException('An account with that email already exists');
+    }
+
+    const id = uuid();
+    const hash = await this.auth.hashPassword(parsed.data.password);
+    await this.core.insertUser(id, email, hash, tenantId, parsed.data.fullName ?? null);
+    await this.core.assignRole(tenantId, id, role.id);
+
+    // A new Admin under enforced activation is created unverified (insertUser
+    // default) and gets an activation link now — they must click it before login.
+    let verificationSent = false;
+    if (role.name === 'Admin' && mustVerifyEmail(role.name)) {
+      verificationSent = await this.core.requestEmailVerification(id).catch(() => false);
+    }
+
+    const created = await this.core.getUserById(id);
+    return { user: created ? this.toResponse(created) : null, verificationSent };
   }
 
   /** Whether the platform's Teams (Microsoft Graph) integration is configured. */

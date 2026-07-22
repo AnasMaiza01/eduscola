@@ -16,6 +16,8 @@ import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { ScopeService } from '../scope/scope.service';
 import { CoreClient } from '../core-client.service';
 
@@ -56,6 +58,21 @@ export class TeachersController {
     const scope = await this.scope.resolve();
     // A teacher sees only their own directory row; a student/parent sees none.
     return { teachers: this.scope.filterTeachers(scope, ((res.payload as any)?.teachers ?? []) as any[]) };
+  }
+
+  /**
+   * Every column for every teacher, for the Admin export (parity with
+   * /students/export). MUST precede `@Get(':id')` — Nest matches in declaration
+   * order, else `export` is swallowed as an :id lookup. Admin/Manager-only, like
+   * the students export, because it is the whole PII surface at once.
+   */
+  @Get('export')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async exportAll() {
+    const res = await this.call('listFull', {});
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'export failed');
+    return res.payload; // { teachers }
   }
 
   @Get(':id')

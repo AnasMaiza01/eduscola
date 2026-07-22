@@ -63,6 +63,7 @@ const teachers: PluginModule = {
     subscribes: ['teachers.teacher.created.v1'],
     rpc: [
       { operation: 'list', version: 1 },
+      { operation: 'listFull', version: 1 },
       { operation: 'create', version: 1 },
       { operation: 'getById', version: 1 },
       { operation: 'update', version: 1 },
@@ -143,6 +144,19 @@ const teachers: PluginModule = {
     reg.onRequest('list', 1, async (_payload, ctx) => {
       const teachers = await ctx.db.query(
         'SELECT id, name, email, subject, created_at, updated_at FROM teachers__teacher ORDER BY id DESC',
+      );
+      return { teachers };
+    });
+
+    /**
+     * Every column for EVERY teacher — the data source for the Admin export
+     * (parity with students' `listFull`). Admin/Manager-gated at the gateway
+     * because it is the whole PII surface at once; the narrow `list` above is
+     * what scoped roles and pickers reach.
+     */
+    reg.onRequest('listFull', 1, async (_payload, ctx) => {
+      const teachers = await ctx.db.query(
+        `SELECT ${FULL_COLUMNS} FROM teachers__teacher ORDER BY id DESC`,
       );
       return { teachers };
     });
