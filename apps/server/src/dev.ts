@@ -66,17 +66,27 @@ async function bootstrap(): Promise<void> {
   initMetrics('eduscola-dev'); // combined gateway+core; /metrics served on the gateway port
 
   const app = await NestFactory.create(DevModule, { logger: ['error', 'warn', 'log'], bodyParser: false });
-  // Mirror the gateway's production CORS: allow credentials so the httpOnly
-  // session cookie (Phase 2) round-trips, and permit the auth/tenant headers.
-  // Without `credentials: true` the browser blocks any `fetch(..., {credentials:
-  // 'include'})` — which is what the login call now uses.
+  // CORS. Mirror main.ts EXACTLY, because THIS file is what the prod stack runs
+  // (pm2 `eduscola2-prod` → `npm run dev:server`), not main.ts. When PUBLIC_DOMAIN
+  // is set we must allow the apex AND every `*.PUBLIC_DOMAIN` tenant subdomain —
+  // otherwise a tenant on {code}.PUBLIC_DOMAIN calling the apex /api is blocked by
+  // CORS and its sign-in branding (and every other cross-origin call) fails. The
+  // fixed-array fallback is for local dev, where the two SPAs sit on 5180/5190.
+  // `credentials: true` so the httpOnly session cookie round-trips.
+  const publicDomain = process.env.PUBLIC_DOMAIN?.trim();
+  const corsOrigin = publicDomain
+    ? (origin: string | undefined, cb: (err: Error | null, allow?: boolean) => void) => {
+        if (!origin) return cb(null, true); // curl / server-to-server / same-origin
+        try {
+          const host = new URL(origin).hostname;
+          return cb(null, host === publicDomain || host.endsWith(`.${publicDomain}`));
+        } catch {
+          return cb(null, false);
+        }
+      }
+    : [process.env.WEB_ORIGIN ?? 'http://localhost:5180', process.env.ADMIN_ORIGIN ?? 'http://localhost:5190'];
   app.enableCors({
-    // Two dev SPAs on distinct origins: the tenant app (5180) and the Super Admin
-    // backoffice (5190). Allow both so each can call the gateway with credentials.
-    origin: [
-      process.env.WEB_ORIGIN ?? 'http://localhost:5180',
-      process.env.ADMIN_ORIGIN ?? 'http://localhost:5190',
-    ],
+    origin: corsOrigin,
     credentials: true,
     allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Correlation-Id'],
   });

@@ -62,8 +62,19 @@ npm run prisma:migrate                   # control-plane + every tenant schema
 
 echo "▶ 4/7  Build"
 npm run build                            # typecheck — stops here if the tree is broken
+# VITE_PUBLIC_DOMAIN must MATCH the gateway's PUBLIC_DOMAIN ($TENANT_BASE below),
+# or the SPA parses a different base than the server and either misreads the
+# tenant or sends no X-Tenant-Code at all. The app is served at $DOMAIN and
+# tenants live one label deeper ({code}.$DOMAIN), so the base IS $DOMAIN — NOT
+# the old $BASE_DOMAIN (iteam.courses), which never matched the gateway.
+#
+# VITE_TENANT_SUBDOMAINS turns on the post-login REDIRECT to {code}.$DOMAIN. It
+# is a SEPARATE switch on purpose: leave it off until the wildcard DNS + vhost
+# are confirmed live, or login would strand users on a host that does not
+# resolve. Set TENANT_SUBDOMAINS=true in the environment to enable it.
 VITE_GATEWAY_URL="https://$DOMAIN/api" \
-VITE_PUBLIC_DOMAIN="$BASE_DOMAIN" \
+VITE_PUBLIC_DOMAIN="$DOMAIN" \
+VITE_TENANT_SUBDOMAINS="${TENANT_SUBDOMAINS:-false}" \
   npm run build --workspace @eduscola/web
 
 echo "▶ 4b/7 Build the Super Admin backoffice"
