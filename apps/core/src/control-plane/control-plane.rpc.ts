@@ -315,11 +315,41 @@ export class ControlPlaneRpc implements OnModuleInit {
     await this.bus.respond('core', 'updateTenantBranding', 1, (req) =>
       this.handle(req, async (p) => ({
         // Cache invalidation happens inside the repo (single write path).
+        // NOTE: this marshals field by field, so a field missing HERE is
+        // silently dropped across the bus with no type error. Every branding
+        // field must be listed.
         tenant: await this.repo.updateTenantBranding(req.tenantId, {
           logoUrl: p.logoUrl !== undefined ? (p.logoUrl === null ? null : String(p.logoUrl)) : undefined,
           faviconUrl: p.faviconUrl !== undefined ? (p.faviconUrl === null ? null : String(p.faviconUrl)) : undefined,
+          primaryColor: p.primaryColor !== undefined ? (p.primaryColor === null ? null : String(p.primaryColor)) : undefined,
+          secondaryColor:
+            p.secondaryColor !== undefined ? (p.secondaryColor === null ? null : String(p.secondaryColor)) : undefined,
+          loginBackground:
+            p.loginBackground !== undefined ? (p.loginBackground === null ? null : String(p.loginBackground)) : undefined,
         }),
       })),
+    );
+
+    /**
+     * PUBLIC branding lookup by tenant CODE, for the unauthenticated sign-in
+     * page. Deliberately separate from getTenantBranding: that one is scoped to
+     * the CALLER's tenant (from their JWT), which nobody has yet at /login.
+     *
+     * Returns null rather than throwing for an unknown tenant, so the gateway
+     * can answer 404 without an error round-trip. Cached like the tenant-config
+     * read — but a null is NEVER cached (an unknown code must not be pinned for
+     * the TTL, or a tenant created seconds later stays invisible).
+     */
+    await this.bus.respond('core', 'getPublicBranding', 1, (req) =>
+      this.handle(req, async (p) => {
+        const code = String(p.tenantCode ?? '').trim().toLowerCase();
+        if (!code) return { tenant: null };
+        const tenant =
+          (await this.cache.getOrSet(code, 'tenant', CACHE_TTL.tenantConfig, async () =>
+            (await this.repo.getTenant(code)) ?? undefined,
+          )) ?? null;
+        return { tenant };
+      }),
     );
 
     // --- subscriptions, tenant-scoped by the caller's tenantId ---------------
@@ -613,7 +643,7 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 46 });
+    this.log.info('control-plane RPC responders registered', { operations: 47 });
   }
 
   /**

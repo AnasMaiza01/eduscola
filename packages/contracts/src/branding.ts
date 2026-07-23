@@ -2,19 +2,42 @@ import { z } from 'zod';
 
 /**
  * Tenant branding contracts — the per-organization white-label assets an Admin
- * can upload: a logo (shown in the dashboard sidebar in place of the default
- * eduscola wordmark) and a favicon (the browser tab icon).
+ * can upload: a logo (shown in the dashboard sidebar and on the sign-in page in
+ * place of the default eduscola wordmark), a favicon (the browser tab icon), a
+ * pair of brand colours, and an optional sign-in background image.
  *
- * Both assets are carried as `data:` URIs — the image bytes are base64-inlined
- * into a string and stored on the control-plane tenant row. That keeps the
- * gateway database-free (it just relays the string over the bus) and avoids
- * standing up a blob store / static-file volume for what are tiny files. Sizes
- * are bounded here so a client can't push a huge payload through the door.
+ * The image assets are carried as `data:` URIs — the image bytes are
+ * base64-inlined into a string and stored on the control-plane tenant row. That
+ * keeps the gateway database-free (it just relays the string over the bus) and
+ * avoids standing up a blob store / static-file volume for what are tiny files.
+ * Sizes are bounded here so a client can't push a huge payload through the door.
  */
 
 /** Max data-URI string lengths (base64 is ~1.33× the raw bytes). */
 export const MAX_LOGO_DATA_URI = 1_500_000; // ~1.1 MB image
 export const MAX_FAVICON_DATA_URI = 512_000; // ~375 KB icon
+/**
+ * The sign-in background is deliberately the SMALLEST practical cap, not the
+ * largest: unlike the logo and favicon it is served by the PUBLIC, unauthenticated
+ * branding endpoint, so every anonymous hit on a tenant's sign-in page transfers
+ * it in full. A data: URI cannot be cached separately from the JSON that carries
+ * it, so a large background is re-sent on every page load and is trivially cheap
+ * to request in a loop. ~1.5 MB of image is plenty for a background that is
+ * displayed behind a form, and keeps the public payload bounded.
+ */
+export const MAX_LOGIN_BACKGROUND_DATA_URI = 2_000_000; // ~1.5 MB image
+
+/**
+ * Default EduScola palette. These are EXACTLY tailwind's indigo-600 and cyan-500
+ * — the values the app already renders with — so a tenant that has set no colours
+ * looks byte-identical to before this feature existed.
+ */
+export const DEFAULT_PRIMARY_COLOR = '#4F46E5';
+export const DEFAULT_SECONDARY_COLOR = '#06B6D4';
+
+/** `#rrggbb`. Kept strict (no 3-digit shorthand, no named colours) because the
+ *  frontend derives a whole shade ramp from these by parsing the pairs. */
+export const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 /** The shape returned by GET /branding and echoed by PUT /branding. */
 export interface BrandingResponse {
@@ -25,6 +48,28 @@ export interface BrandingResponse {
   logoUrl: string | null;
   /** Favicon image as a data: URI, or null when none has been uploaded. */
   faviconUrl: string | null;
+  /** Primary brand colour as `#rrggbb`. Never null — falls back to the default. */
+  primaryColor: string;
+  /** Secondary/accent brand colour as `#rrggbb`. Never null. */
+  secondaryColor: string;
+  /** Sign-in background image as a data: URI, or null when none has been set. */
+  loginBackground: string | null;
+}
+
+/**
+ * The shape returned by the PUBLIC `GET /tenants/branding` endpoint, which the
+ * sign-in page reads before anyone has a token. It is deliberately a SUBSET of
+ * the authenticated response: it carries only what is needed to paint a login
+ * screen, and no tenant identifier, because it is readable by anyone who can
+ * resolve the subdomain.
+ */
+export interface PublicBrandingResponse {
+  tenantName: string;
+  logoUrl: string | null;
+  faviconUrl: string | null;
+  primaryColor: string;
+  secondaryColor: string;
+  loginBackground: string | null;
 }
 
 /** A base64 image data: URI, length-bounded. `null` clears the asset. */
@@ -35,16 +80,36 @@ const imageDataUri = (max: number, label: string) =>
     .max(max, `${label} is too large`)
     .refine((s) => /^data:image\/[a-z0-9.+-]+;base64,/i.test(s), `${label} must be an image data URI`);
 
+/** A `#rrggbb` colour. Normalised to upper case so stored values are consistent. */
+const hexColor = (label: string) =>
+  z
+    .string()
+    .trim()
+    .regex(HEX_COLOR_RE, `${label} must be a hex colour like #4F46E5`)
+    .transform((s) => s.toUpperCase());
+
 /**
- * Partial update — supply either/both. `null` clears that asset back to the
+ * Partial update — supply any subset. `null` clears that asset back to the
  * default; omitting a field leaves it unchanged. At least one field is required.
+ *
+ * NOTE: the colours are nullable too — clearing them restores the EduScola
+ * palette, which is the only way back once a tenant has picked its own.
  */
 export const UpdateBrandingSchema = z
   .object({
     logoUrl: imageDataUri(MAX_LOGO_DATA_URI, 'logo').nullable().optional(),
     faviconUrl: imageDataUri(MAX_FAVICON_DATA_URI, 'favicon').nullable().optional(),
+    primaryColor: hexColor('primary colour').nullable().optional(),
+    secondaryColor: hexColor('secondary colour').nullable().optional(),
+    loginBackground: imageDataUri(MAX_LOGIN_BACKGROUND_DATA_URI, 'login background').nullable().optional(),
   })
-  .refine((v) => v.logoUrl !== undefined || v.faviconUrl !== undefined, {
-    message: 'at least one of logoUrl or faviconUrl is required',
-  });
+  .refine(
+    (v) =>
+      v.logoUrl !== undefined ||
+      v.faviconUrl !== undefined ||
+      v.primaryColor !== undefined ||
+      v.secondaryColor !== undefined ||
+      v.loginBackground !== undefined,
+    { message: 'at least one branding field is required' },
+  );
 export type UpdateBrandingDto = z.infer<typeof UpdateBrandingSchema>;

@@ -105,6 +105,11 @@ function PageLoader() {
 export default function App() {
   return (
     <AuthProvider>
+      {/* BrandingProvider wraps the WHOLE app, not just /dashboard: the sign-in
+          page is white-labelled per tenant and resolves its branding from the
+          subdomain with no token. It sits inside AuthProvider because it reloads
+          when the session changes. */}
+      <BrandingProvider>
       <I18nProvider>
       <ToastProvider>
       <BrowserRouter>
@@ -128,7 +133,7 @@ export default function App() {
 
             {/* Protected admin dashboard — everything under /dashboard/* */}
             <Route element={<ProtectedRoute />}>
-              <Route path="/dashboard" element={<BrandingProvider><SubscriptionProvider><AcademicYearProvider><ChildProvider><AppShell /></ChildProvider></AcademicYearProvider></SubscriptionProvider></BrandingProvider>}>
+              <Route path="/dashboard" element={<SubscriptionProvider><AcademicYearProvider><ChildProvider><AppShell /></ChildProvider></AcademicYearProvider></SubscriptionProvider>}>
                 <Route index element={<DashboardPage />} />
                 <Route path="students" element={<ModuleGuard module="students"><StudentsPage /></ModuleGuard>} />
                 {/* Full record incl. ID documents, address, parent contacts and
@@ -203,6 +208,7 @@ export default function App() {
       </BrowserRouter>
       </ToastProvider>
       </I18nProvider>
+      </BrandingProvider>
     </AuthProvider>
   );
 }

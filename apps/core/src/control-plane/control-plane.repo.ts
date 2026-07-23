@@ -23,6 +23,11 @@ export interface TenantRow {
   /** White-label branding (data: URIs); null until an Admin uploads one. */
   logo_url: string | null;
   favicon_url: string | null;
+  /** Sign-in palette. NOT NULL with the EduScola defaults, so always readable. */
+  primary_color: string;
+  secondary_color: string;
+  /** Sign-in background image (data: URI); null until an Admin uploads one. */
+  login_background: string | null;
   /** Subscription tier + usage caps (null cap = unlimited / enterprise). */
   subscription_tier: SubscriptionTier;
   max_students: number | null;
@@ -173,12 +178,23 @@ export class ControlPlaneRepo {
    */
   async updateTenantBranding(
     tenantId: string,
-    patch: { logoUrl?: string | null; faviconUrl?: string | null },
+    patch: {
+      logoUrl?: string | null;
+      faviconUrl?: string | null;
+      primaryColor?: string | null;
+      secondaryColor?: string | null;
+      loginBackground?: string | null;
+    },
   ): Promise<TenantRow> {
     const rows = await this.db.controlQuery<TenantRow>(
+      // The colours are NOT NULL, so a `null` in the patch means "restore the
+      // default palette" rather than "store NULL" — COALESCE does that.
       `UPDATE tenants
-          SET logo_url    = CASE WHEN $2::boolean THEN $3 ELSE logo_url END,
-              favicon_url = CASE WHEN $4::boolean THEN $5 ELSE favicon_url END
+          SET logo_url         = CASE WHEN $2::boolean THEN $3 ELSE logo_url END,
+              favicon_url      = CASE WHEN $4::boolean THEN $5 ELSE favicon_url END,
+              primary_color    = CASE WHEN $6::boolean THEN COALESCE($7, '#4F46E5') ELSE primary_color END,
+              secondary_color  = CASE WHEN $8::boolean THEN COALESCE($9, '#06B6D4') ELSE secondary_color END,
+              login_background = CASE WHEN $10::boolean THEN $11 ELSE login_background END
         WHERE id = $1
       RETURNING *`,
       [
@@ -187,6 +203,12 @@ export class ControlPlaneRepo {
         patch.logoUrl ?? null,
         patch.faviconUrl !== undefined,
         patch.faviconUrl ?? null,
+        patch.primaryColor !== undefined,
+        patch.primaryColor ?? null,
+        patch.secondaryColor !== undefined,
+        patch.secondaryColor ?? null,
+        patch.loginBackground !== undefined,
+        patch.loginBackground ?? null,
       ],
     );
     if (!rows[0]) throw new Error('tenant not found');

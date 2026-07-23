@@ -2,6 +2,43 @@
 @tailwind components;
 @tailwind utilities;
 
+/**
+ * Default brand palette — EXACTLY tailwind indigo (brand) and cyan (accent),
+ * the values tailwind.config.js used to hardcode. They live here as CSS
+ * variables so a tenant can override them at runtime (src/theme.ts) without
+ * touching a single class name. Space-separated RGB triplets, because the
+ * config consumes them as `rgb(var(--brand-600) / <alpha-value>)` and that is
+ * what preserves opacity utilities like `bg-brand-600/40`.
+ *
+ * Anything that changes here must stay in lockstep with those two tailwind
+ * palettes, or the unbranded app stops looking like itself.
+ */
+:root {
+  --brand-50: 238 242 255;
+  --brand-100: 224 231 255;
+  --brand-200: 199 210 254;
+  --brand-300: 165 180 252;
+  --brand-400: 129 140 248;
+  --brand-500: 99 102 241;
+  --brand-600: 79 70 229;
+  --brand-700: 67 56 202;
+  --brand-800: 55 48 163;
+  --brand-900: 49 46 129;
+  --brand-950: 30 27 75;
+
+  --accent-50: 236 254 255;
+  --accent-100: 207 250 254;
+  --accent-200: 165 243 252;
+  --accent-300: 103 232 249;
+  --accent-400: 34 211 238;
+  --accent-500: 6 182 212;
+  --accent-600: 8 145 178;
+  --accent-700: 14 116 144;
+  --accent-800: 21 94 117;
+  --accent-900: 22 78 99;
+  --accent-950: 8 51 68;
+}
+
 html,
 body,
 #root {

@@ -88,6 +88,12 @@ model Tenant {
   timezone                String               @default("UTC")
   logo_url                String?
   favicon_url             String?
+  /// Per-tenant sign-in branding (0029). The colour defaults are tailwind
+  /// indigo-600 / cyan-500 — exactly what the app already rendered — so an
+  /// existing tenant looks unchanged until an Admin picks its own palette.
+  primary_color           String               @default("#4F46E5")
+  secondary_color         String               @default("#06B6D4")
+  login_background        String?
   subscription_tier       String               @default("starter")
   max_students            Int?                 @default(200)
   max_teachers            Int?                 @default(20)

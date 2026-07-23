@@ -2711,6 +2711,45 @@ export interface Branding {
   name: string;
   logoUrl: string | null;
   faviconUrl: string | null;
+  /** Sign-in palette. Always present — the server falls back to the defaults. */
+  primaryColor: string;
+  secondaryColor: string;
+  loginBackground: string | null;
+}
+
+/** Mirrors the contract defaults (the web app deliberately does not import
+ *  @eduscola/contracts). Must match DEFAULT_PRIMARY/SECONDARY_COLOR there and
+ *  the :root values in index.css. */
+export const DEFAULT_PRIMARY_COLOR = '#4F46E5';
+export const DEFAULT_SECONDARY_COLOR = '#06B6D4';
+
+/** What the PUBLIC branding endpoint returns — no tenant id, no internals. */
+export interface PublicBranding {
+  tenantName: string;
+  logoUrl: string | null;
+  faviconUrl: string | null;
+  primaryColor: string;
+  secondaryColor: string;
+  loginBackground: string | null;
+}
+
+/**
+ * GET /tenants/branding — the sign-in page's branding, with NO token.
+ *
+ * The tenant is resolved server-side from the request's subdomain, so this works
+ * on {tenant}.<domain> with no client-side parsing. On the apex (or any host
+ * that names no tenant) the server answers 400/404 and the caller falls back to
+ * default EduScola branding — never an error the user sees.
+ */
+export async function apiGetPublicBranding(): Promise<PublicBranding | null> {
+  // MUST send X-Tenant-Code: the SPA calls the gateway on the APEX origin
+  // (VITE_GATEWAY_URL), so the request's Host is the apex and resolves to no
+  // tenant — the browser's subdomain only appears in the address bar. The
+  // header (from window.location) is how the server learns whose sign-in page
+  // this is, and it outranks the Host exactly like every authenticated call.
+  const res = await fetch(`${BASE}/tenants/branding`, { headers: tenantHeader() });
+  if (!res.ok) return null;
+  return (await res.json()) as PublicBranding;
 }
 
 /** GET /branding — this tenant's logo + favicon (any authenticated member). */
@@ -2727,6 +2766,9 @@ export async function apiGetBranding(): Promise<Branding> {
 export async function apiUpdateBranding(patch: {
   logoUrl?: string | null;
   faviconUrl?: string | null;
+  primaryColor?: string | null;
+  secondaryColor?: string | null;
+  loginBackground?: string | null;
 }): Promise<Branding> {
   const res = await fetch(`${BASE}/branding`, {
     method: 'PUT',

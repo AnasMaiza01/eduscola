@@ -599,4 +599,22 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
        WHERE email_verified = false
          AND role_id IN (SELECT id FROM roles WHERE name = 'Admin');`,
   },
+  {
+    // Per-tenant sign-in branding. `logo_url` + `favicon_url` already existed
+    // (dashboard white-labelling); this adds the palette and the sign-in
+    // background so {tenant}.<domain>/login can look like the institution's own
+    // product rather than EduScola's.
+    //
+    // The colour defaults are EXACTLY the values the app already renders with
+    // (tailwind indigo-600 / cyan-500), so backfilling every existing tenant
+    // with them is a no-op visually — nobody's site changes appearance until an
+    // Admin picks a colour. Idempotent: IF NOT EXISTS + a COALESCE backfill.
+    id: '0029_tenant_login_branding',
+    up: `
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS primary_color    TEXT NOT NULL DEFAULT '#4F46E5';
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS secondary_color  TEXT NOT NULL DEFAULT '#06B6D4';
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS login_background TEXT;
+      UPDATE tenants SET primary_color   = COALESCE(primary_color,   '#4F46E5'),
+                         secondary_color = COALESCE(secondary_color, '#06B6D4');`,
+  },
 ];

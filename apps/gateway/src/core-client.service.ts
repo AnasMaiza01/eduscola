@@ -103,6 +103,11 @@ export interface TenantRecord {
   status: string;
   logo_url?: string | null;
   favicon_url?: string | null;
+  /** Sign-in branding (0029). Colours are NOT NULL in the DB, but stay optional
+   *  here so a row read before the migration ran still type-checks. */
+  primary_color?: string | null;
+  secondary_color?: string | null;
+  login_background?: string | null;
   /** Super Admin backoffice (0022): tenant suspension kill-switch. */
   is_suspended?: boolean;
 }
@@ -411,9 +416,23 @@ export class CoreClient {
   }
   async updateTenantBranding(
     tenantId: string,
-    patch: { logoUrl?: string | null; faviconUrl?: string | null },
+    patch: {
+      logoUrl?: string | null;
+      faviconUrl?: string | null;
+      primaryColor?: string | null;
+      secondaryColor?: string | null;
+      loginBackground?: string | null;
+    },
   ): Promise<TenantRecord> {
     return (await this.callTenant('updateTenantBranding', tenantId, patch)).tenant as TenantRecord;
+  }
+  /**
+   * PUBLIC branding by tenant CODE, for the unauthenticated sign-in page. There
+   * is no JWT at /login, so this cannot go through the tenant-scoped read above.
+   * Returns null when the code names no tenant → the caller answers 404.
+   */
+  async getPublicBranding(tenantCode: string): Promise<TenantRecord | null> {
+    return ((await this.callTenant('getPublicBranding', tenantCode, { tenantCode })).tenant as TenantRecord | null) ?? null;
   }
 
   // --- subscriptions — tenant-scoped ---------------------------------------

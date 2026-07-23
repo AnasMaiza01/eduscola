@@ -1,5 +1,22 @@
 import colors from 'tailwindcss/colors';
 
+/**
+ * Build a palette that reads its values from CSS variables, so a tenant can
+ * re-theme the app at RUNTIME (see src/theme.ts). The `<alpha-value>` slot is
+ * what keeps opacity utilities like `bg-brand-600/40` working, and is why the
+ * variables hold space-separated RGB triplets rather than hex.
+ *
+ * The defaults live in src/index.css and are exactly indigo/cyan — the values
+ * this file used to hardcode — so nothing changes until a tenant picks a colour.
+ */
+const varPalette = (name) =>
+  Object.fromEntries(
+    [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map((shade) => [
+      shade,
+      `rgb(var(--${name}-${shade}) / <alpha-value>)`,
+    ]),
+  );
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
@@ -7,9 +24,10 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Visual reference from the old eduscola: indigo primary, cyan accent.
-        brand: colors.indigo,
-        accent: colors.cyan,
+        // Visual reference from the old eduscola: indigo primary, cyan accent —
+        // now per-tenant overridable via CSS variables.
+        brand: varPalette('brand'),
+        accent: varPalette('accent'),
         surface: colors.slate,
       },
       fontFamily: {

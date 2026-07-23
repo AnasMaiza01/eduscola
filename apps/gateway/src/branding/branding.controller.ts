@@ -8,7 +8,12 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { RequestContextService } from '@eduscola/bus';
-import { BrandingResponse, UpdateBrandingSchema } from '@eduscola/contracts';
+import {
+  BrandingResponse,
+  DEFAULT_PRIMARY_COLOR,
+  DEFAULT_SECONDARY_COLOR,
+  UpdateBrandingSchema,
+} from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
@@ -41,6 +46,12 @@ export class BrandingController {
       name: t.name,
       logoUrl: t.logo_url ?? null,
       faviconUrl: t.favicon_url ?? null,
+      // The columns are NOT NULL, but a row read before migration 0029 ran (or a
+      // stubbed record in a test) has neither — fall back rather than emit null
+      // for a field the contract types as always-present.
+      primaryColor: t.primary_color ?? DEFAULT_PRIMARY_COLOR,
+      secondaryColor: t.secondary_color ?? DEFAULT_SECONDARY_COLOR,
+      loginBackground: t.login_background ?? null,
     };
   }
 

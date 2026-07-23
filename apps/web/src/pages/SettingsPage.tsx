@@ -1,6 +1,6 @@
 import { useRef, useState, useEffect, ChangeEvent, FormEvent } from 'react';
 import { Image as ImageIcon, Upload, Trash2, Loader2, Check, GraduationCap, AlertCircle, KeyRound, Mail, ShieldCheck } from 'lucide-react';
-import { apiUpdateBranding, apiAdminResetPassword, apiResendVerification, apiAuthMe, apiMfaSetup, apiMfaVerify, apiMfaDisable } from '../api';
+import { apiUpdateBranding, DEFAULT_PRIMARY_COLOR, DEFAULT_SECONDARY_COLOR, apiAdminResetPassword, apiResendVerification, apiAuthMe, apiMfaSetup, apiMfaVerify, apiMfaDisable } from '../api';
 import { useBranding } from '../branding';
 import { useToast } from '../toast';
 
@@ -14,6 +14,11 @@ import { useToast } from '../toast';
 // Keep in sync with the branding contract's server-side caps (data-URI lengths).
 const LOGO_MAX = 1_500_000; // ~1.1 MB
 const FAVICON_MAX = 512_000; // ~375 KB
+// Smaller than you might expect on purpose: the sign-in background is served by
+// the PUBLIC branding endpoint, so it is transferred on every anonymous hit of
+// the tenant's /login. See MAX_LOGIN_BACKGROUND_DATA_URI in the contract.
+const BACKGROUND_MAX = 2_000_000; // ~1.5 MB
+const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
 function readAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -32,17 +37,29 @@ export function SettingsPage() {
   const toast = useToast();
   const [logo, setLogo] = useState<Staged>(undefined);
   const [favicon, setFavicon] = useState<Staged>(undefined);
+  const [background, setBackground] = useState<Staged>(undefined);
+  const [primary, setPrimary] = useState<string | undefined>(undefined);
+  const [secondary, setSecondary] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   const logoInput = useRef<HTMLInputElement>(null);
   const faviconInput = useRef<HTMLInputElement>(null);
+  const backgroundInput = useRef<HTMLInputElement>(null);
 
   // Effective value to preview: the staged change if any, else the saved value.
   const currentLogo = logo !== undefined ? logo : branding?.logoUrl ?? null;
   const currentFavicon = favicon !== undefined ? favicon : branding?.faviconUrl ?? null;
-  const dirty = logo !== undefined || favicon !== undefined;
+  const currentBackground = background !== undefined ? background : branding?.loginBackground ?? null;
+  const currentPrimary = primary ?? branding?.primaryColor ?? DEFAULT_PRIMARY_COLOR;
+  const currentSecondary = secondary ?? branding?.secondaryColor ?? DEFAULT_SECONDARY_COLOR;
+  const dirty =
+    logo !== undefined ||
+    favicon !== undefined ||
+    background !== undefined ||
+    primary !== undefined ||
+    secondary !== undefined;
 
   async function onPick(
     e: ChangeEvent<HTMLInputElement>,
@@ -74,6 +91,9 @@ export function SettingsPage() {
   function reset() {
     setLogo(undefined);
     setFavicon(undefined);
+    setBackground(undefined);
+    setPrimary(undefined);
+    setSecondary(undefined);
     setError(null);
     setSaved(false);
   }
@@ -83,13 +103,34 @@ export function SettingsPage() {
     setError(null);
     setSaved(false);
     try {
-      const patch: { logoUrl?: string | null; faviconUrl?: string | null } = {};
+      // Validate before sending so a typed hex gets a friendly message rather
+      // than a 400 from the contract.
+      for (const [label, value] of [['primary', primary], ['secondary', secondary]] as const) {
+        if (value !== undefined && !HEX_RE.test(value)) {
+          setError(`The ${label} colour must be a hex value like #4F46E5.`);
+          setSaving(false);
+          return;
+        }
+      }
+      const patch: {
+        logoUrl?: string | null;
+        faviconUrl?: string | null;
+        loginBackground?: string | null;
+        primaryColor?: string | null;
+        secondaryColor?: string | null;
+      } = {};
       if (logo !== undefined) patch.logoUrl = logo;
       if (favicon !== undefined) patch.faviconUrl = favicon;
+      if (background !== undefined) patch.loginBackground = background;
+      if (primary !== undefined) patch.primaryColor = primary;
+      if (secondary !== undefined) patch.secondaryColor = secondary;
       const updated = await apiUpdateBranding(patch);
-      setBranding(updated); // updates sidebar logo + tab favicon immediately
+      setBranding(updated); // updates sidebar logo, tab favicon and palette immediately
       setLogo(undefined);
       setFavicon(undefined);
+      setBackground(undefined);
+      setPrimary(undefined);
+      setSecondary(undefined);
       setSaved(true);
       toast('Branding saved');
     } catch (err) {
@@ -144,6 +185,89 @@ export function SettingsPage() {
               <button
                 className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800"
                 onClick={() => setLogo(null)}
+              >
+                <Trash2 size={16} /> Remove
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Brand colours */}
+      <section className="card space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold">Brand colours</h2>
+          <p className="text-sm text-surface-500">
+            Used for buttons, links and highlights across the platform, and on your sign-in page. Every
+            shade is derived from these two, so pick the solid mid-tone of your brand rather than a pale tint.
+          </p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <ColorField
+            label="Primary"
+            hint="Buttons, links, active navigation."
+            value={currentPrimary}
+            onChange={setPrimary}
+            onReset={() => setPrimary(DEFAULT_PRIMARY_COLOR)}
+          />
+          <ColorField
+            label="Secondary"
+            hint="Accents and gradients."
+            value={currentSecondary}
+            onChange={setSecondary}
+            onReset={() => setSecondary(DEFAULT_SECONDARY_COLOR)}
+          />
+        </div>
+        {/* Live preview: these swatches are painted with the SAME classes the
+            rest of the app uses, so they re-theme only once the change is saved
+            and applied — which is exactly the point of the preview. */}
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-surface-200 p-3 dark:border-surface-700">
+          <span className="text-xs font-medium uppercase tracking-wide text-surface-400">Preview</span>
+          <span className="rounded-lg px-3 py-1.5 text-sm font-medium text-white" style={{ background: currentPrimary }}>
+            Primary button
+          </span>
+          <span className="text-sm font-medium" style={{ color: currentPrimary }}>
+            A link
+          </span>
+          <span
+            className="h-8 w-24 rounded-lg"
+            style={{ background: `linear-gradient(135deg, ${currentPrimary}, ${currentSecondary})` }}
+          />
+        </div>
+      </section>
+
+      {/* Sign-in background */}
+      <section className="card space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold">Sign-in background</h2>
+          <p className="text-sm text-surface-500">
+            Shown behind the panel on your sign-in page. A wide, dark-ish photo works best — a
+            gradient scrim is laid over it so the text stays readable. Keep it under ~1.5 MB.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-5">
+          <div className="grid h-20 w-36 place-items-center overflow-hidden rounded-lg border border-dashed border-surface-300 bg-surface-50 dark:border-surface-700 dark:bg-surface-800">
+            {currentBackground ? (
+              <img src={currentBackground} alt="Background preview" className="h-full w-full object-cover" />
+            ) : (
+              <ImageIcon size={20} className="text-surface-400" />
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              ref={backgroundInput}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => onPick(e, BACKGROUND_MAX, 'background', setBackground)}
+            />
+            <button className="btn-primary" onClick={() => backgroundInput.current?.click()}>
+              <Upload size={16} className="mr-1.5" /> Upload background
+            </button>
+            {currentBackground && (
+              <button
+                className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800"
+                onClick={() => setBackground(null)}
               >
                 <Trash2 size={16} /> Remove
               </button>
@@ -493,5 +617,59 @@ function AdminPasswordReset() {
         </p>
       )}
     </section>
+  );
+}
+
+/**
+ * A hex colour input: a native swatch picker and a text field that stay in
+ * sync. The text field exists because brand guidelines are given as hex codes —
+ * typing `#1A56DB` is the common case, and a colour wheel cannot express it.
+ */
+function ColorField({
+  label,
+  hint,
+  value,
+  onChange,
+  onReset,
+}: {
+  label: string;
+  hint: string;
+  value: string;
+  onChange: (v: string) => void;
+  onReset: () => void;
+}) {
+  return (
+    <div>
+      <label className="block text-sm font-medium text-surface-700 dark:text-surface-300">{label}</label>
+      <p className="mb-1.5 text-xs text-surface-500">{hint}</p>
+      <div className="flex items-center gap-2">
+        <input
+          type="color"
+          aria-label={`${label} colour`}
+          value={value}
+          onChange={(e) => onChange(e.target.value.toUpperCase())}
+          className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border border-surface-300 bg-transparent p-1 dark:border-surface-700"
+        />
+        <input
+          className="field font-mono uppercase"
+          value={value}
+          spellCheck={false}
+          maxLength={7}
+          onChange={(e) => {
+            // Keep a leading '#' so the swatch stays in sync as the user types.
+            const v = e.target.value.trim();
+            onChange((v.startsWith('#') ? v : `#${v}`).toUpperCase());
+          }}
+        />
+        <button
+          type="button"
+          onClick={onReset}
+          className="shrink-0 rounded-lg px-2 py-2 text-xs font-medium text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+          title="Restore the default EduScola colour"
+        >
+          Reset
+        </button>
+      </div>
+    </div>
   );
 }
