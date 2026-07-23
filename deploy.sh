@@ -27,7 +27,8 @@ esac
 DOMAIN=test.admin.iteam.courses          # where the app is served
 BASE_DOMAIN=iteam.courses                # tenant subdomains are {code}.$BASE_DOMAIN
 WEB_ROOT=/var/www/test.admin.iteam.courses   # nginx serves the SPA from HERE, not apps/web/dist
-BACKOFFICE_ROOT=/var/www/eduscola-backoffice     # loopback-only vhost (127.0.0.1:8081), NOT public
+ADMIN_DOMAIN=admin.test.admin.iteam.courses  # Super Admin backoffice (public, super-admin JWT only)
+BACKOFFICE_ROOT=/var/www/eduscola-backoffice # served by BOTH the public vhost and 127.0.0.1:8081
 PM2_APP=eduscola2-prod                   # the process nginx proxies to (127.0.0.1:4020)
 
 echo "▶ 1/7  Config"
@@ -65,14 +66,21 @@ VITE_GATEWAY_URL="https://$DOMAIN/api" \
 VITE_PUBLIC_DOMAIN="$BASE_DOMAIN" \
   npm run build --workspace @eduscola/web
 
-echo "▶ 4b/7 Build the Super Admin backoffice (loopback-only)"
-# The backoffice is NOT public. It is served by the 127.0.0.1:8081 vhost
-# (/etc/nginx/sites-available/eduscola-backoffice-local) and reached over an SSH
-# tunnel. Built at base '/' with a RELATIVE api base (.env.production), so the
-# SPA and /api share one origin and no CORS is involved.
-#   ssh -L 8081:127.0.0.1:8081 root@<server>   →   http://localhost:8081
-# Do NOT publish this bundle under $WEB_ROOT — that would put the platform-owner
-# panel back on the public internet.
+echo "▶ 4b/7 Build the Super Admin backoffice"
+# ONE bundle, served by TWO vhosts from $BACKOFFICE_ROOT:
+#   https://$ADMIN_DOMAIN                     (public, TLS, eduscola-backoffice-public)
+#   http://127.0.0.1:8081 via an SSH tunnel   (loopback, eduscola-backoffice-local)
+# Built at base '/' with a RELATIVE api base (apps/admin/.env.production), so the
+# SPA and /api share one origin on EITHER vhost and no CORS is involved.
+#
+# Still do NOT publish this bundle under $WEB_ROOT: the backoffice must stay a
+# separate ORIGIN from the tenant app so the two SPAs never share localStorage
+# (they use distinct token keys, but same-origin would put a platform-owner
+# token within reach of tenant-app code).
+#
+# Access control lives in the API, not in nginx: /admin/* is guarded by
+# AuthGuard + SuperAdminGuard (JWT `isSuperAdmin`), so serving this SPA publicly
+# exposes no data — an ordinary tenant Admin gets 403 on every route.
 ADMIN_BASE=/ npm run build --workspace @eduscola/admin
 
 echo "▶ 5/7  Publish + restart"
@@ -102,6 +110,17 @@ curl -fsS "https://$DOMAIN/api/health" >/dev/null 2>&1 \
 curl -fsS --max-time 5 http://127.0.0.1:8081/ >/dev/null 2>&1 \
   && echo "   backoffice (loopback) http://127.0.0.1:8081 → ok" \
   || echo "   ! backoffice not answering on 127.0.0.1:8081"
+curl -fsS --max-time 10 "https://$ADMIN_DOMAIN/" >/dev/null 2>&1 \
+  && echo "   backoffice (public) https://$ADMIN_DOMAIN → ok" \
+  || echo "   ! backoffice not answering on https://$ADMIN_DOMAIN — check nginx/DNS/TLS"
+# The panel is public, so prove the bouncer is actually in front of the data:
+# an unauthenticated /admin call must never be anything but 401.
+ADMIN_ANON=$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "https://$ADMIN_DOMAIN/api/admin/stats" 2>/dev/null || echo "000")
+case "$ADMIN_ANON" in
+  401) echo "   backoffice API rejects anonymous callers (401)" ;;
+  000) echo "   ! could not reach the backoffice API to verify it is guarded" ;;
+  *)   echo "❌ SECURITY: https://$ADMIN_DOMAIN/api/admin/stats returned $ADMIN_ANON to an ANONYMOUS caller (expected 401)"; exit 1 ;;
+esac
 
 echo "▶ 7/7  Verify the new bundle is actually being SERVED"
 # A green health check only proves the API is up. It says nothing about whether
@@ -132,5 +151,5 @@ case "$HTML_CC" in
   *)  echo "   ! index.html is cacheable ($HTML_CC) — browsers may miss the next deploy" ;;
 esac
 
-echo "✅ Deployed → https://$DOMAIN   (backoffice: ssh -L 8081:127.0.0.1:8081 then http://localhost:8081)"
+echo "✅ Deployed → https://$DOMAIN   (backoffice: https://$ADMIN_DOMAIN — super admins only)"
 echo "   users on an old tab still need one refresh; the cached shell is only replaced on reload"

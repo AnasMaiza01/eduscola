@@ -233,9 +233,10 @@ export function getFeedback(tenantId: string, id: string): Promise<{ feedback: A
 export function setFeedbackStatus(tenantId: string, id: string, status: string, resolutionLog?: string): Promise<{ ok: boolean; status: string }> {
   return api.post(`/admin/feedback/${tenantId}/${id}/status`, { status, ...(resolutionLog !== undefined ? { resolutionLog } : {}) });
 }
-export function fixFeedback(tenantId: string, id: string): Promise<{ queued: boolean; message: string }> {
-  return api.post(`/admin/feedback/${tenantId}/${id}/fix`);
-}
+// NOTE: there is deliberately no client for POST /admin/feedback/:tenant/:id/fix.
+// Queueing a report asks the AI Fixer to write code from user-submitted text, so
+// the backoffice does not offer it — triage here is status-only. The endpoint
+// itself stays for the automation watcher; see FeedbackPage.tsx.
 
 // --- platform assistant ----------------------------------------------------
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, Search, UserPlus, X } from 'lucide-react';
+import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, Search, UserPlus, X, Wand2 } from 'lucide-react';
 import { apiListUsers, apiListRoles, apiCreateUser, apiRetryTeamsProvisioning, apiSyncAllTeams, Role, UserAccount } from '../api';
+import { generatePassword } from '../utils/generatePassword';
 import { useToast } from '../toast';
 
 /**
@@ -328,9 +329,18 @@ export function UsersPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-sm font-medium text-surface-600 dark:text-surface-300">Temporary password</label>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="block text-sm font-medium text-surface-600 dark:text-surface-300">Temporary password</label>
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline dark:text-brand-300"
+                    onClick={() => setForm((f) => ({ ...f, password: generatePassword() }))}
+                  >
+                    <Wand2 size={12} /> Generate
+                  </button>
+                </div>
                 <input
-                  className="field"
+                  className="field font-mono"
                   type="text"
                   autoComplete="new-password"
                   value={form.password}

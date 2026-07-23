@@ -1,6 +1,7 @@
 import { useState, FormEvent } from 'react';
-import { KeyRound, Loader2, X } from 'lucide-react';
+import { KeyRound, Loader2, X, Wand2, Eye, EyeOff } from 'lucide-react';
 import { apiAdminSetPassword, SettableRole } from '../api';
+import { generatePassword } from '../utils/generatePassword';
 
 /**
  * Admin action: give a student/teacher/parent a password.
@@ -24,11 +25,21 @@ export function SetPasswordModal({
 }) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [reveal, setReveal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ created: boolean; emailed: boolean } | null>(null);
 
   const email = (person.email ?? '').trim();
+
+  // Fill BOTH fields with a strong password and reveal it so the admin can copy
+  // it (the confirm field is a typo guard, so a generated pair always matches).
+  function generate() {
+    const pw = generatePassword();
+    setPassword(pw);
+    setConfirm(pw);
+    setReveal(true);
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -78,10 +89,28 @@ export function SetPasswordModal({
         ) : (
           <form onSubmit={onSubmit} className="space-y-4">
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">New password</label>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="block text-sm font-medium text-surface-700 dark:text-surface-300">New password</label>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setReveal((v) => !v)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-surface-500 hover:text-surface-700 dark:hover:text-surface-300"
+                  >
+                    {reveal ? <EyeOff size={12} /> : <Eye size={12} />} {reveal ? 'Hide' : 'Show'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={generate}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline dark:text-brand-300"
+                  >
+                    <Wand2 size={12} /> Generate
+                  </button>
+                </div>
+              </div>
               <input
-                className="field"
-                type="password"
+                className="field font-mono"
+                type={reveal ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="new-password"
@@ -93,8 +122,8 @@ export function SetPasswordModal({
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Confirm password</label>
               <input
-                className="field"
-                type="password"
+                className="field font-mono"
+                type={reveal ? 'text' : 'password'}
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
                 autoComplete="new-password"

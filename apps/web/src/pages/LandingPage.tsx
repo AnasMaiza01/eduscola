@@ -5,7 +5,6 @@ import {
   BookOpen,
   ClipboardCheck,
   BarChart3,
-  MessageSquare,
   CalendarDays,
   Users,
   GraduationCap,
@@ -19,6 +18,21 @@ import {
   Heart,
   ShieldCheck,
   Sparkles,
+  Building2,
+  Palette,
+  Rocket,
+  Lock,
+  Globe,
+  Layers,
+  LayoutDashboard,
+  Wallet,
+  FileText,
+  MonitorPlay,
+  BadgeCheck,
+  Brain,
+  Briefcase,
+  Network,
+  Settings,
 } from 'lucide-react';
 import { ContactSection, CONTACT_EMAIL } from '../components/ContactSection';
 import { Logo } from '../components/Logo';
@@ -52,18 +66,20 @@ export function LandingPage() {
   return (
     <div className="min-h-full bg-white text-surface-900">
       <Seo
-        title="eduscola — Teaching and learning, beautifully organized"
-        description="The all-in-one learning management system: courses, students, admissions, and analytics in one platform."
+        title="EduScola — The Multi-Tenant Educational Platform"
+        description="One platform, many institutions. Universities, faculties, schools and training centers each get a fully isolated environment, custom branding and a dedicated subdomain — with 15 integrated modules from admissions to accreditation."
         url="/"
       />
       <MarketingNav />
       <main>
         <Hero />
-        <Features />
-        <FeaturedPrograms />
+        <MultiTenancy />
+        <Stats />
+        <Modules />
         <HowItWorks />
         <Audiences />
         <About />
+        <FeaturedPrograms />
         <LatestPosts />
         <Pricing />
         <Testimonials />
@@ -98,6 +114,7 @@ function useHashScroll(): void {
 // marketing pages). Items with `to` render as <Link>; `href` as an anchor.
 const NAV: { to?: string; href?: string; label: string }[] = [
   { href: '#features', label: 'Features' },
+  { href: '#solutions', label: 'Solutions' },
   { href: '#how', label: 'How it works' },
   { href: '#pricing', label: 'Pricing' },
   { href: '#about', label: 'About' },
@@ -132,7 +149,9 @@ function MarketingNav() {
             </Button>
           </Link>
           <Link to="/register" className="hidden md:block">
-            <Button size="sm">Create institution</Button>
+            <Button size="sm" className="whitespace-nowrap">
+              Start Your Institution
+            </Button>
           </Link>
           <button
             type="button"
@@ -185,7 +204,7 @@ function MarketingNav() {
                 </Button>
               </Link>
               <Link to="/register" className="block pt-1" onClick={() => setMenuOpen(false)}>
-                <Button className="w-full">Create institution</Button>
+                <Button className="w-full">Start Your Institution</Button>
               </Link>
             </nav>
           </motion.div>
@@ -316,30 +335,36 @@ function Hero() {
       <div className="absolute inset-0 bg-gradient-to-b from-white via-white/60 to-white" />
       <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 pb-20 pt-10 lg:grid-cols-2 lg:px-6 lg:pb-28 lg:pt-14">
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-          <Badge className="mb-5">The all-in-one learning management system</Badge>
+          <Badge className="mb-5">
+            <Building2 className="mr-1 h-3 w-3" /> Multi-tenant by design
+          </Badge>
           <h1 className="text-4xl font-semibold tracking-tight text-surface-900 sm:text-5xl lg:text-6xl">
-            Teaching and learning,{' '}
+            One platform,{' '}
             <span className="bg-gradient-to-r from-brand-600 to-accent-500 bg-clip-text text-transparent">
-              beautifully organized
+              every institution
             </span>
           </h1>
-          <p className="mt-5 max-w-lg text-lg text-surface-500">
-            EduScola brings courses, students and teachers together in one place — build lessons, set
-            assignments, grade work and track progress, all from a single platform.
+          <p className="mt-5 max-w-xl text-lg text-surface-500">
+            EduScola is a multi-tenant educational platform. Universities, faculties, schools and training centers
+            each run in a <strong className="font-semibold text-surface-700">fully isolated space</strong> — own
+            database schema, own branding, own subdomain — with 15 integrated modules from admissions to
+            accreditation.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <Link to="/register" className="block">
               <Button size="lg" className="w-full sm:w-auto">
-                Create institution <ArrowRight className="h-4 w-4" />
+                Start Your Institution <ArrowRight className="h-4 w-4" />
               </Button>
             </Link>
-            <a href="#pricing" className="block">
+            <a href="#contact" className="block">
               <Button size="lg" variant="outline" className="w-full sm:w-auto">
-                Start free trial
+                Request a Demo
               </Button>
             </a>
           </div>
-          <p className="mt-4 text-sm text-surface-400">No credit card required · 14-day trial</p>
+          <p className="mt-4 text-sm text-surface-400">
+            Self-service onboarding · Your tenant is live in minutes · No infrastructure to deploy
+          </p>
         </motion.div>
 
         {showScene && (
@@ -359,61 +384,197 @@ function Hero() {
   );
 }
 
-// ── Features ────────────────────────────────────────────────────────────────
-const FEATURES = [
+// ── Built for multi-tenancy ──────────────────────────────────────────────────
+const TENANCY = [
   {
-    icon: BookOpen,
-    title: 'Course builder',
-    body: 'Create courses with modules, lessons, videos and files. Reorder with drag-and-drop and publish when you’re ready.',
+    icon: Building2,
+    title: 'True multi-tenancy',
+    body: 'Each institution gets its own database schema and subdomain ({school}.eduscola.com). Complete data isolation — your data stays yours.',
   },
   {
-    icon: ClipboardCheck,
-    title: 'Assignments & quizzes',
-    body: 'Set assignments, auto-graded quizzes and deadlines. Students submit online and you grade it all in one place.',
+    icon: Palette,
+    title: 'White-label ready',
+    body: 'Every institution gets custom branding, logos and colours. Your platform, your identity.',
   },
   {
-    icon: BarChart3,
-    title: 'Progress & analytics',
-    body: 'See who’s on track at a glance — completion, grades and engagement, per student and per course.',
+    icon: Rocket,
+    title: 'Instant onboarding',
+    body: 'Register, set up your institution and start managing students in minutes — no complex deployment required.',
   },
   {
-    icon: MessageSquare,
-    title: 'Discussions & messaging',
-    body: 'Announcements, threaded discussions and direct messages keep your whole class connected.',
-  },
-  {
-    icon: CalendarDays,
-    title: 'Calendar & deadlines',
-    body: 'A shared calendar syncs classes, due dates and events so nothing slips through the cracks.',
-  },
-  {
-    icon: Users,
-    title: 'Roles for everyone',
-    body: 'Teachers, students and admins each get the right tools — and the right level of access.',
+    icon: Lock,
+    title: 'Enterprise-grade security',
+    body: 'MFA, field-level encryption, SSO and role-based permissions — built for the highest education standards.',
   },
 ];
 
-function Features() {
+function MultiTenancy() {
   return (
-    <section id="features" className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+    <section id="multitenancy" className="scroll-mt-16 border-y border-surface-200/70 bg-surface-50">
+      <div className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+        <SectionHeading
+          eyebrow="Built for multi-tenancy"
+          title="Designed for scale & isolation"
+          subtitle="One platform serving many institutions — each in its own fully isolated space, never sharing data."
+        />
+        <div className="mt-10 grid gap-5 sm:mt-12 sm:grid-cols-2 lg:grid-cols-4">
+          {TENANCY.map((f, i) => (
+            <motion.div key={f.title} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.05 }}>
+              <div className="card h-full transition hover:shadow-elevated">
+                <span className="grid h-11 w-11 place-items-center rounded-lg bg-gradient-to-br from-brand-500 to-accent-500 text-white">
+                  <f.icon className="h-5 w-5" />
+                </span>
+                <h3 className="mt-4 text-base font-semibold text-surface-900">{f.title}</h3>
+                <p className="mt-2 text-sm text-surface-500">{f.body}</p>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+        <motion.p {...fadeUp} className="mt-10 flex items-center justify-center gap-2 text-center text-sm text-surface-500">
+          <Globe className="h-4 w-4 shrink-0 text-brand-500" />
+          Designed for universities, faculties, schools and training centers — each fully independent.
+        </motion.p>
+      </div>
+    </section>
+  );
+}
+
+// ── Stats ────────────────────────────────────────────────────────────────────
+// Platform capability figures — verifiable facts about what ships, NOT customer
+// counts (we don't publish numbers we can't stand behind).
+const STATS = [
+  { icon: Layers, value: '15', label: 'Integrated modules' },
+  { icon: Building2, value: '1', label: 'Isolated schema per institution' },
+  { icon: Users, value: '5', label: 'Built-in roles, fully customisable' },
+  { icon: ShieldCheck, value: 'ISO 21001', label: 'Quality management ready' },
+];
+
+function Stats() {
+  return (
+    <section className="mx-auto max-w-6xl px-4 py-12 lg:px-6">
+      <div className="grid gap-6 rounded-2xl border border-surface-200 bg-white p-8 sm:grid-cols-2 lg:grid-cols-4">
+        {STATS.map((s, i) => (
+          <motion.div key={s.label} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.05 }} className="text-center">
+            <s.icon className="mx-auto h-5 w-5 text-brand-500" />
+            <p className="mt-2 text-2xl font-semibold tracking-tight text-surface-900">{s.value}</p>
+            <p className="mt-1 text-sm text-surface-500">{s.label}</p>
+          </motion.div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// ── Modules (the functional architecture) ────────────────────────────────────
+// Every module the platform ships. `onRequest: true` marks a capability we
+// deliver as part of an engagement rather than self-serve from the tier — it is
+// surfaced as "Available on request", never as an unbuilt "coming soon".
+const MODULES: { icon: typeof Building2; title: string; body: string; onRequest?: boolean }[] = [
+  {
+    icon: LayoutDashboard,
+    title: 'Dashboard',
+    body: 'A live overview of enrolment, attendance, results and revenue the moment you sign in.',
+  },
+  {
+    icon: BarChart3,
+    title: 'Analytics',
+    body: 'Cohort performance, attendance trends and financial reporting across your whole institution.',
+  },
+  {
+    icon: GraduationCap,
+    title: 'Student records',
+    body: 'Students, teachers, classes and parents — the complete registry, with role-scoped access to every record.',
+  },
+  {
+    icon: BookOpen,
+    title: 'Courses & programs',
+    body: 'Subjects, modules, programs and credit structures, organised per institution.',
+  },
+  {
+    icon: CalendarDays,
+    title: 'Planning',
+    body: 'Drag-and-drop timetables with live conflict detection, room allocation and a shared academic calendar.',
+  },
+  {
+    icon: ClipboardCheck,
+    title: 'Assessment',
+    body: 'Grades, exams with seating plans, attendance, transcripts and full jury deliberations with PV export.',
+  },
+  {
+    icon: Wallet,
+    title: 'Finance',
+    body: 'Student payments, invoicing and overdue tracking, plus teacher fees calculated from taught sessions.',
+  },
+  {
+    icon: FileText,
+    title: 'Documents',
+    body: 'Certificates, attestations and transcripts — requested, approved, e-signed by parents and issued as PDF.',
+  },
+  {
+    icon: MonitorPlay,
+    title: 'E-learning',
+    body: 'Moodle integration that synchronises users, courses and enrolments with your institution.',
+  },
+  {
+    icon: Target,
+    title: 'Competency framework',
+    body: 'Reference frameworks, course mapping, competency assessment and per-student progress tracking.',
+  },
+  {
+    icon: BadgeCheck,
+    title: 'Quality & accreditation',
+    body: 'ISO 21001 requirements, compliance indicators, audits and improvement plans — accreditation-ready.',
+  },
+  {
+    icon: Brain,
+    title: 'Educational intelligence',
+    body: 'AI over your own data: performance analysis, at-risk student detection and actionable recommendations.',
+  },
+  {
+    icon: Briefcase,
+    title: 'Internships',
+    body: 'Internship tracking end to end: company supervisors, student reports and graded evaluations with validation.',
+  },
+  {
+    icon: Network,
+    title: 'Alumni & employability',
+    body: 'Graduate network, employment surveys and professional insertion statistics.',
+    onRequest: true,
+  },
+  {
+    icon: Settings,
+    title: 'Administration',
+    body: 'Users, roles with granular view/write permissions, institution settings and subscription management.',
+  },
+];
+
+function Modules() {
+  return (
+    <section id="features" className="scroll-mt-16 mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
       <SectionHeading
-        eyebrow="Features"
-        title="Everything your classroom needs"
-        subtitle="One focused platform for courses, assignments, grading and communication."
+        eyebrow="Platform modules"
+        title="Everything your institution runs on"
+        subtitle="Fifteen integrated modules, from admissions to accreditation — available to every institution on the platform, each with its own structure and data."
       />
       <div className="mt-10 grid gap-5 sm:mt-12 sm:grid-cols-2 lg:grid-cols-3">
-        {FEATURES.map((f, i) => (
-          <motion.div key={f.title} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.04 }}>
+        {MODULES.map((f, i) => (
+          <motion.div key={f.title} {...fadeUp} transition={{ duration: 0.5, delay: (i % 3) * 0.04 }}>
             <div className="card h-full transition hover:shadow-elevated">
-              <span className="grid h-11 w-11 place-items-center rounded-lg bg-brand-50 text-brand-600">
-                <f.icon className="h-5 w-5" />
-              </span>
+              <div className="flex items-start justify-between gap-2">
+                <span className="grid h-11 w-11 place-items-center rounded-lg bg-brand-50 text-brand-600">
+                  <f.icon className="h-5 w-5" />
+                </span>
+                {f.onRequest && <Badge className="whitespace-nowrap">Available on request</Badge>}
+              </div>
               <h3 className="mt-4 text-base font-semibold text-surface-900">{f.title}</h3>
               <p className="mt-2 text-sm text-surface-500">{f.body}</p>
             </div>
           </motion.div>
         ))}
       </div>
+      <motion.p {...fadeUp} className="mt-8 text-center text-sm text-surface-500">
+        Plus admissions, internal messaging, bulk data import and a complete audit trail — included on every plan.
+      </motion.p>
     </section>
   );
 }
@@ -422,26 +583,30 @@ function Features() {
 const HOW_STEPS = [
   {
     n: '01',
-    t: 'Set up your school',
-    b: 'Create your workspace, add your logo and colours, and you’re ready to go in minutes.',
+    t: 'Register your institution',
+    b: 'Sign up and your tenant is provisioned automatically — its own database schema, its own subdomain, isolated from every other institution.',
   },
   {
     n: '02',
-    t: 'Build courses & enroll',
-    b: 'Add courses and lessons, then invite teachers and students to join your classes.',
+    t: 'Customise branding & invite users',
+    b: 'Add your logo and colours, then invite admins, teachers, students and parents — each with exactly the permissions their role needs.',
   },
   {
     n: '03',
-    t: 'Teach, track & grade',
-    b: 'Run your classes, collect assignments, grade work and watch progress in real time.',
+    t: 'Run your educational activities',
+    b: 'Admissions, academics, planning, assessment, finance and accreditation — all from your own space, from day one.',
   },
 ];
 
 function HowItWorks() {
   return (
-    <section id="how" className="bg-surface-50/60 py-16 sm:py-20">
+    <section id="how" className="scroll-mt-16 bg-surface-50/60 py-16 sm:py-20">
       <div className="mx-auto max-w-6xl px-4 lg:px-6">
-        <SectionHeading eyebrow="How it works" title="From sign-up to first class in minutes" />
+        <SectionHeading
+          eyebrow="How it works"
+          title="From sign-up to a live tenant in minutes"
+          subtitle="Self-service onboarding — no deployment, no infrastructure, no waiting on IT."
+        />
         <div className="mt-10 grid gap-6 sm:mt-12 md:grid-cols-3">
           {HOW_STEPS.map((s, i) => (
             <motion.div key={s.n} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.06 }}>
@@ -491,11 +656,11 @@ const AUDIENCES = [
 
 function Audiences() {
   return (
-    <section className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+    <section id="solutions" className="scroll-mt-16 mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
       <SectionHeading
-        eyebrow="Made for the whole classroom"
-        title="One platform, the right tools for everyone"
-        subtitle="Teachers, students and administrators each get an experience built around what they actually do."
+        eyebrow="Solutions"
+        title="One platform, the right tools for every role"
+        subtitle="Teachers, students, parents and administrators each get an experience built around what they actually do — scoped so they only ever see their own institution's data."
       />
       <div className="mt-10 grid gap-6 sm:mt-12 md:grid-cols-3">
         {AUDIENCES.map((a, i) => (
@@ -521,42 +686,60 @@ function Audiences() {
 }
 
 // ── Pricing ─────────────────────────────────────────────────────────────────
+// Three distinct tiers. `price` is the rendered label (not a number) so the free
+// tier reads "Free" rather than "0 DT". Each plan points at the action its CTA
+// promises: self-serve tiers to /register, Enterprise to the contact section.
 const PLANS: {
   name: string;
-  amount: number | null;
+  price: string;
   period: string | null;
   cta: string;
+  to?: string;
+  href?: string;
   highlight: boolean;
   features: string[];
 }[] = [
   {
-    name: 'Starter',
-    amount: 0,
-    period: '/ 14-day trial',
-    cta: 'Start trial',
+    name: 'Free Trial',
+    price: 'Free',
+    period: 'for 14 days',
+    cta: 'Start Your Institution',
+    to: '/register',
     highlight: false,
-    features: ['Up to 25 students', 'Unlimited courses', 'Assignments & quizzes', 'Community support'],
+    features: [
+      'Up to 25 students',
+      'Admissions & student records',
+      'Courses, planning & grading',
+      'Email support',
+    ],
   },
   {
     name: 'Professional',
-    amount: 499,
+    price: '499 DT',
     period: '/ month',
-    cta: 'Start trial',
+    cta: 'Start Your Institution',
+    to: '/register',
     highlight: true,
     features: [
       'Up to 1,000 students',
-      'Custom domain & branding',
-      'Progress analytics & reports',
+      'Custom domain & white-label branding',
+      'Analytics, reports & PDF documents',
       'Priority support',
     ],
   },
   {
     name: 'Enterprise',
-    amount: null,
+    price: 'Custom',
     period: null,
-    cta: 'Contact sales',
+    cta: 'Request a Demo',
+    href: '#contact',
     highlight: false,
-    features: ['Unlimited students', 'SSO / SAML sign-in', 'Advanced analytics', 'SLA & dedicated support'],
+    features: [
+      'Unlimited students',
+      'SSO / SAML sign-in & MFA',
+      'Moodle & Microsoft Teams integration',
+      'SLA & dedicated support',
+    ],
   },
 ];
 
@@ -567,7 +750,7 @@ function Pricing() {
         <SectionHeading
           eyebrow="Pricing"
           title="Simple pricing that grows with you"
-          subtitle="Start free. Upgrade when your classes do."
+          subtitle="Start free for 14 days. Upgrade when your institution grows."
         />
         <div className="mt-10 grid gap-6 sm:mt-12 lg:grid-cols-3">
           {PLANS.map((p) => (
@@ -576,9 +759,7 @@ function Pricing() {
                 {p.highlight && <Badge className="mb-3 w-fit">Most popular</Badge>}
                 <h3 className="text-base font-semibold text-surface-900">{p.name}</h3>
                 <div className="mt-3 flex items-baseline gap-1">
-                  <span className="text-3xl font-semibold text-surface-900">
-                    {p.amount === null ? 'Custom' : `${p.amount} DT`}
-                  </span>
+                  <span className="text-3xl font-semibold text-surface-900">{p.price}</span>
                   {p.period && <span className="text-sm text-surface-400">{p.period}</span>}
                 </div>
                 <ul className="mt-5 flex-1 space-y-3">
@@ -588,11 +769,19 @@ function Pricing() {
                     </li>
                   ))}
                 </ul>
-                <Link to="/register" className="mt-6">
-                  <Button className="w-full" variant={p.highlight ? 'primary' : 'outline'}>
-                    {p.cta}
-                  </Button>
-                </Link>
+                {p.to ? (
+                  <Link to={p.to} className="mt-6">
+                    <Button className="w-full" variant={p.highlight ? 'primary' : 'outline'}>
+                      {p.cta}
+                    </Button>
+                  </Link>
+                ) : (
+                  <a href={p.href} className="mt-6">
+                    <Button className="w-full" variant={p.highlight ? 'primary' : 'outline'}>
+                      {p.cta}
+                    </Button>
+                  </a>
+                )}
               </div>
             </motion.div>
           ))}
@@ -642,6 +831,18 @@ function Testimonials() {
 
 // ── FAQ ─────────────────────────────────────────────────────────────────────
 const FAQS = [
+  {
+    q: 'How isolated is each institution’s data?',
+    a: 'Completely. Every institution (tenant) gets its own database schema and a dedicated subdomain — data is never shared or co-mingled between institutions, and every request is scoped by role on top of that.',
+  },
+  {
+    q: 'Can several institutions really run on the same platform?',
+    a: 'Yes — that is the core design. Universities, faculties, schools and training centers each run in their own fully independent space, with their own branding, users, roles and data, all on one platform.',
+  },
+  {
+    q: 'How long does onboarding take?',
+    a: 'Minutes. Registration provisions your tenant automatically — schema, modules and default roles included. There is no deployment step and nothing to install.',
+  },
   {
     q: 'Can I bring my existing courses?',
     a: 'Yes. Build courses from scratch or import your materials — PDFs, slides and videos — into modules and lessons.',
@@ -751,23 +952,24 @@ function CTA() {
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-brand-600 to-accent-600 px-6 py-12 text-center text-white sm:px-8 sm:py-14">
         <div className="bg-grid absolute inset-0 opacity-20" />
         <div className="relative">
-          <h2 className="text-3xl font-semibold tracking-tight">Bring your classroom online</h2>
+          <h2 className="text-3xl font-semibold tracking-tight">Launch your institution on EduScola</h2>
           <p className="mx-auto mt-3 max-w-xl text-white/80">
-            Set up your school, add your first course and invite your students — all in a single afternoon.
+            Create your tenant, brand it as your own and start managing students — in a single afternoon, with your
+            data fully isolated from every other institution on the platform.
           </p>
           <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
             <Link to="/register" className="block">
               <Button size="lg" className="w-full bg-white text-brand-700 hover:bg-white/90 sm:w-auto">
-                Get started
+                Start Your Institution
               </Button>
             </Link>
-            <a href={`mailto:${CONTACT_EMAIL}`} className="block">
+            <a href="#contact" className="block">
               <Button
                 size="lg"
                 variant="outline"
                 className="w-full border-white/40 bg-transparent text-white hover:bg-white/10 sm:w-auto"
               >
-                Talk to us
+                Request a Demo
               </Button>
             </a>
           </div>
@@ -786,6 +988,8 @@ const FOOTER_COLS: { title: string; links: { label: string; to?: string; href?: 
     title: 'Product',
     links: [
       { label: 'Features', href: '#features' },
+      { label: 'Solutions', href: '#solutions' },
+      { label: 'Multi-tenancy', href: '#multitenancy' },
       { label: 'How it works', href: '#how' },
       { label: 'Pricing', href: '#pricing' },
       { label: 'FAQ', href: '#faq' },
@@ -817,8 +1021,10 @@ function MarketingFooter() {
       <div className="mx-auto max-w-6xl px-4 py-12 lg:grid lg:grid-cols-4 lg:gap-8 lg:px-6">
         <div className="max-w-xs">
           <Logo />
-          <p className="mt-3 text-sm text-surface-500">
-            The learning management system that brings courses, students and teachers together in one place.
+          <p className="mt-3 text-sm font-medium text-surface-700">EduScola — The Multi-Tenant Educational Platform</p>
+          <p className="mt-2 text-sm text-surface-500">
+            One secure, isolated space per institution: your own data, your own branding, your own subdomain — for
+            universities, faculties, schools and training centers.
           </p>
         </div>
         <div className="mt-10 grid grid-cols-2 gap-8 sm:grid-cols-3 lg:col-span-3 lg:mt-0">
@@ -844,8 +1050,27 @@ function MarketingFooter() {
           ))}
         </div>
       </div>
-      <div className="border-t border-surface-200 px-4 py-6 text-center text-xs text-surface-400">
-        © {new Date().getFullYear()} EduScola. All rights reserved.
+      <div className="border-t border-surface-200">
+        <div className="mx-auto flex max-w-6xl flex-col items-center gap-3 px-4 py-6 text-xs text-surface-400 sm:flex-row sm:justify-between lg:px-6">
+          <p>© {new Date().getFullYear()} EduScola. All rights reserved.</p>
+          <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-surface-500">
+            <span>
+              A product of{' '}
+              <a
+                href="https://neivos-group.com/"
+                target="_blank"
+                rel="noreferrer noopener"
+                className="font-medium text-surface-700 underline-offset-2 hover:text-brand-600 hover:underline"
+              >
+                Neivos
+              </a>
+            </span>
+            <span aria-hidden="true" className="text-surface-300">
+              ·
+            </span>
+            <span>Engineered in Tunisia</span>
+          </p>
+        </div>
       </div>
     </footer>
   );

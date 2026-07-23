@@ -409,6 +409,67 @@ for `/health`. It is idempotent; run it after every change.
 `scripts/redeploy.sh` (called by the AI Fixer watcher) forwards to it, so there
 is exactly one deploy path.
 
+### Super Admin backoffice — https://admin.test.admin.iteam.courses
+
+The platform-owner control panel (`apps/admin`) is served publicly at
+**https://admin.test.admin.iteam.courses**. **No SSH tunnel is required any
+more**; the old tunnel still works and is documented below as a fallback.
+
+Access is enforced by the API, not by the web server. `/admin/*` is guarded by
+`AuthGuard` + `SuperAdminGuard`, which demands an `isSuperAdmin` JWT claim, so
+serving the SPA publicly exposes no data: a logged-out visitor sees the login
+screen, and a tenant Admin — however privileged inside their own tenant — gets
+**403** on every backoffice route. The flag is set manually, never at
+registration: `npm run bootstrap:super-admin -- <email>` (takes effect at the
+user's next login).
+
+Layout:
+
+| Piece | Value |
+| --- | --- |
+| vhost | `/etc/nginx/sites-available/eduscola-backoffice-public` |
+| document root | `/var/www/eduscola-backoffice` (same bundle as the loopback vhost) |
+| API | `/api/` → `127.0.0.1:4020`, same-origin, so no CORS is involved |
+| TLS cert | `test.admin.iteam.courses-wildcard` (`*.test.admin.iteam.courses`) |
+| DNS | `admin.test.admin.iteam.courses` A → `144.91.111.53`, Cloudflare, **DNS-only** |
+| session | `ADMIN_JWT_EXPIRY=900` (15 min) in `/root/eduscola2-prod.config.cjs` |
+
+**Why a wildcard cert.** `*.iteam.courses` covers only ONE label, so it does not
+cover this 4th-level name — and Let's Encrypt **refuses** to issue a single cert
+for `admin.test.admin.iteam.courses` ("Disallowed identifier … too many
+subdomain labels indicative of recursive on-demand issuance"). The wildcard
+`*.test.admin.iteam.courses` *is* permitted, and is what the vhost uses. Reissue
+with the same DNS-01 method as the other certs:
+
+```bash
+certbot certonly --dns-cloudflare \
+  --dns-cloudflare-credentials /root/.secrets/cloudflare.ini \
+  --cert-name test.admin.iteam.courses-wildcard -d '*.test.admin.iteam.courses'
+```
+
+Keep the Cloudflare record **DNS-only (grey cloud)**: proxying it would put
+Cloudflare's Universal SSL in front, which likewise does not cover a 4th-level
+name.
+
+**Hardening available (all env-gated, currently off).** Now that the panel is
+public, consider setting these in `/root/eduscola2-prod.config.cjs`:
+
+- `ADMIN_IP_ALLOWLIST=1.2.3.4,5.6.7.8` — refuse `/admin` from any other IP,
+  checked before auth. Note the operator IP on this host rotates (see the
+  firewall runbook), so an allow-list will need maintenance.
+- `ADMIN_REQUIRE_MFA=true` — a super admin without MFA active is refused.
+  Enrol TOTP **before** enabling, or the owner is locked out of their own panel.
+- `ADMIN_RATE_LIMIT=60` — requests/min for the aggressive `/admin` bucket.
+
+`deploy.sh` verifies on every run that `https://admin.test.admin.iteam.courses/`
+serves and that an anonymous `GET /api/admin/stats` returns **401** — the deploy
+FAILS if that route ever answers anything else, so a regression that unguards
+the panel cannot ship silently.
+
+**Loopback fallback** (unchanged, still deployed): the
+`eduscola-backoffice-local` vhost binds `127.0.0.1:8081` only —
+`ssh -L 8081:127.0.0.1:8081 root@<server>`, then http://localhost:8081.
+
 A second script, `deploy.sh`, used to stand up a self-contained Docker Compose
 stack (postgres + nats + caddy, auto-HTTPS) on a fresh VPS. It was removed: this
 host runs pm2 behind the pre-existing nginx and has no Docker daemon, so that
