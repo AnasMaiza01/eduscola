@@ -143,11 +143,8 @@ function MarketingNav() {
           )}
         </nav>
         <div className="flex items-center gap-2 sm:gap-3">
-          <Link to="/login" className="hidden md:block">
-            <Button variant="ghost" size="sm">
-              Sign in
-            </Button>
-          </Link>
+          {/* No "Sign in": eduscola itself has no login — members sign in on
+              their own institution's subdomain. The site only offers signup. */}
           <Link to="/register" className="hidden md:block">
             <Button size="sm" className="whitespace-nowrap">
               Start Your Institution
@@ -198,11 +195,6 @@ function MarketingNav() {
                 ),
               )}
               <div className="my-2 h-px bg-surface-200" />
-              <Link to="/login" className="block" onClick={() => setMenuOpen(false)}>
-                <Button variant="outline" className="w-full">
-                  Sign in
-                </Button>
-              </Link>
               <Link to="/register" className="block pt-1" onClick={() => setMenuOpen(false)}>
                 <Button className="w-full">Start Your Institution</Button>
               </Link>
@@ -1009,7 +1001,6 @@ const FOOTER_COLS: { title: string; links: { label: string; to?: string; href?: 
     links: [
       { label: 'Apply now', to: '/apply' },
       { label: 'Create institution', to: '/register' },
-      { label: 'Sign in', to: '/login' },
       { label: CONTACT_EMAIL, href: `mailto:${CONTACT_EMAIL}` },
     ],
   },

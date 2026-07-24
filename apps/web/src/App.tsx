@@ -118,6 +118,25 @@ function RegisterRoute() {
   return getTenantCode() ? <Navigate to="/login" replace /> : <RegisterPage />;
 }
 
+/**
+ * Login route ("/login"). eduscola (the platform) has NO sign-in of its own —
+ * authentication belongs to a tenant. On a tenant subdomain this is that
+ * institution's white-labelled sign-in page; on the real APEX there is no
+ * eduscola login, so /login redirects to the marketing home (members reach their
+ * sign-in at their own {code}.<domain>).
+ *
+ * The redirect only fires on a REAL multi-tenant deployment — one where
+ * VITE_PUBLIC_DOMAIN is configured and this host is its apex (getTenantCode() is
+ * null). On plain localhost / a single-host dev or CI build (no VITE_PUBLIC_DOMAIN)
+ * there is no "apex vs tenant" split, so /login renders normally — which is what
+ * the dev flow and the e2e/Playwright suites rely on.
+ */
+function LoginRoute() {
+  const publicDomain = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
+  const onRealApex = !!publicDomain && getTenantCode() === null;
+  return onRealApex ? <Navigate to="/" replace /> : <LoginPage />;
+}
+
 /** Full-screen fallback shown while a lazy route chunk loads. */
 function PageLoader() {
   return (
@@ -142,7 +161,7 @@ export default function App() {
           <Routes>
             {/* Public marketing site — no auth */}
             <Route path="/" element={<RootRoute />} />
-            <Route path="/login" element={<LoginPage />} />
+            <Route path="/login" element={<LoginRoute />} />
             <Route path="/register" element={<RegisterRoute />} />
             <Route path="/verify" element={<VerifyPage />} />
             <Route path="/apply" element={<ApplyPage />} />

@@ -1,5 +1,5 @@
 import { useEffect, useState, FormEvent } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { GraduationCap, Loader2, CheckCircle2, Send } from 'lucide-react';
 import { apiSubmitApplication, apiGetPrograms, Program, PublicApplicantInput } from '../api';
 import { Logo } from '../components/Logo';
@@ -74,9 +74,8 @@ export function ApplyPage() {
     <div className="min-h-full bg-surface-50 dark:bg-surface-950">
       <Seo title="Apply" description="Apply for admission — submit your application in a few minutes." url="/apply" />
       <div className="mx-auto flex min-h-full max-w-2xl flex-col px-4 py-10">
-        <div className="mb-8 flex items-center justify-between">
+        <div className="mb-8 flex items-center">
           <Logo />
-          <Link to="/login" className="text-sm font-medium text-surface-500 hover:text-surface-800 dark:hover:text-surface-200">Sign in</Link>
         </div>
 
         {done ? (

@@ -169,16 +169,25 @@ export function RegisterPage() {
 
   if (user) return <Navigate to="/dashboard" replace />;
 
-  // Post-signup: organization created, awaiting email activation.
+  // Post-signup: organization created, awaiting email activation. eduscola has no
+  // login of its own — the new admin signs in on THEIR institution's subdomain, so
+  // point them there (falls back to a hint when the domain isn't configured).
   if (pendingEmail) {
+    const signInUrl = subdomainRedirectUrl(tenantCode, '/login');
     return (
       <AuthShell
         title="Account created!"
         subtitle="Your organization is ready — just one more step."
         footer={
-          <Link to="/login" className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
-            Back to sign in
-          </Link>
+          signInUrl ? (
+            <a href={signInUrl} className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
+              Go to your sign-in page
+            </a>
+          ) : (
+            <span className="text-surface-500 dark:text-surface-400">
+              Once activated, sign in at your institution&apos;s web address.
+            </span>
+          )
         }
       >
         <div className="space-y-4 text-sm text-surface-600 dark:text-surface-300">
@@ -301,12 +310,9 @@ export function RegisterPage() {
       subtitle="Set up your school on EduScola — you'll be its administrator."
       tagline="Get your classroom online in minutes."
       footer={
-        <>
-          Already have an account?{' '}
-          <Link to="/login" className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
-            Sign in
-          </Link>
-        </>
+        <span className="text-surface-500 dark:text-surface-400">
+          Already have an account? Sign in at your institution&apos;s own web address.
+        </span>
       }
     >
       <StepIndicator current={step} onJump={setStep} />

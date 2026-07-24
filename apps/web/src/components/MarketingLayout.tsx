@@ -39,10 +39,10 @@ export function PublicHeader() {
           ))}
         </nav>
 
+        {/* No "Login" here: eduscola (the platform) has no sign-in of its own —
+            members sign in on their institution's own subdomain. The apex only
+            offers creating a NEW organisation. */}
         <div className="hidden items-center gap-3 md:flex">
-          <Link to="/login" className="text-sm font-medium text-surface-600 hover:text-surface-900 dark:text-surface-300">
-            Login
-          </Link>
           <Link to="/register" className="btn-primary">
             Sign Up
           </Link>
@@ -62,9 +62,6 @@ export function PublicHeader() {
               </NavLink>
             ))}
             <div className="flex gap-3 pt-2">
-              <Link to="/login" className="text-sm font-medium text-surface-600" onClick={() => setOpen(false)}>
-                Login
-              </Link>
               <Link to="/register" className="btn-primary" onClick={() => setOpen(false)}>
                 Sign Up
               </Link>
@@ -107,10 +104,9 @@ export function PublicFooter() {
           </ul>
         </div>
         <div>
-          <h3 className="text-sm font-semibold">Account</h3>
+          <h3 className="text-sm font-semibold">Get started</h3>
           <ul className="mt-3 space-y-2 text-sm text-surface-500">
-            <li><Link to="/login" className="hover:text-surface-900 dark:hover:text-white">Login</Link></li>
-            <li><Link to="/register" className="hover:text-surface-900 dark:hover:text-white">Sign up</Link></li>
+            <li><Link to="/register" className="hover:text-surface-900 dark:hover:text-white">Create your organization</Link></li>
           </ul>
         </div>
       </div>
