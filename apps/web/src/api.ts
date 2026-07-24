@@ -207,7 +207,11 @@ export async function apiRegister(input: RegisterInput): Promise<RegisterResult>
   try {
     res = await fetch(`${BASE}/auth/register`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // Carry the tenant context (X-Tenant-Code from the subdomain, if any). The
+      // gateway REFUSES registration from a tenant context — creating a new org
+      // is an apex-only action — so this is what lets the server enforce it, not
+      // just the SPA hiding the route. On the apex the header is absent → allowed.
+      headers: { 'Content-Type': 'application/json', ...tenantHeader() },
       body: JSON.stringify(input),
     });
   } catch {

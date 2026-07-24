@@ -1,7 +1,7 @@
 import { useState, useEffect, FormEvent } from 'react';
 import { useNavigate, Navigate, Link } from 'react-router-dom';
 import { useAuth } from '../auth';
-import { apiMfaLogin, apiMfaRecovery, ssoProviders, ssoEnabled, ssoLoginUrl, landOnTenantSubdomain } from '../api';
+import { apiMfaLogin, apiMfaRecovery, ssoProviders, ssoEnabled, ssoLoginUrl, landOnTenantSubdomain, getTenantCode } from '../api';
 import { AuthShell } from '../components/AuthShell';
 import { Button } from '../components/ui/Button';
 
@@ -147,17 +147,28 @@ export function LoginPage() {
     );
   }
 
+  // On a tenant subdomain, this is that institution's own sign-in page — it does
+  // NOT offer "create a new organisation" (an apex-only action). Registration is
+  // hidden here; the apex login keeps the signup link.
+  const onTenant = getTenantCode() !== null;
+
   return (
     <AuthShell
       title="Sign in"
       subtitle="Welcome back — let's pick up where you left off."
       footer={
-        <>
-          Don't have an account?{' '}
-          <Link to="/register" className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
-            Create one
-          </Link>
-        </>
+        onTenant ? (
+          <span className="text-surface-500 dark:text-surface-400">
+            Need access? Contact your administrator.
+          </span>
+        ) : (
+          <>
+            Don't have an account?{' '}
+            <Link to="/register" className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
+              Create one
+            </Link>
+          </>
+        )
       }
     >
       <form onSubmit={onSubmit} className="space-y-4">

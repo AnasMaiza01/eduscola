@@ -232,6 +232,17 @@ async function main(): Promise<void> {
   check('invalid tenant code → 400', (await send('POST', '/auth/register', undefined, { email: 'x@dup.test', password: NEW_PASSWORD, tenantName: 'Bad', tenantCode: '1 bad code' })).status === 400);
   check('short password → 400', (await send('POST', '/auth/register', undefined, { email: 'x@dup.test', password: 'short', tenantName: 'Short', tenantCode: 'shortpwco' })).status === 400);
 
+  // Registration from a TENANT context is refused — creating a new organisation
+  // is an apex-only action, never offered on an institution's own sign-in page.
+  // The X-Tenant-Code header (what a tenant subdomain's SPA sends) makes the
+  // gateway 403 the request. The apex sends no such header, so signup still works.
+  const fromTenant = await fetch(`${B}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Tenant-Code': 'acme' },
+    body: JSON.stringify({ email: 'x@tenant.test', password: NEW_PASSWORD, tenantName: 'Nope', tenantCode: 'nopeco' }),
+  });
+  check('register from a tenant subdomain (X-Tenant-Code) → 403', fromTenant.status === 403);
+
   // ==========================================================================
   banner('3. The new admin can log in and reach admin-only routes');
   const login = await send('POST', '/auth/login', undefined, { email: NEW_EMAIL, password: NEW_PASSWORD });

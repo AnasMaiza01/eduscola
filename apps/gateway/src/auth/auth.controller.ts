@@ -159,6 +159,19 @@ export class AuthController {
     @Req() req?: { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } },
     @Res({ passthrough: true }) res?: Response,
   ) {
+    // Registration CREATES A NEW ORGANISATION — an apex-only action. If the
+    // request arrives with a tenant context (X-Tenant-Code header or a tenant
+    // subdomain, stamped onto req.tenantCode by SubdomainTenantResolver), it came
+    // from an institution's own sign-in page, where signup is not offered — refuse
+    // it. A bare apex request has no tenantCode and proceeds normally. This is the
+    // server-side half of the rule; the SPA also hides the route + link.
+    const tenantCtx = (req as { tenantCode?: unknown } | undefined)?.tenantCode;
+    if (typeof tenantCtx === 'string' && tenantCtx.trim()) {
+      throw new ForbiddenException(
+        'Registration is not available from an organisation sign-in page. Create a new organisation at the main site.',
+      );
+    }
+
     // Normalise the tenant code (lowercase) BEFORE validation so the schema-safe
     // regex sees the final value, then validate the whole registration payload.
     const raw = (body ?? {}) as Record<string, unknown>;

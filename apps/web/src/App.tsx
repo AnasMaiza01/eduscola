@@ -106,6 +106,18 @@ function RootRoute() {
   return getTenantCode() ? <Navigate to="/login" replace /> : <LandingPage />;
 }
 
+/**
+ * Register route ("/register"). Registration CREATES A NEW ORGANISATION — an
+ * apex-only action. A tenant's branded auth pages ({code}.<domain>) are for its
+ * own members to SIGN IN, never for a visitor to spin up a new org, so on a
+ * tenant subdomain /register redirects to that tenant's sign-in page. Signup
+ * lives on the apex, where getTenantCode() is null. (The gateway also refuses a
+ * register request that arrives with a tenant context — defence in depth.)
+ */
+function RegisterRoute() {
+  return getTenantCode() ? <Navigate to="/login" replace /> : <RegisterPage />;
+}
+
 /** Full-screen fallback shown while a lazy route chunk loads. */
 function PageLoader() {
   return (
@@ -131,7 +143,7 @@ export default function App() {
             {/* Public marketing site — no auth */}
             <Route path="/" element={<RootRoute />} />
             <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/register" element={<RegisterRoute />} />
             <Route path="/verify" element={<VerifyPage />} />
             <Route path="/apply" element={<ApplyPage />} />
             <Route path="/programs" element={<ProgramsPublicPage />} />
