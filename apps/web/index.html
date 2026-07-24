@@ -4,7 +4,6 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#4f46e5" />
-    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/assets/images/svg/eduscola_logo_img.svg" />
     <meta
       name="description"
@@ -12,26 +11,32 @@
     />
     <title>EduScola — The Learning Management System</title>
     <script>
-      /* Anti-FOUC for the browser TAB. On a tenant subdomain the favicon + title
-         are white-labelled, but branding is fetched async — so the EduScola icon
-         and title above would show for a moment before the app repaints them. The
-         app caches the tenant's tab identity (keyed by host) on each visit; this
-         runs during head parse, BEFORE the app boots and before the default icon
-         is committed, and repaints from that cache — so on every visit after the
-         first there is no EduScola flash. No cache (first visit / the apex) leaves
-         the static defaults above untouched. Fails safe: any error keeps them. */
+      /* Anti-FOUC for the browser TAB (favicon + title). On a tenant subdomain the
+         tab is white-labelled, but branding is fetched async — so the EduScola icon
+         and title would show for a moment first. This OWNS the favicon: there is
+         deliberately NO static <link rel="icon"> above, so the browser has no
+         /favicon.ico link to paint before this runs (rewriting an existing one is
+         too late — the browser has already committed to it). It runs during head
+         parse and creates the icon link from the per-host cache the app writes each
+         visit; with no cache (the apex or a first visit) it falls back to the
+         EduScola /favicon.ico and leaves the static <title>. So every visit after
+         the first paints the tenant's icon/title with no EduScola flash. The static
+         <title> stays (SEO + a non-JS crawler still gets a title). Fails safe. */
       (function () {
+        var title = null;
+        var favicon = '/favicon.ico';
         try {
           var raw = localStorage.getItem('eduscola:tab:' + location.hostname);
-          if (!raw) return;
-          var t = JSON.parse(raw);
-          if (t && typeof t.title === 'string') document.title = t.title;
-          if (t && typeof t.favicon === 'string') {
-            var link = document.querySelector('link[rel~="icon"]');
-            if (!link) { link = document.createElement('link'); link.setAttribute('rel', 'icon'); document.head.appendChild(link); }
-            link.setAttribute('href', t.favicon);
+          if (raw) {
+            var t = JSON.parse(raw);
+            if (t && typeof t.title === 'string' && t.title) title = t.title;
+            if (t && typeof t.favicon === 'string' && t.favicon) favicon = t.favicon;
           }
-        } catch (e) { /* keep the defaults */ }
+        } catch (e) { /* keep defaults */ }
+        if (title) document.title = title;
+        var link = document.querySelector('link[rel~="icon"]');
+        if (!link) { link = document.createElement('link'); link.setAttribute('rel', 'icon'); document.head.appendChild(link); }
+        link.setAttribute('href', favicon);
       })();
     </script>
     <!--
