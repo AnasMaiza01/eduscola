@@ -30,7 +30,10 @@ export function AppShell() {
   const { hasFeature } = useSubscription();
   const { t, lang } = useI18n();
   const mainRef = useRef<HTMLElement>(null);
-  const [dark, setDark] = useState(false);
+  // Start in step with the tenant theme: BrandingProvider may already have added
+  // the `dark` class (a dark theme). The header toggle is a per-session override
+  // on top of that.
+  const [dark, setDark] = useState(() => typeof document !== 'undefined' && document.documentElement.classList.contains('dark'));
   // Identity straight from the verified JWT (server-confirmed), shown in the header.
   // A 401 here auto-clears the session and redirects to /login (see api.ts).
   const [me, setMe] = useState<AuthMeResponse | null>(null);

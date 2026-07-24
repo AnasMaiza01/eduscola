@@ -617,4 +617,14 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
       UPDATE tenants SET primary_color   = COALESCE(primary_color,   '#4F46E5'),
                          secondary_color = COALESCE(secondary_color, '#06B6D4');`,
   },
+  {
+    // Predefined tenant THEMES (Phase 24). One nullable column holds the selected
+    // theme id (see contracts/theme.ts); NULL = the default theme, i.e. the
+    // tenant's own branding colours. Additive + idempotent — every existing
+    // tenant stays on NULL and looks byte-identical. The tier gate and the
+    // id→colours resolution live in code, not the DB, so adding a theme later
+    // needs no migration.
+    id: '0030_tenant_theme',
+    up: `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS theme TEXT;`,
+  },
 ];

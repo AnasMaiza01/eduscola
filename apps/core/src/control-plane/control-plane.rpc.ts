@@ -330,6 +330,18 @@ export class ControlPlaneRpc implements OnModuleInit {
       })),
     );
 
+    // Theme selection (Phase 24). The gateway validates the id against the
+    // tenant's tier BEFORE calling this; core just persists the string. `null`
+    // clears back to the default theme.
+    await this.bus.respond('core', 'updateTenantTheme', 1, (req) =>
+      this.handle(req, async (p) => ({
+        tenant: await this.repo.updateTheme(
+          req.tenantId,
+          p.themeId === null || p.themeId === undefined ? null : String(p.themeId),
+        ),
+      })),
+    );
+
     /**
      * PUBLIC branding lookup by tenant CODE, for the unauthenticated sign-in
      * page. Deliberately separate from getTenantBranding: that one is scoped to
@@ -643,7 +655,7 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 47 });
+    this.log.info('control-plane RPC responders registered', { operations: 48 });
   }
 
   /**

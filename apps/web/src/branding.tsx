@@ -79,7 +79,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       const p = await apiGetPublicBranding();
       setBrandingState(null);
       setPublicBranding(p ? { tenantName: p.tenantName, logoUrl: p.logoUrl, loginBackground: p.loginBackground } : null);
-      applyBrandingSideEffects(p?.tenantName ?? null, p?.faviconUrl ?? null, p?.primaryColor, p?.secondaryColor, p?.logoUrl ?? null);
+      applyBrandingSideEffects(p?.tenantName ?? null, p?.faviconUrl ?? null, p?.primaryColor, p?.secondaryColor, p?.logoUrl ?? null, p?.dark ?? false);
     } catch {
       /* keep defaults — a missing/unreachable branding endpoint must not break the app */
     } finally {
@@ -100,7 +100,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   // the change immediately through setBranding).
   useEffect(() => {
     if (!branding) return;
-    applyBrandingSideEffects(branding.name, branding.faviconUrl, branding.primaryColor, branding.secondaryColor, branding.logoUrl);
+    applyBrandingSideEffects(branding.name, branding.faviconUrl, branding.primaryColor, branding.secondaryColor, branding.logoUrl, branding.dark);
   }, [branding]);
 
   // Restore the stock look on unmount (sign-out), so one tenant's colours never
@@ -110,6 +110,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       applyFavicon(DEFAULT_FAVICON);
       document.title = DEFAULT_TITLE;
       applyTenantTheme(null, null);
+      document.documentElement.classList.remove('dark');
     },
     [],
   );
@@ -131,13 +132,15 @@ let themeGeneration = 0;
 const sameColor = (a: string | null | undefined, b: string): boolean =>
   !!a && a.trim().toLowerCase() === b.toLowerCase();
 
-/** Paint the document chrome: tab title, favicon and the two colour ramps. */
+/** Paint the document chrome: tab title, favicon, the two colour ramps and the
+ *  light/dark mode a selected theme carries. */
 function applyBrandingSideEffects(
   name: string | null,
   faviconUrl: string | null,
   primary: string | undefined,
   secondary: string | undefined,
   logoUrl: string | null,
+  dark: boolean,
 ): void {
   document.title = name ? `${name} — EduScola` : DEFAULT_TITLE;
   applyFavicon(faviconUrl || DEFAULT_FAVICON);
@@ -146,13 +149,17 @@ function applyBrandingSideEffects(
   const p = primary ?? DEFAULT_PRIMARY_COLOR;
   const s = secondary ?? DEFAULT_SECONDARY_COLOR;
   applyTenantTheme(p, s);
+  // A dark theme toggles the `dark` class the whole component tree already keys
+  // off (Tailwind darkMode:'class'); a light theme (incl. default) clears it.
+  document.documentElement.classList.toggle('dark', dark);
 
   // A tenant that uploaded a logo but never chose colours keeps the stock indigo
   // palette — which clashes with its own mark. Fill that gap: derive the palette
   // FROM the logo so the sign-in page (and the app) matches it. Explicit colours
-  // ALWAYS win — this only runs when the palette is still the platform default —
-  // so it is additive and an Admin can override it from Settings at any time.
-  if (logoUrl && sameColor(p, DEFAULT_PRIMARY_COLOR) && sameColor(s, DEFAULT_SECONDARY_COLOR)) {
+  // ALWAYS win — this only runs on the DEFAULT theme with the platform-default
+  // palette — so it is additive and an Admin can override it from Settings (a
+  // picked theme sets non-default colours, so this is skipped for themed tenants).
+  if (!dark && logoUrl && sameColor(p, DEFAULT_PRIMARY_COLOR) && sameColor(s, DEFAULT_SECONDARY_COLOR)) {
     void extractLogoPalette(logoUrl).then((palette) => {
       if (!palette || generation !== themeGeneration) return; // superseded by newer branding
       applyTenantTheme(palette.primary, palette.secondary ?? DEFAULT_SECONDARY_COLOR);

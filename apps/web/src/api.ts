@@ -2711,10 +2711,15 @@ export interface Branding {
   name: string;
   logoUrl: string | null;
   faviconUrl: string | null;
-  /** Sign-in palette. Always present — the server falls back to the defaults. */
+  /** Sign-in palette. Always present — the server falls back to the defaults.
+   *  When a non-default theme is selected these are already the theme's colours. */
   primaryColor: string;
   secondaryColor: string;
   loginBackground: string | null;
+  /** Effective theme id (tier-clamped), 'default' when none. */
+  theme: string;
+  /** Whether the effective theme is dark → the app toggles the `dark` class. */
+  dark: boolean;
 }
 
 /** Mirrors the contract defaults (the web app deliberately does not import
@@ -2731,6 +2736,10 @@ export interface PublicBranding {
   primaryColor: string;
   secondaryColor: string;
   loginBackground: string | null;
+  /** Effective theme id (tier-clamped) so the sign-in page paints the theme. */
+  theme: string;
+  /** Whether the effective theme is dark → the login page toggles `dark`. */
+  dark: boolean;
 }
 
 /**
@@ -2781,6 +2790,64 @@ export async function apiUpdateBranding(patch: {
     throw new Error(body.message ?? 'Failed to save branding');
   }
   return (await res.json()).branding as Branding;
+}
+
+// --- Themes (predefined, tier-gated) ----------------------------------------
+// Mirrors packages/contracts/src/theme.ts (the web app deliberately does not
+// import @eduscola/contracts). The catalogue itself is fetched from the server —
+// only these shapes are mirrored — so adding a theme never touches the frontend.
+
+export type ThemeMode = 'light' | 'dark';
+export interface ThemeColors {
+  primary: string;
+  secondary: string;
+  accent: string;
+  background: string;
+  text: string;
+  sidebar: string;
+  header: string;
+  card: string;
+  border: string;
+}
+export interface ThemeListEntry {
+  id: string;
+  name: string;
+  description: string;
+  requires: SubscriptionTier;
+  mode: ThemeMode;
+  colors: ThemeColors;
+  /** Whether this tenant's tier may select it. */
+  available: boolean;
+}
+export interface ThemeListResponse {
+  themes: ThemeListEntry[];
+  current: string;
+  tier: SubscriptionTier;
+}
+
+/** GET /tenants/themes — the catalogue with per-tier availability + the current pick. */
+export async function apiListThemes(): Promise<ThemeListResponse> {
+  const res = await fetch(`${BASE}/tenants/themes`, { headers: authHeader() });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error('Failed to load themes');
+  }
+  return (await res.json()) as ThemeListResponse;
+}
+
+/** PUT /tenants/theme — select a theme (Admin only). Returns the effective theme. */
+export async function apiSetTheme(themeId: string): Promise<{ current: string; mode: ThemeMode; colors: ThemeColors }> {
+  const res = await fetch(`${BASE}/tenants/theme`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ themeId }),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Failed to apply theme');
+  }
+  return (await res.json()) as { current: string; mode: ThemeMode; colors: ThemeColors };
 }
 
 // --- Blog / News CMS (Admin) ------------------------------------------------

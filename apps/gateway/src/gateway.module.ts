@@ -34,6 +34,7 @@ import { RolesController } from './roles/roles.controller';
 import { UsersController } from './users/users.controller';
 import { BrandingController } from './branding/branding.controller';
 import { PublicBrandingController } from './branding/public-branding.controller';
+import { ThemeController } from './theme/theme.controller';
 import { PaymentsController } from './payments/payments.controller';
 import { TeacherPaymentsController } from './teacher-payments/teacher-payments.controller';
 import { AdmissionsController } from './admissions/admissions.controller';
@@ -103,6 +104,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     UsersController,
     BrandingController,
     PublicBrandingController,
+    ThemeController,
     PaymentsController,
     TeacherPaymentsController,
     AdmissionsController,

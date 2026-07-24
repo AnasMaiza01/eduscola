@@ -18,6 +18,7 @@ import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { CoreClient, TenantRecord } from '../core-client.service';
+import { resolveTenantTheme } from '../theme/resolve-theme';
 
 /**
  * Tenant branding (white-label). Every route requires a valid token (AuthGuard).
@@ -41,6 +42,10 @@ export class BrandingController {
   }
 
   private toResponse(t: TenantRecord): BrandingResponse {
+    // The effective palette + mode is resolved from the tenant's selected theme
+    // (tier-clamped). When the theme is the default, this returns the tenant's
+    // own custom colours — so the existing branding behaviour is unchanged.
+    const resolved = resolveTenantTheme(t);
     return {
       tenantId: t.id,
       name: t.name,
@@ -49,9 +54,11 @@ export class BrandingController {
       // The columns are NOT NULL, but a row read before migration 0029 ran (or a
       // stubbed record in a test) has neither — fall back rather than emit null
       // for a field the contract types as always-present.
-      primaryColor: t.primary_color ?? DEFAULT_PRIMARY_COLOR,
-      secondaryColor: t.secondary_color ?? DEFAULT_SECONDARY_COLOR,
+      primaryColor: resolved.primaryColor ?? DEFAULT_PRIMARY_COLOR,
+      secondaryColor: resolved.secondaryColor ?? DEFAULT_SECONDARY_COLOR,
       loginBackground: t.login_background ?? null,
+      theme: resolved.theme,
+      dark: resolved.dark,
     };
   }
 

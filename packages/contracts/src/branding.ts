@@ -54,6 +54,14 @@ export interface BrandingResponse {
   secondaryColor: string;
   /** Sign-in background image as a data: URI, or null when none has been set. */
   loginBackground: string | null;
+  /**
+   * Selected theme id (see theme.ts), clamped to the tenant's tier — 'default'
+   * when none/locked. When it is a real theme, `primaryColor`/`secondaryColor`
+   * above are already the theme's colours (the theme overrides custom colours).
+   */
+  theme: string;
+  /** Whether the effective theme is a DARK one → the SPA toggles the `dark` class. */
+  dark: boolean;
 }
 
 /**
@@ -70,6 +78,10 @@ export interface PublicBrandingResponse {
   primaryColor: string;
   secondaryColor: string;
   loginBackground: string | null;
+  /** Effective theme id (tier-clamped) — so the login page paints the theme. */
+  theme: string;
+  /** Whether the effective theme is dark → the login page toggles the `dark` class. */
+  dark: boolean;
 }
 
 /** A base64 image data: URI, length-bounded. `null` clears the asset. */

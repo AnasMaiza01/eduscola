@@ -108,6 +108,10 @@ export interface TenantRecord {
   primary_color?: string | null;
   secondary_color?: string | null;
   login_background?: string | null;
+  /** Selected predefined theme id (0030); null = default / own colours. */
+  theme?: string | null;
+  /** Tier — needed to CLAMP the selected theme to what the tenant may use. */
+  subscription_tier?: string | null;
   /** Super Admin backoffice (0022): tenant suspension kill-switch. */
   is_suspended?: boolean;
 }
@@ -433,6 +437,10 @@ export class CoreClient {
    */
   async getPublicBranding(tenantCode: string): Promise<TenantRecord | null> {
     return ((await this.callTenant('getPublicBranding', tenantCode, { tenantCode })).tenant as TenantRecord | null) ?? null;
+  }
+  /** Set the tenant's selected theme id (Phase 24). `null` clears to default. */
+  async updateTenantTheme(tenantId: string, themeId: string | null): Promise<TenantRecord> {
+    return (await this.callTenant('updateTenantTheme', tenantId, { themeId })).tenant as TenantRecord;
   }
 
   // --- subscriptions — tenant-scoped ---------------------------------------

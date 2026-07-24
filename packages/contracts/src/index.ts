@@ -27,6 +27,7 @@ export * from './iso';
 export * from './blog';
 export * from './contact';
 export * from './branding';
+export * from './theme';
 export * from './registration';
 export * from './backoffice';
 export * from './feedback';

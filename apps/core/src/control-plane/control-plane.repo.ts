@@ -28,6 +28,8 @@ export interface TenantRow {
   secondary_color: string;
   /** Sign-in background image (data: URI); null until an Admin uploads one. */
   login_background: string | null;
+  /** Selected predefined theme id (0030); null = default / own branding colours. */
+  theme: string | null;
   /** Subscription tier + usage caps (null cap = unlimited / enterprise). */
   subscription_tier: SubscriptionTier;
   max_students: number | null;
@@ -216,6 +218,23 @@ export class ControlPlaneRepo {
     // callers flush the cached tenant row.
     this.cache.invalidateAll(tenantId);
     return rows[0];
+  }
+
+  /**
+   * Set the tenant's selected theme id (see contracts/theme.ts). Stored as-is;
+   * the tier gate + id→colours resolution live in the gateway, so a passed id is
+   * assumed already validated. `null` clears back to the default theme.
+   */
+  async updateTheme(tenantId: string, themeId: string | null): Promise<TenantRow> {
+    const rows = await this.db.controlQuery<TenantRow>(
+      `UPDATE tenants SET theme = $2 WHERE id = $1 RETURNING *`,
+      [tenantId, themeId],
+    );
+    if (!rows[0]) throw new Error('tenant not found');
+    // Branding/theme is served through the cached tenant row → flush it so the
+    // next read (and the sign-in page) sees the new theme immediately.
+    this.cache.invalidateAll(tenantId);
+    return ControlPlaneRepo.mapTenant(rows[0]);
   }
 
   // --- subscriptions (control-plane, per-tenant) ---------------------------

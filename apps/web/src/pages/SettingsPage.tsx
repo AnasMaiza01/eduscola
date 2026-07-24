@@ -1,6 +1,6 @@
 import { useRef, useState, useEffect, ChangeEvent, FormEvent } from 'react';
-import { Image as ImageIcon, Upload, Trash2, Loader2, Check, GraduationCap, AlertCircle, KeyRound, Mail, ShieldCheck } from 'lucide-react';
-import { apiUpdateBranding, DEFAULT_PRIMARY_COLOR, DEFAULT_SECONDARY_COLOR, apiAdminResetPassword, apiResendVerification, apiAuthMe, apiMfaSetup, apiMfaVerify, apiMfaDisable } from '../api';
+import { Image as ImageIcon, Upload, Trash2, Loader2, Check, GraduationCap, AlertCircle, KeyRound, Mail, ShieldCheck, Lock, Palette } from 'lucide-react';
+import { apiUpdateBranding, DEFAULT_PRIMARY_COLOR, DEFAULT_SECONDARY_COLOR, apiAdminResetPassword, apiResendVerification, apiAuthMe, apiMfaSetup, apiMfaVerify, apiMfaDisable, apiListThemes, apiSetTheme, ThemeListEntry } from '../api';
 import { useBranding } from '../branding';
 import { useToast } from '../toast';
 
@@ -156,6 +156,8 @@ export function SettingsPage() {
           <span>{error}</span>
         </div>
       )}
+
+      <ThemePicker />
 
       {/* Logo */}
       <section className="card space-y-4">
@@ -340,6 +342,142 @@ export function SettingsPage() {
       <AdminPasswordReset />
       <AdminResendVerification />
     </div>
+  );
+}
+
+/**
+ * Theme picker — Admin-only. Pick a predefined look (colours + light/dark mode)
+ * that applies to the whole tenant (sign-in page + dashboard) in one click.
+ * Which themes are selectable depends on the tenant's subscription tier; locked
+ * ones are shown greyed with the plan they need. Selecting a theme OVERRIDES the
+ * custom brand colours below; the "Default" theme hands control back to them.
+ */
+function ThemePicker() {
+  const { refresh } = useBranding();
+  const toast = useToast();
+  const [themes, setThemes] = useState<ThemeListEntry[] | null>(null);
+  const [current, setCurrent] = useState<string>('default');
+  const [applying, setApplying] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiListThemes()
+      .then((r) => { setThemes(r.themes); setCurrent(r.current); })
+      .catch(() => setThemes([]));
+  }, []);
+
+  async function pick(t: ThemeListEntry) {
+    if (!t.available || applying || t.id === current) return;
+    setApplying(t.id);
+    try {
+      const res = await apiSetTheme(t.id);
+      setCurrent(res.current);
+      await refresh(); // re-themes the whole app (colours + dark mode) immediately
+      toast(`${t.name} theme applied`);
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setApplying(null);
+    }
+  }
+
+  return (
+    <section className="card space-y-4">
+      <div>
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><Palette size={18} /> Theme</h2>
+        <p className="text-sm text-surface-500">
+          A one-click look for your whole organization — colours and light/dark mode, on the sign-in page and the
+          dashboard. Higher plans unlock more themes. Picking a theme overrides the custom brand colours below;
+          choose <span className="font-medium text-surface-700 dark:text-surface-300">Default</span> to use your own again.
+        </p>
+      </div>
+
+      {themes === null ? (
+        <div className="flex items-center gap-2 py-6 text-sm text-surface-400">
+          <Loader2 size={16} className="animate-spin" /> Loading themes…
+        </div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {themes.map((t) => (
+            <ThemeCard
+              key={t.id}
+              theme={t}
+              active={t.id === current}
+              applying={applying === t.id}
+              onPick={() => pick(t)}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** One selectable theme: a live colour preview + name/description, or a lock. */
+function ThemeCard({
+  theme,
+  active,
+  applying,
+  onPick,
+}: {
+  theme: ThemeListEntry;
+  active: boolean;
+  applying: boolean;
+  onPick: () => void;
+}) {
+  const c = theme.colors;
+  const locked = !theme.available;
+  const tierLabel = theme.requires.charAt(0).toUpperCase() + theme.requires.slice(1);
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      disabled={locked || applying}
+      aria-pressed={active}
+      className={
+        'group relative overflow-hidden rounded-xl border text-left transition ' +
+        (active
+          ? 'border-brand-500 ring-2 ring-brand-500/40'
+          : 'border-surface-200 hover:border-surface-300 dark:border-surface-700 dark:hover:border-surface-600') +
+        (locked ? ' cursor-not-allowed opacity-70' : ' cursor-pointer')
+      }
+    >
+      {/* Live preview — a miniature app snippet painted with the theme's OWN
+          colours via inline styles, so it looks the same in this (possibly
+          differently-themed) settings page. */}
+      <div className="flex h-24 w-full" style={{ background: c.background }}>
+        <div className="flex w-8 flex-col gap-1 p-1.5" style={{ background: c.sidebar }}>
+          <span className="h-1.5 w-full rounded-full" style={{ background: c.primary }} />
+          <span className="h-1.5 w-4/5 rounded-full" style={{ background: c.border }} />
+          <span className="h-1.5 w-4/5 rounded-full" style={{ background: c.border }} />
+        </div>
+        <div className="flex flex-1 flex-col gap-1.5 p-2">
+          <div className="h-2.5 w-2/3 rounded-full" style={{ background: c.text, opacity: 0.85 }} />
+          <div className="flex items-center gap-1.5">
+            <span className="rounded px-2 py-1 text-[9px] font-semibold text-white" style={{ background: c.primary }}>Button</span>
+            <span className="h-3 w-3 rounded-full" style={{ background: c.accent }} />
+          </div>
+          <div className="mt-auto h-4 w-full rounded" style={{ background: c.card, border: `1px solid ${c.border}` }} />
+        </div>
+      </div>
+
+      <div className="space-y-0.5 border-t border-surface-200 p-3 dark:border-surface-700">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-semibold">{theme.name}</span>
+          {active ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
+              <Check size={12} /> Active
+            </span>
+          ) : locked ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2 py-0.5 text-[11px] font-medium text-surface-500 dark:bg-surface-800 dark:text-surface-400">
+              <Lock size={11} /> {tierLabel}
+            </span>
+          ) : applying ? (
+            <Loader2 size={14} className="animate-spin text-surface-400" />
+          ) : null}
+        </div>
+        <p className="text-xs leading-snug text-surface-500">{theme.description}</p>
+      </div>
+    </button>
   );
 }
 

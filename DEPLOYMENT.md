@@ -158,6 +158,24 @@ For just Postgres+NATS + the ts-node dev workflow, use `docker-compose.dev.yml`.
 > it the post-login redirect sends users to a host that does not resolve. Run
 > `caddy validate --config deploy/Caddyfile.prod --adapter caddyfile` before deploying.
 
+### 5.1 Per-tenant branding & themes
+
+Each tenant white-labels its own `{code}.<domain>` — logo, favicon, palette, sign-in
+background, page title (Phase 23) — plus a one-click **theme** (Phase 24):
+
+- **Branding** lives on the control-plane `tenants` row (`logo_url`, `favicon_url`,
+  `primary_color`, `secondary_color`, `login_background`) and is read pre-auth via the
+  PUBLIC `GET /tenants/branding` (resolved from the subdomain). Nothing to configure at
+  deploy time; images are `data:` URIs on the row (no blob store). Managed at
+  `/dashboard/settings`.
+- **Themes** are curated looks (colours + light/dark **mode**), tier-gated, defined in
+  code (`packages/contracts/src/theme.ts` — the catalogue, not the DB). The only DB
+  change is one nullable column, `tenants.theme` (migration `0030_tenant_theme`, applied
+  by `npm run prisma:migrate` / the runtime control-plane migrator). NULL = default =
+  the tenant's own branding colours. **Adding a new theme is a code change only** — a new
+  entry in `THEMES`, no migration, no endpoint. A downgrade auto-reverts a now-locked
+  theme to default at read time (no job). Gate: `npm run e2e:tenant-themes`.
+
 ---
 
 ## 6. Monitoring & observability

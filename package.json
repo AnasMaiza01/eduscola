@@ -57,6 +57,7 @@
     "e2e:scoping": "ts-node -r tsconfig-paths/register apps/server/src/scoping.e2e.ts",
     "e2e:navigation": "ts-node -r tsconfig-paths/register apps/server/src/navigation.e2e.ts",
     "e2e:tenant-branding": "ts-node -r tsconfig-paths/register apps/server/src/tenant-branding.e2e.ts",
+    "e2e:tenant-themes": "ts-node -r tsconfig-paths/register apps/server/src/tenant-themes.e2e.ts",
     "e2e:rbac-data": "ts-node -r tsconfig-paths/register apps/server/src/rbac-data.e2e.ts",
     "e2e:rbac-complete": "ts-node -r tsconfig-paths/register apps/server/src/rbac-complete.e2e.ts",
     "e2e:ai-fixer": "ts-node -r tsconfig-paths/register apps/server/src/ai-fixer.e2e.ts",

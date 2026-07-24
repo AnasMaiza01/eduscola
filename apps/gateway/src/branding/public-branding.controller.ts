@@ -7,6 +7,7 @@ import {
 import { Public } from '../auth/public.decorator';
 import { CoreClient } from '../core-client.service';
 import { resolvePublicTenant } from '../public/public-tenant';
+import { resolveTenantTheme } from '../theme/resolve-theme';
 
 /**
  * PUBLIC per-tenant branding, for the sign-in page.
@@ -39,15 +40,21 @@ export class PublicBrandingController {
     const code = resolvePublicTenant(req);
     const tenant = await this.core.getPublicBranding(code);
     if (!tenant) throw new NotFoundException('unknown institution');
+    // Resolve the effective theme (tier-clamped) so the sign-in page paints the
+    // same look the dashboard will. On the default theme this yields the tenant's
+    // own custom colours, exactly as before.
+    const resolved = resolveTenantTheme(tenant);
     return {
       tenantName: tenant.name,
       logoUrl: tenant.logo_url ?? null,
       faviconUrl: tenant.favicon_url ?? null,
       // Fall back rather than emit null: a row read before migration 0029 ran
       // has no colours, and the contract types these as always-present.
-      primaryColor: tenant.primary_color ?? DEFAULT_PRIMARY_COLOR,
-      secondaryColor: tenant.secondary_color ?? DEFAULT_SECONDARY_COLOR,
+      primaryColor: resolved.primaryColor ?? DEFAULT_PRIMARY_COLOR,
+      secondaryColor: resolved.secondaryColor ?? DEFAULT_SECONDARY_COLOR,
       loginBackground: tenant.login_background ?? null,
+      theme: resolved.theme,
+      dark: resolved.dark,
     };
   }
 }
