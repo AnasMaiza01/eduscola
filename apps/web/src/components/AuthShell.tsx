@@ -1,6 +1,8 @@
 import { ReactNode } from 'react';
+import { Loader2 } from 'lucide-react';
 import { Logo } from './Logo';
 import { useBranding } from '../branding';
+import { getTenantCode } from '../api';
 
 /**
  * Two-column auth layout ported from the original eduscola login: the form on the
@@ -28,7 +30,25 @@ export function AuthShell({
   footer: ReactNode;
   tagline?: string;
 }) {
-  const { publicBranding } = useBranding();
+  const { publicBranding, loading } = useBranding();
+
+  // Anti-FOUC. On a tenant subdomain this page is white-labelled, but the branding
+  // is fetched async — so for the first frames publicBranding is null and the
+  // stock EduScola logo, name and indigo brand panel would paint, then snap to
+  // the tenant's. That flash reads as "the wrong company for a moment". Hold a
+  // neutral placeholder until the tenant branding has resolved, so the sign-in
+  // page only ever paints AS the tenant. On the apex there is no tenant to wait
+  // for — EduScola IS the brand — so render immediately. If the fetch finished
+  // (loading=false) with no branding, fall through to the EduScola fallback
+  // rather than spin forever.
+  if (getTenantCode() !== null && loading && !publicBranding) {
+    return (
+      <div className="grid min-h-full place-items-center">
+        <Loader2 className="animate-spin text-surface-300 dark:text-surface-600" size={28} aria-label="Loading" />
+      </div>
+    );
+  }
+
   const tenantName = publicBranding?.tenantName ?? null;
   const logoUrl = publicBranding?.logoUrl ?? null;
   const background = publicBranding?.loginBackground ?? null;
