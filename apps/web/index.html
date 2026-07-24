@@ -11,6 +11,29 @@
       content="EduScola is the learning management system that brings courses, students and teachers together — build courses, set assignments, grade work and track progress, all in one place."
     />
     <title>EduScola — The Learning Management System</title>
+    <script>
+      /* Anti-FOUC for the browser TAB. On a tenant subdomain the favicon + title
+         are white-labelled, but branding is fetched async — so the EduScola icon
+         and title above would show for a moment before the app repaints them. The
+         app caches the tenant's tab identity (keyed by host) on each visit; this
+         runs during head parse, BEFORE the app boots and before the default icon
+         is committed, and repaints from that cache — so on every visit after the
+         first there is no EduScola flash. No cache (first visit / the apex) leaves
+         the static defaults above untouched. Fails safe: any error keeps them. */
+      (function () {
+        try {
+          var raw = localStorage.getItem('eduscola:tab:' + location.hostname);
+          if (!raw) return;
+          var t = JSON.parse(raw);
+          if (t && typeof t.title === 'string') document.title = t.title;
+          if (t && typeof t.favicon === 'string') {
+            var link = document.querySelector('link[rel~="icon"]');
+            if (!link) { link = document.createElement('link'); link.setAttribute('rel', 'icon'); document.head.appendChild(link); }
+            link.setAttribute('href', t.favicon);
+          }
+        } catch (e) { /* keep the defaults */ }
+      })();
+    </script>
     <!--
       Baseline social/SEO meta. Per-page values are overridden at runtime by the
       <Seo> component (react-helmet-async); these defaults are what crawlers and

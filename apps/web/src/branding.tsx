@@ -6,6 +6,7 @@ import {
   DEFAULT_PRIMARY_COLOR,
   DEFAULT_SECONDARY_COLOR,
   getToken,
+  getTenantCode,
 } from './api';
 import { applyTenantTheme } from './theme';
 import { extractLogoPalette } from './logoTheme';
@@ -136,6 +137,25 @@ let themeGeneration = 0;
 const sameColor = (a: string | null | undefined, b: string): boolean =>
   !!a && a.trim().toLowerCase() === b.toLowerCase();
 
+/**
+ * Cache this tenant's TAB identity (title + favicon) keyed by host, so the inline
+ * boot script in index.html can repaint them on the NEXT visit BEFORE branding is
+ * fetched — killing the EduScola favicon/title flash on every repeat visit.
+ *
+ * Only for tenant subdomains (getTenantCode() non-null): the apex keeps the
+ * static index.html defaults, and marketing/helmet titles are left alone. Best
+ * effort — a full or disabled localStorage must never break sign-in, so any
+ * error is swallowed (the flash is cosmetic).
+ */
+function persistTabIdentity(title: string, favicon: string): void {
+  try {
+    if (getTenantCode() === null) return;
+    localStorage.setItem(`eduscola:tab:${window.location.hostname}`, JSON.stringify({ title, favicon }));
+  } catch {
+    /* localStorage unavailable/full — ignore */
+  }
+}
+
 /** Paint the document chrome: tab title, favicon, the two colour ramps and the
  *  light/dark mode a selected theme carries. */
 function applyBrandingSideEffects(
@@ -146,8 +166,11 @@ function applyBrandingSideEffects(
   logoUrl: string | null,
   dark: boolean,
 ): void {
-  document.title = name ? `${name} — EduScola` : DEFAULT_TITLE;
-  applyFavicon(faviconUrl || DEFAULT_FAVICON);
+  const title = name ? `${name} — EduScola` : DEFAULT_TITLE;
+  const faviconHref = faviconUrl || DEFAULT_FAVICON;
+  document.title = title;
+  applyFavicon(faviconHref);
+  persistTabIdentity(title, faviconHref);
 
   const generation = ++themeGeneration;
   const p = primary ?? DEFAULT_PRIMARY_COLOR;
