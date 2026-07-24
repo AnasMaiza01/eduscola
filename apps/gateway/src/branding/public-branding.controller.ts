@@ -54,7 +54,13 @@ export class PublicBrandingController {
       secondaryColor: resolved.secondaryColor ?? DEFAULT_SECONDARY_COLOR,
       loginBackground: tenant.login_background ?? null,
       theme: resolved.theme,
-      dark: resolved.dark,
+      // The sign-in page is ALWAYS light, by product decision — a dark theme
+      // applies to the dashboard AFTER login, never to the pre-auth page. So the
+      // public endpoint (which exists only to paint the sign-in page) never
+      // reports dark, even when the tenant's effective theme is a dark one. The
+      // theme's COLOURS above still apply (light mode); only the dark surface is
+      // suppressed here.
+      dark: false,
     };
   }
 }

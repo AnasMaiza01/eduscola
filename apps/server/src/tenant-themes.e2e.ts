@@ -133,8 +133,12 @@ async function main(): Promise<void> {
     check('midnight mode is dark', midnight.body.mode === 'dark');
     const midBrand = await getBranding('acme');
     check("branding primaryColor = midnight's #6366F1", midBrand.body.branding?.primaryColor === '#6366F1');
-    check('branding dark = true', midBrand.body.branding?.dark === true);
-    check('PUBLIC sign-in dark = true (login page goes dark too)', (await pub('acme')).body.dark === true);
+    check('dashboard branding dark = true', midBrand.body.branding?.dark === true);
+    // The AUTH page is always light: the public sign-in endpoint never reports
+    // dark, even when the effective theme is dark (its COLOURS still apply).
+    const midPub = await pub('acme');
+    check('PUBLIC sign-in dark = false even under a dark theme (auth never dark)', midPub.body.dark === false);
+    check('PUBLIC sign-in still carries the dark theme id + colours', midPub.body.theme === 'midnight' && midPub.body.primaryColor === '#6366F1');
 
     // ========================================================================
     banner('6. Enterprise themes');

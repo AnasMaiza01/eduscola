@@ -79,7 +79,11 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       const p = await apiGetPublicBranding();
       setBrandingState(null);
       setPublicBranding(p ? { tenantName: p.tenantName, logoUrl: p.logoUrl, loginBackground: p.loginBackground } : null);
-      applyBrandingSideEffects(p?.tenantName ?? null, p?.faviconUrl ?? null, p?.primaryColor, p?.secondaryColor, p?.logoUrl ?? null, p?.dark ?? false);
+      // The signed-out branch paints the AUTH page, which is ALWAYS light — a dark
+      // theme is a dashboard (post-login) look, never a sign-in one. Force light
+      // here regardless of what the endpoint says (the server also forces it), so
+      // no dark surface can ever reach the sign-in page.
+      applyBrandingSideEffects(p?.tenantName ?? null, p?.faviconUrl ?? null, p?.primaryColor, p?.secondaryColor, p?.logoUrl ?? null, false);
     } catch {
       /* keep defaults — a missing/unreachable branding endpoint must not break the app */
     } finally {
