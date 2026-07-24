@@ -8,6 +8,7 @@ import {
   getToken,
 } from './api';
 import { applyTenantTheme } from './theme';
+import { extractLogoPalette } from './logoTheme';
 import { useAuth } from './auth';
 
 /**
@@ -78,7 +79,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       const p = await apiGetPublicBranding();
       setBrandingState(null);
       setPublicBranding(p ? { tenantName: p.tenantName, logoUrl: p.logoUrl, loginBackground: p.loginBackground } : null);
-      applyBrandingSideEffects(p?.tenantName ?? null, p?.faviconUrl ?? null, p?.primaryColor, p?.secondaryColor);
+      applyBrandingSideEffects(p?.tenantName ?? null, p?.faviconUrl ?? null, p?.primaryColor, p?.secondaryColor, p?.logoUrl ?? null);
     } catch {
       /* keep defaults — a missing/unreachable branding endpoint must not break the app */
     } finally {
@@ -99,7 +100,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   // the change immediately through setBranding).
   useEffect(() => {
     if (!branding) return;
-    applyBrandingSideEffects(branding.name, branding.faviconUrl, branding.primaryColor, branding.secondaryColor);
+    applyBrandingSideEffects(branding.name, branding.faviconUrl, branding.primaryColor, branding.secondaryColor, branding.logoUrl);
   }, [branding]);
 
   // Restore the stock look on unmount (sign-out), so one tenant's colours never
@@ -120,16 +121,43 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * Monotonic token so a slow logo-colour extraction can't paint OVER a newer
+ * branding that has since loaded (sign-in, Admin edit, tenant switch). Each call
+ * claims the next token; an async result only applies if it still holds it.
+ */
+let themeGeneration = 0;
+
+const sameColor = (a: string | null | undefined, b: string): boolean =>
+  !!a && a.trim().toLowerCase() === b.toLowerCase();
+
 /** Paint the document chrome: tab title, favicon and the two colour ramps. */
 function applyBrandingSideEffects(
   name: string | null,
   faviconUrl: string | null,
   primary: string | undefined,
   secondary: string | undefined,
+  logoUrl: string | null,
 ): void {
   document.title = name ? `${name} — EduScola` : DEFAULT_TITLE;
   applyFavicon(faviconUrl || DEFAULT_FAVICON);
-  applyTenantTheme(primary ?? DEFAULT_PRIMARY_COLOR, secondary ?? DEFAULT_SECONDARY_COLOR);
+
+  const generation = ++themeGeneration;
+  const p = primary ?? DEFAULT_PRIMARY_COLOR;
+  const s = secondary ?? DEFAULT_SECONDARY_COLOR;
+  applyTenantTheme(p, s);
+
+  // A tenant that uploaded a logo but never chose colours keeps the stock indigo
+  // palette — which clashes with its own mark. Fill that gap: derive the palette
+  // FROM the logo so the sign-in page (and the app) matches it. Explicit colours
+  // ALWAYS win — this only runs when the palette is still the platform default —
+  // so it is additive and an Admin can override it from Settings at any time.
+  if (logoUrl && sameColor(p, DEFAULT_PRIMARY_COLOR) && sameColor(s, DEFAULT_SECONDARY_COLOR)) {
+    void extractLogoPalette(logoUrl).then((palette) => {
+      if (!palette || generation !== themeGeneration) return; // superseded by newer branding
+      applyTenantTheme(palette.primary, palette.secondary ?? DEFAULT_SECONDARY_COLOR);
+    });
+  }
 }
 
 export function useBranding(): BrandingValue {
