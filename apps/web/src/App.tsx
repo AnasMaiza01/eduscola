@@ -10,6 +10,7 @@ import { AcademicYearProvider } from './academic-year';
 import { ChildProvider } from './child-context';
 import { ModuleGuard } from './components/navigation/ModuleGuard';
 import { ToastProvider } from './toast';
+import { getTenantCode } from './api';
 
 /**
  * Route map. Two bundles, split via React.lazy():
@@ -93,6 +94,18 @@ function StaffOnly({ children }: { children: ReactNode }) {
   return staff ? <>{children}</> : <Navigate to="/dashboard" replace />;
 }
 
+/**
+ * Root route ("/"). On the APEX it is the public EduScola marketing site. On a
+ * TENANT SUBDOMAIN ({code}.<domain>) there is no marketing to show — that host
+ * IS the tenant's ERP — so land the visitor straight on the branded sign-in page.
+ * getTenantCode() returns null on the apex (and for reserved labels), so this is
+ * additive: apex behaviour is unchanged. LoginPage bounces an already-signed-in
+ * user on to /dashboard, so a logged-in visitor is not stranded here.
+ */
+function RootRoute() {
+  return getTenantCode() ? <Navigate to="/login" replace /> : <LandingPage />;
+}
+
 /** Full-screen fallback shown while a lazy route chunk loads. */
 function PageLoader() {
   return (
@@ -116,7 +129,7 @@ export default function App() {
         <Suspense fallback={<PageLoader />}>
           <Routes>
             {/* Public marketing site — no auth */}
-            <Route path="/" element={<LandingPage />} />
+            <Route path="/" element={<RootRoute />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/verify" element={<VerifyPage />} />
