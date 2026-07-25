@@ -16,6 +16,12 @@ import {
   ListFeedbackResult,
   AdminFeedbackItem,
   RolePermissions,
+  LeadResponse,
+  ListLeadsResult,
+  CmsDocument,
+  CmsRevision,
+  CmsMedia,
+  SiteAnalyticsSummary,
 } from '@eduscola/contracts';
 
 /** The acting platform owner, attributed on every audited backoffice write. */
@@ -23,6 +29,11 @@ export interface AdminActor {
   userId: string;
   email: string;
 }
+/** The acting operator, in the shape every audited core RPC expects. */
+function actorPayload(actor: AdminActor): { actorUserId: string; actorEmail: string } {
+  return { actorUserId: actor.userId, actorEmail: actor.email };
+}
+
 /** A status filter ('active' | 'suspended') → the boolean the core RPC wants. */
 function suspendedFilter(status?: string): boolean | undefined {
   return status === 'suspended' ? true : status === 'active' ? false : undefined;
@@ -160,8 +171,94 @@ export class CoreClient {
     return Boolean((await this.call('updateUserPassword', { id, passwordHash })).updated);
   }
   /** Dispatch an email through core's MailService (Brevo/SMTP/log). Returns whether transported. */
-  async sendMail(mail: { to: string; subject: string; text: string; html?: string }): Promise<boolean> {
+  async sendMail(mail: { to: string; subject: string; text: string; html?: string; replyTo?: string }): Promise<boolean> {
     return Boolean((await this.call('sendMail', { ...mail })).transported);
+  }
+
+  // --- CMS (0033) + site analytics (0034) ----------------------------------
+  // Every CMS write carries the acting operator so core can attribute both the
+  // revision and the platform audit entry. Reads take no actor.
+
+  async listCmsDocuments(q: { kind?: string; locale?: string; slug?: string; status?: string }): Promise<CmsDocument[]> {
+    return ((await this.call('listCmsDocuments', { ...q })).documents as CmsDocument[]) ?? [];
+  }
+  async getCmsDocument(sel: { id?: string; kind?: string; slug?: string; locale?: string }): Promise<CmsDocument | null> {
+    return ((await this.call('getCmsDocument', { ...sel })).document as CmsDocument | null) ?? null;
+  }
+  async createCmsDocument(document: Record<string, unknown>, actor: AdminActor): Promise<CmsDocument> {
+    return (await this.call('createCmsDocument', { document, ...actorPayload(actor) })).document as CmsDocument;
+  }
+  async updateCmsDocument(
+    id: string,
+    patch: Record<string, unknown>,
+    note: string | undefined,
+    actor: AdminActor,
+  ): Promise<CmsDocument> {
+    return (await this.call('updateCmsDocument', { id, patch, note: note ?? null, ...actorPayload(actor) })).document as CmsDocument;
+  }
+  async setCmsDocumentStatus(id: string, status: string, actor: AdminActor): Promise<CmsDocument> {
+    return (await this.call('setCmsDocumentStatus', { id, status, ...actorPayload(actor) })).document as CmsDocument;
+  }
+  async deleteCmsDocument(id: string, actor: AdminActor): Promise<void> {
+    await this.call('deleteCmsDocument', { id, ...actorPayload(actor) });
+  }
+  async listCmsRevisions(documentId: string): Promise<CmsRevision[]> {
+    return ((await this.call('listCmsRevisions', { documentId })).revisions as CmsRevision[]) ?? [];
+  }
+  async restoreCmsRevision(documentId: string, version: number, actor: AdminActor): Promise<CmsDocument> {
+    return (await this.call('restoreCmsRevision', { documentId, version, ...actorPayload(actor) })).document as CmsDocument;
+  }
+  async listCmsMedia(withData = false): Promise<CmsMedia[]> {
+    return ((await this.call('listCmsMedia', { withData })).media as CmsMedia[]) ?? [];
+  }
+  async getCmsMedia(id: string): Promise<CmsMedia | null> {
+    return ((await this.call('getCmsMedia', { id })).media as CmsMedia | null) ?? null;
+  }
+  async createCmsMedia(m: Record<string, unknown>, actor: AdminActor): Promise<CmsMedia> {
+    return (await this.call('createCmsMedia', { ...m, ...actorPayload(actor) })).media as CmsMedia;
+  }
+  async deleteCmsMedia(id: string, actor: AdminActor): Promise<void> {
+    await this.call('deleteCmsMedia', { id, ...actorPayload(actor) });
+  }
+
+  /** PUBLIC telemetry — no actor, deliberately unaudited (see the RPC). */
+  async recordSiteEvents(events: Record<string, unknown>[]): Promise<number> {
+    return Number((await this.call('recordSiteEvents', { events })).recorded ?? 0);
+  }
+  async siteAnalytics(from?: string, to?: string): Promise<SiteAnalyticsSummary> {
+    return (await this.call('siteAnalytics', { from, to })).summary as SiteAnalyticsSummary;
+  }
+  async setAdminProfile(userId: string, profile: string | null, actor: AdminActor): Promise<void> {
+    await this.call('setAdminProfile', { userId, profile, ...actorPayload(actor) });
+  }
+
+  // --- leads (0031) — the platform's own commercial pipeline ----------------
+  // createLead is called from a PUBLIC route; the reads/writes below are
+  // super-admin-only (AdminLeadsController) and audited by core.
+
+  async createLead(lead: Record<string, unknown>): Promise<LeadResponse> {
+    return (await this.call('createLead', { lead })).lead as LeadResponse;
+  }
+  async adminListLeads(q: { kind?: string; status?: string; limit?: number; offset?: number }): Promise<ListLeadsResult> {
+    return (await this.call('adminListLeads', { ...q })) as unknown as ListLeadsResult;
+  }
+  async adminGetLead(id: string): Promise<LeadResponse | null> {
+    return ((await this.call('adminGetLead', { id })).lead as LeadResponse | null) ?? null;
+  }
+  async adminUpdateLead(
+    id: string,
+    patch: { status?: string; notes?: string | null },
+    actor: AdminActor,
+  ): Promise<LeadResponse> {
+    return (
+      await this.call('adminUpdateLead', {
+        id,
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+      })
+    ).lead as LeadResponse;
   }
 
   // --- Super Admin backoffice (0022) — cross-tenant platform operations -----
@@ -272,6 +369,40 @@ export class CoreClient {
   /** Rotate + re-send a verification link (silent for unknown/verified accounts). */
   async resendVerification(email: string): Promise<{ sent: boolean; alreadyVerified: boolean }> {
     return (await this.call('resendVerification', { email })) as { sent: boolean; alreadyVerified: boolean };
+  }
+
+  // --- self-service password reset (0032) ----------------------------------
+  // Core reports the TRUTH (issued/throttled); answering the HTTP caller
+  // generically so the endpoint cannot enumerate accounts is the controller's
+  // job — see AuthController.forgotPassword.
+
+  /** Mint + email a reset link. `appUrl` is the origin the link must land on. */
+  async requestPasswordReset(
+    email: string,
+    appUrl: string,
+    schoolName?: string | null,
+  ): Promise<{ issued: boolean; throttled: boolean; sent: boolean }> {
+    return (await this.call('requestPasswordReset', { email, appUrl, schoolName: schoolName ?? null })) as {
+      issued: boolean;
+      throttled: boolean;
+      sent: boolean;
+    };
+  }
+
+  /**
+   * Redeem a reset token and set the new password in ONE operation — validating
+   * and writing separately would leave a window where a token is known good but
+   * not yet spent. The hash is computed gateway-side; core never sees plaintext.
+   */
+  async resetPasswordWithToken(
+    token: string,
+    passwordHash: string,
+  ): Promise<{ result: 'ok' | 'expired' | 'invalid'; userId?: string; email?: string }> {
+    return (await this.call('resetPasswordWithToken', { token, passwordHash })) as {
+      result: 'ok' | 'expired' | 'invalid';
+      userId?: string;
+      email?: string;
+    };
   }
 
   // --- MFA + sessions (Phase 2) --------------------------------------------

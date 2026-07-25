@@ -16,15 +16,24 @@ test.describe('admin users + Teams provisioning', () => {
     await expect(adminPage.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible();
   });
 
+  // Exact-match the email text node, then take its ancestor row. A plain
+  // `hasText` row filter is not safe here: 'admin@e2e.com' is a substring of
+  // the seeded platform owner's own account ('superadmin@e2e.com', also a
+  // member of this tenant), so an unanchored filter can resolve to both rows.
   const rowFor = (page: import('@playwright/test').Page, email: string) =>
-    page.locator('tr', { hasText: email });
+    page.locator('tr').filter({ has: page.getByText(email, { exact: true }) });
+  // The Teams Account column is the 3rd <td> (User, Role, Teams Account,
+  // Actions — a fixed, static column order). Needed because an Admin row also
+  // carries an email-activation badge in the Role column that can ALSO read
+  // "Active", which would make an unscoped row.getByText('Active') ambiguous.
+  const teamsCell = (page: import('@playwright/test').Page, email: string) => rowFor(page, email).locator('td').nth(2);
 
   test('the Teams Account column shows Active / Pending / Failed per user', async ({ adminPage }) => {
     await expect(adminPage.getByRole('columnheader', { name: 'Teams Account' })).toBeVisible();
 
-    await expect(rowFor(adminPage, ADMIN_EMAIL).getByText('Active', { exact: true })).toBeVisible();
-    await expect(rowFor(adminPage, TEACHER_EMAIL).getByText('Failed', { exact: true })).toBeVisible();
-    await expect(rowFor(adminPage, STUDENT_EMAIL).getByText('Pending', { exact: true })).toBeVisible();
+    await expect(teamsCell(adminPage, ADMIN_EMAIL).getByText('Active', { exact: true })).toBeVisible();
+    await expect(teamsCell(adminPage, TEACHER_EMAIL).getByText('Failed', { exact: true })).toBeVisible();
+    await expect(teamsCell(adminPage, STUDENT_EMAIL).getByText('Pending', { exact: true })).toBeVisible();
   });
 
   test('an active user gets an "Open Teams" link, not a retry button', async ({ adminPage }) => {

@@ -52,7 +52,9 @@ test.describe('authentication', () => {
 
   test('logout clears the session and protects the dashboard', async ({ adminPage }) => {
     await adminPage.goto('/dashboard');
-    await adminPage.getByRole('button', { name: 'Logout' }).click();
+    await adminPage.getByRole('button', { name: 'Logout' }).click(); // opens the confirm modal
+    const confirmModal = adminPage.locator('div.fixed.inset-0', { hasText: 'Are you sure you want to sign out?' });
+    await confirmModal.getByRole('button', { name: 'Logout' }).click();
 
     await adminPage.waitForURL('**/login');
     const token = await adminPage.evaluate(() => localStorage.getItem('eduscola.token'));

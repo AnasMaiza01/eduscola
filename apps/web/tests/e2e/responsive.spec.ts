@@ -54,8 +54,10 @@ test.describe('responsive', () => {
     await page.setViewportSize(MOBILE);
     await page.goto('/');
 
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('beautifully organized');
-    await expect(page.getByText('The all-in-one learning management system')).toBeVisible();
+    // Marketing copy has changed since this test was written — assert the
+    // current headline/subtitle rather than stale text.
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('every institution');
+    await expect(page.getByText('EduScola is a multi-tenant educational platform')).toBeVisible();
 
     // No horizontal overflow — the classic mobile-layout bug.
     const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);

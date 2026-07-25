@@ -2,28 +2,29 @@ import { test, expect } from '../fixtures/auth';
 import { selectByText } from '../utils/ui';
 
 /**
- * Teacher journey. The portal itself is read-only (verified in
- * TeacherPortalPage.tsx): grade entry and attendance marking live on
- * /dashboard/grades and /dashboard/attendance, which is where this spec drives
- * them — as the signed-in teacher, whose class list those pages scope to their
- * own classes by matching the JWT email to a teacher record.
+ * Teacher journey. Phase 22 removed the tabbed "Teacher Portal" shell
+ * (TeacherPortalPage.tsx is now an orphaned, unrouted file — `/dashboard/teacher`
+ * redirects to `/dashboard`): classes, roster, grade entry and attendance
+ * marking all live on their own routes (`/dashboard/classes`,
+ * `/dashboard/students`, `/dashboard/grades`, `/dashboard/attendance`), scoped
+ * to the signed-in teacher by matching the JWT email to a teacher record.
  */
 test.describe('teacher portal', () => {
-  test('the portal lists the teacher\'s classes', async ({ teacherPage, seedData }) => {
-    await teacherPage.goto('/dashboard/teacher');
-    await expect(teacherPage.getByRole('heading', { name: 'Teacher Portal', level: 1 })).toBeVisible();
-    await expect(teacherPage.getByText('Welcome, Nadia Teacher')).toBeVisible();
-
-    // "My Classes" is the default tab.
-    await expect(teacherPage.getByRole('button', { name: 'My Classes' })).toBeVisible();
+  test('the teacher\'s classes list loads', async ({ teacherPage, seedData }) => {
+    await teacherPage.goto('/dashboard/classes');
+    await expect(teacherPage.getByRole('heading', { name: 'My Classes', level: 1 })).toBeVisible();
     for (const klass of seedData.classes) {
       await expect(teacherPage.getByRole('cell', { name: klass.name })).toBeVisible();
     }
   });
 
   test('the roster of the teacher\'s students loads', async ({ teacherPage, seedData }) => {
-    await teacherPage.goto('/dashboard/teacher');
-    await teacherPage.getByRole('button', { name: 'My Students' }).click();
+    await teacherPage.goto('/dashboard/students');
+    // NOTE: moduleLabels.ts declares a Teacher-specific label ("My Students"),
+    // but StudentsPage.tsx's heading is hardcoded to "Students" and never calls
+    // useModuleLabel() — the two are out of sync. Asserting current reality,
+    // not the documented intent (flagged separately, not fixed here).
+    await expect(teacherPage.getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
 
     // Every student the seed enrolled in this teacher's classes shows up.
     await expect(teacherPage.getByRole('cell', { name: seedData.students[0].name })).toBeVisible();

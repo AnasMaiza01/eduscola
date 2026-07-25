@@ -93,6 +93,11 @@ export interface UserRow {
   is_suspended: boolean;
   suspended_at: string | null;
   suspended_reason: string | null;
+  /**
+   * Platform administration profile (§9, 0033). NULL = unrestricted, which is
+   * every super admin predating this column — additive by construction.
+   */
+  admin_profile: string | null;
 }
 
 /** A row of the cross-tenant super-admin audit trail (control_plane, 0022). */
@@ -107,6 +112,137 @@ export interface SuperAdminAuditRow {
   tenant_id: string | null;
   detail: Record<string, unknown> | null;
   created_at: string;
+}
+
+/**
+ * A row of `leads` (0031) — the platform's own commercial pipeline, fed by the
+ * marketing site's contact and demo-request forms. `name`/`phone` come back
+ * DECRYPTED (mapLead); every other column is stored verbatim.
+ */
+export interface LeadRow {
+  /** BIGSERIAL — pg returns bigint as a string. */
+  id: string;
+  kind: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  organization: string | null;
+  job_title: string | null;
+  country: string | null;
+  message: string | null;
+  /** Demo-qualification answers; `{}` for a contact-form lead. */
+  details: Record<string, unknown>;
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  utm_term: string | null;
+  utm_content: string | null;
+  page_url: string | null;
+  status: string;
+  notes: string | null;
+  consent_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** What the gateway hands `insertLead` — validated CreateLeadDto, minus anti-spam. */
+export interface NewLead {
+  kind: string;
+  name: string;
+  email: string;
+  phone?: string | null;
+  organization?: string | null;
+  jobTitle?: string | null;
+  country?: string | null;
+  message?: string | null;
+  details?: Record<string, unknown>;
+  utm?: { source?: string; medium?: string; campaign?: string; term?: string; content?: string };
+  pageUrl?: string | null;
+  /** True = the visitor ticked the privacy notice; stamped server-side. */
+  consent?: boolean;
+}
+
+/** A row of `cms_documents` (0033). See packages/contracts/src/cms.ts. */
+export interface CmsDocumentRow {
+  id: string;
+  kind: string;
+  slug: string;
+  locale: string;
+  title: string;
+  data: Record<string, unknown>;
+  seo: Record<string, unknown>;
+  status: string;
+  position: number;
+  version: number;
+  published_at: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** What `insertCmsDocument` takes — a validated CreateCmsDocumentDto. */
+export interface NewCmsDocument {
+  kind: string;
+  slug: string;
+  locale: string;
+  title: string;
+  data?: Record<string, unknown>;
+  seo?: Record<string, unknown>;
+  position?: number;
+}
+
+/** A row of `cms_revisions` — one per save, append-only. */
+export interface CmsRevisionRow {
+  id: string;
+  document_id: string;
+  version: number;
+  title: string;
+  data: Record<string, unknown>;
+  seo: Record<string, unknown>;
+  status: string;
+  note: string | null;
+  author_email: string | null;
+  created_at: string;
+}
+
+/** A row of `cms_media`. `data_uri` is '' on list reads (see listCmsMedia). */
+export interface CmsMediaRow {
+  id: string;
+  filename: string;
+  mime_type: string;
+  data_uri: string;
+  alt: string;
+  size_bytes: number;
+  uploaded_by: string | null;
+  created_at: string;
+}
+
+/** One analytics event as handed to `insertSiteEvents`. */
+export interface NewSiteEvent {
+  event: string;
+  path?: string | null;
+  referrer?: string | null;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+  language?: string | null;
+  country?: string | null;
+  visitId?: string | null;
+  meta?: Record<string, string>;
+}
+
+/** The raw aggregates behind the §16 dashboard, before ratios are computed. */
+export interface SiteAnalyticsRaw {
+  visitors: number;
+  pageViews: number;
+  sources: { source: string; visitors: number }[];
+  submissions: { form: string; c: number }[];
+  topPages: { path: string; views: number }[];
+  campaigns: { campaign: string; visitors: number; conversions: number }[];
+  events: { event: string; count: number }[];
+  languages: { language: string; visitors: number }[];
+  countries: { country: string; visitors: number }[];
+  formAbandonments: number;
 }
 
 /** A trusted device entry stored in users.trusted_devices (JSONB array). */
@@ -411,6 +547,7 @@ export class ControlPlaneRepo {
             u.teams_aad_id, u.teams_error, u.teams_provisioned_at, u.phone,
             u.terms_accepted_at, u.privacy_accepted_at, u.created_at,
             u.is_super_admin, u.is_suspended, u.suspended_at, u.suspended_reason,
+            u.admin_profile,
             r.name AS role
        FROM users u LEFT JOIN roles r ON r.id = u.role_id`;
   // full_name and phone are PII, encrypted at rest when ENCRYPTION_AT_REST=true —
@@ -460,6 +597,7 @@ export class ControlPlaneRepo {
             u.teams_aad_id, u.teams_error, u.teams_provisioned_at, u.phone,
             u.terms_accepted_at, u.privacy_accepted_at, u.created_at,
             u.is_super_admin, u.is_suspended, u.suspended_at, u.suspended_reason,
+            u.admin_profile,
             r.name AS role, t.name AS tenant_name
        FROM users u
        LEFT JOIN roles r ON r.id = u.role_id
@@ -779,6 +917,61 @@ export class ControlPlaneRepo {
     return { result: 'verified', email: row.email };
   }
 
+  // --- self-service password reset (0032) ----------------------------------
+  // The caller passes the token ALREADY HASHED (sha256). This repo never sees
+  // the value that was emailed, which is the point: the column is a verifier,
+  // not a credential store. See the 0032 migration for the reasoning.
+
+  /**
+   * Store a fresh reset verifier + expiry. Rotating replaces any prior token,
+   * so requesting a second reset invalidates the first link.
+   *
+   * `reset_requested_at` is written for throttling and is NOT cleared on use —
+   * it records when a reset was last ASKED FOR, which is what a rate limiter
+   * needs to see even after a successful redemption.
+   */
+  async setResetToken(userId: string, tokenHash: string, expiresAt: Date): Promise<void> {
+    await this.db.controlQuery(
+      `UPDATE users
+          SET reset_token = $2,
+              reset_token_expires_at = $3,
+              reset_requested_at = now()
+        WHERE id = $1`,
+      [userId, tokenHash, expiresAt.toISOString()],
+    );
+  }
+
+  /**
+   * Look up a pending reset by its verifier. Returns the account plus whether
+   * the window has passed, so the caller can distinguish "expired" (ask for a
+   * new link) from "invalid" (nothing to say) in the UI.
+   */
+  async getUserByResetToken(tokenHash: string): Promise<{ id: string; email: string; tenant_id: string | null; expired: boolean } | null> {
+    const rows = await this.db.controlQuery<{ id: string; email: string; tenant_id: string | null; expired: boolean }>(
+      `SELECT id, email, tenant_id, (reset_token_expires_at < now()) AS expired
+         FROM users WHERE reset_token = $1`,
+      [tokenHash],
+    );
+    return rows[0] ?? null;
+  }
+
+  /** Clear a pending reset, making the token strictly single-use. */
+  async clearResetToken(userId: string): Promise<void> {
+    await this.db.controlQuery(
+      `UPDATE users SET reset_token = NULL, reset_token_expires_at = NULL WHERE id = $1`,
+      [userId],
+    );
+  }
+
+  /** When this account last REQUESTED a reset — the per-account throttle input. */
+  async getResetRequestedAt(userId: string): Promise<string | null> {
+    const rows = await this.db.controlQuery<{ reset_requested_at: string | null }>(
+      `SELECT reset_requested_at FROM users WHERE id = $1`,
+      [userId],
+    );
+    return rows[0]?.reset_requested_at ?? null;
+  }
+
   // --- MFA + sessions (0016) -----------------------------------------------
   // The TOTP secret is encrypted at rest with the field cipher (no-op when
   // ENCRYPTION_AT_REST is off). Recovery codes arrive already Argon2id-hashed
@@ -1023,5 +1216,390 @@ export class ControlPlaneRepo {
   async assignRoleByName(tenantId: string, userId: string, roleName: string): Promise<void> {
     const role = await this.getRoleByName(tenantId, roleName);
     if (role) await this.assignRole(tenantId, userId, role.id);
+  }
+
+  // --- leads (platform commercial pipeline, 0031) --------------------------
+  // The marketing site's contact + demo forms. Control-plane, tenant-free: see
+  // the header of packages/contracts/src/lead.ts for why these are not the
+  // per-tenant `contact` plugin.
+
+  /**
+   * `name` and `phone` are PII and are encrypted at rest exactly like
+   * users.full_name (passthrough when ENCRYPTION_AT_REST is off). `email` is
+   * NOT — it is the delivery key for the confirmation mail and the field sales
+   * search on, the same trade-off users.email already makes.
+   */
+  private static mapLead(row: LeadRow): LeadRow {
+    return {
+      ...row,
+      name: (decryptField(row.name) as string | null) ?? '',
+      phone: (decryptField(row.phone) as string | null) ?? null,
+    };
+  }
+
+  async insertLead(lead: NewLead): Promise<LeadRow> {
+    const rows = await this.db.controlQuery<LeadRow>(
+      `INSERT INTO leads (kind, name, email, phone, organization, job_title, country, message,
+                          details, utm_source, utm_medium, utm_campaign, utm_term, utm_content,
+                          page_url, consent_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13,$14,$15,$16)
+       RETURNING *`,
+      [
+        lead.kind,
+        encryptField(lead.name),
+        lead.email,
+        lead.phone ? encryptField(lead.phone) : null,
+        lead.organization ?? null,
+        lead.jobTitle ?? null,
+        lead.country ?? null,
+        lead.message ?? null,
+        JSON.stringify(lead.details ?? {}),
+        lead.utm?.source ?? null,
+        lead.utm?.medium ?? null,
+        lead.utm?.campaign ?? null,
+        lead.utm?.term ?? null,
+        lead.utm?.content ?? null,
+        lead.pageUrl ?? null,
+        // Server-stamped, never the client's clock — same rule as the
+        // registration consents (see 0020 / RegisterSchema).
+        lead.consent ? new Date().toISOString() : null,
+      ],
+    );
+    return ControlPlaneRepo.mapLead(rows[0]);
+  }
+
+  async listLeads(filter: { kind?: string; status?: string; limit?: number; offset?: number } = {}): Promise<{
+    leads: LeadRow[];
+    total: number;
+  }> {
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (filter.kind) { params.push(filter.kind); where.push(`kind = $${params.length}`); }
+    if (filter.status) { params.push(filter.status); where.push(`status = $${params.length}`); }
+    const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    // Page bounds are parameterised like every other value in this repo — the
+    // hygiene rule is absolute, and "it's a clamped number" is how the first
+    // interpolated value always gets in.
+    const paged = [...params, Math.min(Math.max(filter.limit ?? 50, 1), 200), Math.max(filter.offset ?? 0, 0)];
+    const rows = await this.db.controlQuery<LeadRow>(
+      `SELECT * FROM leads ${clause} ORDER BY created_at DESC, id DESC
+        LIMIT $${paged.length - 1} OFFSET $${paged.length}`,
+      paged,
+    );
+    const totalRows = await this.db.controlQuery<{ c: number }>(
+      `SELECT count(*)::int AS c FROM leads ${clause}`,
+      params,
+    );
+    return { leads: rows.map(ControlPlaneRepo.mapLead), total: totalRows[0]?.c ?? 0 };
+  }
+
+  async getLead(id: string): Promise<LeadRow | null> {
+    const rows = await this.db.controlQuery<LeadRow>(`SELECT * FROM leads WHERE id = $1`, [id]);
+    return rows[0] ? ControlPlaneRepo.mapLead(rows[0]) : null;
+  }
+
+  // --- CMS (0033) — editorial administration of the platform's own site ----
+  // Draft/publish, per-locale documents, append-only revisions and a media
+  // library. See packages/contracts/src/cms.ts for why this is one table.
+
+  /**
+   * Read documents. `status` narrows to published (what the public site reads)
+   * or draft; omitting it returns both, which is what the editor needs.
+   */
+  async listCmsDocuments(filter: {
+    kind?: string;
+    locale?: string;
+    slug?: string;
+    status?: string;
+  } = {}): Promise<CmsDocumentRow[]> {
+    const where: string[] = [];
+    const params: unknown[] = [];
+    for (const [col, val] of [['kind', filter.kind], ['locale', filter.locale], ['slug', filter.slug], ['status', filter.status]] as const) {
+      if (val) { params.push(val); where.push(`${col} = $${params.length}`); }
+    }
+    const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    return this.db.controlQuery<CmsDocumentRow>(
+      `SELECT * FROM cms_documents ${clause} ORDER BY kind, position, slug`,
+      params,
+    );
+  }
+
+  async getCmsDocument(id: string): Promise<CmsDocumentRow | null> {
+    const rows = await this.db.controlQuery<CmsDocumentRow>(`SELECT * FROM cms_documents WHERE id = $1`, [id]);
+    return rows[0] ?? null;
+  }
+
+  async getCmsDocumentBySlug(kind: string, slug: string, locale: string): Promise<CmsDocumentRow | null> {
+    const rows = await this.db.controlQuery<CmsDocumentRow>(
+      `SELECT * FROM cms_documents WHERE kind = $1 AND slug = $2 AND locale = $3`,
+      [kind, slug, locale],
+    );
+    return rows[0] ?? null;
+  }
+
+  /** Create a document. Always starts as a DRAFT — publishing is a separate act. */
+  async insertCmsDocument(doc: NewCmsDocument, authorEmail: string | null): Promise<CmsDocumentRow> {
+    const rows = await this.db.controlQuery<CmsDocumentRow>(
+      `INSERT INTO cms_documents (kind, slug, locale, title, data, seo, position, updated_by)
+       VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8)
+       RETURNING *`,
+      [doc.kind, doc.slug, doc.locale, doc.title, JSON.stringify(doc.data ?? {}), JSON.stringify(doc.seo ?? {}), doc.position ?? 0, authorEmail],
+    );
+    await this.insertCmsRevision(rows[0], 'created', authorEmail);
+    return rows[0];
+  }
+
+  /**
+   * Save an edit. Bumps `version` and appends a revision in the SAME
+   * transaction-shaped sequence — history that can silently miss a save is not
+   * history, and §10 requires it.
+   *
+   * An edit NEVER changes `status`: editing a published page must not
+   * accidentally unpublish it, and publishing is its own explicit operation.
+   */
+  async updateCmsDocument(
+    id: string,
+    patch: { title?: string; data?: Record<string, unknown>; seo?: Record<string, unknown>; position?: number },
+    note: string | null,
+    authorEmail: string | null,
+  ): Promise<CmsDocumentRow> {
+    const rows = await this.db.controlQuery<CmsDocumentRow>(
+      `UPDATE cms_documents
+          SET title      = COALESCE($2, title),
+              data       = CASE WHEN $3::boolean THEN $4::jsonb ELSE data END,
+              seo        = CASE WHEN $5::boolean THEN $6::jsonb ELSE seo END,
+              position   = COALESCE($7, position),
+              version    = version + 1,
+              updated_by = $8,
+              updated_at = now()
+        WHERE id = $1
+      RETURNING *`,
+      [
+        id,
+        patch.title ?? null,
+        patch.data !== undefined, JSON.stringify(patch.data ?? {}),
+        patch.seo !== undefined, JSON.stringify(patch.seo ?? {}),
+        patch.position ?? null,
+        authorEmail,
+      ],
+    );
+    if (!rows[0]) throw new Error('document not found');
+    await this.insertCmsRevision(rows[0], note, authorEmail);
+    return rows[0];
+  }
+
+  /** Publish or unpublish. Recorded in the history like any other change. */
+  async setCmsDocumentStatus(id: string, status: string, authorEmail: string | null): Promise<CmsDocumentRow> {
+    const rows = await this.db.controlQuery<CmsDocumentRow>(
+      `UPDATE cms_documents
+          SET status       = $2,
+              published_at = CASE WHEN $2 = 'published' THEN now() ELSE NULL END,
+              version      = version + 1,
+              updated_by   = $3,
+              updated_at   = now()
+        WHERE id = $1
+      RETURNING *`,
+      [id, status, authorEmail],
+    );
+    if (!rows[0]) throw new Error('document not found');
+    await this.insertCmsRevision(rows[0], status === 'published' ? 'published' : 'unpublished', authorEmail);
+    return rows[0];
+  }
+
+  async deleteCmsDocument(id: string): Promise<void> {
+    const rows = await this.db.controlQuery<{ id: string }>(`DELETE FROM cms_documents WHERE id = $1 RETURNING id`, [id]);
+    if (!rows[0]) throw new Error('document not found');
+  }
+
+  private async insertCmsRevision(doc: CmsDocumentRow, note: string | null, authorEmail: string | null): Promise<void> {
+    await this.db.controlQuery(
+      `INSERT INTO cms_revisions (document_id, version, title, data, seo, status, note, author_email)
+       VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7,$8)`,
+      [doc.id, doc.version, doc.title, JSON.stringify(doc.data), JSON.stringify(doc.seo), doc.status, note, authorEmail],
+    );
+  }
+
+  async listCmsRevisions(documentId: string, limit = 50): Promise<CmsRevisionRow[]> {
+    return this.db.controlQuery<CmsRevisionRow>(
+      `SELECT * FROM cms_revisions WHERE document_id = $1 ORDER BY version DESC, id DESC LIMIT $2`,
+      [documentId, Math.min(Math.max(limit, 1), 200)],
+    );
+  }
+
+  /** Restore a past revision as a NEW version — history is never rewritten. */
+  async restoreCmsRevision(documentId: string, version: number, authorEmail: string | null): Promise<CmsDocumentRow> {
+    const rows = await this.db.controlQuery<CmsRevisionRow>(
+      `SELECT * FROM cms_revisions WHERE document_id = $1 AND version = $2`,
+      [documentId, version],
+    );
+    const rev = rows[0];
+    if (!rev) throw new Error('revision not found');
+    return this.updateCmsDocument(
+      documentId,
+      { title: rev.title, data: rev.data, seo: rev.seo },
+      `restored from version ${version}`,
+      authorEmail,
+    );
+  }
+
+  // --- media library -------------------------------------------------------
+
+  /** `withData` is off for lists: a list of 200 base64 images is megabytes. */
+  async listCmsMedia(withData = false): Promise<CmsMediaRow[]> {
+    const cols = withData
+      ? '*'
+      : `id, filename, mime_type, alt, size_bytes, uploaded_by, created_at, '' AS data_uri`;
+    return this.db.controlQuery<CmsMediaRow>(`SELECT ${cols} FROM cms_media ORDER BY created_at DESC`);
+  }
+
+  async getCmsMedia(id: string): Promise<CmsMediaRow | null> {
+    const rows = await this.db.controlQuery<CmsMediaRow>(`SELECT * FROM cms_media WHERE id = $1`, [id]);
+    return rows[0] ?? null;
+  }
+
+  async insertCmsMedia(m: {
+    filename: string;
+    mimeType: string;
+    dataUri: string;
+    alt: string;
+    sizeBytes: number;
+    uploadedBy: string | null;
+  }): Promise<CmsMediaRow> {
+    const rows = await this.db.controlQuery<CmsMediaRow>(
+      `INSERT INTO cms_media (filename, mime_type, data_uri, alt, size_bytes, uploaded_by)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [m.filename, m.mimeType, m.dataUri, m.alt, m.sizeBytes, m.uploadedBy],
+    );
+    return rows[0];
+  }
+
+  async deleteCmsMedia(id: string): Promise<void> {
+    const rows = await this.db.controlQuery<{ id: string }>(`DELETE FROM cms_media WHERE id = $1 RETURNING id`, [id]);
+    if (!rows[0]) throw new Error('media not found');
+  }
+
+  // --- site analytics (0034) ----------------------------------------------
+
+  /** Append a batch of events. One statement, so a page's batch is one round trip. */
+  async insertSiteEvents(events: NewSiteEvent[]): Promise<number> {
+    if (events.length === 0) return 0;
+    const cols = 10;
+    const values: string[] = [];
+    const params: unknown[] = [];
+    for (const e of events) {
+      const base = params.length;
+      values.push(`($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10}::jsonb)`);
+      params.push(
+        e.event, e.path ?? null, e.referrer ?? null,
+        e.utmSource ?? null, e.utmMedium ?? null, e.utmCampaign ?? null,
+        e.language ?? null, e.country ?? null, e.visitId ?? null,
+        JSON.stringify(e.meta ?? {}),
+      );
+    }
+    void cols;
+    await this.db.controlQuery(
+      `INSERT INTO site_events (event, path, referrer, utm_source, utm_medium, utm_campaign, language, country, visit_id, meta)
+       VALUES ${values.join(',')}`,
+      params,
+    );
+    return events.length;
+  }
+
+  /**
+   * Every figure the §16 dashboard needs, in one pass.
+   *
+   * Nine small aggregates rather than one clever query: each is independently
+   * readable, and the table is indexed on (event, created_at) so none of them
+   * scans. A dashboard that nobody can reason about is a dashboard nobody
+   * trusts.
+   */
+  async siteAnalytics(from: string, to: string): Promise<SiteAnalyticsRaw> {
+    const range = [from, to];
+    const q = <T>(sql: string, params: unknown[] = range) => this.db.controlQuery<T>(sql, params);
+    // `to` is inclusive, so compare against the START of the following day.
+    const WHERE = `WHERE created_at >= $1::date AND created_at < ($2::date + interval '1 day')`;
+
+    const [visitors, pageViews, sources, submissions, topPages, campaigns, events, languages, countries, abandons] =
+      await Promise.all([
+        q<{ c: number }>(`SELECT count(DISTINCT visit_id)::int AS c FROM site_events ${WHERE}`),
+        q<{ c: number }>(`SELECT count(*)::int AS c FROM site_events ${WHERE} AND event = 'page_view'`),
+        q<{ source: string; visitors: number }>(
+          `SELECT COALESCE(NULLIF(utm_source,''), NULLIF(referrer,''), 'direct') AS source,
+                  count(DISTINCT visit_id)::int AS visitors
+             FROM site_events ${WHERE}
+            GROUP BY 1 ORDER BY visitors DESC LIMIT 20`,
+        ),
+        q<{ form: string; c: number }>(
+          `SELECT COALESCE(meta->>'form','unknown') AS form, count(*)::int AS c
+             FROM site_events ${WHERE} AND event = 'form_submit'
+            GROUP BY 1`,
+        ),
+        q<{ path: string; views: number }>(
+          `SELECT COALESCE(path,'/') AS path, count(*)::int AS views
+             FROM site_events ${WHERE} AND event = 'page_view'
+            GROUP BY 1 ORDER BY views DESC LIMIT 20`,
+        ),
+        q<{ campaign: string; visitors: number; conversions: number }>(
+          `SELECT utm_campaign AS campaign,
+                  count(DISTINCT visit_id)::int AS visitors,
+                  count(*) FILTER (WHERE event = 'form_submit')::int AS conversions
+             FROM site_events ${WHERE} AND utm_campaign IS NOT NULL AND utm_campaign <> ''
+            GROUP BY 1 ORDER BY conversions DESC, visitors DESC LIMIT 20`,
+        ),
+        q<{ event: string; count: number }>(
+          `SELECT event, count(*)::int AS count FROM site_events ${WHERE} GROUP BY 1 ORDER BY count DESC`,
+        ),
+        q<{ language: string; visitors: number }>(
+          `SELECT COALESCE(NULLIF(language,''),'unknown') AS language, count(DISTINCT visit_id)::int AS visitors
+             FROM site_events ${WHERE} GROUP BY 1 ORDER BY visitors DESC LIMIT 20`,
+        ),
+        q<{ country: string; visitors: number }>(
+          `SELECT COALESCE(NULLIF(country,''),'unknown') AS country, count(DISTINCT visit_id)::int AS visitors
+             FROM site_events ${WHERE} GROUP BY 1 ORDER BY visitors DESC LIMIT 20`,
+        ),
+        q<{ c: number }>(`SELECT count(*)::int AS c FROM site_events ${WHERE} AND event = 'form_abandon'`),
+      ]);
+
+    return {
+      visitors: visitors[0]?.c ?? 0,
+      pageViews: pageViews[0]?.c ?? 0,
+      sources,
+      submissions,
+      topPages,
+      campaigns,
+      events,
+      languages,
+      countries,
+      formAbandonments: abandons[0]?.c ?? 0,
+    };
+  }
+
+  /** Retention: drop events older than the stated window (privacy policy: 12 months). */
+  async pruneSiteEvents(olderThanDays = 365): Promise<number> {
+    const rows = await this.db.controlQuery<{ id: string }>(
+      `DELETE FROM site_events WHERE created_at < now() - ($1 || ' days')::interval RETURNING id`,
+      [String(Math.max(olderThanDays, 1))],
+    );
+    return rows.length;
+  }
+
+  // --- platform administration profiles (0033, §9) -------------------------
+
+  async setAdminProfile(userId: string, profile: string | null): Promise<void> {
+    await this.db.controlQuery(`UPDATE users SET admin_profile = $2 WHERE id = $1`, [userId, profile]);
+  }
+
+  async updateLead(id: string, patch: { status?: string; notes?: string | null }): Promise<LeadRow> {
+    const rows = await this.db.controlQuery<LeadRow>(
+      `UPDATE leads
+          SET status     = COALESCE($2, status),
+              notes      = CASE WHEN $3::boolean THEN $4 ELSE notes END,
+              updated_at = now()
+        WHERE id = $1
+      RETURNING *`,
+      [id, patch.status ?? null, patch.notes !== undefined, patch.notes ?? null],
+    );
+    if (!rows[0]) throw new Error('lead not found');
+    return ControlPlaneRepo.mapLead(rows[0]);
   }
 }

@@ -5,7 +5,23 @@ import * as Sentry from '@sentry/react';
 import App from './App';
 import { installErrorReporter } from './api';
 import { installChunkReload, ErrorFallback } from './chunk-recovery';
+import { captureUtm } from './utm';
+import { installAnalytics } from './analytics';
 import './index.css';
+
+/**
+ * Promote the preloaded Inter stylesheet to an applied one.
+ *
+ * index.html ships the webfont as `<link rel="preload" as="style" data-font-css>`
+ * so it never blocks first paint. Flipping it to `rel="stylesheet"` used to be an
+ * inline `onload=""` attribute in the HTML, but the production Content-Security-
+ * Policy blocks inline event handlers — a script-src hash does not cover them —
+ * so the font silently stopped applying. Doing it from the bundle (same-origin,
+ * already allowed by script-src 'self') keeps the non-blocking behaviour without
+ * punching a hole in the policy. Non-JS clients get the <noscript> stylesheet.
+ */
+const fontCss = document.querySelector<HTMLLinkElement>('link[data-font-css]');
+if (fontCss) fontCss.rel = 'stylesheet';
 
 // Sentry — OPT-IN, no-op without VITE_SENTRY_DSN. Captures React errors plus Web
 // Vitals (LCP/FID/CLS) and page/navigation performance via browser tracing.
@@ -18,6 +34,16 @@ if (sentryDsn) {
     tracesSampleRate: 0.1,
   });
 }
+
+// Snapshot the landing URL's utm_* parameters BEFORE the router runs and rewrites
+// the location. Read at submit time instead, every lead from a visitor who
+// browsed a page before writing to us would be attributed to "direct".
+captureUtm();
+
+// §16 analytics: delegated CTA/download/video listeners and the flush-on-exit
+// hooks. Installs unconditionally but records NOTHING until the visitor has
+// accepted the cookie banner — the gate is in analyticsAllowed().
+installAnalytics();
 
 // Global client-side error reporting (iteam parity) — errors from logged-in
 // sessions are POSTed to /errors and reviewed under Admin → Audit & Errors.

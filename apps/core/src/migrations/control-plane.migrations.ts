@@ -627,4 +627,178 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
     id: '0030_tenant_theme',
     up: `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS theme TEXT;`,
   },
+  {
+    /**
+     * Commercial leads from the PLATFORM's own marketing site (contact form +
+     * demo request). Control plane, not a tenant schema: a prospect writing to
+     * Neivos is not yet anybody's tenant, which is precisely why the old
+     * tenant-scoped path answered 400 and lost every lead.
+     *
+     * `details` JSONB carries the demo-qualification answers (student count,
+     * sites, current system, modules, migration, timeframe) so the table does
+     * not grow a dozen columns that are null on every contact-form row.
+     *
+     * `name` and `phone` are PII and are written through encryptField() by the
+     * repo, exactly like users.full_name — so they are TEXT here, wide enough
+     * for the `enc:v1:` envelope. `email` stays plaintext for the same reason
+     * users.email does: it is the lookup and delivery key.
+     *
+     * No FK to tenants/users: a lead is by definition unaffiliated.
+     */
+    id: '0031_leads',
+    up: `
+      CREATE TABLE IF NOT EXISTS leads (
+        id            BIGSERIAL PRIMARY KEY,
+        kind          TEXT        NOT NULL DEFAULT 'contact',
+        name          TEXT        NOT NULL,
+        email         TEXT        NOT NULL,
+        phone         TEXT,
+        organization  TEXT,
+        job_title     TEXT,
+        country       TEXT,
+        message       TEXT,
+        details       JSONB       NOT NULL DEFAULT '{}'::jsonb,
+        utm_source    TEXT,
+        utm_medium    TEXT,
+        utm_campaign  TEXT,
+        utm_term      TEXT,
+        utm_content   TEXT,
+        page_url      TEXT,
+        status        TEXT        NOT NULL DEFAULT 'new',
+        notes         TEXT,
+        consent_at    TIMESTAMPTZ,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS leads_created_idx ON leads (created_at DESC);
+      CREATE INDEX IF NOT EXISTS leads_status_idx  ON leads (status);`,
+  },
+  {
+    /**
+     * Self-service password reset (cahier des charges §8 "Mot de passe oublié").
+     *
+     * SEPARATE columns from `verification_token`, deliberately. Reusing that one
+     * would make an account-activation link and a password-reset link the same
+     * credential: anyone holding a stale verification email could set a new
+     * password, and redeeming a reset would silently mark an unverified address
+     * verified. Two different powers, two different tokens.
+     *
+     * The token is stored as a SHA-256 hash, not in the clear — like a password.
+     * A reset token IS a temporary credential: whoever reads it owns the
+     * account until it expires. Hashing means a leaked database snapshot (or a
+     * stray log of this column) does not hand over live account takeovers, and
+     * it costs nothing because the lookup is an exact match, not a search.
+     *
+     * `reset_token_expires_at` bounds the window; the row is cleared on use, so
+     * a token is strictly single-use.
+     */
+    id: '0032_password_reset',
+    up: `
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token            TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_expires_at TIMESTAMPTZ;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_requested_at     TIMESTAMPTZ;
+      CREATE UNIQUE INDEX IF NOT EXISTS users_reset_token_key ON users (reset_token);`,
+  },
+  {
+    /**
+     * Editorial administration of the platform's own site (§10) + the seven
+     * platform administration profiles (§9).
+     *
+     * ONE `cms_document` TABLE WITH A `kind`, not six tables: every content type
+     * §10 lists needs the identical machinery (draft/publish, revisions, locales,
+     * SEO, attribution), and six copies of it is six places to forget one.
+     *
+     * Identity is (kind, slug, locale) — §12 requires each language to have its
+     * own content AND its own SEO metadata, so the French and Arabic versions of
+     * a page are separate rows with separate publication states.
+     *
+     * `cms_revision` is append-only: one row per save, which IS the «historique
+     * des modifications». It stores the full payload rather than a diff, because
+     * restoring a version has to be possible without replaying every change.
+     *
+     * `admin_profile` on users closes the other half: §9 describes seven
+     * administration profiles where the platform had one boolean. NULL means
+     * "unrestricted", so every existing super admin is unaffected until a
+     * profile is assigned — additive by construction.
+     */
+    id: '0033_cms_and_admin_profiles',
+    up: `
+      CREATE TABLE IF NOT EXISTS cms_documents (
+        id           BIGSERIAL PRIMARY KEY,
+        kind         TEXT        NOT NULL,
+        slug         TEXT        NOT NULL,
+        locale       TEXT        NOT NULL DEFAULT 'fr',
+        title        TEXT        NOT NULL,
+        data         JSONB       NOT NULL DEFAULT '{}'::jsonb,
+        seo          JSONB       NOT NULL DEFAULT '{}'::jsonb,
+        status       TEXT        NOT NULL DEFAULT 'draft',
+        position     INTEGER     NOT NULL DEFAULT 0,
+        version      INTEGER     NOT NULL DEFAULT 1,
+        published_at TIMESTAMPTZ,
+        updated_by   TEXT,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS cms_documents_identity_idx ON cms_documents (kind, slug, locale);
+      CREATE INDEX IF NOT EXISTS cms_documents_kind_idx ON cms_documents (kind, locale, status);
+
+      CREATE TABLE IF NOT EXISTS cms_revisions (
+        id           BIGSERIAL PRIMARY KEY,
+        document_id  BIGINT      NOT NULL REFERENCES cms_documents(id) ON DELETE CASCADE,
+        version      INTEGER     NOT NULL,
+        title        TEXT        NOT NULL,
+        data         JSONB       NOT NULL DEFAULT '{}'::jsonb,
+        seo          JSONB       NOT NULL DEFAULT '{}'::jsonb,
+        status       TEXT        NOT NULL,
+        note         TEXT,
+        author_email TEXT,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS cms_revisions_doc_idx ON cms_revisions (document_id, version DESC);
+
+      CREATE TABLE IF NOT EXISTS cms_media (
+        id          BIGSERIAL PRIMARY KEY,
+        filename    TEXT        NOT NULL,
+        mime_type   TEXT        NOT NULL,
+        data_uri    TEXT        NOT NULL,
+        alt         TEXT        NOT NULL,
+        size_bytes  INTEGER     NOT NULL DEFAULT 0,
+        uploaded_by TEXT,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS cms_media_created_idx ON cms_media (created_at DESC);
+
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_profile TEXT;`,
+  },
+  {
+    /**
+     * Site analytics (§16). First-party, so the consent promise the cookie
+     * banner makes is enforceable — see packages/contracts/src/analytics-site.ts
+     * for why this is not Plausible or Matomo.
+     *
+     * NO IP ADDRESS COLUMN, deliberately. A visit is identified by a random id
+     * held in sessionStorage for the length of that visit, which is enough to
+     * count visitors and follow a funnel and is not enough to follow a person.
+     * Country comes from the browser locale, not from geolocating an address.
+     */
+    id: '0034_site_events',
+    up: `
+      CREATE TABLE IF NOT EXISTS site_events (
+        id           BIGSERIAL PRIMARY KEY,
+        event        TEXT        NOT NULL,
+        path         TEXT,
+        referrer     TEXT,
+        utm_source   TEXT,
+        utm_medium   TEXT,
+        utm_campaign TEXT,
+        language     TEXT,
+        country      TEXT,
+        visit_id     TEXT,
+        meta         JSONB       NOT NULL DEFAULT '{}'::jsonb,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS site_events_created_idx ON site_events (created_at DESC);
+      CREATE INDEX IF NOT EXISTS site_events_event_idx   ON site_events (event, created_at DESC);
+      CREATE INDEX IF NOT EXISTS site_events_visit_idx   ON site_events (visit_id);`,
+  },
 ];

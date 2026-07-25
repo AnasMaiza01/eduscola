@@ -5,11 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#4f46e5" />
     <link rel="apple-touch-icon" href="/assets/images/svg/eduscola_logo_img.svg" />
+    <!--
+      POSITIONING — load-bearing, do not soften back towards "LMS".
+      This static markup is what every crawler and every non-JS client reads
+      FIRST (the SPA's runtime <Seo> only overrides it once JS has run), so it
+      is the one place the product's positioning has to be unambiguous:
+      EduScola is an educational ERP, of which online learning is ONE module.
+      Wording taken from the cahier des charges §4 (promesse centrale).
+    -->
     <meta
       name="description"
-      content="EduScola is the learning management system that brings courses, students and teachers together — build courses, set assignments, grade work and track progress, all in one place."
+      content="EduScola est un ERP éducatif SaaS destiné aux établissements d’enseignement supérieur et de formation professionnelle. Il centralise la gestion académique, pédagogique, administrative, financière et décisionnelle."
     />
-    <title>EduScola — The Learning Management System</title>
+    <title>EduScola — ERP éducatif pour l’enseignement supérieur et la formation professionnelle</title>
     <script>
       /* Anti-FOUC for the browser TAB (favicon + title). On a tenant subdomain the
          tab is white-labelled, but branding is fetched async — so the EduScola icon
@@ -46,27 +54,35 @@
     -->
     <meta property="og:site_name" content="eduscola" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="EduScola — The Learning Management System" />
+    <meta property="og:title" content="EduScola — ERP éducatif pour l’enseignement supérieur et la formation professionnelle" />
     <meta
       property="og:description"
-      content="EduScola brings courses, students, admissions and analytics together in one platform."
+      content="EduScola centralise la scolarité, la pédagogie, l’enseignement en ligne, la qualité, les compétences et l’aide à la décision dans un ERP conçu pour l’enseignement supérieur et la formation professionnelle."
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="EduScola — The Learning Management System" />
+    <meta name="twitter:title" content="EduScola — ERP éducatif pour l’enseignement supérieur et la formation professionnelle" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <!--
       Load Inter without blocking first paint. A plain <link rel="stylesheet">
       here is render-blocking: if the browser's network can't reach Google Fonts
       (offline/proxied/restricted), the whole page stays blank until it times out.
-      Loading it as a preload that flips to a stylesheet onload paints the page
-      immediately with system fonts and swaps Inter in only if/when it arrives.
+      Loading it as a preload that is flipped to a stylesheet once parsed paints
+      the page immediately with system fonts and swaps Inter in if/when it
+      arrives.
+
+      The flip USED to be an inline onload="" handler here. The production CSP
+      blocks that: a script-src hash does NOT cover inline event handlers (only
+      'unsafe-hashes' would, and that weakens the whole policy), so the handler
+      never ran and Inter never applied. It now happens in main.tsx — the app
+      bundle is same-origin, so it needs no CSP exception at all.
+      DO NOT reintroduce an inline on*="" attribute anywhere in this file.
     -->
     <link
       rel="preload"
       as="style"
+      data-font-css
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-      onload="this.onload=null;this.rel='stylesheet'"
     />
     <noscript>
       <link

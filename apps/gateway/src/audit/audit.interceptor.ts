@@ -12,7 +12,13 @@ import { EventBus, RequestContextService } from '@eduscola/bus';
 // /admin is skipped here on purpose: super-admin actions are cross-tenant and
 // are audited in the CONTROL PLANE (super_admin_audit) by core, not in the
 // per-tenant `audit` plugin this interceptor writes to.
-const SKIP_PREFIXES = ['/auth', '/audit', '/errors', '/health', '/feedback', '/admin'];
+// /leads is skipped for the mirror-image reason: a lead is a PROSPECT writing to
+// the platform, stored in the control plane. Submitted from a tenant subdomain it
+// would otherwise be filed as that school's own activity by an anonymous actor.
+// /public is skipped for two reasons: it is anonymous (there is no actor worth
+// recording) and POST /public/events is high-volume telemetry — auditing every
+// page view would bury the tenant audit trail it is meant to keep readable.
+const SKIP_PREFIXES = ['/auth', '/audit', '/errors', '/health', '/feedback', '/admin', '/leads', '/public'];
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 @Injectable()

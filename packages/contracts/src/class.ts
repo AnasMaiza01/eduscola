@@ -70,6 +70,10 @@ export interface ClassResponse {
   course_name: string | null;
   teacher_name: string | null;
   student_count: number;
+  // Set for cohorts (their imported academic year, matching a
+  // scheduling__academic_year id); null for classes__class rows, which scope by
+  // start_date/end_date instead. Lets callers narrow a list to one year.
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }

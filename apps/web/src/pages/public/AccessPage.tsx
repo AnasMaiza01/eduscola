@@ -1,0 +1,131 @@
+import { FormEvent, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, Building2, GraduationCap, Users } from 'lucide-react';
+import { MarketingLayout } from '../../components/MarketingLayout';
+import { Seo } from '../../components/Seo';
+
+/**
+ * PUBLIC /acceder — the portal entry page (cahier des charges §8).
+ *
+ * WHY THIS PAGE HAS TO EXIST AT ALL
+ * ---------------------------------
+ * EduScola itself has no sign-in: the platform is not a place anyone logs into.
+ * Every account belongs to exactly ONE institution and signs in on that
+ * institution's own address — `{code}.<domaine>/login` — where the page is
+ * white-labelled with its logo, colours and name. That is a deliberate design
+ * (see the note in MarketingLayout's header), but it leaves a real gap for a
+ * visitor who arrives at the apex and simply wants to get in: there is nowhere
+ * for "Se connecter" to point.
+ *
+ * This page is that destination. It explains the model in one line, takes the
+ * institution's code, and sends the visitor to their own branded sign-in page.
+ *
+ * It resolves NOTHING server-side and deliberately reveals nothing: entering an
+ * unknown code navigates to a host that does not exist rather than answering
+ * "no such institution". A public endpoint that confirms which codes are real is
+ * an enumeration oracle over the platform's customer list.
+ */
+export function AccessPage() {
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  // Same shape the gateway enforces (TENANT_CODE_RE) — mirrored, since the web
+  // app does not import @eduscola/contracts.
+  const normalise = (v: string) => v.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    const c = normalise(code);
+    if (c.length < 2) {
+      setError('Enter the code of your institution (at least 2 characters).');
+      return;
+    }
+    const domain = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
+    // No configured base domain (local development): fall back to the sign-in
+    // page on this host with the code as a hint, rather than building a URL that
+    // cannot resolve.
+    window.location.assign(
+      domain
+        ? `${window.location.protocol}//${c}.${domain}/login`
+        : `/login?tenant=${encodeURIComponent(c)}`,
+    );
+  }
+
+  return (
+    <MarketingLayout>
+      <Seo
+        title="Access your space"
+        description="Sign in to your institution's EduScola space. Every institution has its own address and its own branded sign-in page."
+        url="/acceder"
+      />
+      <div className="mx-auto max-w-3xl px-4 py-16">
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Access your space</h1>
+        <p className="mt-3 text-surface-500 dark:text-surface-400">
+          Each institution has its own address and its own sign-in page. Enter the code of your institution and we will
+          take you there.
+        </p>
+
+        <form onSubmit={onSubmit} className="card mt-8">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+            Institution code
+          </label>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <input
+              className="field flex-1"
+              value={code}
+              onChange={(e) => {
+                setCode(e.target.value);
+                setError(null);
+              }}
+              placeholder="my-institution"
+              autoComplete="organization"
+              autoFocus
+            />
+            <button type="submit" className="btn-primary justify-center">
+              Continue
+              <ArrowRight size={16} className="ml-1.5" />
+            </button>
+          </div>
+          {error && <p className="mt-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
+          <p className="mt-3 text-xs text-surface-400">
+            The code is the first part of the address your institution gave you — for example{' '}
+            <span className="font-medium">my-institution</span> in <span className="font-medium">my-institution.…</span>
+          </p>
+        </form>
+
+        <div className="mt-10 grid gap-4 sm:grid-cols-3">
+          <Who icon={<GraduationCap size={18} />} title="Students" body="Timetable, grades, attendance, documents and payments." />
+          <Who icon={<Users size={18} />} title="Teachers & parents" body="Classes, marks, attendance, internships and messages." />
+          <Who icon={<Building2 size={18} />} title="Staff" body="The full administrative, academic and financial back office." />
+        </div>
+
+        <div className="mt-10 rounded-xl border border-surface-200 bg-surface-50 p-5 text-sm dark:border-surface-800 dark:bg-surface-900/50">
+          <p className="font-medium">Don't know your institution's code?</p>
+          <p className="mt-1 text-surface-500 dark:text-surface-400">
+            It is in the invitation email your institution sent you. If you cannot find it, ask your institution's
+            administrator — for security reasons we cannot look it up for you.
+          </p>
+          <p className="mt-4 text-surface-500 dark:text-surface-400">
+            Setting up a new institution instead?{' '}
+            <Link to="/register" className="text-brand-600 underline hover:text-brand-700">
+              Create your organisation
+            </Link>
+            .
+          </p>
+        </div>
+      </div>
+    </MarketingLayout>
+  );
+}
+
+function Who({ icon, title, body }: { icon: React.ReactNode; title: string; body: string }) {
+  return (
+    <div className="card">
+      <span className="grid h-10 w-10 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
+        {icon}
+      </span>
+      <h2 className="mt-3 text-sm font-semibold">{title}</h2>
+      <p className="mt-1 text-sm text-surface-500 dark:text-surface-400">{body}</p>
+    </div>
+  );
+}

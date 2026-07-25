@@ -1,6 +1,8 @@
 import { ReactNode, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { GraduationCap, Menu, X } from 'lucide-react';
+import { GraduationCap, LogIn, Menu, X } from 'lucide-react';
+import { SiteStructuredData } from './StructuredData';
+import { LocaleSwitcher } from '../i18n/MarketingLocaleProvider';
 
 /**
  * Public marketing chrome — a sticky header + footer wrapping the public pages
@@ -8,12 +10,32 @@ import { GraduationCap, Menu, X } from 'lucide-react';
  * bespoke hero header but links to the same routes, so navigation is consistent.
  */
 
+/**
+ * The main menu of cahier des charges §6 — nine pages plus Contact, in the
+ * order the CDC lists them. Only the first five fit a header at this width, so
+ * the rest live in the footer; the ordering here IS the CDC's, so a page added
+ * later goes in its numbered position rather than at the end.
+ */
 const NAV = [
   { to: '/', label: 'Home', end: true },
-  { to: '/programs', label: 'Programs' },
-  { to: '/blog', label: 'Blog' },
+  { to: '/solution', label: 'Solution' },
+  { to: '/modules', label: 'Modules' },
+  { to: '/offres', label: 'Offers' },
+  { to: '/ressources', label: 'Resources' },
   { to: '/contact', label: 'Contact' },
-  { to: '/apply', label: 'Apply' },
+];
+
+/** The full §6 menu, for the mobile drawer and the footer. */
+const ALL_PAGES = [
+  { to: '/solution', label: 'Solution' },
+  { to: '/modules', label: 'Modules' },
+  { to: '/intelligence-qualite-competences', label: 'Intelligence, quality & competencies' },
+  { to: '/migration', label: 'Migration & integration' },
+  { to: '/partenaires', label: 'Partners & references' },
+  { to: '/offres', label: 'Offers' },
+  { to: '/ressources', label: 'Resources' },
+  { to: '/a-propos', label: 'About Neivos' },
+  { to: '/contact', label: 'Contact' },
 ];
 
 export function PublicHeader() {
@@ -39,12 +61,21 @@ export function PublicHeader() {
           ))}
         </nav>
 
-        {/* No "Login" here: eduscola (the platform) has no sign-in of its own —
-            members sign in on their institution's own subdomain. The apex only
-            offers creating a NEW organisation. */}
+        {/* "Sign in" goes to /acceder, NOT /login: eduscola (the platform) has no
+            sign-in of its own — members sign in on their institution's own
+            subdomain, where the page is white-labelled. /acceder is the entry
+            point that asks which institution and takes them there. */}
         <div className="hidden items-center gap-3 md:flex">
-          <Link to="/register" className="btn-primary">
-            Sign Up
+          <LocaleSwitcher />
+          <Link
+            to="/acceder"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-surface-600 transition hover:text-surface-900 dark:text-surface-300 dark:hover:text-white"
+          >
+            <LogIn size={16} />
+            Sign in
+          </Link>
+          <Link to="/demo" className="btn-primary">
+            Request a demonstration
           </Link>
         </div>
 
@@ -56,14 +87,20 @@ export function PublicHeader() {
       {open && (
         <div className="border-t border-surface-200 bg-white px-4 py-3 md:hidden dark:border-surface-800 dark:bg-surface-900">
           <div className="flex flex-col gap-3">
-            {NAV.map((n) => (
-              <NavLink key={n.to} to={n.to} end={n.end} className={linkClass} onClick={() => setOpen(false)}>
+            <NavLink to="/" end className={linkClass} onClick={() => setOpen(false)}>
+              Home
+            </NavLink>
+            {ALL_PAGES.map((n) => (
+              <NavLink key={n.to} to={n.to} className={linkClass} onClick={() => setOpen(false)}>
                 {n.label}
               </NavLink>
             ))}
+            <NavLink to="/acceder" className={linkClass} onClick={() => setOpen(false)}>
+              Sign in
+            </NavLink>
             <div className="flex gap-3 pt-2">
-              <Link to="/register" className="btn-primary" onClick={() => setOpen(false)}>
-                Sign Up
+              <Link to="/demo" className="btn-primary" onClick={() => setOpen(false)}>
+                Request a demonstration
               </Link>
             </div>
           </div>
@@ -85,28 +122,37 @@ export function PublicFooter() {
             </div>
             <span className="font-bold tracking-tight">eduscola</span>
           </div>
-          <p className="mt-3 max-w-xs text-sm text-surface-500">The modern operating system for schools — admissions, academics, and administration in one place.</p>
+          <p className="mt-3 max-w-xs text-sm text-surface-500">
+            Educational ERP for higher education and vocational training — academic, administrative, financial and
+            decision-making management in one place.
+          </p>
         </div>
         <div>
           <h3 className="text-sm font-semibold">Explore</h3>
           <ul className="mt-3 space-y-2 text-sm text-surface-500">
-            <li><Link to="/programs" className="hover:text-surface-900 dark:hover:text-white">Programs</Link></li>
-            <li><Link to="/blog" className="hover:text-surface-900 dark:hover:text-white">Blog</Link></li>
-            <li><Link to="/about" className="hover:text-surface-900 dark:hover:text-white">About</Link></li>
+            {ALL_PAGES.map((p) => (
+              <li key={p.to}>
+                <Link to={p.to} className="hover:text-surface-900 dark:hover:text-white">{p.label}</Link>
+              </li>
+            ))}
           </ul>
         </div>
         <div>
           <h3 className="text-sm font-semibold">Get started</h3>
           <ul className="mt-3 space-y-2 text-sm text-surface-500">
-            <li><Link to="/apply" className="hover:text-surface-900 dark:hover:text-white">Apply now</Link></li>
+            <li><Link to="/demo" className="hover:text-surface-900 dark:hover:text-white">Request a demonstration</Link></li>
             <li><Link to="/contact" className="hover:text-surface-900 dark:hover:text-white">Contact us</Link></li>
-            <li><Link to="/register" className="hover:text-surface-900 dark:hover:text-white">Create account</Link></li>
+            <li><Link to="/acceder" className="hover:text-surface-900 dark:hover:text-white">Sign in</Link></li>
+            <li><Link to="/register" className="hover:text-surface-900 dark:hover:text-white">Create your organization</Link></li>
           </ul>
         </div>
+        {/* Legal links are a §11 requirement and must be reachable from EVERY
+            page — which is what putting them in the shared footer guarantees. */}
         <div>
-          <h3 className="text-sm font-semibold">Get started</h3>
+          <h3 className="text-sm font-semibold">Legal</h3>
           <ul className="mt-3 space-y-2 text-sm text-surface-500">
-            <li><Link to="/register" className="hover:text-surface-900 dark:hover:text-white">Create your organization</Link></li>
+            <li><Link to="/mentions-legales" className="hover:text-surface-900 dark:hover:text-white">Mentions légales</Link></li>
+            <li><Link to="/confidentialite" className="hover:text-surface-900 dark:hover:text-white">Politique de confidentialité</Link></li>
           </ul>
         </div>
       </div>
@@ -120,6 +166,9 @@ export function PublicFooter() {
 export function MarketingLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-full flex-col bg-white dark:bg-surface-950">
+      {/* §15 structured data: Organization + SoftwareApplication, once per page,
+          from the one layout every public page uses. */}
+      <SiteStructuredData />
       <PublicHeader />
       <main className="flex-1">{children}</main>
       <PublicFooter />

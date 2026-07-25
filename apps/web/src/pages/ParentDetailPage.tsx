@@ -37,7 +37,12 @@ export function ParentDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const { canWrite } = useSubscription();
-  const mayWrite = canWrite('parents');
+  // 'parents' is not a registered feature key anywhere (MANAGEABLE_FEATURES/
+  // FEATURES_MAP only have 'parent-portal', the same key this route's own
+  // FeatureGate uses) — canWrite('parents') could never be true for ANY role
+  // on ANY tier, permanently hiding link/unlink/edit/delete here. Found via
+  // the Playwright suite (parents.spec.ts's link-a-child test).
+  const mayWrite = canWrite('parent-portal');
 
   const [parent, setParent] = useState<Parent | null>(null);
   const [children, setChildren] = useState<ParentChild[]>([]);

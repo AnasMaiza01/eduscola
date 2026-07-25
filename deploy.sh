@@ -77,6 +77,15 @@ VITE_PUBLIC_DOMAIN="$DOMAIN" \
 VITE_TENANT_SUBDOMAINS="${TENANT_SUBDOMAINS:-false}" \
   npm run build --workspace @eduscola/web
 
+# §15 «contenus indexables»: the SPA serves the same empty shell on every route,
+# so a crawler that does not run JavaScript saw ZERO headings and no copy. This
+# renders each public route in a real browser at build time and writes the
+# settled HTML to <route>/index.html, which nginx serves via try_files. React
+# still re-renders on the client — see the header of scripts/prerender.mjs for
+# why this is a browser prerender and not SSR.
+echo "▶ 4c/7 Prerender the public routes"
+node scripts/prerender.mjs apps/web/dist || echo "   ! prerender reported problems (see above) — deploy continues"
+
 echo "▶ 4b/7 Build the Super Admin backoffice"
 # ONE bundle, served by TWO vhosts from $BACKOFFICE_ROOT:
 #   https://$ADMIN_DOMAIN                     (public, TLS, eduscola-backoffice-public)
@@ -161,6 +170,38 @@ case "$HTML_CC" in
   "") echo "   ! index.html has NO Cache-Control — browsers will cache it and miss the next deploy" ;;
   *)  echo "   ! index.html is cacheable ($HTML_CC) — browsers may miss the next deploy" ;;
 esac
+
+# The Content-Security-Policy in snippets/eduscola-security-headers.conf pins the
+# sha256 of the ONE inline <script> in index.html (the anti-FOUC tab bootstrap).
+# Edit that script and the hash no longer matches: the browser silently refuses
+# to run it and the tenant tab-icon flash comes back, with nothing in any log to
+# say why. Catch the drift here, at the moment it is introduced.
+CSP_HEADER=$(curl -fsSI --max-time 10 "https://$DOMAIN/" 2>/dev/null | grep -i '^content-security-policy:' || true)
+if [ -n "$CSP_HEADER" ]; then
+  LIVE_HASH=$(python3 - "$WEB_ROOT/index.html" <<'PY' 2>/dev/null || true
+import re, sys, hashlib, base64
+html = open(sys.argv[1], encoding='utf-8').read()
+# Only EXECUTABLE inline scripts are subject to script-src. Since the public
+# routes are prerendered, index.html also carries
+# <script type="application/ld+json"> blocks (CDC §15 structured data) —
+# those are data, are never executed, and are not covered by the hash.
+# Counting them made this check report "no longer exactly one inline script"
+# on a page that is entirely correct.
+inline = [b for t, b in re.findall(r'<script((?![^>]*\bsrc=)[^>]*)>(.*?)</script>', html, re.S) if 'ld+json' not in t]
+if len(inline) == 1:
+    print('sha256-' + base64.b64encode(hashlib.sha256(inline[0].encode()).digest()).decode())
+PY
+)
+  if [ -z "$LIVE_HASH" ]; then
+    echo "   ! index.html no longer has exactly one inline <script> — review the CSP script-src hash"
+  elif printf '%s' "$CSP_HEADER" | grep -qF "$LIVE_HASH"; then
+    echo "   CSP script-src hash matches the deployed inline script"
+  else
+    echo "❌ CSP DRIFT: index.html's inline script is $LIVE_HASH, which the served CSP does not allow"
+    echo "   update 'script-src' in /etc/nginx/snippets/eduscola-security-headers.conf, then: nginx -t && systemctl reload nginx"
+    exit 1
+  fi
+fi
 
 echo "✅ Deployed → https://$DOMAIN   (backoffice: https://$ADMIN_DOMAIN — super admins only)"
 echo "   users on an old tab still need one refresh; the cached shell is only replaced on reload"

@@ -23,6 +23,9 @@ import {
   AdminSetPasswordSchema,
   VerifyEmailSchema,
   ResendVerificationSchema,
+  ForgotPasswordSchema,
+  ResetPasswordSchema,
+  TENANT_CODE_RE,
   MfaVerifySchema,
   MfaDisableSchema,
   MfaLoginSchema,
@@ -40,6 +43,7 @@ import { MfaService } from './mfa.service';
 import { SessionService } from './session.service';
 import { sessionFingerprint, fingerprintingEnabled } from './session-fingerprint';
 import { clientIp } from '../client-ip';
+import { AntiSpamService } from '../leads/anti-spam.service';
 
 /**
  * The auth doors:
@@ -79,6 +83,28 @@ export function mustVerifyEmail(role: string | null | undefined): boolean {
   return verificationEnforced() || (adminVerificationEnforced() && role === 'Admin');
 }
 
+/**
+ * Always-on throttles for the self-service password-reset endpoints (they are
+ * public, and one of them sends mail on demand). Independent of the opt-in
+ * RATE_LIMIT middleware: a reset flow that only rate-limits when an operator
+ * remembers to switch it on is a mail-bomb relay and a token-guessing oracle.
+ *
+ * REQUESTS are capped tighter than redemption attempts, which looks backwards
+ * until you count what each one costs: guessing a 256-bit token is hopeless at
+ * any rate, whereas every request delivers an unwanted email to a real person.
+ */
+// Read DYNAMICALLY, not captured at module load — same reason
+// verificationEnforced() above is a function: a value frozen at import time
+// cannot be tuned by an operator without a restart, and cannot be exercised at
+// all by a test that configures the process after the module is loaded.
+function envNum(name: string, fallback: number): number {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+const resetRequestsPerIp = () => envNum('RESET_REQUESTS_PER_IP', 5);
+const resetAttemptsPerIp = () => envNum('RESET_ATTEMPTS_PER_IP', 10);
+const resetWindowMs = () => envNum('RESET_WINDOW_MS', 15 * 60 * 1000);
+
 /** Client IP for audit + fingerprinting — see client-ip.ts (spoof-resistant). */
 function clientIpOf(req?: { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } }): string {
   return clientIp(req, 'unknown');
@@ -92,6 +118,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly core: CoreClient,
     private readonly blacklist: TokenBlacklistService,
+    private readonly antiSpam: AntiSpamService,
     private readonly mfa: MfaService,
     private readonly sessions: SessionService,
   ) {}
@@ -502,6 +529,112 @@ export class AuthController {
     if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid email');
     await this.core.resendVerification(parsed.data.email.trim()).catch(() => undefined);
     return { ok: true };
+  }
+
+  /**
+   * PUBLIC — "Mot de passe oublié" (cahier des charges §8).
+   *
+   * ALWAYS answers `{ ok: true }`, whatever happened. An unknown address, a
+   * suspended account, a throttled repeat and a mail-provider failure are
+   * indistinguishable from success. That is the entire security posture of this
+   * endpoint: anything else turns it into a free oracle for "does this person
+   * have an account here", which is exactly the list an attacker wants before
+   * credential stuffing.
+   *
+   * The reset LINK is composed from server-side configuration and the account's
+   * OWN tenant — never from the request (see `resetLinkBase`).
+   */
+  @Post('forgot-password')
+  @HttpCode(200)
+  async forgotPassword(@Req() req: unknown, @Body() body: unknown) {
+    const parsed = ForgotPasswordSchema.safeParse(body);
+    // Even a malformed body gets the generic answer: a 400 on "not an email" is
+    // fine, but nothing below this line may vary with whether the account exists.
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid email');
+    const email = parsed.data.email;
+
+    // Always-on per-IP throttle (the RATE_LIMIT middleware is opt-in, and this
+    // endpoint sends mail on demand). Over budget → still `{ ok: true }`.
+    const ip = clientIp(req as never, 'unknown');
+    if (this.antiSpam.throttle(`forgot:${ip}`, resetRequestsPerIp(), resetWindowMs())) {
+      this.log.warn(`password reset throttled for ip=${ip}`);
+      return { ok: true };
+    }
+
+    try {
+      const target = await this.core.getUserByEmail(email);
+      const tenant = target?.tenant_id ? await this.core.getTenant(target.tenant_id).catch(() => null) : null;
+      await this.core.requestPasswordReset(email, this.resetLinkBase(target?.tenant_id ?? null), tenant?.name ?? null);
+    } catch (e) {
+      // A core/mail failure must not become a signal either.
+      this.log.warn(`password reset request failed: ${(e as Error).message}`);
+    }
+    return { ok: true };
+  }
+
+  /**
+   * PUBLIC — redeem a reset link and set the new password.
+   *
+   * Unlike the request side, this one DOES report its outcome: the person is
+   * holding the token, so telling them it expired is help, not disclosure. It
+   * distinguishes 'expired' from 'invalid' so the UI can offer a fresh link
+   * instead of a dead end.
+   */
+  @Post('reset-password')
+  @HttpCode(200)
+  async resetPassword(@Req() req: unknown, @Body() body: unknown) {
+    const parsed = ResetPasswordSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid request');
+    // Token GUESSING is the threat here, so throttle harder than the request side.
+    const ip = clientIp(req as never, 'unknown');
+    if (this.antiSpam.throttle(`reset:${ip}`, resetAttemptsPerIp(), resetWindowMs())) {
+      throw new BadRequestException('Too many attempts. Please request a new link and try again later.');
+    }
+    // Policy BEFORE hashing: no point spending Argon2 on a password we refuse,
+    // and it keeps the failure message about the password, not the token.
+    this.enforcePasswordPolicy(parsed.data.newPassword);
+
+    const hash = await this.auth.hashPassword(parsed.data.newPassword);
+    const { result, userId, email } = await this.core.resetPasswordWithToken(parsed.data.token, hash);
+    if (result !== 'ok') return { result };
+
+    // The DB's sessions_valid_after is not visible to the gateway's in-memory
+    // epoch, so bump it explicitly — otherwise a session opened before the reset
+    // keeps working here, which is the whole point of resetting.
+    //
+    // The cut-off is now + 1 SECOND, not now. A JWT's `iat` has one-second
+    // resolution and isStale() compares with a strict `<`, so a session issued
+    // during the current second would survive a reset performed in that same
+    // second — a small window, but "the stolen session outlives the reset" is
+    // the one outcome this call exists to prevent, so it fails closed. Moving to
+    // the next second cannot lock out a legitimate re-login: that login is a
+    // round-trip away and gets an `iat` of at least now + 1, which is not < the
+    // cut-off. (bumpUser's default is left alone — mfa/verify relies on it.)
+    if (userId) this.blacklist.bumpUser(userId, Math.floor(Date.now() / 1000) + 1);
+    this.log.log(`password reset completed for ${email}`);
+    return { result: 'ok', email };
+  }
+
+  /**
+   * Where a reset link must land. Composed ONLY from server-side configuration:
+   *
+   *   1. `{tenant}.{PUBLIC_DOMAIN}` — the account's own white-labelled sign-in
+   *      host, which is the only place its members can actually authenticate.
+   *   2. `PUBLIC_APP_URL` — single-domain deployments.
+   *   3. `https://{PUBLIC_DOMAIN}` / the local dev SPA.
+   *
+   * Nothing here reads the request. Building this URL from an Origin or Host
+   * header is host-header reset poisoning: the attacker requests the victim's
+   * reset, names their own domain, and the mail delivers a working token to
+   * them. The tenant id comes from the account row, not from the caller.
+   */
+  private resetLinkBase(tenantId: string | null): string {
+    const domain = process.env.PUBLIC_DOMAIN?.trim().replace(/^\.+|\.+$/g, '');
+    if (domain && tenantId && TENANT_CODE_RE.test(tenantId)) return `https://${tenantId}.${domain}`;
+    const explicit = process.env.PUBLIC_APP_URL?.trim();
+    if (explicit) return explicit.replace(/\/+$/, '');
+    if (domain) return `https://${domain}`;
+    return 'http://localhost:5180';
   }
 
   /**

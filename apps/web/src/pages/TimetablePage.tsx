@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, FormEvent } from 'react';
-import { CalendarClock, Plus, Loader2, X, Trash2, AlertTriangle, Clock, Undo2, Redo2, Check, GripVertical } from 'lucide-react';
+import { CalendarClock, Plus, Loader2, X, Trash2, AlertTriangle, Clock, Undo2, Redo2, Check, GripVertical, Search } from 'lucide-react';
 import {
   apiListTimetable, apiTimetableBy, apiCreateSlot, apiUpdateSlot, apiDeleteSlot, apiCheckConflicts,
   apiListClasses, apiListRooms, apiListTeachers,
@@ -34,6 +34,45 @@ function colorFor(classId: string): string {
   for (let i = 0; i < classId.length; i++) h = (h * 31 + classId.charCodeAt(i)) >>> 0;
   return PALETTE[h % PALETTE.length];
 }
+
+// How many palette chips to reveal at once — the imported iTeam tenant has 100+
+// cohorts, so rendering every one at once made the palette unusable.
+const PALETTE_PAGE = 50;
+
+/**
+ * Does this class belong to the selected academic year?
+ *  - Cohorts carry `academic_year_id` (matches an AcademicYear id) → exact match.
+ *  - Real classes have no year id but a NOT-NULL start/end date → range overlap.
+ *  - Anything with neither (unassigned placeholder cohorts, the "Classe N" rows)
+ *    cannot be placed in a year, so it is hidden while the year filter is on.
+ */
+function classMatchesYear(c: ClassItem, year: AcademicYearLike | null): boolean {
+  if (!year) return true;
+  if (c.academic_year_id) return String(c.academic_year_id) === String(year.id);
+  const cs = (c.start_date || '').slice(0, 10);
+  const ce = (c.end_date || '').slice(0, 10);
+  const ys = (year.startDate || '').slice(0, 10);
+  const ye = (year.endDate || '').slice(0, 10);
+  if (cs && ce && ys && ye) return cs <= ye && ce >= ys;
+  return false;
+}
+
+/** Free-text match over the fields a user would recognise a class by. */
+function classMatchesSearch(c: ClassItem, q: string): boolean {
+  if (!q) return true;
+  const hay = [c.name, c.course_name, c.teacher_name, c.room].filter(Boolean).join(' ').toLowerCase();
+  return hay.includes(q.toLowerCase());
+}
+
+/** A readable chip label: the name, plus its course when that adds information. */
+function classLabel(c: ClassItem): string {
+  const base = (c.name || '').trim() || `Class #${c.id}`;
+  if (c.course_name && !base.toLowerCase().includes(c.course_name.toLowerCase())) return `${base} · ${c.course_name}`;
+  return base;
+}
+
+/** Just the shape of AcademicYear this page reads — avoids importing the type. */
+type AcademicYearLike = { id: string; startDate: string; endDate: string; name: string };
 
 type ViewMode = 'all' | 'class' | 'teacher' | 'room';
 
@@ -71,7 +110,7 @@ export function TimetablePage() {
   // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
   // student, "My Children's Courses" for a parent — one route, one page.
   const moduleTitle = useModuleLabel('timetable');
-  const { selected: selectedYear } = useAcademicYear();
+  const { selected: selectedYear, years: academicYears } = useAcademicYear();
   const [slots, setSlots] = useState<TimetableSlot[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -82,6 +121,11 @@ export function TimetablePage() {
 
   const [view, setView] = useState<ViewMode>('all');
   const [viewId, setViewId] = useState('');
+
+  // --- class palette controls (search / year filter / paging) ---------------
+  const [classSearch, setClassSearch] = useState('');
+  const [thisYearOnly, setThisYearOnly] = useState(true);
+  const [paletteLimit, setPaletteLimit] = useState(PALETTE_PAGE);
 
   const [editing, setEditing] = useState<{ slot: TimetableSlot | null; day?: number; start?: string; end?: string; classId?: string } | null>(null);
 
@@ -339,7 +383,23 @@ export function TimetablePage() {
     flash('Deleted');
   }, [history, reload, flash]);
 
-  const draggableClasses = classes.filter((c) => !!c.id);
+  // The palette can hold hundreds of cohorts. Narrow by academic year (default
+  // on, only when years exist and something would remain), then by the search
+  // box, then cap the number rendered — with a running "showing X of Y" count.
+  const allClasses = useMemo(() => classes.filter((c) => !!c.id), [classes]);
+  const yearFilterOn = thisYearOnly && !!selectedYear && academicYears.length > 0;
+  const yearFiltered = useMemo(
+    () => (yearFilterOn ? allClasses.filter((c) => classMatchesYear(c, selectedYear)) : allClasses),
+    [allClasses, yearFilterOn, selectedYear],
+  );
+  const matched = useMemo(
+    () => yearFiltered.filter((c) => classMatchesSearch(c, classSearch.trim())),
+    [yearFiltered, classSearch],
+  );
+  const visibleClasses = matched.slice(0, paletteLimit);
+
+  // Reset paging whenever the filter set changes, so "Load more" starts fresh.
+  useEffect(() => { setPaletteLimit(PALETTE_PAGE); }, [classSearch, thisYearOnly, selectedYear]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -371,25 +431,67 @@ export function TimetablePage() {
           a writer looking at the whole school; in a filtered view the grid shows
           one class/teacher/room, so dragging a different class in would push the
           new slot straight out of the current view. */}
-      {mayWrite && view === 'all' && draggableClasses.length > 0 && (
+      {mayWrite && view === 'all' && allClasses.length > 0 && (
         <div className="card">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-surface-400">Drag a class onto the grid</p>
-          <div className="flex flex-wrap gap-2">
-            {draggableClasses.map((c) => (
-              <div key={c.id} draggable
-                onDragStart={(e) => {
-                  e.dataTransfer.effectAllowed = 'copy';
-                  e.dataTransfer.setData('text/plain', `class:${c.id}`);
-                  setDrag({ kind: 'class', classId: String(c.id), className: c.name, teacherName: c.teacher_name ?? null });
-                }}
-                onDragEnd={endDrag}
-                className={`flex cursor-grab items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium active:cursor-grabbing ${colorFor(String(c.id))}`}
-                title={c.teacher_name ? `${c.name} · ${c.teacher_name}` : c.name}>
-                <GripVertical size={12} className="opacity-50" />
-                {c.name}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-surface-400">Drag a class onto the grid</p>
+              <p className="mt-0.5 text-xs text-surface-500">
+                Showing {visibleClasses.length} of {matched.length}
+                {matched.length !== allClasses.length ? ` (filtered from ${allClasses.length})` : ''} class{matched.length === 1 ? '' : 'es'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" />
+                <input
+                  value={classSearch}
+                  onChange={(e) => setClassSearch(e.target.value)}
+                  placeholder="Search classes…"
+                  aria-label="Search classes"
+                  className="field h-9 w-48 pl-8"
+                />
               </div>
-            ))}
+              {academicYears.length > 0 && selectedYear && (
+                <label className="flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-surface-600 dark:text-surface-300">
+                  <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={thisYearOnly} onChange={(e) => setThisYearOnly(e.target.checked)} />
+                  {selectedYear.name} only
+                </label>
+              )}
+            </div>
           </div>
+          {visibleClasses.length === 0 ? (
+            <p className="py-1 text-sm text-surface-500">
+              No classes match{classSearch ? ` “${classSearch}”` : ''}{yearFilterOn ? ` in ${selectedYear?.name}` : ''}.
+              {yearFilterOn ? ' Untick the year filter to see other years.' : ''}
+            </p>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-2">
+                {visibleClasses.map((c) => (
+                  <div key={c.id} draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = 'copy';
+                      e.dataTransfer.setData('text/plain', `class:${c.id}`);
+                      setDrag({ kind: 'class', classId: String(c.id), className: c.name, teacherName: c.teacher_name ?? null });
+                    }}
+                    onDragEnd={endDrag}
+                    className={`flex cursor-grab items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium active:cursor-grabbing ${colorFor(String(c.id))}`}
+                    title={c.teacher_name ? `${classLabel(c)} · ${c.teacher_name}` : classLabel(c)}>
+                    <GripVertical size={12} className="opacity-50" />
+                    {classLabel(c)}
+                  </div>
+                ))}
+              </div>
+              {matched.length > visibleClasses.length && (
+                <button
+                  className="mt-3 rounded-lg border border-surface-200 px-3 py-1.5 text-xs font-semibold text-surface-600 hover:bg-surface-100 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
+                  onClick={() => setPaletteLimit((n) => n + PALETTE_PAGE)}>
+                  Load more ({matched.length - visibleClasses.length} more)
+                </button>
+              )}
+            </>
+          )}
         </div>
       )}
 

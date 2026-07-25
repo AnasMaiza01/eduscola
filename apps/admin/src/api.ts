@@ -182,7 +182,115 @@ export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
+  patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, body),
+  del: <T>(path: string) => request<T>('DELETE', path),
 };
+
+// --- CMS (CDC §10) ----------------------------------------------------------
+// Shapes mirrored by hand from packages/contracts/src/cms.ts — this SPA
+// deliberately does not import the contracts package (see the header).
+
+export const CMS_KINDS = ['page', 'module', 'partner', 'offer', 'testimonial', 'resource', 'settings'] as const;
+export type CmsKind = (typeof CMS_KINDS)[number];
+export const CMS_LOCALES = ['fr', 'en', 'ar'] as const;
+export type CmsLocale = (typeof CMS_LOCALES)[number];
+
+export interface CmsSeo {
+  title?: string;
+  description?: string;
+  image?: string;
+  canonical?: string;
+  noindex?: boolean;
+}
+export type CmsData = Record<string, string | boolean | number | string[] | null>;
+
+export interface CmsDocument {
+  id: string;
+  kind: CmsKind;
+  slug: string;
+  locale: CmsLocale;
+  title: string;
+  data: CmsData;
+  seo: CmsSeo;
+  status: 'draft' | 'published';
+  position: number;
+  version: number;
+  publishedAt: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface CmsRevision {
+  id: string;
+  documentId: string;
+  version: number;
+  title: string;
+  data: CmsData;
+  seo: CmsSeo;
+  status: string;
+  note: string | null;
+  authorEmail: string | null;
+  createdAt: string;
+}
+export interface CmsMedia {
+  id: string;
+  filename: string;
+  mimeType: string;
+  dataUri?: string;
+  alt: string;
+  sizeBytes: number;
+  uploadedBy: string | null;
+  createdAt: string;
+}
+
+export const cms = {
+  list: (q: { kind?: string; locale?: string; status?: string } = {}) => {
+    const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]).toString();
+    return api.get<{ documents: CmsDocument[] }>(`/admin/cms/documents${qs ? `?${qs}` : ''}`);
+  },
+  get: (id: string) => api.get<{ document: CmsDocument }>(`/admin/cms/documents/${id}`),
+  create: (body: Record<string, unknown>) => api.post<{ document: CmsDocument }>('/admin/cms/documents', body),
+  update: (id: string, body: Record<string, unknown>) =>
+    api.patch<{ document: CmsDocument }>(`/admin/cms/documents/${id}`, body),
+  publish: (id: string) => api.post<{ document: CmsDocument }>(`/admin/cms/documents/${id}/publish`),
+  unpublish: (id: string) => api.post<{ document: CmsDocument }>(`/admin/cms/documents/${id}/unpublish`),
+  remove: (id: string) => api.del<void>(`/admin/cms/documents/${id}`),
+  revisions: (id: string) => api.get<{ revisions: CmsRevision[] }>(`/admin/cms/documents/${id}/revisions`),
+  restore: (id: string, version: number) =>
+    api.post<{ document: CmsDocument }>(`/admin/cms/documents/${id}/revisions/${version}/restore`),
+  media: () => api.get<{ media: CmsMedia[] }>('/admin/cms/media'),
+  mediaItem: (id: string) => api.get<{ media: CmsMedia }>(`/admin/cms/media/${id}`),
+  upload: (body: { filename: string; mimeType: string; dataUri: string; alt: string }) =>
+    api.post<{ media: CmsMedia }>('/admin/cms/media', body),
+  removeMedia: (id: string) => api.del<void>(`/admin/cms/media/${id}`),
+};
+
+// --- site analytics (CDC §16) ----------------------------------------------
+
+export interface SiteAnalyticsSummary {
+  from: string;
+  to: string;
+  visitors: number;
+  pageViews: number;
+  sources: { source: string; visitors: number }[];
+  demoRequests: number;
+  contactRequests: number;
+  conversionRate: number;
+  topPages: { path: string; views: number }[];
+  campaigns: { campaign: string; visitors: number; conversions: number }[];
+  events: { event: string; count: number }[];
+  languages: { language: string; visitors: number }[];
+  countries: { country: string; visitors: number }[];
+  formAbandonments: number;
+}
+
+export function siteAnalytics(from?: string, to?: string) {
+  const qs = new URLSearchParams();
+  if (from) qs.set('from', from);
+  if (to) qs.set('to', to);
+  const s = qs.toString();
+  return api.get<{ summary: SiteAnalyticsSummary }>(`/admin/analytics${s ? `?${s}` : ''}`);
+}
 
 // --- cross-tenant feedback -------------------------------------------------
 

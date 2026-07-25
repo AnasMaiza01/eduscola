@@ -149,6 +149,13 @@ model User {
   is_suspended                  Boolean   @default(false)
   suspended_at                  DateTime? @db.Timestamptz(6)
   suspended_reason              String?
+  /// Self-service password reset (0032). SHA-256 of the emailed token, never
+  /// the token itself — it is a temporary credential.
+  reset_token                   String?   @unique
+  reset_token_expires_at        DateTime? @db.Timestamptz(6)
+  reset_requested_at            DateTime? @db.Timestamptz(6)
+  /// Platform administration profile (§9, 0033). NULL = unrestricted.
+  admin_profile                 String?
   roles                         Role?     @relation(fields: [role_id], references: [id], onUpdate: NoAction)
   tenants                       Tenant?   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
@@ -171,4 +178,119 @@ model SuperAdminAudit {
 
   @@index([created_at(sort: Desc)], map: "super_admin_audit_created_idx")
   @@map("super_admin_audit")
+}
+
+/// Commercial leads from the platform's own marketing site (contact form + demo
+/// request). Control plane, not a tenant schema: a prospect writing to Neivos
+/// belongs to no tenant. `details` carries the demo-qualification answers.
+/// `name` and `phone` are encrypted at rest by ControlPlaneRepo (enc:v1:).
+model Lead {
+  id           BigInt    @id @default(autoincrement())
+  kind         String    @default("contact")
+  name         String
+  email        String
+  phone        String?
+  organization String?
+  job_title    String?
+  country      String?
+  message      String?
+  details      Json      @default("{}")
+  utm_source   String?
+  utm_medium   String?
+  utm_campaign String?
+  utm_term     String?
+  utm_content  String?
+  page_url     String?
+  status       String    @default("new")
+  notes        String?
+  consent_at   DateTime? @db.Timestamptz(6)
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([created_at(sort: Desc)], map: "leads_created_idx")
+  @@index([status], map: "leads_status_idx")
+  @@map("leads")
+}
+
+/// CMS documents for the platform's own marketing site (§10). One table with a
+/// `kind` because every content type needs the same draft/publish/revision
+/// machinery. Identity is (kind, slug, locale) — §12 gives each language its own
+/// content and its own SEO metadata.
+model CmsDocument {
+  id           BigInt        @id @default(autoincrement())
+  kind         String
+  slug         String
+  locale       String        @default("fr")
+  title        String
+  data         Json          @default("{}")
+  seo          Json          @default("{}")
+  status       String        @default("draft")
+  position     Int           @default(0)
+  version      Int           @default(1)
+  published_at DateTime?     @db.Timestamptz(6)
+  updated_by   String?
+  created_at   DateTime      @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime      @default(now()) @db.Timestamptz(6)
+  revisions    CmsRevision[]
+
+  @@unique([kind, slug, locale], map: "cms_documents_identity_idx")
+  @@index([kind, locale, status], map: "cms_documents_kind_idx")
+  @@map("cms_documents")
+}
+
+/// Append-only edit history (§10 «historique des modifications»). Stores the
+/// full payload rather than a diff so a version can be restored directly.
+model CmsRevision {
+  id           BigInt      @id @default(autoincrement())
+  document_id  BigInt
+  version      Int
+  title        String
+  data         Json        @default("{}")
+  seo          Json        @default("{}")
+  status       String
+  note         String?
+  author_email String?
+  created_at   DateTime    @default(now()) @db.Timestamptz(6)
+  document     CmsDocument @relation(fields: [document_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([document_id, version(sort: Desc)], map: "cms_revisions_doc_idx")
+  @@map("cms_revisions")
+}
+
+/// Media library (§10 «bibliothèque de médias»). Images only, stored as data
+/// URIs like tenant branding; `alt` is mandatory because §15 requires it.
+model CmsMedia {
+  id          BigInt   @id @default(autoincrement())
+  filename    String
+  mime_type   String
+  data_uri    String
+  alt         String
+  size_bytes  Int      @default(0)
+  uploaded_by String?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([created_at(sort: Desc)], map: "cms_media_created_idx")
+  @@map("cms_media")
+}
+
+/// First-party site analytics (§16). No IP column by design — a visit is a
+/// random per-visit id and country comes from the browser locale.
+model SiteEvent {
+  id           BigInt   @id @default(autoincrement())
+  event        String
+  path         String?
+  referrer     String?
+  utm_source   String?
+  utm_medium   String?
+  utm_campaign String?
+  language     String?
+  country      String?
+  visit_id     String?
+  meta         Json     @default("{}")
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([created_at(sort: Desc)], map: "site_events_created_idx")
+  @@index([event, created_at(sort: Desc)], map: "site_events_event_idx")
+  @@index([visit_id], map: "site_events_visit_idx")
+  @@map("site_events")
 }

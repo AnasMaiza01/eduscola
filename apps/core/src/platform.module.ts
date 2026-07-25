@@ -6,6 +6,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
 import { TenantSettingsService } from './config/tenant-settings.service';
 import { MailService, NotificationsService, MailRpc } from './mail/mail.service';
 import { EmailVerificationRpc } from './mail/email-verification.rpc';
+import { PasswordResetRpc } from './mail/password-reset.rpc';
 import { Database } from './database/database.service';
 import { TenantDbService } from './database/tenant-db.service';
 import { TenantConnectionPoolService } from './database/tenant-connection-pool.service';
@@ -58,6 +59,7 @@ import { TeamsProvisioningService, TeamsRpc } from './teams/teams-provisioning.s
     NotificationsService,
     MailRpc,
     EmailVerificationRpc,
+    PasswordResetRpc,
     TeamsProvisioningService,
     TeamsRpc,
   ],

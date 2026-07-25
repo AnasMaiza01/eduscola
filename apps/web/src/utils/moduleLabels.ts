@@ -107,7 +107,14 @@ export const MODULES: readonly ModuleDef[] = [
     },
   },
   {
-    id: 'competencies', path: 'competencies', feature: 'competencies', group: 'academic',
+    // feature is 'competency' (singular) — matches the real registered tier
+    // feature key (subscription.ts's FEATURES_MAP/MANAGEABLE_FEATURES and
+    // App.tsx's <FeatureGate feature="competency">). This module id stays
+    // plural; only the FEATURE key must match, or ModuleGuard's tier-unlock
+    // check (hasFeature) never finds it granted on any tier for any role —
+    // a real bug found via the Playwright suite: the whole module was
+    // unreachable for everyone, including Admin, before this fix.
+    id: 'competencies', path: 'competencies', feature: 'competency', group: 'academic',
     labels: {
       default: 'Competencies', Teacher: 'My Competencies', Student: 'My Competencies',
       Parent: "My Children's Competencies",

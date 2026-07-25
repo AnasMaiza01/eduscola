@@ -10,6 +10,8 @@ import { UsersPage } from './pages/UsersPage';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { AuditPage } from './pages/AuditPage';
 import { HealthPage } from './pages/HealthPage';
+import { CmsPage } from './pages/CmsPage';
+import { SiteAnalyticsPage } from './pages/SiteAnalyticsPage';
 
 /** Gate every backoffice route behind a stored session; server enforces too. */
 function Protected({ children }: { children: ReactNode }) {
@@ -34,6 +36,8 @@ export default function App() {
         <Route path="/feedback" element={<Protected><FeedbackPage /></Protected>} />
         <Route path="/audit" element={<Protected><AuditPage /></Protected>} />
         <Route path="/health" element={<Protected><HealthPage /></Protected>} />
+        <Route path="/cms" element={<Protected><CmsPage /></Protected>} />
+        <Route path="/analytics" element={<Protected><SiteAnalyticsPage /></Protected>} />
         <Route path="*" element={<Navigate to={isAuthed() ? '/dashboard' : '/login'} replace />} />
       </Routes>
     </BrowserRouter>

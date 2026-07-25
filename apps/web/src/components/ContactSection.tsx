@@ -1,6 +1,10 @@
-import { useState, FormEvent } from 'react';
-import { Loader2, Send, CheckCircle2, Mail, MapPin } from 'lucide-react';
-import { apiSubmitContact, ContactInquiryInput } from '../api';
+import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { Loader2, Send, CheckCircle2, Mail, MapPin, CalendarClock } from 'lucide-react';
+import { apiSubmitLead, LeadInput } from '../api';
+import { readUtm, currentPagePath } from '../utm';
+import { useAntiSpam, HoneypotField, TurnstileWidget } from './FormProtection';
+import { formTracker } from '../analytics';
 
 /** The one place the public contact address lives. */
 export const CONTACT_EMAIL = 'contact@neivos-education.fr';
@@ -10,34 +14,72 @@ export const CONTACT_LOCATION = 'Tunisia';
 /**
  * The public contact block (intro + details + form), shared by the one-page
  * marketing site (#contact) and the standalone /contact route so the two can
- * never drift apart. Submits to POST /contact — no auth.
+ * never drift apart.
+ *
+ * Submits to POST /leads — the PLATFORM's lead pipeline — not POST /contact.
+ * /contact routes to the per-tenant contact plugin and needs a tenant to file
+ * the inquiry under; served from the apex there is none, so it answered 400 and
+ * every enquiry this form ever collected was thrown away. See
+ * packages/contracts/src/lead.ts.
+ *
+ * The field mapping was ALSO wrong: "Organization" was stored in `subject` and
+ * "Role" in `phone`, so the inbox showed a job title where a phone number
+ * belonged. Both are now their own fields, and a real phone number can be given.
  *
  * Copy is deliberately ENGLISH: autotranslate.ts treats the DOM as English and
  * restores it verbatim when switching back from French, so French literals here
  * would make English unreachable. French comes from the default language.
  */
 export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
-  const [form, setForm] = useState<ContactInquiryInput>({ name: '', email: '', phone: '', subject: '', message: '' });
+  const [form, setForm] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    organization: '',
+    jobTitle: '',
+    message: '',
+  });
+  const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const antiSpam = useAntiSpam();
 
-  const set = <K extends keyof ContactInquiryInput>(k: K, v: ContactInquiryInput[K]) =>
+  // §16 «Envoi d'un formulaire» + «Abandon d'un formulaire». Created once per
+  // mount and disposed on unmount, which is also when an in-SPA navigation away
+  // from a half-filled form counts as an abandonment.
+  const tracker = useMemo(() => formTracker('contact'), []);
+  useEffect(() => tracker.dispose, [tracker]);
+
+  const set = (k: keyof typeof form, v: string) => {
+    tracker.onEngage();
     setForm((f) => ({ ...f, [k]: v }));
+  };
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     setError(null);
     try {
-      await apiSubmitContact({
+      const payload: LeadInput = {
+        kind: 'contact',
         name: form.name.trim(),
         email: form.email.trim(),
-        phone: form.phone?.trim() || undefined,
-        subject: form.subject?.trim() || undefined,
+        phone: form.phone.trim() || undefined,
+        organization: form.organization.trim() || undefined,
+        jobTitle: form.jobTitle.trim() || undefined,
         message: form.message.trim(),
-      });
+        utm: readUtm(),
+        pageUrl: currentPagePath(),
+        // `true` or omitted — never `false`. A refusal must not be recorded as
+        // an acceptance, and the server rejects an explicit false.
+        ...(consent ? { consent: true as const } : {}),
+        ...antiSpam.payload(),
+      };
+      await apiSubmitLead(payload);
+      tracker.onSubmit();
       setDone(true);
+      antiSpam.reset();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -52,8 +94,8 @@ export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
       <div>
         <Heading className="text-3xl font-bold tracking-tight sm:text-4xl">Get in touch</Heading>
         <p className="mt-3 text-surface-500 dark:text-surface-400">
-          A question about admissions, programs, pricing, or a demo? Send us a message and our team in Tunisia will get
-          back to you.
+          A question about the modules, deployment, migration or pricing? Send us a message and our team in Tunisia will
+          get back to you.
         </p>
         <div className="mt-8 space-y-5">
           <ContactLine
@@ -63,6 +105,18 @@ export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
             href={`mailto:${CONTACT_EMAIL}`}
           />
           <ContactLine icon={<MapPin size={18} />} label="Based in" value={CONTACT_LOCATION} />
+        </div>
+        <div className="mt-8 rounded-xl border border-surface-200 bg-surface-50 p-5 dark:border-surface-800 dark:bg-surface-900/50">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <CalendarClock size={16} className="text-brand-600" />
+            Looking for a demonstration?
+          </div>
+          <p className="mt-1.5 text-sm text-surface-500 dark:text-surface-400">
+            Tell us about your institution and we will prepare a session around the modules you actually need.
+          </p>
+          <Link to="/demo" className="btn-primary mt-4">
+            Request a demonstration
+          </Link>
         </div>
       </div>
 
@@ -74,20 +128,22 @@ export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
             </div>
             <h3 className="text-2xl font-bold tracking-tight">Message sent</h3>
             <p className="max-w-md text-surface-500 dark:text-surface-400">
-              Thank you, {form.name}. We have received your message and will reply to {form.email} soon.
+              Thank you, {form.name}. We have received your message and sent a confirmation to {form.email}.
             </p>
             <button
               className="btn-primary mt-2"
               onClick={() => {
                 setDone(false);
-                setForm({ name: '', email: '', phone: '', subject: '', message: '' });
+                setForm({ name: '', email: '', phone: '', organization: '', jobTitle: '', message: '' });
+                setConsent(false);
               }}
             >
               Send another message
             </button>
           </div>
         ) : (
-          <form onSubmit={onSubmit} className="space-y-4">
+          <form onSubmit={onSubmit} className="relative space-y-4">
+            <HoneypotField {...antiSpam.honeypot} />
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Name">
                 <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required />
@@ -102,10 +158,17 @@ export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
                 />
               </Field>
               <Field label="Organization" optional>
-                <input className="field" value={form.subject ?? ''} onChange={(e) => set('subject', e.target.value)} />
+                <input
+                  className="field"
+                  value={form.organization}
+                  onChange={(e) => set('organization', e.target.value)}
+                />
               </Field>
               <Field label="Role" optional>
-                <input className="field" value={form.phone ?? ''} onChange={(e) => set('phone', e.target.value)} />
+                <input className="field" value={form.jobTitle} onChange={(e) => set('jobTitle', e.target.value)} />
+              </Field>
+              <Field label="Phone" optional>
+                <input className="field" type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
               </Field>
             </div>
             <Field label="Message">
@@ -116,6 +179,8 @@ export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
                 required
               />
             </Field>
+            <ConsentCheckbox checked={consent} onChange={setConsent} />
+            <TurnstileWidget onToken={antiSpam.onToken} />
             {error && (
               <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">
                 {error}
@@ -132,7 +197,33 @@ export function ContactSection({ heading = 'h2' }: { heading?: 'h1' | 'h2' }) {
   );
 }
 
-function Field({ label, optional, children }: { label: string; optional?: boolean; children: React.ReactNode }) {
+/**
+ * The privacy-notice tick. OPTIONAL by design, matching the server contract
+ * (`consent: literal(true).optional()`): the form still works for a visitor who
+ * does not tick it, and only an explicit acceptance is ever recorded — with a
+ * SERVER-side timestamp, never the browser's clock.
+ */
+export function ConsentCheckbox({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex items-start gap-2.5 text-sm text-surface-500 dark:text-surface-400">
+      <input
+        type="checkbox"
+        className="mt-0.5 h-4 w-4 rounded border-surface-300 text-brand-600"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span>
+        I agree that my details may be used to answer my request, as described in the{' '}
+        <Link to="/confidentialite" className="text-brand-600 underline hover:text-brand-700">
+          privacy policy
+        </Link>
+        .
+      </span>
+    </label>
+  );
+}
+
+export function Field({ label, optional, children }: { label: string; optional?: boolean; children: React.ReactNode }) {
   return (
     <div>
       <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">

@@ -30,3 +30,9 @@ logs/
 playwright-report/
 test-results/
 apps/web/tests/.artifacts/
+
+# Local nginx config backups taken before an edit (.nginx-backup-<vhost>[.phase]).
+# Machine-local safety copies of /etc/nginx/sites-available/*, not project source:
+# they pin one server's TLS paths, roots and CSP hash, so committing them puts a
+# stale copy of live infrastructure in the repo where someone will later trust it.
+.nginx-backup-*

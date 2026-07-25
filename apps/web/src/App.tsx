@@ -10,6 +10,9 @@ import { AcademicYearProvider } from './academic-year';
 import { ChildProvider } from './child-context';
 import { ModuleGuard } from './components/navigation/ModuleGuard';
 import { ToastProvider } from './toast';
+import { CookieBanner } from './components/CookieBanner';
+import { AnalyticsRouteTracker } from './components/AnalyticsRouteTracker';
+import { MarketingLocaleProvider } from './i18n/MarketingLocaleProvider';
 import { getTenantCode } from './api';
 
 /**
@@ -25,12 +28,27 @@ const LandingPage = lazy(() => import('./pages/LandingPage').then((m) => ({ defa
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })));
 const VerifyPage = lazy(() => import('./pages/VerifyPage').then((m) => ({ default: m.VerifyPage })));
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
 const ApplyPage = lazy(() => import('./pages/ApplyPage').then((m) => ({ default: m.ApplyPage })));
 const ProgramsPublicPage = lazy(() => import('./pages/public/ProgramsPublicPage').then((m) => ({ default: m.ProgramsPublicPage })));
 const ProgramDetailPage = lazy(() => import('./pages/public/ProgramDetailPage').then((m) => ({ default: m.ProgramDetailPage })));
 const BlogListPage = lazy(() => import('./pages/public/BlogListPage').then((m) => ({ default: m.BlogListPage })));
 const BlogPostPage = lazy(() => import('./pages/public/BlogPostPage').then((m) => ({ default: m.BlogPostPage })));
 const ContactPage = lazy(() => import('./pages/public/ContactPage').then((m) => ({ default: m.ContactPage })));
+const DemoPage = lazy(() => import('./pages/public/DemoPage').then((m) => ({ default: m.DemoPage })));
+const AccessPage = lazy(() => import('./pages/public/AccessPage').then((m) => ({ default: m.AccessPage })));
+const LegalNoticePage = lazy(() => import('./pages/public/LegalNoticePage').then((m) => ({ default: m.LegalNoticePage })));
+const PrivacyPolicyPage = lazy(() => import('./pages/public/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })));
+// The eight content pages required by CDC §6/§7.
+const SolutionPage = lazy(() => import('./pages/public/SolutionPage').then((m) => ({ default: m.SolutionPage })));
+const ModulesMarketingPage = lazy(() => import('./pages/public/ModulesMarketingPage').then((m) => ({ default: m.ModulesMarketingPage })));
+const IntelligencePage = lazy(() => import('./pages/public/IntelligencePage').then((m) => ({ default: m.IntelligencePage })));
+const MigrationPage = lazy(() => import('./pages/public/MigrationPage').then((m) => ({ default: m.MigrationPage })));
+const PartnersPage = lazy(() => import('./pages/public/PartnersPage').then((m) => ({ default: m.PartnersPage })));
+const OffersPage = lazy(() => import('./pages/public/OffersPage').then((m) => ({ default: m.OffersPage })));
+const ResourcesPage = lazy(() => import('./pages/public/ResourcesPage').then((m) => ({ default: m.ResourcesPage })));
+const AboutNeivosPage = lazy(() => import('./pages/public/AboutPage').then((m) => ({ default: m.AboutPage })));
 
 // --- admin dashboard chunk --------------------------------------------------
 const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));
@@ -157,6 +175,11 @@ export default function App() {
       <I18nProvider>
       <ToastProvider>
       <BrowserRouter>
+        {/* §12: the PUBLIC site's language. A validated catalogue, never runtime
+            machine translation — see i18n/marketing-locale.ts. Wraps everything
+            because the provider also sets <html lang>/<html dir>, and a visitor
+            can land on any route. */}
+        <MarketingLocaleProvider>
         <Suspense fallback={<PageLoader />}>
           <Routes>
             {/* Public marketing site — no auth */}
@@ -164,16 +187,45 @@ export default function App() {
             <Route path="/login" element={<LoginRoute />} />
             <Route path="/register" element={<RegisterRoute />} />
             <Route path="/verify" element={<VerifyPage />} />
+            {/* Self-service password reset (CDC §8). Public on purpose: someone
+                who cannot sign in obviously cannot authenticate to ask for help. */}
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/apply" element={<ApplyPage />} />
             <Route path="/programs" element={<ProgramsPublicPage />} />
             <Route path="/programs/:code" element={<ProgramDetailPage />} />
             <Route path="/blog" element={<BlogListPage />} />
             <Route path="/blog/:slug" element={<BlogPostPage />} />
             <Route path="/contact" element={<ContactPage />} />
+            <Route path="/demo" element={<DemoPage />} />
+            {/* /acceder is the portal entry point: EduScola has no sign-in of its
+                own, so "Se connecter" lands here and routes to the institution's
+                own branded {code}.<domain>/login. */}
+            <Route path="/acceder" element={<AccessPage />} />
+            {/* Legal pages (CDC §11). French paths on purpose — they are the
+                addresses the cahier des charges names, and they are what the
+                footer, the consent banner and the forms all link to. */}
+            <Route path="/mentions-legales" element={<LegalNoticePage />} />
+            <Route path="/confidentialite" element={<PrivacyPolicyPage />} />
+            {/* The nine content pages of the CDC §6 main menu (Accueil is "/").
+                French paths: they are the URLs the cahier des charges names, and
+                they are what the header, the footer and the sitemap all use. */}
+            <Route path="/solution" element={<SolutionPage />} />
+            <Route path="/modules" element={<ModulesMarketingPage />} />
+            <Route path="/intelligence-qualite-competences" element={<IntelligencePage />} />
+            <Route path="/migration" element={<MigrationPage />} />
+            <Route path="/partenaires" element={<PartnersPage />} />
+            <Route path="/offres" element={<OffersPage />} />
+            <Route path="/ressources" element={<ResourcesPage />} />
+            <Route path="/a-propos" element={<AboutNeivosPage />} />
             {/* The About story now lives on the one-page site. Keep the URL alive
               (inbound links, and website.e2e.ts asserts /about serves the shell)
               by sending it to the section instead of 404-ing. */}
-          <Route path="/about" element={<Navigate to="/#about" replace />} />
+          {/* /about predates the dedicated publisher page and is kept alive for
+              inbound links (website.e2e.ts asserts it serves the shell). It now
+              lands on the real "À propos de Neivos" page rather than a homepage
+              anchor. */}
+          <Route path="/about" element={<Navigate to="/a-propos" replace />} />
 
             {/* Protected admin dashboard — everything under /dashboard/* */}
             <Route element={<ProtectedRoute />}>
@@ -248,7 +300,14 @@ export default function App() {
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          {/* Site-wide, and inside BrowserRouter because it links to the privacy
+              policy. Renders nothing once a choice has been stored. */}
+          <CookieBanner />
+          {/* §16 page views. Inside the router (it reads the location) and a
+              no-op until the visitor has accepted the cookie banner. */}
+          <AnalyticsRouteTracker />
         </Suspense>
+        </MarketingLocaleProvider>
       </BrowserRouter>
       </ToastProvider>
       </I18nProvider>

@@ -66,6 +66,7 @@ const toResponse = (row: ClassRow, courseName: string | null, teacherName: strin
   course_name: courseName,
   teacher_name: teacherName,
   student_count: row.student_count,
+  academic_year_id: null, // classes__class scopes by date range, not a year id
   created_at: row.created_at,
   updated_at: row.updated_at,
 });
@@ -108,12 +109,14 @@ interface CohortRow {
   id: string;
   name: string;
   capacity: number | null;
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
 
 const SELECT_COHORT = `
-  SELECT c.id::text AS id, c.name, c.capacity, c.created_at, c.updated_at, c.deleted_at
+  SELECT c.id::text AS id, c.name, c.capacity, c.academic_year_id::text AS academic_year_id,
+         c.created_at, c.updated_at, c.deleted_at
     FROM classes__cohort c`;
 
 const cohortToResponse = (row: CohortRow, studentCount: number): ClassResponse => ({
@@ -130,6 +133,9 @@ const cohortToResponse = (row: CohortRow, studentCount: number): ClassResponse =
   course_name: null,
   teacher_name: null,
   student_count: studentCount,
+  // The cohort's imported year (matches a scheduling__academic_year id) — lets
+  // the UI narrow a 100+-cohort list to the selected academic year.
+  academic_year_id: row.academic_year_id ?? null,
   created_at: row.created_at,
   updated_at: row.updated_at,
 });

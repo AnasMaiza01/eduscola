@@ -335,7 +335,7 @@ export function StudentsPage() {
                   <tr
                     key={s.id}
                     // Staff open the full record by clicking anywhere on the row.
-                    // Keyboard users get the same via the row being focusable \u2014
+                    // Keyboard users get the same via the row being focusable —
                     // the Actions buttons stopPropagation so they don't navigate.
                     onClick={isStaff ? () => navigate(`/dashboard/students/${s.id}`) : undefined}
                     onKeyDown={
@@ -368,12 +368,12 @@ export function StudentsPage() {
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{s.email}</td>
                     {isStaff && (
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                        {cohortName(s.class_id) || <span className="text-surface-300 dark:text-surface-600">\u2014</span>}
+                        {cohortName(s.class_id) || <span className="text-surface-300 dark:text-surface-600">—</span>}
                       </td>
                     )}
                     {isStaff && (
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                        {s.year || <span className="text-surface-300 dark:text-surface-600">\u2014</span>}
+                        {s.year || <span className="text-surface-300 dark:text-surface-600">—</span>}
                       </td>
                     )}
                     <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
@@ -392,12 +392,12 @@ export function StudentsPage() {
                             className="inline-flex items-center gap-1.5 rounded-lg border border-surface-200 px-2.5 py-1.5 text-xs font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
                             onClick={() => setPwTarget(s)}
                             disabled={!s.email}
-                            title={s.email ? 'Set or reset this student\u2019s password' : 'No email on this record'}
+                            title={s.email ? 'Set or reset this student’s password' : 'No email on this record'}
                           >
                             <KeyRound size={13} /> Password
                           </button>
                         ) : (
-                          !isStaff && <span className="text-xs text-surface-400">\u2014</span>
+                          !isStaff && <span className="text-xs text-surface-400">—</span>
                         )}
                       </div>
                     </td>

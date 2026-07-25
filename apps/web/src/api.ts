@@ -831,6 +831,10 @@ export interface ClassItem {
   course_name: string | null;
   teacher_name: string | null;
   student_count: number;
+  // Cohorts carry their imported academic year (matches an AcademicYear id);
+  // real classes are null and scope by start_date/end_date. Used to filter the
+  // timetable class palette to the selected year.
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -3104,6 +3108,108 @@ export interface ContactInquiryInput {
   phone?: string;
   subject?: string;
   message: string;
+}
+
+// --- Self-service password reset ---------------------------------------------
+
+/**
+ * POST /auth/forgot-password — ask for a reset link. Public.
+ *
+ * ALWAYS resolves, whatever the server found. The endpoint deliberately answers
+ * identically for a known address, an unknown one, a suspended account and a
+ * throttled repeat, so that it cannot be used to discover who has an account.
+ * The UI must show the same confirmation in every case — do not "improve" this
+ * by surfacing a distinction the server took care not to make.
+ */
+export async function apiForgotPassword(email: string): Promise<void> {
+  const res = await fetch(`${BASE}/auth/forgot-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...publicHeader() },
+    body: JSON.stringify({ email }),
+  });
+  // A 400 here means the address was not a valid email — worth showing. Anything
+  // else is swallowed: a server hiccup must not be read as "no such account".
+  if (res.status === 400) return publicError(res, 'Please enter a valid email address');
+}
+
+/** POST /auth/reset-password — redeem a link and set a new password. Public. */
+export async function apiResetPassword(
+  token: string,
+  newPassword: string,
+): Promise<{ result: 'ok' | 'expired' | 'invalid'; email?: string }> {
+  const res = await fetch(`${BASE}/auth/reset-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...publicHeader() },
+    body: JSON.stringify({ token, newPassword }),
+  });
+  if (!res.ok) return publicError(res, 'Could not reset your password');
+  return (await res.json()) as { result: 'ok' | 'expired' | 'invalid'; email?: string };
+}
+
+// --- Platform leads (marketing site) -----------------------------------------
+
+/**
+ * Keys mirrored by hand from `packages/contracts/src/lead.ts` — the web app
+ * deliberately does not import @eduscola/contracts (same arrangement as
+ * MANAGEABLE_FEATURES and the registration options). Keep the two in step: an
+ * unknown key here is a 400 from the closed server-side enum.
+ */
+export const LEAD_MODULE_KEYS = [
+  'dashboard', 'analytics', 'student-records', 'courses-programs', 'planning',
+  'assessment', 'finance', 'documents', 'e-learning', 'competency', 'quality',
+  'educational-intelligence', 'internships', 'alumni', 'administration',
+] as const;
+export type LeadModuleKey = (typeof LEAD_MODULE_KEYS)[number];
+
+export const LEAD_TIMEFRAMES = ['immediate', 'under_3_months', '3_to_6_months', 'over_6_months', 'undecided'] as const;
+export type LeadTimeframe = (typeof LEAD_TIMEFRAMES)[number];
+
+export interface LeadInput {
+  kind: 'contact' | 'demo';
+  name: string;
+  email: string;
+  phone?: string;
+  organization?: string;
+  jobTitle?: string;
+  country?: string;
+  message?: string;
+  /** Demo qualification. */
+  orgType?: string;
+  studentCount?: number;
+  siteCount?: number;
+  currentSystem?: string;
+  modules?: LeadModuleKey[];
+  migrationNeeded?: boolean;
+  timeframe?: LeadTimeframe;
+  /** Context + consent. Keys mirror UtmSchema (source/medium/campaign/term/content). */
+  utm?: { source?: string; medium?: string; campaign?: string; term?: string; content?: string };
+  pageUrl?: string;
+  consent?: true;
+  /** Anti-spam envelope — validated then discarded server-side, never stored. */
+  website?: string;
+  elapsedMs?: number;
+  turnstileToken?: string;
+}
+
+/**
+ * POST /leads — the marketing site's contact + demo forms, public (no auth).
+ *
+ * NOT /contact: that route belongs to the per-tenant contact plugin and needs a
+ * tenant, which the apex marketing site does not have — which is why it used to
+ * answer 400 and silently lose every enquiry. Leads are platform-level and land
+ * in the control plane.
+ *
+ * Sends NO X-Tenant-Code on purpose: a lead has no tenant, and sending one from
+ * a tenant subdomain would be misleading.
+ */
+export async function apiSubmitLead(input: LeadInput): Promise<{ received: boolean }> {
+  const res = await fetch(`${BASE}/leads`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return publicError(res, 'Failed to send your request');
+  return (await res.json()) as { received: boolean };
 }
 
 /** POST /contact — submit a contact inquiry, public (no auth). */

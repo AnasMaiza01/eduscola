@@ -172,6 +172,34 @@ export type ResendVerificationDto = z.infer<typeof ResendVerificationSchema>;
 export type VerifyEmailResult = 'verified' | 'expired' | 'invalid';
 
 /**
+ * Self-service password reset (cahier des charges §8 «Mot de passe oublié»).
+ * Both endpoints are public — someone who cannot sign in obviously cannot
+ * authenticate to ask for help.
+ *
+ * The request carries the EMAIL AND NOTHING ELSE — in particular no hint about
+ * which host the reset link should point at. That is deliberate: composing a
+ * password-reset link from anything the caller supplied (an Origin header, a
+ * Host, a "tenant" field) is the classic reset-poisoning hole — the attacker
+ * asks for the victim's reset, names their own domain, and the victim's valid
+ * token is delivered to them. The link is derived server-side from the account's
+ * own tenant. See AuthController.resetLinkBase.
+ */
+export const ForgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+});
+export type ForgotPasswordDto = z.infer<typeof ForgotPasswordSchema>;
+
+export const ResetPasswordSchema = z.object({
+  /** 32 random bytes, hex — 64 chars. Length-bounded so a huge body is cheap to reject. */
+  token: z.string().min(16).max(256),
+  newPassword: z.string().min(1),
+});
+export type ResetPasswordDto = z.infer<typeof ResetPasswordSchema>;
+
+/** Outcome of a reset attempt. 'expired' is distinguished so the UI can offer a new link. */
+export type ResetPasswordResult = 'ok' | 'expired' | 'invalid';
+
+/**
  * MFA (Phase 2). A 6-digit TOTP code, an optional client device id (for
  * trusted-device tracking), and the short-lived `mfaToken` challenge issued
  * between password success and OTP entry.

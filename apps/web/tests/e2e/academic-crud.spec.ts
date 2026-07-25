@@ -27,10 +27,13 @@ test.describe('academic CRUD', () => {
     await expect(adminPage.getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
     await adminPage.getByRole('button', { name: 'Add Student' }).click();
 
-    // The student form is inline, not a modal.
+    // The student form is inline, not a modal. Password is a required field
+    // (creates the student's own login) — omitting it leaves the native HTML
+    // `required` validation blocking submission with no visible error.
     const form = adminPage.locator('form');
     await fieldByLabel(form, 'Name').fill(name);
     await fieldByLabel(form, 'Email').fill(email);
+    await fieldByLabel(form, 'Password').fill('ui-student-password-123');
     await adminPage.getByRole('button', { name: 'Save student' }).click();
 
     await expect(adminPage.getByRole('cell', { name })).toBeVisible();
@@ -54,6 +57,9 @@ test.describe('academic CRUD', () => {
     await fieldByLabel(modal, 'Name').fill(name);
     await fieldByLabel(modal, 'Email').fill(email);
     await fieldByLabel(modal, 'Subject').fill('Chemistry');
+    // Required (creates the teacher's own login) — omitting it leaves the
+    // native HTML `required` validation silently blocking submission.
+    await fieldByLabel(modal, 'Password').fill('ui-teacher-password-123');
     await modal.getByRole('button', { name: 'Create teacher' }).click();
 
     const row = adminPage.locator('tr', { hasText: email });

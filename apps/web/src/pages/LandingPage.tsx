@@ -8,7 +8,7 @@ import {
   CalendarDays,
   Users,
   GraduationCap,
-  Award,
+  ClipboardList,
   Check,
   ArrowRight,
   Menu,
@@ -39,6 +39,8 @@ import { Logo } from '../components/Logo';
 import { Button } from '../components/ui/Button';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { Seo } from '../components/Seo';
+import { FaqStructuredData, SiteStructuredData } from '../components/StructuredData';
+import { LocaleSwitcher } from '../i18n/MarketingLocaleProvider';
 import { ProgramCard } from '../components/ProgramCard';
 import { apiGetPrograms, apiGetBlogPosts, Program, BlogPost } from '../api';
 
@@ -65,9 +67,12 @@ export function LandingPage() {
   useHashScroll();
   return (
     <div className="min-h-full bg-white text-surface-900">
+      {/* Positioning mirrors index.html — EduScola is an ERP, never "an LMS" or
+          a generic "platform". These land in <head>, which the auto-translator
+          does not touch (it only walks <main>), so they stay French. */}
       <Seo
-        title="EduScola — The Multi-Tenant Educational Platform"
-        description="One platform, many institutions. Universities, faculties, schools and training centers each get a fully isolated environment, custom branding and a dedicated subdomain — with 15 integrated modules from admissions to accreditation."
+        title="EduScola — ERP éducatif pour l’enseignement supérieur et la formation professionnelle"
+        description="EduScola est un ERP éducatif SaaS qui centralise la scolarité, la pédagogie, l’enseignement en ligne, la qualité, les compétences et l’aide à la décision. Chaque établissement dispose d’un environnement totalement isolé, de sa propre identité visuelle et de son sous-domaine dédié."
         url="/"
       />
       <MarketingNav />
@@ -82,7 +87,6 @@ export function LandingPage() {
         <FeaturedPrograms />
         <LatestPosts />
         <Pricing />
-        <Testimonials />
         <FAQ />
         <Contact />
         <CTA />
@@ -116,10 +120,15 @@ const NAV: { to?: string; href?: string; label: string }[] = [
   { href: '#features', label: 'Features' },
   { href: '#solutions', label: 'Solutions' },
   { href: '#how', label: 'How it works' },
-  { href: '#pricing', label: 'Pricing' },
-  { href: '#about', label: 'About' },
+  // The CDC §6 pages now exist as real routes, so the homepage nav points at
+  // them rather than at anchors within itself — an anchor cannot be linked to,
+  // indexed separately, or given its own meta description.
+  { to: '/solution', label: 'Solution' },
+  { to: '/modules', label: 'Modules' },
+  { to: '/offres', label: 'Offers' },
+  { to: '/ressources', label: 'Resources' },
+  { to: '/a-propos', label: 'About Neivos' },
   { href: '#contact', label: 'Contact' },
-  { to: '/apply', label: 'Apply' },
 ];
 
 function MarketingNav() {
@@ -143,11 +152,21 @@ function MarketingNav() {
           )}
         </nav>
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* No "Sign in": eduscola itself has no login — members sign in on
-              their own institution's subdomain. The site only offers signup. */}
-          <Link to="/register" className="hidden md:block">
+          <LocaleSwitcher className="hidden md:flex" />
+          {/* "Sign in" points at /acceder, not /login: eduscola itself has no
+              login — members sign in on their own institution's subdomain, and
+              /acceder is the entry page that asks which one and forwards them.
+              The primary CTA is the demonstration request (CDC §6), with
+              self-service signup kept one click away on /acceder. */}
+          <Link
+            to="/acceder"
+            className="hidden whitespace-nowrap text-sm font-medium text-surface-600 hover:text-surface-900 md:block"
+          >
+            Sign in
+          </Link>
+          <Link to="/demo" className="hidden md:block">
             <Button size="sm" className="whitespace-nowrap">
-              Start Your Institution
+              Request a demonstration
             </Button>
           </Link>
           <button
@@ -195,8 +214,15 @@ function MarketingNav() {
                 ),
               )}
               <div className="my-2 h-px bg-surface-200" />
-              <Link to="/register" className="block pt-1" onClick={() => setMenuOpen(false)}>
-                <Button className="w-full">Start Your Institution</Button>
+              <Link
+                to="/acceder"
+                onClick={() => setMenuOpen(false)}
+                className="block rounded-lg px-3 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-100"
+              >
+                Sign in
+              </Link>
+              <Link to="/demo" className="block pt-1" onClick={() => setMenuOpen(false)}>
+                <Button className="w-full">Request a demonstration</Button>
               </Link>
             </nav>
           </motion.div>
@@ -339,7 +365,7 @@ function Hero() {
           <p className="mt-5 max-w-xl text-lg text-surface-500">
             EduScola is a multi-tenant educational platform. Universities, faculties, schools and training centers
             each run in a <strong className="font-semibold text-surface-700">fully isolated space</strong> — own
-            database schema, own branding, own subdomain — with 15 integrated modules from admissions to
+            database schema, own branding, own subdomain — with 14 integrated modules from admissions to
             accreditation.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
@@ -435,7 +461,7 @@ function MultiTenancy() {
 // Platform capability figures — verifiable facts about what ships, NOT customer
 // counts (we don't publish numbers we can't stand behind).
 const STATS = [
-  { icon: Layers, value: '15', label: 'Integrated modules' },
+  { icon: Layers, value: '14', label: 'Integrated modules' },
   { icon: Building2, value: '1', label: 'Isolated schema per institution' },
   { icon: Users, value: '5', label: 'Built-in roles, fully customisable' },
   { icon: ShieldCheck, value: 'ISO 21001', label: 'Quality management ready' },
@@ -458,10 +484,17 @@ function Stats() {
 }
 
 // ── Modules (the functional architecture) ────────────────────────────────────
-// Every module the platform ships. `onRequest: true` marks a capability we
-// deliver as part of an engagement rather than self-serve from the tier — it is
-// surfaced as "Available on request", never as an unbuilt "coming soon".
-const MODULES: { icon: typeof Building2; title: string; body: string; onRequest?: boolean }[] = [
+// Every module the platform ships, plus — clearly flagged — what does not ship
+// yet. `roadmap: true` means NO CODE EXISTS for it: it renders an explicit "On
+// the roadmap" badge and must never be counted among the delivered modules.
+//
+// This flag used to read `onRequest` and rendered "Available on request", which
+// implied a capability Neivos could deliver on demand. For Alumni that was not
+// true — there is no `alumni` plugin in plugins/ at all. The cahier des charges
+// requires roadmap items to be distinguished from operational ones (§7, Page
+// Migration) and forbids fictitious content outright (§18). Before flipping any
+// module to shipped, check that a plugin actually backs it.
+const MODULES: { icon: typeof Building2; title: string; body: string; roadmap?: boolean }[] = [
   {
     icon: LayoutDashboard,
     title: 'Dashboard',
@@ -531,7 +564,7 @@ const MODULES: { icon: typeof Building2; title: string; body: string; onRequest?
     icon: Network,
     title: 'Alumni & employability',
     body: 'Graduate network, employment surveys and professional insertion statistics.',
-    onRequest: true,
+    roadmap: true,
   },
   {
     icon: Settings,
@@ -546,7 +579,7 @@ function Modules() {
       <SectionHeading
         eyebrow="Platform modules"
         title="Everything your institution runs on"
-        subtitle="Fifteen integrated modules, from admissions to accreditation — available to every institution on the platform, each with its own structure and data."
+        subtitle="Fourteen integrated modules in production, from admissions to accreditation — each institution with its own structure and data. Module availability depends on the chosen offer."
       />
       <div className="mt-10 grid gap-5 sm:mt-12 sm:grid-cols-2 lg:grid-cols-3">
         {MODULES.map((f, i) => (
@@ -556,7 +589,7 @@ function Modules() {
                 <span className="grid h-11 w-11 place-items-center rounded-lg bg-brand-50 text-brand-600">
                   <f.icon className="h-5 w-5" />
                 </span>
-                {f.onRequest && <Badge className="whitespace-nowrap">Available on request</Badge>}
+                {f.roadmap && <Badge className="whitespace-nowrap">On the roadmap</Badge>}
               </div>
               <h3 className="mt-4 text-base font-semibold text-surface-900">{f.title}</h3>
               <p className="mt-2 text-sm text-surface-500">{f.body}</p>
@@ -565,7 +598,8 @@ function Modules() {
         ))}
       </div>
       <motion.p {...fadeUp} className="mt-8 text-center text-sm text-surface-500">
-        Plus admissions, internal messaging, bulk data import and a complete audit trail — included on every plan.
+        Plus admissions, internal messaging, bulk data import and a complete audit trail. Admissions is part of the
+        Institutional offer; messaging, import and the audit trail are available on every offer.
       </motion.p>
     </section>
   );
@@ -616,32 +650,109 @@ function HowItWorks() {
 }
 
 // ── Audiences ───────────────────────────────────────────────────────────────
-const AUDIENCES = [
+/**
+ * The eight publics of cahier des charges §5, each with its «attente principale»
+ * and its «message prioritaire» — the CDC gives both, in a table, and the site
+ * previously addressed only three of them (teachers, students, administrators).
+ *
+ * The five that were missing are the ones who actually sign the contract:
+ * executive management, academic management, the registrar, the quality officer,
+ * the IT manager and the finance officer. Selling an educational ERP to teachers
+ * and students while saying nothing to the people who decide is the single
+ * clearest way the old page revealed it had been written for a different product.
+ *
+ * `expects` is the CDC's «attente principale»; `message` is its «message
+ * prioritaire», kept close to the wording the CDC proposes. Students are
+ * deliberately last: §5 notes they are important USERS but not the commercial
+ * target of the site — while still needing an obvious route to their space.
+ */
+const AUDIENCES: { icon: typeof GraduationCap; title: string; expects: string; message: string; points: string[] }[] = [
+  {
+    icon: Building2,
+    title: 'Executive management',
+    expects: 'Consolidated vision and steering',
+    message: 'Decide on reliable data',
+    points: [
+      'One current picture of enrolment, results, attendance and revenue',
+      'Indicators consolidated across programmes, sites and academic years',
+      'Evidence ready for boards, ministries and accreditation bodies',
+    ],
+  },
+  {
+    icon: Layers,
+    title: 'Academic management',
+    expects: 'Pedagogical coordination',
+    message: 'Unify programmes, assessment and competencies',
+    points: [
+      'Programmes, modules and credit structures held in one place',
+      'Grading rules applied consistently, per programme and per class',
+      'Competency frameworks mapped onto the teaching that develops them',
+    ],
+  },
+  {
+    icon: ClipboardList,
+    title: 'Registrar',
+    expects: 'Smooth day-to-day operations',
+    message: 'Cut duplicate entry and manual work',
+    points: [
+      'One student record instead of a copy per service',
+      'Timetables built by drag and drop, with conflicts refused',
+      'Certificates and attestations issued from a tracked request',
+    ],
+  },
+  {
+    icon: BadgeCheck,
+    title: 'Quality officer',
+    expects: 'Traceability and improvement',
+    message: 'Structure quality follow-up and action plans',
+    points: [
+      'ISO 21001 requirements with their compliance state and evidence',
+      'Internal audit preparation and non-conformity tracking',
+      'Improvement plans with owners, dates and a history of actions',
+    ],
+  },
+  {
+    icon: ShieldCheck,
+    title: 'IT management',
+    expects: 'Security and integration',
+    message: 'Migrate and connect without disruption',
+    points: [
+      'A staged migration validated by the institution before switch-over',
+      'Single sign-on, Microsoft 365 and Moodle integration',
+      'Per-institution data isolation, encryption at rest and a full audit trail',
+    ],
+  },
+  {
+    icon: Wallet,
+    title: 'Finance',
+    expects: 'Control of the flows',
+    message: 'Connect financial management to academic life',
+    points: [
+      'Fees, instalments and outstanding balances per student and programme',
+      'Receipts issued and recorded against the student file',
+      'Teacher fees computed from the sessions actually delivered',
+    ],
+  },
   {
     icon: GraduationCap,
-    title: 'For teachers',
+    title: 'Teachers',
+    expects: 'Useful teaching tools',
+    message: 'Plan, assess and follow attainment',
     points: [
-      'Build courses once, reuse them every term',
-      'Grade assignments and quizzes faster',
-      'Spot students who need a hand early',
+      'Attendance and marks entered once, in the session',
+      'Competency assessment alongside conventional grading',
+      'Taught hours recorded automatically from the session clock',
     ],
   },
   {
     icon: BookOpen,
-    title: 'For students',
+    title: 'Students and parents',
+    expects: 'Centralised access',
+    message: 'Timetable, results, documents and fees in one place',
     points: [
-      'Lessons, assignments and grades in one place',
-      'Clear deadlines and instant feedback',
-      'Learn from any device, anywhere',
-    ],
-  },
-  {
-    icon: Award,
-    title: 'For administrators',
-    points: [
-      'Manage people, courses and roles centrally',
-      'Brand the workspace to your institution',
-      'See engagement across departments',
+      'Timetable, marks and attendance from any device',
+      'Documents requested and tracked without queuing at a counter',
+      'Parents see their own children — and only their own children',
     ],
   },
 ];
@@ -651,17 +762,19 @@ function Audiences() {
     <section id="solutions" className="scroll-mt-16 mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
       <SectionHeading
         eyebrow="Solutions"
-        title="One platform, the right tools for every role"
-        subtitle="Teachers, students, parents and administrators each get an experience built around what they actually do — scoped so they only ever see their own institution's data."
+        title="What each role gets out of it"
+        subtitle="An educational ERP is bought by management, configured by IT, and lived in by everyone else. Each of these publics has a different first question — these are the answers."
       />
-      <div className="mt-10 grid gap-6 sm:mt-12 md:grid-cols-3">
+      <div className="mt-10 grid gap-6 sm:mt-12 md:grid-cols-2 lg:grid-cols-4">
         {AUDIENCES.map((a, i) => (
-          <motion.div key={a.title} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.05 }}>
+          <motion.div key={a.title} {...fadeUp} transition={{ duration: 0.5, delay: (i % 4) * 0.05 }}>
             <div className="card h-full">
               <span className="grid h-11 w-11 place-items-center rounded-lg bg-brand-50 text-brand-600">
                 <a.icon className="h-5 w-5" />
               </span>
               <h3 className="mt-4 text-base font-semibold text-surface-900">{a.title}</h3>
+              <p className="mt-1 text-xs font-medium uppercase tracking-wide text-surface-400">{a.expects}</p>
+              <p className="mt-2 text-sm font-medium text-brand-700">{a.message}</p>
               <ul className="mt-4 space-y-2.5">
                 {a.points.map((p) => (
                   <li key={p} className="flex items-start gap-2.5 text-sm text-surface-600">
@@ -677,12 +790,29 @@ function Audiences() {
   );
 }
 
-// ── Pricing ─────────────────────────────────────────────────────────────────
-// Three distinct tiers. `price` is the rendered label (not a number) so the free
-// tier reads "Free" rather than "0 DT". Each plan points at the action its CTA
-// promises: self-serve tiers to /register, Enterprise to the contact section.
+/*
+ * ── Pricing ─────────────────────────────────────────────────────────────────
+ * Every figure here must be TRUE OF THE SHIPPED PRODUCT.
+ *
+ * This block previously advertised "Free — for 14 days · Up to 25 students" and
+ * "499 DT / month". Neither was backed by anything: there is no trial mechanism
+ * and no billing integration anywhere in the codebase, and the real starter cap
+ * is 200 students, not 25. Publishing prices and limits the platform cannot
+ * honour is precisely the "contenu fictif" the cahier des charges rejects (§18),
+ * and §7 explicitly allows prices to be "communiqués sur devis selon la
+ * politique commerciale de Neivos" — which is what we do until Neivos validates
+ * a public price list AND a billing flow exists to charge it.
+ *
+ * The three offers mirror the CDC §7 table (Essentielle / Professionnelle /
+ * Institutionnelle). The bullets are derived from the REAL tier definitions in
+ * packages/contracts/src/subscription.ts — TIER_LIMITS for the caps and
+ * FEATURES_MAP for the capabilities. If you change a tier there, change it here.
+ * Do not add a bullet that no feature key backs, and do not state a support or
+ * SLA commitment until Neivos has validated it commercially.
+ */
 const PLANS: {
   name: string;
+  audience: string;
   price: string;
   period: string | null;
   cta: string;
@@ -692,45 +822,47 @@ const PLANS: {
   features: string[];
 }[] = [
   {
-    name: 'Free Trial',
-    price: 'Free',
-    period: 'for 14 days',
+    name: 'Essential',
+    audience: 'Small structures',
+    price: 'Sur devis',
+    period: null,
     cta: 'Start Your Institution',
     to: '/register',
     highlight: false,
     features: [
-      'Up to 25 students',
-      'Admissions & student records',
-      'Courses, planning & grading',
-      'Email support',
+      'Up to 200 students, 20 teachers, 50 classes',
+      'Students, teachers, courses and classes',
+      'Your own subdomain and custom branding',
     ],
   },
   {
     name: 'Professional',
-    price: '499 DT',
-    period: '/ month',
-    cta: 'Start Your Institution',
-    to: '/register',
+    audience: 'Structured institutions',
+    price: 'Sur devis',
+    period: null,
+    cta: 'Request a proposal',
+    href: '#contact',
     highlight: true,
     features: [
-      'Up to 1,000 students',
-      'Custom domain & white-label branding',
-      'Analytics, reports & PDF documents',
-      'Priority support',
+      'Up to 1,000 students, 100 teachers, 500 classes',
+      'Grades, exams, attendance and transcripts',
+      'Programs, modules and student payments',
     ],
   },
   {
-    name: 'Enterprise',
-    price: 'Custom',
+    name: 'Institutional',
+    audience: 'Large structures and groups',
+    price: 'Sur devis',
     period: null,
-    cta: 'Request a Demo',
+    cta: 'Request a proposal',
     href: '#contact',
     highlight: false,
     features: [
-      'Unlimited students',
-      'SSO / SAML sign-in & MFA',
-      'Moodle & Microsoft Teams integration',
-      'SLA & dedicated support',
+      'Unlimited students, teachers and classes',
+      'Teacher, student and parent spaces',
+      'Timetabling, admissions, internships and documents',
+      'Quality (ISO 21001), competencies and educational intelligence',
+      'Moodle and Microsoft Teams integration, SSO and MFA',
     ],
   },
 ];
@@ -740,9 +872,9 @@ function Pricing() {
     <section id="pricing" className="bg-surface-50/60 py-16 sm:py-20">
       <div className="mx-auto max-w-6xl px-4 lg:px-6">
         <SectionHeading
-          eyebrow="Pricing"
-          title="Simple pricing that grows with you"
-          subtitle="Start free for 14 days. Upgrade when your institution grows."
+          eyebrow="Offers"
+          title="An offer for every size of institution"
+          subtitle="Three levels of coverage, from a single structure to a multi-site group. Pricing is established with you and communicated on quote."
         />
         <div className="mt-10 grid gap-6 sm:mt-12 lg:grid-cols-3">
           {PLANS.map((p) => (
@@ -750,6 +882,7 @@ function Pricing() {
               <div className={`card flex h-full flex-col ${p.highlight ? 'ring-2 ring-brand-500 shadow-glow' : ''}`}>
                 {p.highlight && <Badge className="mb-3 w-fit">Most popular</Badge>}
                 <h3 className="text-base font-semibold text-surface-900">{p.name}</h3>
+                <p className="mt-1 text-sm text-surface-500">{p.audience}</p>
                 <div className="mt-3 flex items-baseline gap-1">
                   <span className="text-3xl font-semibold text-surface-900">{p.price}</span>
                   {p.period && <span className="text-sm text-surface-400">{p.period}</span>}
@@ -778,48 +911,28 @@ function Pricing() {
             </motion.div>
           ))}
         </div>
+        <motion.p {...fadeUp} className="mt-8 text-center text-sm text-surface-500">
+          Implementation, support and specific developments are quoted separately. Contact us for a proposal tailored
+          to your institution.
+        </motion.p>
       </div>
     </section>
   );
 }
 
-// ── Testimonials ────────────────────────────────────────────────────────────
-const TESTIMONIALS = [
-  {
-    q: 'Setting up our courses took an afternoon, and grading finally lives in one place.',
-    a: 'Dr. Amel B.',
-    r: 'Dean of Studies',
-  },
-  {
-    q: 'My students actually use it. Lessons, assignments and feedback all sit together.',
-    a: 'Marc L.',
-    r: 'Lecturer',
-  },
-  {
-    q: 'Clean, fast and easy to roll out across every department. Our teachers love it.',
-    a: 'Sofia R.',
-    r: 'Head of E-Learning',
-  },
-];
-
-function Testimonials() {
-  return (
-    <section className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
-      <SectionHeading eyebrow="Testimonials" title="Loved by teachers and students alike" />
-      <div className="mt-10 grid gap-6 sm:mt-12 md:grid-cols-3">
-        {TESTIMONIALS.map((tm, i) => (
-          <motion.figure key={tm.a} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.05 }} className="card">
-            <blockquote className="text-sm text-surface-700">“{tm.q}”</blockquote>
-            <figcaption className="mt-4 text-sm">
-              <span className="font-semibold text-surface-900">{tm.a}</span>
-              <span className="text-surface-400"> · {tm.r}</span>
-            </figcaption>
-          </motion.figure>
-        ))}
-      </div>
-    </section>
-  );
-}
+/*
+ * ── Testimonials ────────────────────────────────────────────────────────────
+ * REMOVED, deliberately. This section used to render three invented quotes
+ * attributed to invented people ("Dr. Amel B. · Dean of Studies", "Marc L. ·
+ * Lecturer", "Sofia R. · Head of E-Learning"). Fabricated proof is exactly what
+ * the cahier des charges rejects — §18 ("Aucun ancien nom de produit ou contenu
+ * fictif ne subsiste") and §7 Zone 8, which requires "témoignages validés" and
+ * states that no logo may be published without authorisation.
+ *
+ * To restore this section: Neivos supplies real, written-consent testimonials
+ * (institution, person, role, quote) — then it comes back as a CMS-managed
+ * collection, not a hardcoded array. Do NOT reintroduce placeholder quotes.
+ */
 
 // ── FAQ ─────────────────────────────────────────────────────────────────────
 const FAQS = [
@@ -858,6 +971,9 @@ function FAQ() {
     <section id="faq" className="bg-surface-50/60 py-16 sm:py-20">
       <div className="mx-auto max-w-3xl px-4 lg:px-6">
         <SectionHeading eyebrow="FAQ" title="Questions, answered" />
+        {/* §15 structured data: a FAQPage is declared ONLY here, where the
+            questions and answers are genuinely rendered on the page. */}
+        <FaqStructuredData items={FAQS.map((f) => ({ question: f.q, answer: f.a }))} />
         <div className="mt-10 divide-y divide-surface-200 overflow-hidden rounded-xl border border-surface-200 bg-white">
           {FAQS.map((f) => (
             <details key={f.q} className="group p-5">
@@ -979,29 +1095,42 @@ const FOOTER_COLS: { title: string; links: { label: string; to?: string; href?: 
   {
     title: 'Product',
     links: [
-      { label: 'Features', href: '#features' },
-      { label: 'Solutions', href: '#solutions' },
-      { label: 'Multi-tenancy', href: '#multitenancy' },
-      { label: 'How it works', href: '#how' },
-      { label: 'Pricing', href: '#pricing' },
+      { label: 'Solution', to: '/solution' },
+      { label: 'Modules', to: '/modules' },
+      { label: 'Intelligence, quality & competencies', to: '/intelligence-qualite-competences' },
+      { label: 'Migration & integration', to: '/migration' },
+      { label: 'Offers', to: '/offres' },
       { label: 'FAQ', href: '#faq' },
     ],
   },
   {
     title: 'Company',
     links: [
-      { label: 'About', href: '#about' },
+      { label: 'About Neivos', to: '/a-propos' },
+      { label: 'Partners & references', to: '/partenaires' },
+      { label: 'Resources', to: '/ressources' },
       { label: 'Blog', to: '/blog' },
-      { label: 'Programs', to: '/programs' },
       { label: 'Contact', href: '#contact' },
     ],
   },
   {
     title: 'Get started',
     links: [
+      { label: 'Request a demonstration', to: '/demo' },
+      { label: 'Sign in', to: '/acceder' },
       { label: 'Apply now', to: '/apply' },
       { label: 'Create institution', to: '/register' },
       { label: CONTACT_EMAIL, href: `mailto:${CONTACT_EMAIL}` },
+    ],
+  },
+  // Legal notices are a §11 requirement and must be reachable from every page.
+  // Titles stay French: these pages are published in French and are not
+  // auto-translated (see LegalNoticePage.tsx).
+  {
+    title: 'Legal',
+    links: [
+      { label: 'Mentions légales', to: '/mentions-legales' },
+      { label: 'Politique de confidentialité', to: '/confidentialite' },
     ],
   },
 ];
@@ -1009,10 +1138,18 @@ const FOOTER_COLS: { title: string; links: { label: string; to?: string; href?: 
 function MarketingFooter() {
   return (
     <footer className="border-t border-surface-200 bg-surface-50">
+      {/* The homepage uses its own chrome rather than MarketingLayout, so the
+          site-wide Organization + SoftwareApplication graph is emitted here. */}
+      <SiteStructuredData />
       <div className="mx-auto max-w-6xl px-4 py-12 lg:grid lg:grid-cols-4 lg:gap-8 lg:px-6">
         <div className="max-w-xs">
           <Logo />
-          <p className="mt-3 text-sm font-medium text-surface-700">EduScola — The Multi-Tenant Educational Platform</p>
+          {/* Same positioning as <head>: ERP first. The footer sits OUTSIDE
+              <main>, so the auto-translator never reaches it — keep it in the
+              surrounding language (English) rather than mixing. */}
+          <p className="mt-3 text-sm font-medium text-surface-700">
+            EduScola — Educational ERP for higher education and vocational training
+          </p>
           <p className="mt-2 text-sm text-surface-500">
             One secure, isolated space per institution: your own data, your own branding, your own subdomain — for
             universities, faculties, schools and training centers.

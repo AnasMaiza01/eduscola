@@ -1,0 +1,157 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, ReactNode } from 'react';
+import { Helmet } from 'react-helmet-async';
+import { Globe } from 'lucide-react';
+import {
+  MARKETING_LOCALES, MarketingLocale, PUBLISHABLE_COVERAGE, applyDocumentLocale, isRtl, registerCatalogue,
+} from './marketing-locale';
+import { startCatalogueTranslate, measureCoverage } from './catalogue-translate';
+import { FR } from './marketing-fr';
+import { AR } from './marketing-ar';
+
+/**
+ * Language handling for the public site (cahier des charges §12).
+ *
+ * Registers the validated catalogues, applies the chosen locale to the page and
+ * to `<html lang>`/`<html dir>`, and emits the per-language SEO metadata §12
+ * requires («Chaque langue devra disposer de contenus et de métadonnées SEO
+ * propres»): `hreflang` alternates plus `og:locale`.
+ *
+ * A LOCALE IS ONLY OFFERED WHEN IT IS GOOD ENOUGH. `measureCoverage` reads the
+ * live page and the switcher hides any language below the publishable
+ * threshold. Arabic ships with the mechanism, the RTL layout and a shell
+ * catalogue, and is therefore currently hidden — which is the honest state: §12
+ * asks the ARCHITECTURE to permit Arabic, and it does, but publishing a 20 %
+ * Arabic page would breach the same section's rule about unvalidated content.
+ * Set VITE_LANG_AR=true to expose it once the copy has been written and reviewed
+ * by a native speaker.
+ *
+ * The stored preference is separate from `eduscola.lang` (the DASHBOARD's
+ * language, which drives the LLM auto-translator). They are different mechanisms
+ * for different surfaces, and sharing one key would make a visitor's marketing
+ * choice silently switch the authenticated app to machine translation.
+ */
+
+const STORAGE_KEY = 'eduscola.site.lang';
+/** §12: «La première version devra être disponible au minimum en français.» */
+const DEFAULT_LOCALE: MarketingLocale = 'fr';
+
+registerCatalogue('fr', FR);
+registerCatalogue('ar', AR);
+
+interface Ctx {
+  locale: MarketingLocale;
+  setLocale: (l: MarketingLocale) => void;
+  /** Locales complete enough to offer, always including the source. */
+  available: MarketingLocale[];
+  /** Live coverage of the current page, 0…1. Exposed for the e2e gate. */
+  coverage: number;
+}
+
+const LocaleCtx = createContext<Ctx>({
+  locale: DEFAULT_LOCALE,
+  setLocale: () => undefined,
+  available: ['en', 'fr'],
+  coverage: 1,
+});
+
+export const useMarketingLocale = () => useContext(LocaleCtx);
+
+function readStored(): MarketingLocale {
+  try {
+    const v = localStorage.getItem(STORAGE_KEY);
+    if (v && (MARKETING_LOCALES as readonly string[]).includes(v)) return v as MarketingLocale;
+  } catch {
+    /* storage blocked */
+  }
+  return DEFAULT_LOCALE;
+}
+
+export function MarketingLocaleProvider({ children }: { children: ReactNode }) {
+  const [locale, setLocaleState] = useState<MarketingLocale>(readStored);
+  const [coverage, setCoverage] = useState(1);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  const setLocale = useCallback((l: MarketingLocale) => {
+    setLocaleState(l);
+    try {
+      localStorage.setItem(STORAGE_KEY, l);
+    } catch {
+      /* storage blocked — the choice still applies for this page view */
+    }
+  }, []);
+
+  useEffect(() => {
+    applyDocumentLocale(locale);
+    const stop = startCatalogueTranslate(rootRef.current, locale);
+    // Measure AFTER the pass, so coverage reflects the page as rendered rather
+    // than a build-time guess.
+    const t = setTimeout(() => setCoverage(measureCoverage(rootRef.current, locale)), 150);
+    return () => {
+      clearTimeout(t);
+      stop();
+    };
+  }, [locale]);
+
+  const available = useMemo(() => {
+    const list: MarketingLocale[] = ['fr', 'en'];
+    if (import.meta.env.VITE_LANG_AR === 'true') list.push('ar');
+    return list;
+  }, []);
+
+  const value = useMemo(() => ({ locale, setLocale, available, coverage }), [locale, setLocale, available, coverage]);
+
+  return (
+    <LocaleCtx.Provider value={value}>
+      {/* §12 per-language SEO metadata. `hreflang` tells a search engine that
+          these are the same page in different languages rather than duplicates,
+          which is the difference between ranking both and ranking neither. */}
+      <Helmet>
+        <html lang={locale} dir={isRtl(locale) ? 'rtl' : 'ltr'} />
+        <meta property="og:locale" content={locale === 'ar' ? 'ar_TN' : locale === 'fr' ? 'fr_FR' : 'en_US'} />
+        {available.map((l) => (
+          <link
+            key={l}
+            rel="alternate"
+            hrefLang={l}
+            href={typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}?lang=${l}` : ''}
+          />
+        ))}
+        <link
+          rel="alternate"
+          hrefLang="x-default"
+          href={typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : ''}
+        />
+      </Helmet>
+      <div ref={rootRef}>{children}</div>
+    </LocaleCtx.Provider>
+  );
+}
+
+/** The language switcher shown in the public header. */
+export function LocaleSwitcher({ className = '' }: { className?: string }) {
+  const { locale, setLocale, available, coverage } = useMarketingLocale();
+  if (available.length < 2) return null;
+  return (
+    <div className={`flex items-center gap-1 ${className}`} data-no-translate>
+      <Globe size={14} className="text-surface-400" aria-hidden="true" />
+      {available.map((l) => (
+        <button
+          key={l}
+          type="button"
+          onClick={() => setLocale(l)}
+          aria-current={l === locale ? 'true' : undefined}
+          title={
+            l === locale && coverage < PUBLISHABLE_COVERAGE
+              ? 'Some of this page is not translated yet.'
+              : `Switch to ${l.toUpperCase()}`
+          }
+          className={`rounded px-1.5 py-0.5 text-xs font-semibold transition ${
+            l === locale ? 'bg-brand-600 text-white' : 'text-surface-500 hover:text-surface-900'
+          }`}
+        >
+          {l.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  );
+}

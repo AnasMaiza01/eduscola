@@ -1,7 +1,16 @@
 import { test as base, expect, Browser, Page } from '@playwright/test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { ADMIN_EMAIL, PASSWORD, REPO_ROOT, STUDENT_EMAIL, TEACHER_EMAIL } from '../utils/env';
+import {
+  ADMIN_EMAIL,
+  MANAGER_EMAIL,
+  PARENT_EMAIL,
+  PASSWORD,
+  REPO_ROOT,
+  STUDENT_EMAIL,
+  SUPER_ADMIN_EMAIL,
+  TEACHER_EMAIL,
+} from '../utils/env';
 import { login, Session } from '../utils/api';
 
 /** Where seed.setup.ts drops the seeded ids for the specs. */
@@ -11,10 +20,20 @@ export interface SeedFixture {
   adminUserId: string;
   teacherUserId: string;
   studentUserId: string;
+  managerUserId: string;
+  parentUserId: string;
+  superAdminUserId: string;
   teachers: { id: string; name: string; email: string }[];
   students: { id: string; name: string; email: string }[];
   classes: { id: string; name: string }[];
   courses: { id: string; name: string; code: string }[];
+  parent: { id: string; name: string; email: string };
+  room: { id: string; name: string; code: string };
+  program: { id: string; name: string; code: string };
+  applicant: { id: string; firstName: string; lastName: string };
+  documentType: { id: string; name: string };
+  documentRequest: { id: string };
+  internship: { id: string };
 }
 
 export function readSeed(): SeedFixture {
@@ -56,6 +75,30 @@ export async function pageFor(browser: Browser, email: string): Promise<Page> {
 }
 
 /**
+ * Same idea as `pageFor`, for the Super Admin backoffice (apps/admin) instead
+ * of the tenant SPA: a DIFFERENT storage key (`eduscola.admin.token`/
+ * `eduscola.admin.email` — see apps/admin/src/api.ts) and no `eduscola.user`
+ * blob, since the backoffice decodes its claims from the JWT itself. Logs in
+ * through the same gateway `/auth/login` — isSuperAdmin is a claim on an
+ * ordinary token, not a different auth flow.
+ */
+export async function adminAppPageFor(browser: Browser, email: string): Promise<Page> {
+  const session: Session = await login(email, PASSWORD);
+  const context = await browser.newContext();
+  await context.addInitScript(
+    ([token, email]) => {
+      if (sessionStorage.getItem('e2e.admin-session-seeded') !== '1') {
+        localStorage.setItem('eduscola.admin.token', token as string);
+        localStorage.setItem('eduscola.admin.email', email as string);
+        sessionStorage.setItem('e2e.admin-session-seeded', '1');
+      }
+    },
+    [session.token, email],
+  );
+  return context.newPage();
+}
+
+/**
  * Role-scoped pages. Each gets its own browser context (own storage), so no
  * test can leak a session into another.
  */
@@ -63,6 +106,9 @@ export const test = base.extend<{
   adminPage: Page;
   teacherPage: Page;
   studentPage: Page;
+  managerPage: Page;
+  parentPage: Page;
+  superAdminPage: Page;
   seedData: SeedFixture;
 }>({
   adminPage: async ({ browser }, use) => {
@@ -77,6 +123,21 @@ export const test = base.extend<{
   },
   studentPage: async ({ browser }, use) => {
     const page = await pageFor(browser, STUDENT_EMAIL);
+    await use(page);
+    await page.context().close();
+  },
+  managerPage: async ({ browser }, use) => {
+    const page = await pageFor(browser, MANAGER_EMAIL);
+    await use(page);
+    await page.context().close();
+  },
+  parentPage: async ({ browser }, use) => {
+    const page = await pageFor(browser, PARENT_EMAIL);
+    await use(page);
+    await page.context().close();
+  },
+  superAdminPage: async ({ browser }, use) => {
+    const page = await adminAppPageFor(browser, SUPER_ADMIN_EMAIL);
     await use(page);
     await page.context().close();
   },

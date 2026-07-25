@@ -1,6 +1,6 @@
 import { ReactNode, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut } from 'lucide-react';
+import { Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut, FileEdit, BarChart3 } from 'lucide-react';
 import { clearSession, getAdminEmail } from './api';
 import { AssistantWidget } from './AssistantWidget';
 
@@ -9,6 +9,11 @@ const NAV = [
   { to: '/tenants', label: 'Tenants', icon: Building2 },
   { to: '/users', label: 'Users', icon: Users },
   { to: '/feedback', label: 'Feedback', icon: MessageSquareWarning },
+  // Site content and analytics (CDC §10 and §16). §9 places both in the Neivos
+  // administration space; what an operator can actually reach is decided
+  // server-side by their administration profile.
+  { to: '/cms', label: 'Site Content', icon: FileEdit },
+  { to: '/analytics', label: 'Site Analytics', icon: BarChart3 },
   { to: '/audit', label: 'Audit Log', icon: ScrollText },
   { to: '/health', label: 'System Health', icon: Activity },
 ];

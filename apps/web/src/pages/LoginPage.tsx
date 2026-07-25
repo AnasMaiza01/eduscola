@@ -1,5 +1,6 @@
 import { useState, useEffect, FormEvent } from 'react';
 import { useNavigate, Navigate, Link } from 'react-router-dom';
+import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../auth';
 import { apiMfaLogin, apiMfaRecovery, ssoProviders, ssoEnabled, ssoLoginUrl, landOnTenantSubdomain, getTenantCode } from '../api';
 import { AuthShell } from '../components/AuthShell';
@@ -24,6 +25,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Set when the server refuses an unverified account (it auto-resends the link).
   const [needsVerify, setNeedsVerify] = useState(false);
@@ -152,23 +154,40 @@ export function LoginPage() {
   // hidden here; the apex login keeps the signup link.
   const onTenant = getTenantCode() !== null;
 
+  // Assistance target. On a tenant subdomain the SPA is served from that host,
+  // so a root-relative /contact would 404 into the institution's own app — send
+  // those users to the apex marketing contact page instead.
+  const publicDomain = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
+  const helpUrl = onTenant && publicDomain ? `https://${publicDomain}/contact` : '/contact';
+
   return (
     <AuthShell
       title="Sign in"
       subtitle="Welcome back — let's pick up where you left off."
       footer={
-        onTenant ? (
-          <span className="text-surface-500 dark:text-surface-400">
-            Need access? Contact your administrator.
-          </span>
-        ) : (
-          <>
-            Don't have an account?{' '}
-            <Link to="/register" className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
-              Create one
-            </Link>
-          </>
-        )
+        <div className="space-y-1.5">
+          {onTenant ? (
+            <span className="text-surface-500 dark:text-surface-400">
+              Need access? Contact your administrator.
+            </span>
+          ) : (
+            <span>
+              Don't have an account?{' '}
+              <Link to="/register" className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
+                Create one
+              </Link>
+            </span>
+          )}
+          {/* Assistance link — CDC §8 "Lien d'assistance". Points at the public
+              contact form rather than a mailto: it works from any device, and it
+              is the same inbox the marketing site already feeds. */}
+          <div className="text-xs text-surface-400">
+            Having trouble signing in?{' '}
+            <a href={helpUrl} className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
+              Get help
+            </a>
+          </div>
+        </div>
       }
     >
       <form onSubmit={onSubmit} className="space-y-4">
@@ -183,15 +202,40 @@ export function LoginPage() {
           />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Password</label>
-          <input
-            className="field"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-            placeholder="••••••••"
-          />
+          <div className="mb-1.5 flex items-baseline justify-between gap-3">
+            <label className="block text-sm font-medium text-surface-700 dark:text-surface-300">Password</label>
+            {/* "Mot de passe oublié" — CDC §8. Carries the typed address so the
+                reset page can prefill it; it is only a convenience, the server
+                answers identically whether or not the account exists. */}
+            <Link
+              to={`/forgot-password${email.trim() ? `?email=${encodeURIComponent(email.trim())}` : ''}`}
+              className="text-xs font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400"
+            >
+              Forgot your password?
+            </Link>
+          </div>
+          {/* Show/hide toggle — CDC §8 "Affichage ou masquage du mot de passe".
+              Typing a password blind on a phone keyboard is the single most
+              common cause of a "wrong password" that was never wrong. */}
+          <div className="relative">
+            <input
+              className="field pr-11"
+              type={showPassword ? 'text' : 'password'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              placeholder="••••••••"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              aria-pressed={showPassword}
+              className="absolute inset-y-0 right-0 grid w-11 place-items-center text-surface-400 transition hover:text-surface-600 dark:hover:text-surface-200"
+            >
+              {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </div>
         </div>
 
         {error && (

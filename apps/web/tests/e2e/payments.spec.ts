@@ -44,10 +44,13 @@ test.describe('payments', () => {
     await expect(paidRow.getByTitle('Mark paid')).toHaveCount(0);
 
     // --- the student sees the new status ----------------------------------
-    await studentPage.goto('/dashboard/student');
-    await studentPage.getByRole('button', { name: 'My Payments' }).click();
+    // Phase 22 removed the tabbed portal shell — Payments now lives at its own
+    // route (`/dashboard/payments`, `/dashboard/student` redirects away),
+    // scoped to the signed-in student server-side.
+    await studentPage.goto('/dashboard/payments');
+    await expect(studentPage.getByRole('heading', { name: 'My Payments', level: 1 })).toBeVisible();
     const studentRow = studentPage.locator('tr', { hasText: description });
     await expect(studentRow).toBeVisible();
-    await expect(studentRow).toContainText('paid');
+    await expect(studentRow.getByText('Paid', { exact: true })).toBeVisible();
   });
 });

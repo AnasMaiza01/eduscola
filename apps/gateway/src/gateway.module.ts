@@ -29,6 +29,8 @@ import { ProgramsController } from './programs/programs.controller';
 import { PublicProgramsController } from './programs/public-programs.controller';
 import { BlogController } from './blog/blog.controller';
 import { ContactController } from './contact/contact.controller';
+import { LeadsController } from './leads/leads.controller';
+import { AntiSpamService } from './leads/anti-spam.service';
 import { ModulesController } from './modules/modules.controller';
 import { RolesController } from './roles/roles.controller';
 import { UsersController } from './users/users.controller';
@@ -62,6 +64,11 @@ import { AdminUsersController } from './admin/admin-users.controller';
 import { AdminSystemController } from './admin/admin-system.controller';
 import { AdminAssistantController } from './admin/admin-assistant.controller';
 import { AdminFeedbackController } from './admin/admin-feedback.controller';
+import { AdminLeadsController } from './admin/admin-leads.controller';
+import { AdminAnalyticsController } from './admin/admin-analytics.controller';
+import { CmsController } from './cms/cms.controller';
+import { PublicCmsController } from './cms/public-cms.controller';
+import { AdminCapabilityGuard } from './auth/admin-capability.guard';
 import { MetricsController } from './metrics/metrics.controller';
 import { MetricsMiddleware } from './metrics/metrics.middleware';
 import { SuperAdminGuard } from './auth/super-admin.guard';
@@ -99,6 +106,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     PublicProgramsController,
     BlogController,
     ContactController,
+    LeadsController,
     ModulesController,
     RolesController,
     UsersController,
@@ -142,6 +150,10 @@ import { TenancyModule } from './tenancy/tenancy.module';
     AdminSystemController,
     AdminAssistantController,
     AdminFeedbackController,
+    AdminLeadsController,
+    AdminAnalyticsController,
+    CmsController,
+    PublicCmsController,
   ],
   providers: [
     AuthService,
@@ -157,6 +169,8 @@ import { TenancyModule } from './tenancy/tenancy.module';
     CoreClient,
     ScopeService,
     PdfService,
+    AntiSpamService,
+    AdminCapabilityGuard,
     { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
   ],
 })

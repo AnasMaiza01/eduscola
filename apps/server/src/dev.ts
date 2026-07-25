@@ -114,14 +114,28 @@ async function bootstrap(): Promise<void> {
     }
   }
 
-  // Seed the demo admin (admin/admin) and give it the Admin role. Password hashing
-  // is the gateway's AuthService.
-  if (!(await repo.getUserByEmail('admin'))) {
-    const passwordHash = await app.get(AuthService).hashPassword('admin');
-    await repo.insertUser(uuid(), 'admin', passwordHash, 'acme');
+  /**
+   * Seed the demo admin (admin/admin) and give it the Admin role. Password
+   * hashing is the gateway's AuthService.
+   *
+   * NEVER in production. This file is what the prod stack runs (pm2
+   * `eduscola2-prod` → `npm run dev:server`), so an unguarded seed put a
+   * working `admin`/`admin` Admin account on the live platform — a literal
+   * credential fallback, exactly what the repo's hygiene rule forbids for
+   * scripts. The guard is on NODE_ENV, and the password can be overridden with
+   * DEV_ADMIN_PASSWORD; there is deliberately NO way to re-enable the literal
+   * default under NODE_ENV=production.
+   */
+  if (process.env.NODE_ENV === 'production') {
+    console.warn('[dev.ts] NODE_ENV=production — demo admin seed skipped (no default credentials).');
+  } else {
+    if (!(await repo.getUserByEmail('admin'))) {
+      const passwordHash = await app.get(AuthService).hashPassword(process.env.DEV_ADMIN_PASSWORD ?? 'admin');
+      await repo.insertUser(uuid(), 'admin', passwordHash, 'acme');
+    }
+    const admin = await repo.getUserByEmail('admin');
+    if (admin && !admin.role) await repo.assignRoleByName('acme', admin.id, 'Admin');
   }
-  const admin = await repo.getUserByEmail('admin');
-  if (admin && !admin.role) await repo.assignRoleByName('acme', admin.id, 'Admin');
 
   const outbox = app.get(OutboxService);
   await outbox.relayPending();

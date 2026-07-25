@@ -1,0 +1,57 @@
+# EduScola — robots.txt
+#
+# Cahier des charges §15: the site must ship a robots.txt, and the login pages,
+# the administration and the test environments must NOT be indexed.
+#
+# IMPORTANT — this file is served by EVERY host that serves this SPA build: the
+# apex (the public marketing site) AND every tenant subdomain ({code}.<domain>),
+# which is an authenticated application, not a public site. It therefore allows
+# only the public marketing routes and disallows everything an authenticated or
+# utility route lives under. A tenant subdomain has no public content of its own
+# beyond its programs/blog pages, so this is safe on both.
+#
+# A NON-PRODUCTION host (staging, preview, the current test.admin.* deployment)
+# must serve `Disallow: /` instead — that is handled at the edge, not here, so
+# this file stays correct for the production domain. See deploy/nginx/.
+
+User-agent: *
+
+# Authenticated application — never index.
+Disallow: /dashboard
+Disallow: /dashboard/
+
+# Authentication and account utility routes (§15: "Les pages de connexion […]
+# ne doivent pas être indexés").
+Disallow: /login
+Disallow: /register
+Disallow: /verify
+Disallow: /apply
+# /acceder is the portal ENTRY page — a sign-in door by another name, and §15
+# names login pages specifically.
+Disallow: /acceder
+# Password reset. /reset-password additionally carries a single-use credential in
+# its query string; it must never end up in an index or a crawler's referrer log.
+Disallow: /forgot-password
+Disallow: /reset-password
+
+# The API is not a document surface.
+Disallow: /api/
+
+# Public marketing routes are explicitly allowed.
+Allow: /$
+Allow: /programs
+Allow: /blog
+Allow: /contact
+Allow: /demo
+Allow: /solution
+Allow: /modules
+Allow: /intelligence-qualite-competences
+Allow: /migration
+Allow: /partenaires
+Allow: /offres
+Allow: /ressources
+Allow: /a-propos
+Allow: /mentions-legales
+Allow: /confidentialite
+
+Sitemap: https://www.eduscola.com/sitemap.xml

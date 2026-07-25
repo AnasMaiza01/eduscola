@@ -7,10 +7,18 @@ import {
   UserResponse,
   SuperAdminAuditEntry,
   RolePermissions,
+  LeadResponse,
+  CmsDocument,
+  CmsRevision,
+  CmsMedia,
+  SiteAnalyticsSummary,
 } from '@eduscola/contracts';
 import { EventBus, LoggerService } from '@eduscola/bus';
 import { v4 as uuid } from 'uuid';
-import { ControlPlaneRepo, TenantRow, UserRow, SuperAdminAuditRow } from './control-plane.repo';
+import {
+  ControlPlaneRepo, TenantRow, UserRow, SuperAdminAuditRow, LeadRow, NewLead,
+  CmsDocumentRow, CmsRevisionRow, CmsMediaRow, NewCmsDocument,
+} from './control-plane.repo';
 import { ProvisioningService } from '../tenancy/provisioning.service';
 import { CACHE_TTL, TenantCacheService } from '../cache/cache.service';
 import { TeamsProvisioningService } from '../teams/teams-provisioning.service';
@@ -74,6 +82,94 @@ function toUserResponse(row: UserRow & { tenant_name: string | null }): UserResp
     updatedAt: latestOf(row.suspended_at),
   };
 }
+/** A `leads` row → the LeadResponse wire shape (name/phone already decrypted). */
+function toLeadResponse(row: LeadRow): LeadResponse {
+  return {
+    id: String(row.id),
+    kind: row.kind as LeadResponse['kind'],
+    name: row.name,
+    email: row.email,
+    phone: row.phone,
+    organization: row.organization,
+    jobTitle: row.job_title,
+    country: row.country,
+    message: row.message,
+    details: (row.details ?? {}) as LeadResponse['details'],
+    // The five utm_* columns collapse back into one object; absent keys are
+    // omitted rather than sent as nulls, so `utm` is `{}` for direct traffic.
+    utm: Object.fromEntries(
+      (
+        [
+          ['source', row.utm_source],
+          ['medium', row.utm_medium],
+          ['campaign', row.utm_campaign],
+          ['term', row.utm_term],
+          ['content', row.utm_content],
+        ] as const
+      ).filter(([, v]) => v != null),
+    ) as LeadResponse['utm'],
+    pageUrl: row.page_url,
+    status: row.status as LeadResponse['status'],
+    notes: row.notes,
+    consentAt: iso(row.consent_at),
+    createdAt: iso(row.created_at) ?? new Date(0).toISOString(),
+    updatedAt: iso(row.updated_at) ?? new Date(0).toISOString(),
+  };
+}
+
+/** A `cms_documents` row → the wire shape. */
+function toCmsDocument(row: CmsDocumentRow): CmsDocument {
+  return {
+    id: String(row.id),
+    kind: row.kind as CmsDocument['kind'],
+    slug: row.slug,
+    locale: row.locale as CmsDocument['locale'],
+    title: row.title,
+    data: (row.data ?? {}) as CmsDocument['data'],
+    seo: (row.seo ?? {}) as CmsDocument['seo'],
+    status: row.status as CmsDocument['status'],
+    position: row.position,
+    version: row.version,
+    publishedAt: iso(row.published_at),
+    updatedBy: row.updated_by,
+    createdAt: iso(row.created_at) ?? new Date(0).toISOString(),
+    updatedAt: iso(row.updated_at) ?? new Date(0).toISOString(),
+  };
+}
+
+function toCmsRevision(row: CmsRevisionRow): CmsRevision {
+  return {
+    id: String(row.id),
+    documentId: String(row.document_id),
+    version: row.version,
+    title: row.title,
+    data: (row.data ?? {}) as CmsRevision['data'],
+    seo: (row.seo ?? {}) as CmsRevision['seo'],
+    status: row.status as CmsRevision['status'],
+    note: row.note,
+    authorEmail: row.author_email,
+    createdAt: iso(row.created_at) ?? new Date(0).toISOString(),
+  };
+}
+
+/**
+ * `withData` controls whether the base64 payload travels. Lists omit it: a
+ * library of 200 images is megabytes over the bus for a page that only needs
+ * filenames and thumbnails-by-id.
+ */
+function toCmsMedia(row: CmsMediaRow, withData: boolean): CmsMedia {
+  return {
+    id: String(row.id),
+    filename: row.filename,
+    mimeType: row.mime_type,
+    ...(withData ? { dataUri: row.data_uri } : {}),
+    alt: row.alt,
+    sizeBytes: row.size_bytes,
+    uploadedBy: row.uploaded_by,
+    createdAt: iso(row.created_at) ?? new Date(0).toISOString(),
+  };
+}
+
 function toAuditEntry(row: SuperAdminAuditRow): SuperAdminAuditEntry {
   return {
     id: String(row.id),
@@ -655,7 +751,212 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 48 });
+    // --- leads (0031) — the platform's own commercial pipeline --------------
+    // `createLead` is reached from a PUBLIC gateway route (no token): the
+    // gateway does the validating, anti-spam and throttling, this just writes.
+    // The read/update pair is super-admin-only and audited, like every other
+    // backoffice mutation.
+    await this.bus.respond('core', 'createLead', 1, (req) =>
+      this.handle(req, async (p) => ({
+        lead: toLeadResponse(await this.repo.insertLead(p.lead as NewLead)),
+      })),
+    );
+    await this.bus.respond('core', 'adminListLeads', 1, (req) =>
+      this.handle(req, async (p) => {
+        const { leads, total } = await this.repo.listLeads({
+          kind: p.kind ? String(p.kind) : undefined,
+          status: p.status ? String(p.status) : undefined,
+          limit: p.limit !== undefined ? Number(p.limit) : undefined,
+          offset: p.offset !== undefined ? Number(p.offset) : undefined,
+        });
+        return { leads: leads.map(toLeadResponse), total };
+      }),
+    );
+    await this.bus.respond('core', 'adminGetLead', 1, (req) =>
+      this.handle(req, async (p) => {
+        const row = await this.repo.getLead(String(p.id));
+        return { lead: row ? toLeadResponse(row) : null };
+      }),
+    );
+    await this.bus.respond('core', 'adminUpdateLead', 1, (req) =>
+      this.handle(req, async (p) => {
+        const id = String(p.id);
+        const lead = await this.repo.updateLead(id, {
+          ...(p.status !== undefined ? { status: String(p.status) } : {}),
+          ...(p.notes !== undefined ? { notes: p.notes === null ? null : String(p.notes) } : {}),
+        });
+        await this.repo.insertSuperAdminAudit({
+          ...actorOf(p), action: 'lead.update', targetType: 'lead', targetId: id, tenantId: null,
+          // No lead PII in the audit detail — the status transition is the fact
+          // worth recording, the prospect's name is not.
+          detail: { ...(p.status !== undefined ? { status: String(p.status) } : {}), notesChanged: p.notes !== undefined },
+        });
+        return { lead: toLeadResponse(lead) };
+      }),
+    );
+
+    // --- CMS (0033) — editorial administration of the platform's site -------
+    // Reads are used by BOTH the public site (published only, no token) and the
+    // editor (drafts included, guarded at the gateway). Core does not decide
+    // which — it answers the filter it is given, and the gateway pins
+    // `status: 'published'` on the public route so a draft can never leak.
+    await this.bus.respond('core', 'listCmsDocuments', 1, (req) =>
+      this.handle(req, async (p) => ({
+        documents: (
+          await this.repo.listCmsDocuments({
+            kind: p.kind ? String(p.kind) : undefined,
+            locale: p.locale ? String(p.locale) : undefined,
+            slug: p.slug ? String(p.slug) : undefined,
+            status: p.status ? String(p.status) : undefined,
+          })
+        ).map(toCmsDocument),
+      })),
+    );
+    await this.bus.respond('core', 'getCmsDocument', 1, (req) =>
+      this.handle(req, async (p) => {
+        const row = p.id
+          ? await this.repo.getCmsDocument(String(p.id))
+          : await this.repo.getCmsDocumentBySlug(String(p.kind), String(p.slug), String(p.locale ?? 'fr'));
+        return { document: row ? toCmsDocument(row) : null };
+      }),
+    );
+    await this.bus.respond('core', 'createCmsDocument', 1, (req) =>
+      this.handle(req, async (p) => {
+        const doc = await this.repo.insertCmsDocument(p.document as NewCmsDocument, actorOf(p).actorEmail);
+        await this.auditCms(p, 'cms.create', doc.id, { kind: doc.kind, slug: doc.slug, locale: doc.locale });
+        return { document: toCmsDocument(doc) };
+      }),
+    );
+    await this.bus.respond('core', 'updateCmsDocument', 1, (req) =>
+      this.handle(req, async (p) => {
+        const doc = await this.repo.updateCmsDocument(
+          String(p.id),
+          p.patch as Record<string, never>,
+          p.note ? String(p.note) : null,
+          actorOf(p).actorEmail,
+        );
+        await this.auditCms(p, 'cms.update', doc.id, { kind: doc.kind, slug: doc.slug, version: doc.version });
+        return { document: toCmsDocument(doc) };
+      }),
+    );
+    await this.bus.respond('core', 'setCmsDocumentStatus', 1, (req) =>
+      this.handle(req, async (p) => {
+        const status = String(p.status);
+        const doc = await this.repo.setCmsDocumentStatus(String(p.id), status, actorOf(p).actorEmail);
+        await this.auditCms(p, `cms.${status === 'published' ? 'publish' : 'unpublish'}`, doc.id, {
+          kind: doc.kind, slug: doc.slug, locale: doc.locale,
+        });
+        return { document: toCmsDocument(doc) };
+      }),
+    );
+    await this.bus.respond('core', 'deleteCmsDocument', 1, (req) =>
+      this.handle(req, async (p) => {
+        const id = String(p.id);
+        await this.repo.deleteCmsDocument(id);
+        await this.auditCms(p, 'cms.delete', id, {});
+        return { deleted: true };
+      }),
+    );
+    await this.bus.respond('core', 'listCmsRevisions', 1, (req) =>
+      this.handle(req, async (p) => ({
+        revisions: (await this.repo.listCmsRevisions(String(p.documentId))).map(toCmsRevision),
+      })),
+    );
+    await this.bus.respond('core', 'restoreCmsRevision', 1, (req) =>
+      this.handle(req, async (p) => {
+        const doc = await this.repo.restoreCmsRevision(String(p.documentId), Number(p.version), actorOf(p).actorEmail);
+        await this.auditCms(p, 'cms.restore', doc.id, { version: Number(p.version) });
+        return { document: toCmsDocument(doc) };
+      }),
+    );
+    await this.bus.respond('core', 'listCmsMedia', 1, (req) =>
+      this.handle(req, async (p) => ({
+        media: (await this.repo.listCmsMedia(p.withData === true)).map((m) => toCmsMedia(m, p.withData === true)),
+      })),
+    );
+    await this.bus.respond('core', 'getCmsMedia', 1, (req) =>
+      this.handle(req, async (p) => {
+        const m = await this.repo.getCmsMedia(String(p.id));
+        return { media: m ? toCmsMedia(m, true) : null };
+      }),
+    );
+    await this.bus.respond('core', 'createCmsMedia', 1, (req) =>
+      this.handle(req, async (p) => {
+        const m = await this.repo.insertCmsMedia({
+          filename: String(p.filename),
+          mimeType: String(p.mimeType),
+          dataUri: String(p.dataUri),
+          alt: String(p.alt),
+          sizeBytes: Number(p.sizeBytes ?? 0),
+          uploadedBy: actorOf(p).actorEmail,
+        });
+        await this.auditCms(p, 'cms.media.upload', m.id, { filename: m.filename, sizeBytes: m.size_bytes });
+        return { media: toCmsMedia(m, false) };
+      }),
+    );
+    await this.bus.respond('core', 'deleteCmsMedia', 1, (req) =>
+      this.handle(req, async (p) => {
+        const id = String(p.id);
+        await this.repo.deleteCmsMedia(id);
+        await this.auditCms(p, 'cms.media.delete', id, {});
+        return { deleted: true };
+      }),
+    );
+
+    // --- site analytics (0034, §16) -----------------------------------------
+    // recordSiteEvents is reached from a PUBLIC route and is deliberately
+    // unaudited: it is high-volume telemetry, not an administrative action.
+    await this.bus.respond('core', 'recordSiteEvents', 1, (req) =>
+      this.handle(req, async (p) => ({
+        recorded: await this.repo.insertSiteEvents((p.events as never[]) ?? []),
+      })),
+    );
+    await this.bus.respond('core', 'siteAnalytics', 1, (req) =>
+      this.handle(req, async (p) => {
+        const to = String(p.to ?? new Date().toISOString().slice(0, 10));
+        const from = String(p.from ?? new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10));
+        const raw = await this.repo.siteAnalytics(from, to);
+        const demoRequests = raw.submissions.find((s) => s.form === 'demo')?.c ?? 0;
+        const contactRequests = raw.submissions.find((s) => s.form === 'contact')?.c ?? 0;
+        const conversions = raw.submissions.reduce((n, s) => n + s.c, 0);
+        return {
+          summary: {
+            from,
+            to,
+            visitors: raw.visitors,
+            pageViews: raw.pageViews,
+            sources: raw.sources,
+            demoRequests,
+            contactRequests,
+            // Rounded to one decimal: a conversion rate quoted to six places
+            // implies a precision the sample size does not have.
+            conversionRate: raw.visitors > 0 ? Math.round((conversions / raw.visitors) * 1000) / 10 : 0,
+            topPages: raw.topPages,
+            campaigns: raw.campaigns,
+            events: raw.events,
+            languages: raw.languages,
+            countries: raw.countries,
+            formAbandonments: raw.formAbandonments,
+          } satisfies SiteAnalyticsSummary,
+        };
+      }),
+    );
+
+    // --- platform administration profiles (§9) -------------------------------
+    await this.bus.respond('core', 'setAdminProfile', 1, (req) =>
+      this.handle(req, async (p) => {
+        const userId = String(p.userId);
+        const profile = p.profile === null || p.profile === undefined ? null : String(p.profile);
+        await this.repo.setAdminProfile(userId, profile);
+        await this.repo.insertSuperAdminAudit({
+          ...actorOf(p), action: 'admin.set_profile', targetType: 'user', targetId: userId, tenantId: null,
+          detail: { profile },
+        });
+        return { ok: true };
+      }),
+    );
+
+    this.log.info('control-plane RPC responders registered', { operations: 67 });
   }
 
   /**
@@ -698,6 +999,23 @@ export class ControlPlaneRpc implements OnModuleInit {
       createdAt: toIso(f.createdAt),
       updatedAt: toIso(f.updatedAt),
     };
+  }
+
+  /**
+   * Record a CMS action in the platform audit trail. Editorial changes are
+   * administrative actions on a public-facing site — «traçabilité des actions
+   * sensibles» (§9) covers them, and "who unpublished the offers page" is
+   * exactly the question that gets asked afterwards.
+   */
+  private async auditCms(
+    p: Record<string, unknown>,
+    action: string,
+    targetId: string,
+    detail: Record<string, unknown>,
+  ): Promise<void> {
+    await this.repo.insertSuperAdminAudit({
+      ...actorOf(p), action, targetType: 'cms', targetId, tenantId: null, detail,
+    });
   }
 
   /** Uniform envelope + error handling for every responder. */

@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 import {
+  ADMIN_APP_PORT,
+  ADMIN_APP_URL,
   backendEnv,
   GATEWAY_PORT,
   GATEWAY_URL,
@@ -97,6 +99,21 @@ export default defineConfig({
       },
       reuseExistingServer: false,
       timeout: 120_000,
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+    {
+      // Super Admin backoffice (apps/admin) — a SEPARATE SPA. Its vite config
+      // hardcodes a proxy to the PROD gateway (127.0.0.1:4020) as a safety net
+      // for real dev use, but setting VITE_GATEWAY_URL here makes the app fetch
+      // that ABSOLUTE test-gateway URL directly, bypassing the proxy entirely —
+      // so this can never reach prod, same guarantee the `web` entry above has.
+      name: 'admin',
+      command: `npm run dev:admin -- --port ${ADMIN_APP_PORT} --strictPort`,
+      url: ADMIN_APP_URL,
+      env: { VITE_GATEWAY_URL: GATEWAY_URL },
+      reuseExistingServer: false,
+      timeout: 60_000,
       stdout: 'ignore',
       stderr: 'pipe',
     },

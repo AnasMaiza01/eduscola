@@ -5,9 +5,12 @@ import {
   ADMIN_EMAIL,
   DATABASE_URL,
   GRAPH_MOCK_URL,
+  MANAGER_EMAIL,
+  PARENT_EMAIL,
   PASSWORD,
   PROTECTED_TENANTS,
   STUDENT_EMAIL,
+  SUPER_ADMIN_EMAIL,
   TEACHER_EMAIL,
   TENANT,
 } from './env';
@@ -25,11 +28,19 @@ import { api, login, Session, waitForGateway } from './api';
  *
  * Seeded fixture (per the suite's needs):
  *   tenant  e2e_ui_tenant, enterprise tier (portals/AI/ISO features unlocked)
- *   users   admin@e2e.com (Admin)   → Teams "active"
+ *   users   admin@e2e.com (Admin)     → Teams "active"
  *           teacher@e2e.com (Teacher) → Teams "failed"  (retry-button coverage)
  *           student@e2e.com (Student) → Teams "pending"
+ *           manager@e2e.com (Manager) → same module set as Admin in nav terms,
+ *                                        but AdminOnly routes still bounce them
+ *           parent@e2e.com (Parent)   → linked to the portal student (Sami)
+ *                                        via a /parents record, same email
+ *   platform superadmin@e2e.com — a SEPARATE account (not the tenant Admin),
+ *           flagged is_super_admin for the apps/admin backoffice suite.
  *   data    3 teachers, 5 students, 2 courses, 2 classes (+ enrollments),
- *           grades and payments for the current semester.
+ *           grades and payments for the current semester, plus one seed row
+ *           each for Rooms/Programs/Applicants/Documents/Internships so the
+ *           smoke specs for those modules have real content to assert on.
  */
 
 export interface SeededTeacher {
@@ -52,10 +63,20 @@ export interface SeedResult {
   adminUserId: string;
   teacherUserId: string;
   studentUserId: string;
+  managerUserId: string;
+  parentUserId: string;
+  superAdminUserId: string;
   teachers: SeededTeacher[];
   students: SeededStudent[];
   classes: SeededClass[];
   courses: { id: string; name: string; code: string }[];
+  parent: { id: string; name: string; email: string };
+  room: { id: string; name: string; code: string };
+  program: { id: string; name: string; code: string };
+  applicant: { id: string; firstName: string; lastName: string };
+  documentType: { id: string; name: string };
+  documentRequest: { id: string };
+  internship: { id: string };
 }
 
 const CONTROL = process.env.CONTROL_PLANE_SCHEMA ?? 'control_plane';
@@ -93,10 +114,10 @@ export async function wipe(): Promise<void> {
     await c.query(`DROP SCHEMA IF EXISTS ${`t_${TENANT}`} CASCADE`);
     await c.query(`DELETE FROM ${CONTROL}.users WHERE tenant_id = $1`, [TENANT]);
     await c.query(`DELETE FROM ${CONTROL}.tenants WHERE id = $1`, [TENANT]);
-    // The three fixture logins are unique platform-wide: clear any orphans from
-    // an interrupted run so /auth/register can recreate them.
+    // The fixture logins are unique platform-wide: clear any orphans from an
+    // interrupted run so /auth/register can recreate them.
     await c.query(`DELETE FROM ${CONTROL}.users WHERE email = ANY($1)`, [
-      [ADMIN_EMAIL, TEACHER_EMAIL, STUDENT_EMAIL],
+      [ADMIN_EMAIL, TEACHER_EMAIL, STUDENT_EMAIL, MANAGER_EMAIL, PARENT_EMAIL, SUPER_ADMIN_EMAIL],
     ]);
     await c.query(`DELETE FROM ${CONTROL}.migration_ledger WHERE scope = $1`, [TENANT]);
   });
@@ -225,6 +246,16 @@ export async function seed(): Promise<SeedResult> {
   const teacherUserId = await createUser(TEACHER_EMAIL, 'Teacher');
   const studentUserId = await createUser(STUDENT_EMAIL, 'Student');
 
+  // 3b. Manager — no business record needed, it is a staff role like Admin.
+  const managerUserId = await createUser(MANAGER_EMAIL, 'Manager');
+
+  // 3c. A dedicated platform-owner account, SEPARATE from the tenant Admin —
+  //     isSuperAdmin is a claim bootstrapped onto an existing account, not a
+  //     role, and keeping it off the tenant Admin keeps "platform owner" and
+  //     "this tenant's Admin" from being conflated in the fixture.
+  const superAdminUserId = await createUser(SUPER_ADMIN_EMAIL, 'Admin');
+  await withDb((c) => c.query(`UPDATE ${CONTROL}.users SET is_super_admin = true WHERE id = $1`, [superAdminUserId]));
+
   // 4. People. teachers[0]/students[0] are the portal identities.
   const teachers: SeededTeacher[] = [];
   for (const t of [
@@ -320,6 +351,81 @@ export async function seed(): Promise<SeedResult> {
     body: { studentId: students[1].id, amount: 180, dueDate: isoDay(-3), description: 'Lab fee' },
   });
 
+  // 7b. Parent — linked to the portal student (Sami). Same email-matching
+  //     pattern as Teacher/Student: the parent portal resolves identity by the
+  //     JWT's email against this record.
+  const parentRecord = await api<{ parent: { id: string; name: string; email: string } }>('/parents', {
+    method: 'POST',
+    token: admin.token,
+    body: { name: 'Pat Parent', email: PARENT_EMAIL, phone: '+216 20 000 000', studentIds: [students[0].id] },
+  });
+  const parentUserId = await createUser(PARENT_EMAIL, 'Parent');
+
+  // 7c. One representative row per remaining module, so their smoke specs have
+  //     real content to assert on rather than only an empty state.
+  const room = (
+    await api<{ room: { id: string; name: string; code: string } }>('/rooms', {
+      method: 'POST',
+      token: admin.token,
+      body: { name: 'Main Hall', code: 'MH1', capacity: 40, equipment: ['projector'] },
+    })
+  ).room;
+
+  const program = (
+    await api<{ program: { id: string; name: string; code: string } }>('/programs', {
+      method: 'POST',
+      token: admin.token,
+      body: { name: 'Bachelor of Science', code: 'BSC', durationYears: 3, gradeFormula: 'CC_40_EX_60' },
+    })
+  ).program;
+
+  // Applicants have no admin-side create endpoint — only the public
+  // application form does, so the seed uses it exactly as a real applicant
+  // would (tenantId in the body stands in for the tenant header a real
+  // applicant's browser would send via the subdomain).
+  const applicant = (
+    await api<{ applicant: { id: string; firstName: string; lastName: string } }>('/applicants/public', {
+      method: 'POST',
+      body: {
+        tenantId: TENANT,
+        firstName: 'Amine',
+        lastName: 'Applicant',
+        email: 'amine.applicant@e2e.com',
+        programId: program.id,
+      },
+    })
+  ).applicant;
+
+  const documentType = (
+    await api<{ type: { id: string; name: string } }>('/documents/types', {
+      method: 'POST',
+      token: admin.token,
+      body: { name: 'Enrollment Certificate', requiresSignature: true },
+    })
+  ).type;
+  const documentRequest = (
+    await api<{ request: { id: string } }>('/documents/requests', {
+      method: 'POST',
+      token: admin.token,
+      body: { studentId: students[0].id, typeId: documentType.id },
+    })
+  ).request;
+
+  const internship = (
+    await api<{ internship: { id: string } }>('/internships', {
+      method: 'POST',
+      token: admin.token,
+      body: {
+        studentId: students[0].id,
+        supervisorTeacherId: teachers[0].id,
+        company: 'Acme Corp',
+        subject: 'Backend internship',
+        startDate: isoDay(-10),
+        endDate: isoDay(80),
+      },
+    })
+  ).internship;
+
   // 8. Teams states. The admin is already "active" (registration provisioned it
   //    through the mock); drive the teacher to "failed" with the mock's fail
   //    mode so the Retry button has a real subject. The student stays "pending"
@@ -329,7 +435,41 @@ export async function seed(): Promise<SeedResult> {
   await api(`/users/${teacherUserId}/teams/retry`, { method: 'POST', token: admin.token }).catch(() => undefined);
   await setGraphFailMode(false);
 
-  return { admin, adminUserId, teacherUserId, studentUserId, teachers, students, classes, courses };
+  return {
+    admin,
+    adminUserId,
+    teacherUserId,
+    studentUserId,
+    managerUserId,
+    parentUserId,
+    superAdminUserId,
+    teachers,
+    students,
+    classes,
+    courses,
+    parent: parentRecord.parent,
+    room,
+    program,
+    applicant,
+    documentType,
+    documentRequest,
+    internship,
+  };
+}
+
+/**
+ * Restore a user's login password directly in the DB.
+ *
+ * Specs that exercise a REAL password-reset/change flow (the backoffice's
+ * "Reset password", a future self-service change-password test, …) mutate a
+ * shared fixture account's actual credential — every other spec's `login()`
+ * call for that email breaks for the REST OF THE RUN unless it's restored.
+ * Call this in a `finally`/`afterEach`, never bare at the end of a test body
+ * (a failed assertion above it would otherwise skip the restore).
+ */
+export async function restorePassword(email: string, password: string = PASSWORD): Promise<void> {
+  const hash = await argon2.hash(password);
+  await withDb((c) => c.query(`UPDATE ${CONTROL}.users SET password_hash = $2 WHERE email = $1`, [email, hash]));
 }
 
 /** Teams provisioning is fire-and-forget on signup — give it a moment. */

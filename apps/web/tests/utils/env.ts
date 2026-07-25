@@ -50,10 +50,14 @@ function v(key: string, fallback: string): string {
 export const GATEWAY_PORT = Number(v('E2E_UI_GATEWAY_PORT', '4310'));
 export const WEB_PORT = Number(v('E2E_UI_WEB_PORT', '5280'));
 export const GRAPH_MOCK_PORT = Number(v('E2E_UI_GRAPH_MOCK_PORT', '4311'));
+// Super Admin backoffice (apps/admin) — its own vite dev server, its own port,
+// so it can run alongside the tenant SPA in the same suite.
+export const ADMIN_APP_PORT = Number(v('E2E_UI_ADMIN_APP_PORT', '5290'));
 
 export const GATEWAY_URL = `http://localhost:${GATEWAY_PORT}`;
 export const WEB_URL = `http://localhost:${WEB_PORT}`;
 export const GRAPH_MOCK_URL = `http://localhost:${GRAPH_MOCK_PORT}`;
+export const ADMIN_APP_URL = `http://localhost:${ADMIN_APP_PORT}`;
 
 export const DATABASE_URL = v(
   'DATABASE_URL',
@@ -65,6 +69,11 @@ export const TENANT = v('E2E_UI_TENANT', 'e2e_ui_tenant');
 export const ADMIN_EMAIL = v('E2E_UI_ADMIN_EMAIL', 'admin@e2e.com');
 export const TEACHER_EMAIL = v('E2E_UI_TEACHER_EMAIL', 'teacher@e2e.com');
 export const STUDENT_EMAIL = v('E2E_UI_STUDENT_EMAIL', 'student@e2e.com');
+export const MANAGER_EMAIL = v('E2E_UI_MANAGER_EMAIL', 'manager@e2e.com');
+export const PARENT_EMAIL = v('E2E_UI_PARENT_EMAIL', 'parent@e2e.com');
+// A platform owner, separate from the tenant's own Admin — mirrors how
+// isSuperAdmin is a claim bootstrapped onto an existing account, not a role.
+export const SUPER_ADMIN_EMAIL = v('E2E_UI_SUPER_ADMIN_EMAIL', 'superadmin@e2e.com');
 export const PASSWORD = v('E2E_UI_PASSWORD', 'e2e-ui-password-123');
 
 /** Guard: the seed refuses to wipe anything that is not the test tenant. */
@@ -77,6 +86,18 @@ export function backendEnv(): Record<string, string> {
     DATABASE_URL,
     GATEWAY_PORT: String(GATEWAY_PORT),
     WEB_ORIGIN: WEB_URL,
+    ADMIN_ORIGIN: ADMIN_APP_URL,
+    // dev.ts's CORS switches to hostname-suffix matching (apex + *.PUBLIC_DOMAIN)
+    // whenever PUBLIC_DOMAIN is set, ignoring WEB_ORIGIN/ADMIN_ORIGIN entirely —
+    // and loadDotenv() only fills keys that are still undefined, so if this test
+    // process didn't set PUBLIC_DOMAIN itself, it would silently inherit the
+    // REAL repo .env's PUBLIC_DOMAIN=iteam.courses. Neither `localhost` origin
+    // matches that suffix, so every cross-origin fetch (login, everything) would
+    // fail with a CORS network error and no explanation. Setting it to '' here
+    // makes dev.ts's `?.trim()` falsy, keeping CORS on the WEB_ORIGIN/ADMIN_ORIGIN
+    // array this suite actually needs. Same landmine as e2e:subdomain's
+    // extractTenantCode assertions — see that suite's own PUBLIC_DOMAIN note.
+    PUBLIC_DOMAIN: '',
     // Point the Teams integration at the local mock Graph — no Azure AD, ever.
     TEAMS_TOKEN_URL: `${GRAPH_MOCK_URL}/token`,
     TEAMS_GRAPH_URL: `${GRAPH_MOCK_URL}/v1.0`,
