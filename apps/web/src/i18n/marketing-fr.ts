@@ -50,8 +50,10 @@ export const FR: Catalogue = {
   'Create your organization': 'Créer votre organisation',
   'Contact us': 'Nous contacter',
   'Get help': 'Obtenir de l’aide',
-  // Header overflow menu. Short on purpose: it sits in a tight bar.
-  More: 'Plus',
+  // Header group triggers. Short on purpose: they sit in a tight bar, and
+  // each must predict its contents (see SiteHeader.tsx).
+  About: 'À propos',
+  Overview: 'Présentation',
   Explore: 'Explorer',
   'Get started': 'Commencer',
   Legal: 'Mentions légales',

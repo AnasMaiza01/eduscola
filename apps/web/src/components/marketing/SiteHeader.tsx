@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { ChevronDown, LogIn, Menu, X } from 'lucide-react';
 import { Logo } from '../Logo';
@@ -14,56 +14,73 @@ import { LocaleSwitcher } from '../../i18n/MarketingLocaleProvider';
  * copies of the same thing do. When the CDC §6 pages were added, they were
  * appended to the homepage's existing anchor list instead of replacing it, which
  * left the header carrying BOTH `#solutions` (a section of the homepage) and
- * `/solution` (a page). A visitor saw "Solutions" and "Solution" side by side and
- * could not tell them apart, because there is no difference worth telling.
+ * `/solution` (a page).
  *
- * NAVIGATION BUDGET. The bar is `max-w-6xl` (1152 px). The logo takes ~140 px and
- * the right-hand cluster — language, sign-in, the demonstration button — takes
- * ~410 px, which leaves roughly 540 px. At `text-sm` a French label averages
- * ~60 px plus a 24 px gap, so **six items is the honest maximum**; a seventh
- * wraps the bar onto two lines. Hence six direct links and a "More" menu, rather
- * than cramming and hoping.
+ * WHY GROUPED MENUS RATHER THAN A "MORE" BUCKET. The first fix put five pages
+ * behind a link labelled "Plus". That fits, but it tells a visitor nothing: you
+ * cannot decide whether to open "More", so either you open everything or you miss
+ * pages. Naming the groups — Solution, Ressources, À propos — means each label
+ * predicts what is inside it, which is the only job a navigation label has.
  *
- * WHAT IS IN "MORE". The four pages a visitor reaches deliberately rather than
- * while browsing — the publisher, the differentiators, migration, references —
- * plus the blog. They are not less important; they are less frequently the next
- * click, which is the only thing a navigation bar should be ordered by.
+ * The bar is `max-w-6xl` (1152 px): the logo takes ~140 px and the right-hand
+ * cluster ~410 px, leaving roughly 540 px. Five top-level items at ~84 px each
+ * (label + gap) fit with room to spare, where the earlier flat list of six plus
+ * "Plus" used all of it.
  *
- * ANCHORS ARE GONE FROM THE HEADER. `#features`, `#solutions` and `#how` pointed
- * at sections of the homepage. Those sections still exist and still scroll, but a
- * fragment cannot be linked to from elsewhere, indexed separately, or given its
- * own description — and the real pages now cover the same ground.
+ * ACCUEIL IS THE LOGO. A separate "Accueil" link beside a logo that already goes
+ * home is the redundancy this header exists to remove. The mobile drawer keeps an
+ * explicit one, because there the logo is less obviously a control.
  */
 
-interface NavItem {
+interface NavLeaf {
   to: string;
   label: string;
   end?: boolean;
 }
+interface NavGroup {
+  /** The trigger label. Must predict its contents — that is the whole point. */
+  label: string;
+  items: NavLeaf[];
+}
+type NavEntry = NavLeaf | NavGroup;
+const isGroup = (e: NavEntry): e is NavGroup => 'items' in e;
 
-/** The six links that earn a place in the bar, in the CDC §6 reading order. */
-const PRIMARY: NavItem[] = [
-  { to: '/', label: 'Home', end: true },
-  { to: '/solution', label: 'Solution' },
+/**
+ * The desktop bar, in the CDC §6 reading order. Five top-level entries; the three
+ * groups carry the nine public pages between them.
+ */
+const NAV: NavEntry[] = [
+  {
+    label: 'Solution',
+    items: [
+      { to: '/solution', label: 'Overview' },
+      { to: '/intelligence-qualite-competences', label: 'Intelligence, quality & competencies' },
+      { to: '/migration', label: 'Migration & integration' },
+    ],
+  },
   { to: '/modules', label: 'Modules' },
   { to: '/offres', label: 'Offers' },
-  { to: '/ressources', label: 'Resources' },
-  { to: '/contact', label: 'Contact' },
+  {
+    label: 'Resources',
+    items: [
+      { to: '/ressources', label: 'Resources' },
+      { to: '/blog', label: 'Blog' },
+    ],
+  },
+  {
+    label: 'About',
+    items: [
+      { to: '/a-propos', label: 'About Neivos' },
+      { to: '/partenaires', label: 'Partners & references' },
+      { to: '/contact', label: 'Contact' },
+    ],
+  },
 ];
 
-/** Reached deliberately rather than while browsing. Also listed in the footer. */
-const SECONDARY: NavItem[] = [
-  { to: '/a-propos', label: 'About Neivos' },
-  { to: '/intelligence-qualite-competences', label: 'Intelligence, quality & competencies' },
-  { to: '/migration', label: 'Migration & integration' },
-  { to: '/partenaires', label: 'Partners & references' },
-  { to: '/blog', label: 'Blog' },
-];
+/** Flattened, for the mobile drawer and the footer — both of which have room. */
+export const ALL_PUBLIC_PAGES: NavLeaf[] = NAV.flatMap((e) => (isGroup(e) ? e.items : [e]));
 
-/** Every public page, for the mobile drawer — which has room to be flat. */
-export const ALL_PUBLIC_PAGES: NavItem[] = [...PRIMARY.slice(1), ...SECONDARY];
-
-const linkClass = ({ isActive }: { isActive: boolean }) =>
+const leafClass = ({ isActive }: { isActive: boolean }) =>
   'text-sm font-medium transition ' +
   (isActive
     ? 'text-brand-700 dark:text-brand-300'
@@ -71,25 +88,31 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
 
 export function SiteHeader() {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreRef = useRef<HTMLDivElement | null>(null);
+  /** Label of the open group, or null. One at a time — two open panels overlap. */
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
   const { pathname } = useLocation();
 
-  // Navigating must close both menus. Without this, following a link inside the
-  // dropdown leaves it hanging open over the page you just asked for.
-  useEffect(() => {
+  const closeAll = useCallback(() => {
+    setOpenGroup(null);
     setMobileOpen(false);
-    setMoreOpen(false);
-  }, [pathname]);
+  }, []);
 
-  // A dropdown that only closes by clicking its own trigger is a trap on touch.
+  // Navigating must close everything. Without this, following a link inside a
+  // panel leaves it hanging over the page you just asked for.
   useEffect(() => {
-    if (!moreOpen) return;
+    closeAll();
+  }, [pathname, closeAll]);
+
+  // A menu that only closes via its own trigger is a trap on touch, and one that
+  // ignores Escape is a trap for the keyboard.
+  useEffect(() => {
+    if (!openGroup) return;
     const onPointer = (e: MouseEvent) => {
-      if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreOpen(false);
+      if (navRef.current && !navRef.current.contains(e.target as Node)) setOpenGroup(null);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMoreOpen(false);
+      if (e.key === 'Escape') setOpenGroup(null);
     };
     document.addEventListener('mousedown', onPointer);
     document.addEventListener('keydown', onKey);
@@ -97,9 +120,7 @@ export function SiteHeader() {
       document.removeEventListener('mousedown', onPointer);
       document.removeEventListener('keydown', onKey);
     };
-  }, [moreOpen]);
-
-  const moreIsActive = SECONDARY.some((s) => pathname.startsWith(s.to));
+  }, [openGroup]);
 
   return (
     <header className="sticky top-0 z-40 border-b border-surface-200 bg-white/85 backdrop-blur dark:border-surface-800 dark:bg-surface-900/85">
@@ -111,53 +132,26 @@ export function SiteHeader() {
           <Logo />
         </div>
 
-        {/* Desktop navigation appears at `xl` (1280 px), not `lg`. Measured:
-            at 1024 px the six labels, the More menu and the right-hand cluster
-            fit only by crushing something — the first casualty was the logo.
-            Everything narrower gets the drawer, which is the honest answer for
-            a tablet rather than a bar that technically fits. */}
-        <nav className="hidden items-center gap-6 xl:flex" aria-label="Main">
-          {PRIMARY.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end} className={linkClass}>
-              {n.label}
-            </NavLink>
-          ))}
-
-          <div className="relative" ref={moreRef}>
-            <button
-              type="button"
-              onClick={() => setMoreOpen((v) => !v)}
-              aria-expanded={moreOpen}
-              aria-haspopup="true"
-              className={
-                'inline-flex items-center gap-1 text-sm font-medium transition ' +
-                (moreIsActive
-                  ? 'text-brand-700 dark:text-brand-300'
-                  : 'text-surface-600 hover:text-surface-900 dark:text-surface-300 dark:hover:text-white')
-              }
-            >
-              More
-              <ChevronDown size={14} className={'transition ' + (moreOpen ? 'rotate-180' : '')} />
-            </button>
-            {moreOpen && (
-              <div className="absolute right-0 top-full z-50 mt-2 w-72 overflow-hidden rounded-xl border border-surface-200 bg-white py-1.5 shadow-elevated dark:border-surface-800 dark:bg-surface-900">
-                {SECONDARY.map((s) => (
-                  <NavLink
-                    key={s.to}
-                    to={s.to}
-                    className={({ isActive }) =>
-                      'block px-4 py-2.5 text-sm transition ' +
-                      (isActive
-                        ? 'bg-brand-50 font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300'
-                        : 'text-surface-600 hover:bg-surface-50 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800 dark:hover:text-white')
-                    }
-                  >
-                    {s.label}
-                  </NavLink>
-                ))}
-              </div>
-            )}
-          </div>
+        {/* Desktop navigation appears at `xl` (1280 px), not `lg`. Measured: at
+            1024 px the labels and the right-hand cluster fit only by crushing
+            something, and the first casualty was the logo. Narrower gets the
+            drawer, which is the honest answer for a tablet. */}
+        <nav ref={navRef} className="hidden items-center gap-7 xl:flex" aria-label="Main">
+          {NAV.map((entry) =>
+            isGroup(entry) ? (
+              <NavGroupMenu
+                key={entry.label}
+                group={entry}
+                open={openGroup === entry.label}
+                onToggle={() => setOpenGroup((cur) => (cur === entry.label ? null : entry.label))}
+                pathname={pathname}
+              />
+            ) : (
+              <NavLink key={entry.to} to={entry.to} end={entry.end} className={leafClass}>
+                {entry.label}
+              </NavLink>
+            ),
+          )}
         </nav>
 
         <div className="flex shrink-0 items-center gap-3">
@@ -174,8 +168,7 @@ export function SiteHeader() {
             Sign in
           </Link>
           {/* §6: the demonstration button must be more prominent than any other
-              access. It is the only filled button in the bar, and it survives
-              down to the smallest width. */}
+              access. It is the only filled button in the bar. */}
           <Link to="/demo" className="hidden sm:block">
             <Button size="sm" className="whitespace-nowrap">
               Request a demonstration
@@ -196,21 +189,20 @@ export function SiteHeader() {
 
       {mobileOpen && (
         <div className="border-t border-surface-200 bg-white xl:hidden dark:border-surface-800 dark:bg-surface-900">
+          {/* The drawer stays FLAT. Collapsible sections in a drawer add a tap
+              before every destination to save vertical space that a scrolling
+              panel already has. */}
           <nav className="mx-auto max-w-6xl px-4 py-3" aria-label="Main">
-            <NavLink to="/" end className="block rounded-lg px-3 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-100 dark:text-surface-200 dark:hover:bg-surface-800">
+            <NavLink to="/" end className={mobileLink}>
               Home
             </NavLink>
             {ALL_PUBLIC_PAGES.map((n) => (
-              <NavLink
-                key={n.to}
-                to={n.to}
-                className="block rounded-lg px-3 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-100 dark:text-surface-200 dark:hover:bg-surface-800"
-              >
+              <NavLink key={n.to} to={n.to} className={mobileLink}>
                 {n.label}
               </NavLink>
             ))}
             <div className="my-2 h-px bg-surface-200 dark:bg-surface-700" />
-            <NavLink to="/acceder" className="block rounded-lg px-3 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-100 dark:text-surface-200 dark:hover:bg-surface-800">
+            <NavLink to="/acceder" className={mobileLink}>
               Sign in
             </NavLink>
             <div className="flex items-center justify-between gap-3 px-3 pt-3">
@@ -225,5 +217,79 @@ export function SiteHeader() {
         </div>
       )}
     </header>
+  );
+}
+
+const mobileLink =
+  'block rounded-lg px-3 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-100 dark:text-surface-200 dark:hover:bg-surface-800';
+
+/**
+ * One named group: a trigger plus its panel.
+ *
+ * The trigger is a BUTTON, not a link. A control that both navigates on click and
+ * opens a menu on click cannot do either predictably, and on touch it does the
+ * wrong one. The group's own landing page is the first item in the panel instead
+ * ("Overview" under Solution), which is reachable in exactly two taps and is
+ * never ambiguous.
+ */
+function NavGroupMenu({
+  group,
+  open,
+  onToggle,
+  pathname,
+}: {
+  group: NavGroup;
+  open: boolean;
+  onToggle: () => void;
+  pathname: string;
+}) {
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  // The trigger reads as active when the current page is one of its children —
+  // otherwise a visitor deep in a group loses all sense of where they are.
+  const active = group.items.some((i) => pathname === i.to || pathname.startsWith(`${i.to}/`));
+
+  return (
+    <div className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={onToggle}
+        onKeyDown={(e) => {
+          // Escape returns focus to the trigger rather than dropping it to the
+          // top of the document, which is where an unmanaged close leaves it.
+          if (e.key === 'Escape' && open) triggerRef.current?.focus();
+        }}
+        aria-expanded={open}
+        aria-haspopup="true"
+        className={
+          'inline-flex items-center gap-1 text-sm font-medium transition ' +
+          (active || open
+            ? 'text-brand-700 dark:text-brand-300'
+            : 'text-surface-600 hover:text-surface-900 dark:text-surface-300 dark:hover:text-white')
+        }
+      >
+        {group.label}
+        <ChevronDown size={14} className={'transition ' + (open ? 'rotate-180' : '')} />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 top-full z-50 mt-2.5 w-72 overflow-hidden rounded-xl border border-surface-200 bg-white py-1.5 shadow-elevated dark:border-surface-800 dark:bg-surface-900">
+          {group.items.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) =>
+                'block px-4 py-2.5 text-sm transition ' +
+                (isActive
+                  ? 'bg-brand-50 font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300'
+                  : 'text-surface-600 hover:bg-surface-50 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800 dark:hover:text-white')
+              }
+            >
+              {item.label}
+            </NavLink>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
