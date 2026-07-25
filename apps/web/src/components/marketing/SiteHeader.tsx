@@ -81,7 +81,7 @@ const NAV: NavEntry[] = [
 export const ALL_PUBLIC_PAGES: NavLeaf[] = NAV.flatMap((e) => (isGroup(e) ? e.items : [e]));
 
 const leafClass = ({ isActive }: { isActive: boolean }) =>
-  'text-sm font-medium transition ' +
+  'whitespace-nowrap text-sm font-medium transition ' +
   (isActive
     ? 'text-brand-700 dark:text-brand-300'
     : 'text-surface-600 hover:text-surface-900 dark:text-surface-300 dark:hover:text-white');
@@ -136,7 +136,7 @@ export function SiteHeader() {
             1024 px the labels and the right-hand cluster fit only by crushing
             something, and the first casualty was the logo. Narrower gets the
             drawer, which is the honest answer for a tablet. */}
-        <nav ref={navRef} className="hidden items-center gap-7 xl:flex" aria-label="Main">
+        <nav ref={navRef} className="hidden items-center gap-5 lg:flex xl:gap-7" aria-label="Main">
           {NAV.map((entry) =>
             isGroup(entry) ? (
               <NavGroupMenu
@@ -158,11 +158,11 @@ export function SiteHeader() {
           {/* A separator before the language toggle. Without it the last nav
               label sat flush against the switcher and read as one word — the
               reported "Contact@FR", where the @ was the switcher's globe icon. */}
-          <span className="hidden h-5 w-px bg-surface-200 xl:block dark:bg-surface-700" aria-hidden="true" />
-          <LocaleSwitcher className="hidden xl:flex" />
+          <span className="hidden h-5 w-px bg-surface-200 lg:block dark:bg-surface-700" aria-hidden="true" />
+          <LocaleSwitcher className="hidden lg:flex" />
           <Link
             to="/acceder"
-            className="hidden items-center gap-1.5 whitespace-nowrap text-sm font-medium text-surface-600 transition hover:text-surface-900 xl:inline-flex dark:text-surface-300 dark:hover:text-white"
+            className="hidden items-center gap-1.5 whitespace-nowrap text-sm font-medium text-surface-600 transition hover:text-surface-900 lg:inline-flex dark:text-surface-300 dark:hover:text-white"
           >
             <LogIn size={16} />
             Sign in
@@ -180,7 +180,7 @@ export function SiteHeader() {
             onClick={() => setMobileOpen((v) => !v)}
             aria-label="Menu"
             aria-expanded={mobileOpen}
-            className="grid h-10 w-10 place-items-center rounded-lg text-surface-600 hover:bg-surface-100 xl:hidden dark:text-surface-300 dark:hover:bg-surface-800"
+            className="grid h-10 w-10 place-items-center rounded-lg text-surface-600 hover:bg-surface-100 lg:hidden dark:text-surface-300 dark:hover:bg-surface-800"
           >
             {mobileOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
@@ -188,7 +188,7 @@ export function SiteHeader() {
       </div>
 
       {mobileOpen && (
-        <div className="border-t border-surface-200 bg-white xl:hidden dark:border-surface-800 dark:bg-surface-900">
+        <div className="border-t border-surface-200 bg-white lg:hidden dark:border-surface-800 dark:bg-surface-900">
           {/* The drawer stays FLAT. Collapsible sections in a drawer add a tap
               before every destination to save vertical space that a scrolling
               panel already has. */}
@@ -262,7 +262,7 @@ function NavGroupMenu({
         aria-expanded={open}
         aria-haspopup="true"
         className={
-          'inline-flex items-center gap-1 text-sm font-medium transition ' +
+          'inline-flex items-center gap-1 whitespace-nowrap text-sm font-medium transition ' +
           (active || open
             ? 'text-brand-700 dark:text-brand-300'
             : 'text-surface-600 hover:text-surface-900 dark:text-surface-300 dark:hover:text-white')
