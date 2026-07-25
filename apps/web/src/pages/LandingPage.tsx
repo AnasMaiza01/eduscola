@@ -250,13 +250,24 @@ function Hero() {
               close to verbatim: this is the promise the CDC asked the site to
               make, and "One platform, every institution" was a generic SaaS
               line that made no claim about education at all. */}
-          <h1 className="text-4xl font-semibold tracking-tight text-surface-900 sm:text-5xl lg:text-6xl">
+          {/* SIZING IS SET BY THE FRENCH, NOT THE ENGLISH. The site's default
+              language is French (§12) and this heading is ~40 % longer there —
+              "Pilotez votre établissement avec une plateforme éducative unifiée"
+              against "Run your institution on one unified educational platform".
+              The hero column is half of max-w-6xl (~556 px) and does not grow
+              past it, so `lg:text-6xl` produced five ragged lines in French.
+              52 px fits it in three.
+
+              `text-balance` then evens those lines out instead of leaving a
+              single orphaned word on the last one. Unsupported browsers simply
+              wrap as before — there is nothing to fall back to. */}
+          <h1 className="text-balance text-4xl font-semibold leading-[1.08] tracking-tight text-surface-900 sm:text-5xl lg:text-[3.25rem]">
             Run your institution on{' '}
             <span className="bg-gradient-to-r from-brand-600 to-accent-500 bg-clip-text text-transparent">
               one unified educational platform
             </span>
           </h1>
-          <p className="mt-5 max-w-xl text-lg text-surface-500">
+          <p className="mt-5 max-w-xl text-pretty text-lg text-surface-500">
             EduScola brings student administration, teaching, online learning, quality, competencies and
             decision support together in an ERP designed for higher education and vocational training.
           </p>

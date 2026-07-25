@@ -52,8 +52,11 @@ export function MarketingPage({
           {eyebrow && (
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-600 dark:text-brand-400">{eyebrow}</p>
           )}
-          <h1 className="mt-3 text-4xl font-bold tracking-tight sm:text-5xl">{title}</h1>
-          <p className="mx-auto mt-4 max-w-2xl text-lg text-surface-500 dark:text-surface-400">{intro}</p>
+          {/* text-balance / text-pretty for the same reason as the homepage hero:
+              these strings are longer in French, and an unbalanced centred
+              heading with one orphaned word reads as a layout bug. */}
+          <h1 className="mt-3 text-balance text-4xl font-bold tracking-tight sm:text-5xl">{title}</h1>
+          <p className="mx-auto mt-4 max-w-2xl text-pretty text-lg text-surface-500 dark:text-surface-400">{intro}</p>
         </div>
       </div>
       <div className="mx-auto max-w-5xl px-4 py-14">{children}</div>
