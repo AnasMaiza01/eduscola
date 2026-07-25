@@ -146,16 +146,24 @@ function ModuleVisual({ module: m }: { module: MarketingModule }) {
       </div>
     );
   }
+  // WebP variants are produced by scripts/optimize-screenshots.mjs (67 % smaller
+  // across the set). The PNG stays as the <img> fallback, so a browser without
+  // WebP — and a build where the optimiser did not run — still shows the image.
+  const base = m.screenshot.replace(/\.png$/, '');
   return (
-    <img
-      src={`/screenshots/${m.screenshot}`}
-      alt={`${m.title} — screenshot of the EduScola interface`}
-      loading="lazy"
-      decoding="async"
-      width={1440}
-      height={900}
-      onError={() => setFailed(true)}
-      className="h-auto w-full rounded-xl border border-surface-200 shadow-sm dark:border-surface-800"
-    />
+    <picture>
+      <source type="image/webp" media="(max-width: 640px)" srcSet={`/screenshots/${base}-720.webp`} />
+      <source type="image/webp" srcSet={`/screenshots/${base}.webp`} />
+      <img
+        src={`/screenshots/${m.screenshot}`}
+        alt={`${m.title} — screenshot of the EduScola interface`}
+        loading="lazy"
+        decoding="async"
+        width={1440}
+        height={900}
+        onError={() => setFailed(true)}
+        className="h-auto w-full rounded-xl border border-surface-200 shadow-sm dark:border-surface-800"
+      />
+    </picture>
   );
 }

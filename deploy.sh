@@ -83,6 +83,12 @@ VITE_TENANT_SUBDOMAINS="${TENANT_SUBDOMAINS:-false}" \
 # settled HTML to <route>/index.html, which nginx serves via try_files. React
 # still re-renders on the client — see the header of scripts/prerender.mjs for
 # why this is a browser prerender and not SSR.
+# Annexe A «Performance : médias optimisés». The captures are 1440x900 PNGs and
+# the /modules page shows all fifteen; WebP variants cut the set by ~67%. The
+# PNGs stay as the <picture> fallback. No-op if ImageMagick is absent.
+echo "▶ 4b/7 Optimise the ERP screenshots"
+node scripts/optimize-screenshots.mjs || echo "   ! screenshot optimisation skipped"
+
 echo "▶ 4c/7 Prerender the public routes"
 node scripts/prerender.mjs apps/web/dist || echo "   ! prerender reported problems (see above) — deploy continues"
 

@@ -62,6 +62,60 @@ export const FR: Catalogue = {
   'All rights reserved.': 'Tous droits réservés.',
   Menu: 'Menu',
 
+  // ── homepage, §7 zoning ───────────────────────────────────────────────────
+  // The slogan and the hero wording come from the cahier des charges itself
+  // (its cover page, and §7 Zone 2's «titre proposé» / «texte proposé») — so
+  // the French here is the CDC's own, not a translation of our English.
+  'More than an ERP, an intelligent assistant for education':
+    'Plus qu’un ERP, un assistant intelligent pour l’éducation',
+  'Run your institution on': 'Pilotez votre établissement avec',
+  'one unified educational platform': 'une plateforme éducative unifiée',
+  'EduScola brings student administration, teaching, online learning, quality, competencies and decision support together in an ERP designed for higher education and vocational training.':
+    'EduScola centralise la scolarité, la pédagogie, l’enseignement en ligne, la qualité, les compétences et l’aide à la décision dans un ERP conçu pour l’enseignement supérieur et la formation professionnelle.',
+  'Discover the solution': 'Découvrir la solution',
+  'Sign in to EduScola': 'Se connecter à EduScola',
+  'Higher education and vocational training · One isolated space per institution · 14 modules in production':
+    'Enseignement supérieur et formation professionnelle · Un espace cloisonné par établissement · 14 modules en production',
+
+  'The starting point': 'Le point de départ',
+  'What institutions tell us': 'Ce que les établissements nous disent',
+  'Seven problems, in almost every conversation. They are symptoms of one cause: the information lives in as many places as there are services.':
+    'Sept problématiques, dans presque chaque échange. Ce sont les symptômes d’une même cause : l’information vit dans autant d’endroits qu’il y a de services.',
+  'Data scattered across spreadsheets, with no authoritative copy':
+    'Dispersion des données et dépendance aux fichiers Excel',
+  'No visibility on performance or on the risks building up':
+    'Manque de visibilité sur les performances et les risques',
+  'Coordination between services done by email and corridor':
+    'Difficultés de coordination entre les services',
+  'Teaching tools disconnected from the academic record':
+    'Outils pédagogiques non connectés au dossier académique',
+  'A competency approach that is documented but not operated':
+    'Complexité de l’approche par compétences',
+  'Quality follow-up assembled by hand before each audit':
+    'Lourdeur du suivi qualité',
+  'The fear of losing years of data in a migration':
+    'Crainte de perdre les données lors d’une migration',
+
+  'Your existing data should not become an obstacle to your digital transformation':
+    'Vos anciennes données ne doivent pas devenir un obstacle à votre transformation numérique',
+  'Migration is treated as a project with its own stages and its own acceptance — not as a data load performed the weekend before go-live. The previous system stays available until your teams have validated the result.':
+    'La migration est traitée comme un projet, avec ses étapes et sa recette — et non comme un chargement de données effectué le week-end précédant la mise en production. L’ancien système reste disponible jusqu’à la validation par vos équipes.',
+  'See the migration journey': 'Voir le parcours de migration',
+  'Analysis of the existing data': 'Analyse des données existantes',
+  'Preparation and cleaning': 'Préparation et nettoyage',
+  'Migration tests': 'Tests de migration',
+  'Validation by the institution': 'Validation avec l’établissement',
+  'Progressive deployment': 'Déploiement progressif',
+  'Training and support': 'Formation et accompagnement',
+
+  Proof: 'Preuves',
+  'References and partners': 'Références et partenaires',
+  'Institutions and partners are named here once they have authorised it in writing.':
+    'Les établissements et partenaires sont nommés ici une fois leur autorisation écrite obtenue.',
+  'No reference is published yet. Rather than fill this section with placeholder logos, it stays empty until there is something real to put in it.':
+    'Aucune référence n’est encore publiée. Plutôt que de remplir cette section de logos fictifs, elle reste vide tant qu’il n’y a rien de réel à y mettre.',
+  'About our partnerships': 'En savoir plus sur nos partenariats',
+
   // ── page: Solution ────────────────────────────────────────────────────────
   'The solution': 'La solution',
   'One system for the whole institution': 'Un seul système pour tout l’établissement',

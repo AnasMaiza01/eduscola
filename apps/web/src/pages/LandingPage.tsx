@@ -9,6 +9,7 @@ import {
   Users,
   GraduationCap,
   ClipboardList,
+  AlertTriangle,
   Check,
   ArrowRight,
   Menu,
@@ -78,11 +79,15 @@ export function LandingPage() {
       <MarketingNav />
       <main>
         <Hero />
+        {/* §7 zoning order: hero, the institutions' problems, then the solution. */}
+        <Problems />
         <MultiTenancy />
         <Stats />
         <Modules />
         <HowItWorks />
         <Audiences />
+        <MigrationTeaser />
+        <References />
         <About />
         <FeaturedPrograms />
         <LatestPosts />
@@ -353,35 +358,51 @@ function Hero() {
       <div className="absolute inset-0 bg-gradient-to-b from-white via-white/60 to-white" />
       <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 pb-20 pt-10 lg:grid-cols-2 lg:px-6 lg:pb-28 lg:pt-14">
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
+          {/* The cahier des charges' own slogan, on the cover of the document
+              itself. It was nowhere on the site — which is what the Annexe A
+              "Identité" control asks about. */}
           <Badge className="mb-5">
-            <Building2 className="mr-1 h-3 w-3" /> Multi-tenant by design
+            <Building2 className="mr-1 h-3 w-3" /> More than an ERP, an intelligent assistant for education
           </Badge>
+          {/* §7 Zone 2 gives a proposed title and body text. Both are used
+              close to verbatim: this is the promise the CDC asked the site to
+              make, and "One platform, every institution" was a generic SaaS
+              line that made no claim about education at all. */}
           <h1 className="text-4xl font-semibold tracking-tight text-surface-900 sm:text-5xl lg:text-6xl">
-            One platform,{' '}
+            Run your institution on{' '}
             <span className="bg-gradient-to-r from-brand-600 to-accent-500 bg-clip-text text-transparent">
-              every institution
+              one unified educational platform
             </span>
           </h1>
           <p className="mt-5 max-w-xl text-lg text-surface-500">
-            EduScola is a multi-tenant educational platform. Universities, faculties, schools and training centers
-            each run in a <strong className="font-semibold text-surface-700">fully isolated space</strong> — own
-            database schema, own branding, own subdomain — with 14 integrated modules from admissions to
-            accreditation.
+            EduScola brings student administration, teaching, online learning, quality, competencies and
+            decision support together in an ERP designed for higher education and vocational training.
           </p>
+          {/* §7 Zone 2 names three buttons, in this order of prominence:
+              "Demander une démonstration", "Découvrir la solution",
+              "Se connecter à EduScola". §6 adds the navigation rule that the
+              demonstration button must be MORE visible than the Neivos
+              administration access — hence primary, outline, plain link. */}
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-            <Link to="/register" className="block">
+            <Link to="/demo" className="block">
               <Button size="lg" className="w-full sm:w-auto">
-                Start Your Institution <ArrowRight className="h-4 w-4" />
+                Request a demonstration <ArrowRight className="h-4 w-4" />
               </Button>
             </Link>
-            <a href="#contact" className="block">
+            <Link to="/solution" className="block">
               <Button size="lg" variant="outline" className="w-full sm:w-auto">
-                Request a Demo
+                Discover the solution
               </Button>
-            </a>
+            </Link>
+            <Link
+              to="/acceder"
+              className="inline-flex items-center justify-center px-2 py-3 text-sm font-medium text-surface-600 transition hover:text-surface-900"
+            >
+              Sign in to EduScola
+            </Link>
           </div>
           <p className="mt-4 text-sm text-surface-400">
-            Self-service onboarding · Your tenant is live in minutes · No infrastructure to deploy
+            Higher education and vocational training · One isolated space per institution · 14 modules in production
           </p>
         </motion.div>
 
@@ -425,6 +446,113 @@ const TENANCY = [
     body: 'MFA, field-level encryption, SSO and role-based permissions — built for the highest education standards.',
   },
 ];
+
+/**
+ * §7 Zone 3 — «Problématiques des établissements». Seven problems, given
+ * verbatim by the cahier des charges. The homepage previously opened on what the
+ * product does; §7 asks it to open on what the reader recognises.
+ */
+const PROBLEMS = [
+  'Data scattered across spreadsheets, with no authoritative copy',
+  'No visibility on performance or on the risks building up',
+  'Coordination between services done by email and corridor',
+  'Teaching tools disconnected from the academic record',
+  'A competency approach that is documented but not operated',
+  'Quality follow-up assembled by hand before each audit',
+  'The fear of losing years of data in a migration',
+];
+
+function Problems() {
+  return (
+    <section id="problems" className="scroll-mt-16 border-y border-surface-200 bg-surface-50/70 py-16 sm:py-20">
+      <div className="mx-auto max-w-6xl px-4 lg:px-6">
+        <SectionHeading
+          eyebrow="The starting point"
+          title="What institutions tell us"
+          subtitle="Seven problems, in almost every conversation. They are symptoms of one cause: the information lives in as many places as there are services."
+        />
+        <div className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {PROBLEMS.map((p) => (
+            <div key={p} className="flex items-start gap-3 rounded-xl border border-surface-200 bg-white p-4">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+              <span className="text-sm text-surface-600">{p}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** §7 Zone 7 — «Migration», with the message the CDC proposes. */
+function MigrationTeaser() {
+  return (
+    <section className="py-16 sm:py-20">
+      <div className="mx-auto max-w-6xl px-4 lg:px-6">
+        <div className="rounded-2xl border border-surface-200 bg-gradient-to-br from-brand-50/70 to-white p-8 sm:p-10">
+          <div className="grid gap-8 lg:grid-cols-[1.1fr_1fr] lg:items-center">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-600">Migration</p>
+              <h2 className="mt-3 text-2xl font-semibold tracking-tight text-surface-900 sm:text-3xl">
+                Your existing data should not become an obstacle to your digital transformation
+              </h2>
+              <p className="mt-4 text-surface-500">
+                Migration is treated as a project with its own stages and its own acceptance — not as a data load
+                performed the weekend before go-live. The previous system stays available until your teams have
+                validated the result.
+              </p>
+              <Link to="/migration" className="mt-6 inline-flex items-center text-sm font-semibold text-brand-600 hover:text-brand-700">
+                See the migration journey <ArrowRight className="ml-1.5 h-4 w-4" />
+              </Link>
+            </div>
+            <ol className="space-y-2.5">
+              {['Analysis of the existing data', 'Preparation and cleaning', 'Migration tests', 'Validation by the institution', 'Progressive deployment', 'Training and support'].map((step, i) => (
+                <li key={step} className="flex items-center gap-3 rounded-lg bg-white/80 px-3 py-2 text-sm text-surface-600 ring-1 ring-surface-200">
+                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand-600 text-xs font-semibold text-white">
+                    {i + 1}
+                  </span>
+                  {step}
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * §7 Zone 8 — «Références et partenaires».
+ *
+ * The zone exists, and says plainly that nothing is published yet. §7 forbids
+ * publishing a logo without authorisation and §18 criterion 12 forbids
+ * fictitious content, so the alternative — a row of grey placeholder logos, or
+ * invented institution names — is not available. An empty section that explains
+ * itself is the honest form of this zone until Neivos supplies authorisations.
+ */
+function References() {
+  return (
+    <section className="border-t border-surface-200 bg-surface-50/70 py-16 sm:py-20">
+      <div className="mx-auto max-w-6xl px-4 lg:px-6">
+        <SectionHeading
+          eyebrow="Proof"
+          title="References and partners"
+          subtitle="Institutions and partners are named here once they have authorised it in writing."
+        />
+        <div className="mx-auto mt-10 max-w-2xl rounded-xl border border-dashed border-surface-300 bg-white p-6 text-center">
+          <p className="text-sm text-surface-600">
+            No reference is published yet. Rather than fill this section with placeholder logos, it stays empty until
+            there is something real to put in it.
+          </p>
+          <Link to="/partenaires" className="mt-4 inline-flex items-center text-sm font-semibold text-brand-600 hover:text-brand-700">
+            About our partnerships <ArrowRight className="ml-1.5 h-4 w-4" />
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 function MultiTenancy() {
   return (

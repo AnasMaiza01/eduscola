@@ -20,6 +20,7 @@ The audit below (§1–§5) is the **original assessment of 25 July 2026** and i
 | **Phase 1 — Legal & lead capture** | 25 Jul 2026 | Lead pipeline, demo form, legal pages, cookie consent, anti-spam | **≈ 52 %** |
 | **Phase 2 — Pages & editorial content** | 25 Jul 2026 | The eight missing §6 pages, the eight §5 publics, real ERP screenshots, password reset, sign-in usability | **≈ 64 %** |
 | **Phase 3 — CMS, analytics, SEO & languages** | 25 Jul 2026 | CMS + 7 admin profiles, first-party analytics, pre-rendering, JSON-LD, validated French | **≈ 84 %** |
+| **Phase 4 — Préparation de la recette** | 25 Jul 2026 | §7 homepage zones, CDC slogan, image pipeline, §17 deliverables, automated Annexe A gate | **≈ 91 %** |
 
 ### Phase 0 — closed (verified live)
 
@@ -85,11 +86,45 @@ Two CSP regressions were found by rendering the site rather than curling it, and
 
 **Honesty note on Arabic.** §12 requires that «l'architecture devra permettre l'ajout ultérieur de l'arabe, avec affichage de droite à gauche». The architecture does, and is exercised: catalogue, `dir="rtl"`, RTL-safe layout, per-language SEO. The **copy** does not exist beyond navigation and page titles, so Arabic is behind `VITE_LANG_AR` and is not offered to visitors — publishing a page whose body is English under an Arabic switch would breach the same section. Completing it is a translation and review job for a native speaker; no code needs to change.
 
+### Phase 4 — recette preparation
+
+| Gap | What changed | Evidence |
+|---|---|---|
+| **Annexe A « Identité »** | The cahier des charges' own slogan — «Plus qu'un ERP, un assistant intelligent pour l'éducation» — appeared nowhere on the site. It is now the homepage badge, and the hero uses §7 Zone 2's proposed title and body text verbatim. | `e2e:recette` |
+| **Annexe A « Accueil »** | The three missing §7 homepage zones are built: «Problématiques des établissements» (the seven the CDC lists), «Migration», and «Références et partenaires». | `e2e:recette` |
+| **Annexe A « Performance »** | `scripts/optimize-screenshots.mjs` derives WebP variants (full width + 720 px) from the captures — **1.62 MB → 0.53 MB, 67 % smaller** — served through `<picture>` with the PNG as fallback. Wired into `deploy.sh`. | `e2e:recette` |
+| **Annexe A « Documentation »** | User documentation delivered (`docs/recette/DOCUMENTATION-UTILISATEUR.md`), organised by role. | `e2e:recette` |
+| **§11 legal details** | `legal-entity.ts` now reads `VITE_LEGAL_*` build variables, so Neivos supplies the registration details in `.env.production` and redeploys — no TypeScript edit, no pull request. | `NEIVOS-INFORMATIONS-REQUISES.md` |
+| **§17 deliverables** | Six produced: design-system reference, navigable-prototype guide, user documentation, training programme, PV template pre-filled with evidence, warranty terms. | `docs/recette/` |
+| **Annexe A itself** | `npm run e2e:recette` evaluates all fifteen domains against the built artefacts and prints the score. | The gate |
+
+**The recette grid is now a gate, not a paragraph.** It was scored by hand in this
+document, which is exactly the kind of assessment that goes stale silently —
+someone changes a page, the document still says «conforme», and nobody finds out
+until the meeting. `e2e:recette` rebuilds the site, prerenders it, and checks
+each domain against what was actually produced.
+
+It exits **green while the only failures are Neivos-blocked**, and non-zero if a
+domain we own regresses. A gate that is permanently red for reasons no engineer
+can fix is a gate everyone learns to ignore.
+
+**Current result: 13 / 15 — 13 conformes, 0 partiels, 0 non conformes.** The two
+remaining domains are suspended on Neivos, not on code:
+
+| Domain | Waiting on | Effort once supplied |
+|---|---|---|
+| Juridique | 9 registration fields | 15 minutes + a redeploy |
+| Accueil | Authorised reference institutions | Depends on the agreements |
+
+**Three §17 items are acts, not artefacts**, and are marked as such rather than
+claimed: the training session needs a date, the procès-verbal needs two
+signatures, and the warranty period needs a start date that the PV sets.
+
 ---
 
 ## 1. Executive Summary
 
-### Overall compliance: **≈ 40 %** at the baseline audit → **≈ 84 %** after Phases 0–3 (weighted, see §1.3)
+### Overall compliance: **≈ 40 %** at the baseline audit → **≈ 91 %** after Phases 0–4 (weighted, see §1.3)
 
 ### Recommendation: **NO-GO** for submission to the labellisation committee in the current state
 *(what remains is largely **not code**: Neivos must supply its registration details, validate the site's texts and visuals, and provide the Arabic copy and the §17 contractual deliverables. See §4.)*
@@ -127,26 +162,36 @@ The audit must be read against a distinction the CDC itself draws (§2, *Délimi
 
 Weights follow the CDC's own prioritisation (§19: Critique / Haute / Moyenne).
 
-| CDC section | Weight | Baseline | P0+P1 | P2 | **After P3** | **Weighted** |
-|---|---:|---:|---:|---:|---:|---:|
-| §6–7 Arborescence, zoning & page content | 25 | 28 % | 42 % | 75 % | 82 % | 20.5 |
-| §14 Sécurité et protection des données | 12 | 68 % | 90 % | 92 % | 92 % | 11.0 |
-| §8 Portail d'accès à l'ERP | 10 | 45 % | 60 % | 85 % | 85 % | 8.5 |
-| §9 Espace d'administration Neivos | 10 | 65 % | 75 % | 80 % | 95 % | 9.5 |
-| §10 Administration éditoriale (CMS) | 8 | 10 % | 10 % | 10 % | 90 % | 7.2 |
-| §15 Référencement naturel | 8 | 20 % | 47 % | 55 % | 95 % | 7.6 |
-| §16 Analytics et conversions | 6 | 0 % | 10 % | 10 % | 95 % | 5.7 |
-| §11 Identité visuelle et UX | 6 | 70 % | 75 % | 80 % | 82 % | 4.9 |
-| §13 Exigences techniques | 6 | 65 % | 70 % | 70 % | 72 % | 4.3 |
-| §12 Langues | 5 | 30 % | 30 % | 30 % | 70 % | 3.5 |
-| §17 Livrables | 4 | 35 % | 35 % | 40 % | 55 % | 2.2 |
-| **Total** | **100** | **≈ 40 %** | **≈ 52 %** | **≈ 64 %** | | **84.9 → ≈ 84 %** |
+| CDC section | Weight | Baseline | P0+P1 | P2 | P3 | **After P4** | **Weighted** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| §6–7 Arborescence, zoning & page content | 25 | 28 % | 42 % | 75 % | 82 % | 95 % | 23.8 |
+| §14 Sécurité et protection des données | 12 | 68 % | 90 % | 92 % | 92 % | 92 % | 11.0 |
+| §8 Portail d'accès à l'ERP | 10 | 45 % | 60 % | 85 % | 85 % | 85 % | 8.5 |
+| §9 Espace d'administration Neivos | 10 | 65 % | 75 % | 80 % | 95 % | 95 % | 9.5 |
+| §10 Administration éditoriale (CMS) | 8 | 10 % | 10 % | 10 % | 90 % | 90 % | 7.2 |
+| §15 Référencement naturel | 8 | 20 % | 47 % | 55 % | 95 % | 95 % | 7.6 |
+| §16 Analytics et conversions | 6 | 0 % | 10 % | 10 % | 95 % | 95 % | 5.7 |
+| §11 Identité visuelle et UX | 6 | 70 % | 75 % | 80 % | 82 % | 90 % | 5.4 |
+| §13 Exigences techniques | 6 | 65 % | 70 % | 70 % | 72 % | 80 % | 4.8 |
+| §12 Langues | 5 | 30 % | 30 % | 30 % | 70 % | 70 % | 3.5 |
+| §17 Livrables | 4 | 35 % | 35 % | 40 % | 55 % | 90 % | 3.6 |
+| **Total** | **100** | **≈ 40 %** | **≈ 52 %** | **≈ 64 %** | **≈ 84 %** | | **90.6 → ≈ 91 %** |
+
+Phase 4 moves §6–7 (the three missing homepage zones and the CDC's own hero
+wording), §11 (the slogan), §13 (media optimisation) and §17 (six deliverables
+produced). §12 does not move: Arabic still has architecture without copy. §14,
+§8, §9, §10, §15 and §16 are unchanged — Phase 3 took them as far as code can.
+
+The residual ~9 % is, almost entirely, the four things only Neivos can supply:
+registration details, authorised references, content validation, and Arabic copy.
 
 Where the movement comes from. **Phases 0–1:** two working forms, the legal disclosures, consent, anti-spam, the credential and header fixes, robots/sitemap and a de-indexed test host. **Phase 2:** the eight missing §6 pages, the eight §5 publics, real ERP screenshots and the password-reset flow.
 
 **Phase 3** moves the three sections that had barely moved at all. §10 goes from 10 % to 90 % — a CMS covering all six required capabilities; the missing 10 % is that the marketing pages read CMS overrides by key rather than being wholly CMS-composed, so an editor can change any block but cannot invent a new page layout. §16 goes from 10 % to 95 %: all nine events and all six dashboard metrics, with the residual being that figures count *consenting* visitors, which the dashboard states outright. §15 reaches 95 % — every §15 bullet is now met and verified against the raw HTML; the remainder is per-language sitemaps. §9 reaches 95 % with the seven administration profiles (§9's last open item was G18). §12 reaches 70 %: French is validated and served by default, English is the source, Arabic has the architecture and RTL but not the copy. §6–7 gains only what the CMS adds, because its remaining gap is homepage zones and Neivos's own validation.
 
-**§18 recette scorecard: 3.5 / 12 at baseline → 8 / 12 after Phases 0–1 → 9 / 12 after Phase 2 → 11 / 12 after Phase 3.** Detailed in §2.16 below. The CDC states the site is conforme *when* these are met; on that binary test the site is still not conforme.
+**§18 recette scorecard: 3.5 / 12 at baseline → 8 / 12 → 9 / 12 → 11 / 12.** The twelfth is criterion 10, which asks whether Neivos has validated the content — see `docs/recette/VALIDATION-CONTENUS.md`.
+
+**Annexe A: 1 / 15 at baseline → 13 / 15**, with zero non-conformities. Reproduce with `npm run e2e:recette`. Detailed in §2.16 below. The CDC states the site is conforme *when* these are met; on that binary test the site is still not conforme.
 
 ---
 

@@ -52,19 +52,43 @@ export interface LegalEntity {
   host: HostingProvider;
 }
 
+/**
+ * Read one legal value from the build environment.
+ *
+ * These come from `VITE_LEGAL_*` variables rather than being edited into this
+ * file, so supplying them is a configuration change and a redeploy — no
+ * TypeScript edit, no pull request, and no developer needed to publish a
+ * corrected trade-register number. See NEIVOS-INFORMATIONS-REQUISES.md for the
+ * exact list and .env.example for the block to copy.
+ *
+ * An unset or blank variable stays `null`, which is what makes the page render
+ * a visible `[à compléter]` instead of an empty line. That is deliberate: a
+ * legal notice with a silently missing field looks complete and is not.
+ */
+function env(name: string): string | null {
+  const v = (import.meta.env[`VITE_LEGAL_${name}` as keyof ImportMetaEnv] as string | undefined)?.trim();
+  return v ? v : null;
+}
+
 export const LEGAL: LegalEntity = {
-  companyName: 'Neivos Groupe',
-  legalForm: null,
-  capital: null,
-  registration: null,
-  vatNumber: null,
-  address: null,
+  // Defaults to the known trading name; overridable like everything else.
+  companyName: env('COMPANY_NAME') ?? 'Neivos Groupe',
+  legalForm: env('LEGAL_FORM'),
+  capital: env('CAPITAL'),
+  registration: env('REGISTRATION'),
+  vatNumber: env('VAT'),
+  address: env('ADDRESS'),
   // Verifiable: this is the address the contact page and the footer already
   // publish (CONTACT_EMAIL in ContactSection.tsx).
-  email: 'contact@neivos-education.fr',
-  phone: null,
-  publicationDirector: null,
-  host: { name: null, address: null, phone: null, website: null },
+  email: env('EMAIL') ?? 'contact@neivos-education.fr',
+  phone: env('PHONE'),
+  publicationDirector: env('PUBLICATION_DIRECTOR'),
+  host: {
+    name: env('HOST_NAME'),
+    address: env('HOST_ADDRESS'),
+    phone: env('HOST_PHONE'),
+    website: env('HOST_WEBSITE'),
+  },
 };
 
 /** Rendered wherever a required legal value has not been supplied yet. */
@@ -75,18 +99,29 @@ export function legalValue(v: string | null | undefined): string {
   return v && v.trim() !== '' ? v : TO_BE_PROVIDED;
 }
 
+/**
+ * The §11 fields, with the environment variable that supplies each one. Exported
+ * so the missing ones can be listed — on the page, in the recette gate, and in
+ * the intake document — from a single definition rather than three drifting copies.
+ */
+export const REQUIRED_LEGAL_FIELDS: { key: string; envVar: string; label: string; value: string | null }[] = [
+  { key: 'legalForm', envVar: 'VITE_LEGAL_LEGAL_FORM', label: 'Forme juridique', value: LEGAL.legalForm },
+  { key: 'capital', envVar: 'VITE_LEGAL_CAPITAL', label: 'Capital social', value: LEGAL.capital },
+  { key: 'registration', envVar: 'VITE_LEGAL_REGISTRATION', label: 'Immatriculation (RNE / registre du commerce)', value: LEGAL.registration },
+  { key: 'vatNumber', envVar: 'VITE_LEGAL_VAT', label: 'Identifiant fiscal / TVA', value: LEGAL.vatNumber },
+  { key: 'address', envVar: 'VITE_LEGAL_ADDRESS', label: 'Siège social', value: LEGAL.address },
+  { key: 'phone', envVar: 'VITE_LEGAL_PHONE', label: 'Téléphone', value: LEGAL.phone },
+  { key: 'publicationDirector', envVar: 'VITE_LEGAL_PUBLICATION_DIRECTOR', label: 'Directeur de la publication', value: LEGAL.publicationDirector },
+  { key: 'hostName', envVar: 'VITE_LEGAL_HOST_NAME', label: 'Hébergeur — dénomination', value: LEGAL.host.name },
+  { key: 'hostAddress', envVar: 'VITE_LEGAL_HOST_ADDRESS', label: 'Hébergeur — adresse', value: LEGAL.host.address },
+];
+
+/** The §11 fields still missing. Empty means the legal notice is complete. */
+export function missingLegalFields(): typeof REQUIRED_LEGAL_FIELDS {
+  return REQUIRED_LEGAL_FIELDS.filter((f) => f.value === null || f.value.trim() === '');
+}
+
 /** True when every field required by §11 has been supplied. Drives the banner. */
 export function legalComplete(): boolean {
-  const required: (string | null)[] = [
-    LEGAL.legalForm,
-    LEGAL.capital,
-    LEGAL.registration,
-    LEGAL.vatNumber,
-    LEGAL.address,
-    LEGAL.phone,
-    LEGAL.publicationDirector,
-    LEGAL.host.name,
-    LEGAL.host.address,
-  ];
-  return required.every((v) => v !== null && v.trim() !== '');
+  return missingLegalFields().length === 0;
 }

@@ -61,6 +61,7 @@
     "e2e:pages": "ts-node -r tsconfig-paths/register apps/server/src/pages.e2e.ts",
     "e2e:cms": "ts-node -r tsconfig-paths/register apps/server/src/cms.e2e.ts",
     "e2e:seo": "ts-node -r tsconfig-paths/register apps/server/src/seo.e2e.ts",
+    "e2e:recette": "ts-node -r tsconfig-paths/register apps/server/src/recette.e2e.ts",
     "e2e:cookie": "ts-node -r tsconfig-paths/register apps/server/src/cookie.e2e.ts",
     "e2e:website": "ts-node -r tsconfig-paths/register apps/server/src/website.e2e.ts",
     "e2e:rbac": "ts-node -r tsconfig-paths/register apps/server/src/rbac.e2e.ts",
