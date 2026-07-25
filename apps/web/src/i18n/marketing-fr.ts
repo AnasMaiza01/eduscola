@@ -50,6 +50,8 @@ export const FR: Catalogue = {
   'Create your organization': 'Créer votre organisation',
   'Contact us': 'Nous contacter',
   'Get help': 'Obtenir de l’aide',
+  // Header overflow menu. Short on purpose: it sits in a tight bar.
+  More: 'Plus',
   Explore: 'Explorer',
   'Get started': 'Commencer',
   Legal: 'Mentions légales',

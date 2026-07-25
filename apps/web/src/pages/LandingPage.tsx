@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useState, Component, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   BookOpen,
   ClipboardCheck,
@@ -12,8 +12,6 @@ import {
   AlertTriangle,
   Check,
   ArrowRight,
-  Menu,
-  X,
   Newspaper,
   Target,
   Heart,
@@ -40,8 +38,8 @@ import { Logo } from '../components/Logo';
 import { Button } from '../components/ui/Button';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { Seo } from '../components/Seo';
+import { SiteHeader } from '../components/marketing/SiteHeader';
 import { FaqStructuredData, SiteStructuredData } from '../components/StructuredData';
-import { LocaleSwitcher } from '../i18n/MarketingLocaleProvider';
 import { ProgramCard } from '../components/ProgramCard';
 import { apiGetPrograms, apiGetBlogPosts, Program, BlogPost } from '../api';
 
@@ -76,7 +74,7 @@ export function LandingPage() {
         description="EduScola est un ERP éducatif SaaS qui centralise la scolarité, la pédagogie, l’enseignement en ligne, la qualité, les compétences et l’aide à la décision. Chaque établissement dispose d’un environnement totalement isolé, de sa propre identité visuelle et de son sous-domaine dédié."
         url="/"
       />
-      <MarketingNav />
+      <SiteHeader />
       <main>
         <Hero />
         {/* §7 zoning order: hero, the institutions' problems, then the solution. */}
@@ -121,122 +119,6 @@ function useHashScroll(): void {
 // ── Navbar ──────────────────────────────────────────────────────────────────
 // A mix of in-page anchors (marketing sections) and route links (the public
 // marketing pages). Items with `to` render as <Link>; `href` as an anchor.
-const NAV: { to?: string; href?: string; label: string }[] = [
-  { href: '#features', label: 'Features' },
-  { href: '#solutions', label: 'Solutions' },
-  { href: '#how', label: 'How it works' },
-  // The CDC §6 pages now exist as real routes, so the homepage nav points at
-  // them rather than at anchors within itself — an anchor cannot be linked to,
-  // indexed separately, or given its own meta description.
-  { to: '/solution', label: 'Solution' },
-  { to: '/modules', label: 'Modules' },
-  { to: '/offres', label: 'Offers' },
-  { to: '/ressources', label: 'Resources' },
-  { to: '/a-propos', label: 'About Neivos' },
-  { href: '#contact', label: 'Contact' },
-];
-
-function MarketingNav() {
-  const [menuOpen, setMenuOpen] = useState(false);
-  return (
-    <header className="sticky top-0 z-40 border-b border-surface-200/70 bg-white/80 backdrop-blur">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 lg:px-6">
-        <Logo />
-        <nav className="hidden items-center gap-7 md:flex">
-          <Link to="/" className="text-sm text-surface-600 hover:text-surface-900">Home</Link>
-          {NAV.map((n) =>
-            n.to ? (
-              <Link key={n.label} to={n.to} className="text-sm text-surface-600 hover:text-surface-900">
-                {n.label}
-              </Link>
-            ) : (
-              <a key={n.label} href={n.href} className="text-sm text-surface-600 hover:text-surface-900">
-                {n.label}
-              </a>
-            ),
-          )}
-        </nav>
-        <div className="flex items-center gap-2 sm:gap-3">
-          <LocaleSwitcher className="hidden md:flex" />
-          {/* "Sign in" points at /acceder, not /login: eduscola itself has no
-              login — members sign in on their own institution's subdomain, and
-              /acceder is the entry page that asks which one and forwards them.
-              The primary CTA is the demonstration request (CDC §6), with
-              self-service signup kept one click away on /acceder. */}
-          <Link
-            to="/acceder"
-            className="hidden whitespace-nowrap text-sm font-medium text-surface-600 hover:text-surface-900 md:block"
-          >
-            Sign in
-          </Link>
-          <Link to="/demo" className="hidden md:block">
-            <Button size="sm" className="whitespace-nowrap">
-              Request a demonstration
-            </Button>
-          </Link>
-          <button
-            type="button"
-            onClick={() => setMenuOpen((v) => !v)}
-            aria-label="Menu"
-            aria-expanded={menuOpen}
-            className="rounded-md p-2 text-surface-600 hover:bg-surface-100 md:hidden"
-          >
-            {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
-        </div>
-      </div>
-
-      <AnimatePresence>
-        {menuOpen && (
-          <motion.div
-            key="mobile-menu"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.22, ease: 'easeOut' }}
-            className="overflow-hidden border-t border-surface-200 bg-white md:hidden"
-          >
-            <nav className="mx-auto max-w-6xl space-y-1 px-4 py-3">
-              {NAV.map((n) =>
-                n.to ? (
-                  <Link
-                    key={n.label}
-                    to={n.to}
-                    onClick={() => setMenuOpen(false)}
-                    className="block rounded-lg px-3 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-100"
-                  >
-                    {n.label}
-                  </Link>
-                ) : (
-                  <a
-                    key={n.label}
-                    href={n.href}
-                    onClick={() => setMenuOpen(false)}
-                    className="block rounded-lg px-3 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-100"
-                  >
-                    {n.label}
-                  </a>
-                ),
-              )}
-              <div className="my-2 h-px bg-surface-200" />
-              <Link
-                to="/acceder"
-                onClick={() => setMenuOpen(false)}
-                className="block rounded-lg px-3 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-100"
-              >
-                Sign in
-              </Link>
-              <Link to="/demo" className="block pt-1" onClick={() => setMenuOpen(false)}>
-                <Button className="w-full">Request a demonstration</Button>
-              </Link>
-            </nav>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </header>
-  );
-}
-
 // ── Featured programs (live from the API) ────────────────────────────────────
 function FeaturedPrograms() {
   const [programs, setPrograms] = useState<Program[]>([]);

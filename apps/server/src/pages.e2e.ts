@@ -222,7 +222,15 @@ async function main(): Promise<void> {
     check('the partner TYPES are explained', /User and pilot institutions/.test(par) && /Technology partners/.test(par));
     check('no reference is published yet, and the page says so', /No reference is published on this page yet/.test(par));
     check('the authorisation rule is stated', /authorised it in writing/.test(par));
-    check('no placeholder logos are shipped', !/<img[^>]+logo/i.test(par));
+    // Scope the "no logos" assertion to the References SECTION. Checking the
+    // whole page matched EduScola's OWN wordmark in the shared header — a check
+    // that fails because the site has a logo of its own is a check that will be
+    // deleted rather than understood. What must be absent is a PARTNER logo,
+    // and partner logos only ever render inside this section.
+    const refStart = par.indexOf('References');
+    const refSection = refStart === -1 ? '' : par.slice(refStart);
+    check('the References section exists', refStart !== -1);
+    check('no partner logo is shipped', !/<img[^>]+(logo|partner)/i.test(refSection));
     check('no testimonial appears', !/“|”/.test(par.slice(par.indexOf('References'))));
 
     // ======================================================================
