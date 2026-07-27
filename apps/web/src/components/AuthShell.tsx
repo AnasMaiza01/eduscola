@@ -56,7 +56,7 @@ export function AuthShell({
   const heading = tagline ?? (tenantName ? `Welcome to ${tenantName}.` : 'Teaching and learning, all in one place.');
 
   return (
-    <div className="grid min-h-full lg:grid-cols-2">
+    <div className="grid min-h-screen lg:grid-cols-2">
       {/* Form column */}
       <div className="flex items-center justify-center px-4 py-10 sm:px-6">
         <div className="w-full max-w-sm animate-fade-up">

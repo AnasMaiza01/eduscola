@@ -20,7 +20,7 @@ champ qui manque — la date de départ — sera renseigné par le PV.
 | | |
 |---|---|
 | **Durée** | À convenir contractuellement (usage : 3 à 12 mois) |
-| **Point de départ** | Date de signature du procès-verbal de recette (`PV-RECETTE.md`) |
+| **Point de départ** | Date de signature du procès-verbal de recette (`PV-DE-RECETTE.md`) |
 | **Terme** | Point de départ + durée convenue |
 
 ---

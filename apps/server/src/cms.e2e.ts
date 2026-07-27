@@ -218,7 +218,12 @@ async function main(): Promise<void> {
 
     // ======================================================================
     banner('8. §16 — the six-metric dashboard');
-    const today = new Date().toISOString().slice(0, 10);
+    // Local date, not UTC: the events were just written by Postgres `now()`.
+    // Using toISOString() here asked for yesterday between 00:00 UTC and local
+    // midnight, and the assertions then matched page views left by the browser
+    // suites instead of this suite's own events.
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const dash = await send('GET', `/admin/analytics?from=${today}&to=${today}`, undefined, contentToken);
     const sum = dash.body?.summary;
     check('the dashboard responds', dash.status === 200 && !!sum);

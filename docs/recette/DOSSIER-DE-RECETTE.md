@@ -12,8 +12,9 @@ reproductible, soit à un document.
 | | |
 |---|---|
 | Conformité au cahier des charges | **≈ 91 %** (pondérée — voir `AUDIT-CONFORMITE-CDC.md` §1.3) |
-| Grille §18 (12 critères) | **11 / 12** |
-| Annexe A (15 domaines) | **13 / 15** — 13 conformes, **0 non conforme** |
+| **Certificat de conformité** | **`docs/recette/CERTIFICAT-DE-CONFORMITE.md`** |
+| Grille §18 (12 critères) | **11 / 12** — les 10 critères relevant de la réalisation sont satisfaits |
+| Annexe A (15 domaines) | **13 / 15** — 13 conformes, **0 non conforme**, **13 / 13** sur le périmètre de la réalisation |
 | Sur ce qui dépend du développement | **13 / 13** |
 
 Les deux domaines restants ne sont pas des défauts de réalisation : ils attendent
@@ -52,9 +53,11 @@ Les suites détaillées :
 
 | Document | Objet |
 |---|---|
-| `AUDIT-CONFORMITE-CDC.md` | Audit complet, section par section, avec l'historique des quatre phases |
+| **`docs/recette/CERTIFICAT-DE-CONFORMITE.md`** | **Certificat de conformité technique, destiné au comité de labellisation** |
+| **`docs/recette/NOTE-DE-REMISE.md`** | **Note de remise : ce qui est livré, ce qui reste, prochaines étapes** |
+| `AUDIT-CONFORMITE-CDC.md` | Audit complet, section par section, avec l'historique des cinq phases |
 | **`NEIVOS-INFORMATIONS-REQUISES.md`** | **Ce que Neivos doit fournir, et ce que cela débloque** |
-| `docs/recette/PV-RECETTE.md` | Procès-verbal pré-rempli, à signer en séance |
+| `docs/recette/PV-DE-RECETTE.md` | Procès-verbal pré-rempli, à signer en séance |
 | `docs/recette/VALIDATION-CONTENUS.md` | Dossier de relecture pour le critère 10 |
 | `docs/recette/PROTOTYPE-NAVIGABLE.md` | Parcours de recette guidé, 45 minutes |
 | `docs/recette/DOCUMENTATION-UTILISATEUR.md` | Guide utilisateur, par rôle |
@@ -107,7 +110,7 @@ français supposent de constituer et de faire relire le catalogue français du
 | 45 min | Parcours de recette guidé | `PROTOTYPE-NAVIGABLE.md` |
 | 10 min | Exécution de `npm run e2e:recette` en séance | — |
 | 15 min | Les deux domaines suspendus et leur plan de résorption | `NEIVOS-INFORMATIONS-REQUISES.md` |
-| 15 min | Réserves, décision, signature | `PV-RECETTE.md` |
+| 15 min | Réserves, décision, signature | `PV-DE-RECETTE.md` |
 
 Total : environ **1 h 35**.
 

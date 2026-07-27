@@ -1,14 +1,15 @@
 # Informations requises de Neivos pour clôturer la recette
 
 **Destinataire : Neivos Groupe** · **Objet : les éléments que seul Neivos peut fournir**
-**Date : 25 juillet 2026**
+**Date : 26 juillet 2026**
 
 ---
 
 ## Pourquoi ce document
 
-La plateforme est conforme au cahier des charges **à environ 84 %** (voir
-`AUDIT-CONFORMITE-CDC.md`). Ce qui reste ne relève plus du développement : il
+La plateforme est conforme au cahier des charges **à environ 91 %** (voir
+`AUDIT-CONFORMITE-CDC.md`), et **13 / 13** sur les domaines de l'annexe A qui
+relèvent de la réalisation. Ce qui reste ne relève plus du développement : il
 s'agit d'informations, d'autorisations et de validations que **seul Neivos peut
 fournir**.
 
@@ -138,7 +139,7 @@ Trois livrables §17 sont des actes, pas des documents à produire :
 | Livrable | État | Ce qui manque |
 |---|---|---|
 | 16. Formation de l'équipe Neivos | Support et programme prêts (`docs/recette/FORMATION.md`) | La **session** elle-même, à planifier |
-| 19. Procès-verbal de recette | Document pré-rempli avec les preuves (`docs/recette/PV-RECETTE.md`) | Les **signatures** des deux parties |
+| 19. Procès-verbal de recette | Document pré-rempli avec les preuves (`docs/recette/PV-DE-RECETTE.md`) | Les **signatures** des deux parties |
 | 20. Période de garantie corrective | Modalités rédigées (`docs/recette/GARANTIE.md`) | La **date de départ**, fixée par le PV |
 
 ---
@@ -156,5 +157,5 @@ Trois livrables §17 sont des actes, pas des documents à produire :
 | 7 | Formation, PV, garantie | Les deux parties | planification et signature |
 
 Aucun de ces points ne demande du développement. Dès qu'ils sont fournis, la
-conformité passe de **≈ 84 %** à **100 %** sans nouvelle livraison de code —
+conformité passe de **≈ 91 %** à **100 %** sans nouvelle livraison de code —
 à l'exception du contenu arabe, qui est une saisie de traduction.

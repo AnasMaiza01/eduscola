@@ -50,13 +50,14 @@ const DEFAULT_TITLE = 'EduScola';
 
 /** Point the document's <link rel="icon"> at the given href (creating it if absent). */
 function applyFavicon(href: string): void {
-  let link = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
-  if (!link) {
-    link = document.createElement('link');
-    link.rel = 'icon';
-    document.head.appendChild(link);
-  }
+  // Remove ALL existing favicon links
+  document.querySelectorAll('link[rel~="icon"]').forEach((el) => el.remove());
+  
+  // Create a single new one
+  const link = document.createElement('link');
+  link.rel = 'icon';
   link.href = href;
+  document.head.appendChild(link);
 }
 
 export function BrandingProvider({ children }: { children: ReactNode }) {

@@ -24,9 +24,24 @@ import { ApiError, SiteAnalyticsSummary, siteAnalytics } from '../api';
  * visitors on a site with traffic is a consent story, not a broken collector.
  * Someone reading this page needs to know which they are looking at.
  */
+/**
+ * Today's date in the SERVER's local timezone, as YYYY-MM-DD.
+ *
+ * NOT `toISOString().slice(0, 10)`, which yields the UTC date. `site_events.created_at`
+ * is written by Postgres `now()` and the dashboard query casts the bounds with
+ * `$1::date`, both of which resolve in the session timezone — so a UTC "today"
+ * silently asks for the wrong day for every operator east of Greenwich between
+ * midnight UTC and local midnight. On a UTC+2 host that is a two-hour window
+ * each night in which the dashboard reports yesterday's traffic as today's.
+ */
+function localDay(offsetDays = 0): string {
+  const d = new Date(Date.now() + offsetDays * 86_400_000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function SiteAnalyticsPage() {
-  const today = new Date().toISOString().slice(0, 10);
-  const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+  const today = localDay();
+  const monthAgo = localDay(-30);
   const [from, setFrom] = useState(monthAgo);
   const [to, setTo] = useState(today);
   const [summary, setSummary] = useState<SiteAnalyticsSummary | null>(null);
