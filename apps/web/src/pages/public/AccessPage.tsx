@@ -28,17 +28,31 @@ import { Seo } from '../../components/Seo';
 export function AccessPage() {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   // Same shape the gateway enforces (TENANT_CODE_RE) — mirrored, since the web
   // app does not import @eduscola/contracts.
   const normalise = (v: string) => v.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
 
-  function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent) {
     e.preventDefault();
     const c = normalise(code);
     if (c.length < 2) {
       setError('Enter the code of your institution (at least 2 characters).');
       return;
+    }
+    setBusy(true);
+    try {
+      const BASE = import.meta.env.VITE_GATEWAY_URL ?? 'http://localhost:4010';
+      const res = await fetch(`${BASE}/tenants/branding`, { headers: { 'X-Tenant-Code': c } });
+      if (!res.ok) {
+        setBusy(false);
+        setError(`No institution found with the code "${c}". Check the code and try again.`);
+        return;
+      }
+    } catch {
+      // Network error — don't block the user, redirect anyway so they land
+      // on the login page (which may show a better error).
     }
     const domain = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
     // No configured base domain (local development): fall back to the sign-in
@@ -81,9 +95,9 @@ export function AccessPage() {
               autoComplete="organization"
               autoFocus
             />
-            <button type="submit" className="btn-primary justify-center">
-              Continue
-              <ArrowRight size={16} className="ml-1.5" />
+            <button type="submit" className="btn-primary justify-center" disabled={busy}>
+              {busy ? 'Checking\u2026' : 'Continue'}
+              {!busy && <ArrowRight size={16} className="ml-1.5" />}
             </button>
           </div>
           {error && <p className="mt-2 text-sm text-red-600 dark:text-red-400">{error}</p>}

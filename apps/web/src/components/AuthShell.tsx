@@ -49,6 +49,30 @@ export function AuthShell({
     );
   }
 
+  // After the branding fetch finishes on a tenant subdomain, if no branding
+  // resolved, the institution does not exist at this address (the server
+  // returned 404). Show a clear message instead of the login form — a sign-in
+  // page that belongs to no institution is confusing and unusable.
+  if (getTenantCode() !== null && !loading && !publicBranding) {
+    return (
+      <div className="grid min-h-screen place-items-center px-4">
+        <div className="w-full max-w-sm text-center">
+          <Logo to="/" className="mx-auto h-8 w-auto" />
+          <h1 className="mt-8 text-2xl font-semibold tracking-tight">Institution not found</h1>
+          <p className="mt-2 text-sm text-surface-500">
+            No institution is registered at <strong>{window.location.hostname}</strong>.
+          </p>
+          <p className="mt-1 text-sm text-surface-500">
+            Check the address or contact your administrator.
+          </p>
+          <a href="/" className="mt-8 inline-block text-sm font-medium text-brand-600 hover:text-brand-700">
+            Back to EduScola
+          </a>
+        </div>
+      </div>
+    );
+  }
+
   const tenantName = publicBranding?.tenantName ?? null;
   const logoUrl = publicBranding?.logoUrl ?? null;
   const background = publicBranding?.loginBackground ?? null;
