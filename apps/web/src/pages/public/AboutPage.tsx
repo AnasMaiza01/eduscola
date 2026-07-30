@@ -28,18 +28,18 @@ export function AboutPage() {
     <MarketingPage
       eyebrow="The publisher"
       title="About Neivos"
-      intro="EduScola is a solution developed and operated by Neivos, a technology company specialising in digital solutions for education and institutional management."
+      intro="EduScola is a solution developed and operated by Neivos, a French technology company specialising in digital solutions for education and institutional management."
       seoTitle="About Neivos"
       seoDescription="Neivos is the company that publishes, operates and is responsible for EduScola — a technology company specialising in digital solutions for education and institutional management."
       url="/a-propos"
     >
       {/* The §7 mandatory distinction, first and unmissable. */}
       <div className="mb-12 rounded-2xl border border-brand-200 bg-brand-50/60 p-6 dark:border-brand-500/30 dark:bg-brand-500/5">
-        <h2 className="text-lg font-bold tracking-tight">EduScola is the product. Neivos is the company.</h2>
+        <h2 className="text-lg font-bold tracking-tight">EduScola is the product. Neivos is the company behind it.</h2>
         <p className="mt-2 text-sm text-surface-600 dark:text-surface-300">
-          Neivos publishes EduScola, operates it, and is responsible for its exploitation — the contracts, the hosting,
-          the security of the data it holds and the support institutions receive. When you subscribe to EduScola, your
-          counterparty is Neivos.
+          Neivos is a French company that publishes EduScola, operates it, and is responsible for its exploitation —
+          the contracts, the hosting, the security of the data it holds and the support institutions receive. When you
+          subscribe to EduScola, your counterparty is Neivos.
         </p>
       </div>
 
