@@ -1,8 +1,8 @@
 import { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { GraduationCap } from 'lucide-react';
 import { SiteStructuredData } from './StructuredData';
 import { SiteHeader, ALL_PUBLIC_PAGES } from './marketing/SiteHeader';
+import { Logo } from './Logo';
 
 /**
  * Public marketing chrome — a sticky header + footer wrapping the public pages
@@ -17,12 +17,7 @@ export function PublicFooter() {
     <footer className="border-t border-surface-200 bg-surface-50 dark:border-surface-800 dark:bg-surface-900/50">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:grid-cols-2 md:grid-cols-4">
         <div className="sm:col-span-2 md:col-span-1">
-          <div className="flex items-center gap-2">
-            <div className="grid h-8 w-8 place-items-center rounded-lg bg-brand-600 text-white">
-              <GraduationCap size={18} />
-            </div>
-            <span className="font-bold tracking-tight">eduscola</span>
-          </div>
+          <Logo className="h-8 w-auto" to="/" />
           <p className="mt-3 max-w-xs text-sm text-surface-500">
             Educational ERP for higher education and vocational training — academic, administrative, financial and
             decision-making management in one place.
