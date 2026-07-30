@@ -340,4 +340,23 @@ export const FR: Catalogue = {
   'See it against your own institution': 'Voyez-le sur votre propre établissement',
   'A demonstration is prepared around the modules you actually need — tell us about your establishment and we will build the session on that.':
     'La démonstration est préparée autour des modules dont vous avez réellement besoin : parlez-nous de votre établissement et nous construirons la séance sur cette base.',
+
+  'An educational ERP is bought by management, configured by IT, and lived in by everyone else. Each of these publics has a different first question — these are the answers.': 'Un ERP éducatif est acheté par la direction, configuré par l\'informatique, et utilisé au quotidien par tous les autres. Chacun de ces publics a une question différente — voici les réponses.',
+  'An offer for every size of institution': 'Une offre pour chaque taille d\'établissement',
+  'Built in Tunisia, for schools everywhere': 'Conçu en Tunisie, pour les écoles du monde entier',
+  'Designed for scale & isolation': 'Conçu pour l\'échelle et l\'isolation',
+  'Designed for universities, faculties, schools and training centers — each fully independent.': 'Conçu pour les universités, facultés, écoles et centres de formation — chacun totalement indépendant.',
+  'EduScola brings admissions, academics, and administration together in one place — so your team spends less time on paperwork and more time on students.': 'EduScola réunit les admissions, les études et l\'administration en un seul endroit — pour que votre équipe passe moins de temps sur la paperasse et plus de temps avec les étudiants.',
+  'Engineered in Tunisia': 'Conçu en Tunisie',
+  'Everything your institution runs on': 'Tout ce dont votre établissement a besoin',
+  'Find the academic track that fits your goals.': 'Trouvez la filière qui correspond à vos objectifs.',
+  'Fourteen integrated modules in production, from admissions to accreditation — each institution with its own structure and data. Module availability depends on the chosen offer.': 'Quatorze modules intégrés en production, des admissions à l\'accréditation — chaque établissement avec sa propre structure et ses données. La disponibilité des modules dépend de l\'offre choisie.',
+  'From sign-up to a live tenant in minutes': 'De l\'inscription à un locataire actif en quelques minutes',
+  'Launch your institution on EduScola': 'Lancer votre établissement sur EduScola',
+  'One platform serving many institutions — each in its own fully isolated space, never sharing data.': 'Une plateforme au service de nombreux établissements — chacun dans son espace totalement isolé, sans jamais partager de données.',
+  'Self-service onboarding — no deployment, no infrastructure, no waiting on IT.': 'Inscription en libre-service — pas de déploiement, pas d\'infrastructure, pas d\'attente informatique.',
+  'Three levels of coverage, from a single structure to a multi-site group. Pricing is established with you and communicated on quote.': 'Trois niveaux de couverture, d\'une structure unique à un groupe multisite. La tarification est établie avec vous et communiquée sur devis.',
+  'What each role gets out of it': 'Ce que chaque rôle en retire',
+  'Most popular': 'Le plus populaire',
+  'News, stories, and updates from our community.': 'Actualités, histoires et mises à jour de notre communauté.',
 };
