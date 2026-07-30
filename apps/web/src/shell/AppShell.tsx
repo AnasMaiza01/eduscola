@@ -170,6 +170,15 @@ export function AppShell() {
           to: '/dashboard/teacher-payments', icon: Banknote, label: 'Teacher Pay', show: hasFeature('teacher-payments'),
           badge: pendingTeacher, badgeCls: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
         },
+        {
+          to: '/dashboard/caisse/expenses', icon: CreditCard, label: 'Expenses', show: hasFeature('cash'),
+        },
+        {
+          to: '/dashboard/caisse/register', icon: Banknote, label: 'Register', show: hasFeature('cash'),
+        },
+        {
+          to: '/dashboard/caisse/installments', icon: CalendarClock, label: 'Installments', show: hasFeature('cash'),
+        },
       ],
     },
     {

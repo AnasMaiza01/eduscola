@@ -38,6 +38,7 @@ import { BrandingController } from './branding/branding.controller';
 import { PublicBrandingController } from './branding/public-branding.controller';
 import { ThemeController } from './theme/theme.controller';
 import { PaymentsController } from './payments/payments.controller';
+import { CashController } from './cash/cash.controller';
 import { TeacherPaymentsController } from './teacher-payments/teacher-payments.controller';
 import { AdmissionsController } from './admissions/admissions.controller';
 import { RoomsController, CalendarController, AcademicYearsController, TimetableController } from './scheduling/scheduling.controllers';
@@ -114,6 +115,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     PublicBrandingController,
     ThemeController,
     PaymentsController,
+    CashController,
     TeacherPaymentsController,
     AdmissionsController,
     RoomsController,

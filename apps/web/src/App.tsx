@@ -70,6 +70,9 @@ const UsersPage = lazy(() => import('./pages/UsersPage').then((m) => ({ default:
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
 const PaymentsPage = lazy(() => import('./pages/PaymentsPage').then((m) => ({ default: m.PaymentsPage })));
 const TeacherPaymentsPage = lazy(() => import('./pages/TeacherPaymentsPage').then((m) => ({ default: m.TeacherPaymentsPage })));
+const ExpensesPage = lazy(() => import('./pages/dashboard/caisse/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
+const CashRegisterPage = lazy(() => import('./pages/dashboard/caisse/RegisterPage').then((m) => ({ default: m.RegisterPage })));
+const InstallmentsPage = lazy(() => import('./pages/dashboard/caisse/InstallmentsPage').then((m) => ({ default: m.InstallmentsPage })));
 const ApplicantsPage = lazy(() => import('./pages/ApplicantsPage').then((m) => ({ default: m.ApplicantsPage })));
 const RoomsPage = lazy(() => import('./pages/RoomsPage').then((m) => ({ default: m.RoomsPage })));
 const CalendarPage = lazy(() => import('./pages/CalendarPage').then((m) => ({ default: m.CalendarPage })));
@@ -248,6 +251,9 @@ export default function App() {
                 <Route path="exams" element={<FeatureGate feature={withClasses('exams')} title="Exams"><ExamsPage /></FeatureGate>} />
                 <Route path="payments" element={<FeatureGate feature="student-payments" title="Student Payments"><PaymentsPage /></FeatureGate>} />
                 <Route path="teacher-payments" element={<FeatureGate feature="teacher-payments" title="Teacher Payments"><TeacherPaymentsPage /></FeatureGate>} />
+                <Route path="caisse/expenses" element={<FeatureGate feature="cash" title="Cash"><ExpensesPage /></FeatureGate>} />
+                <Route path="caisse/register" element={<FeatureGate feature="cash" title="Cash"><CashRegisterPage /></FeatureGate>} />
+                <Route path="caisse/installments" element={<FeatureGate feature="cash" title="Cash"><InstallmentsPage /></FeatureGate>} />
                 <Route path="rooms" element={<StaffOnly><RoomsPage /></StaffOnly>} />
                 <Route path="calendar" element={<StaffOnly><CalendarPage /></StaffOnly>} />
                 <Route path="timetable" element={<FeatureGate feature={withClasses('timetabling')} title="Timetable"><TimetablePage /></FeatureGate>} />

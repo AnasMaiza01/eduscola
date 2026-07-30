@@ -22,7 +22,7 @@
 /** Stable module identifiers. These are UI concepts, not plugin ids. */
 export type ModuleId =
   | 'dashboard' | 'students' | 'teachers' | 'courses' | 'classes' | 'grades'
-  | 'attendance' | 'exams' | 'timetable' | 'payments' | 'admissions'
+  | 'attendance' | 'exams' | 'timetable' | 'payments' | 'cash' | 'admissions'
   | 'documents' | 'messages' | 'iso' | 'competencies' | 'settings';
 
 /** The five roles seeded into every tenant (DEFAULT_ROLE_NAMES in contracts). */
@@ -125,6 +125,10 @@ export const MODULES: readonly ModuleDef[] = [
     labels: {
       default: 'Payments', Student: 'My Payments', Parent: "My Children's Payments",
     },
+  },
+  {
+    id: 'cash', path: 'caisse', feature: 'cash', group: 'finance',
+    labels: { default: 'Cash' },
   },
   {
     id: 'documents', path: 'documents', feature: 'documents', group: 'academic',

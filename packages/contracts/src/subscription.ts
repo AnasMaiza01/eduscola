@@ -80,6 +80,7 @@ const ENTERPRISE_FEATURES = [
   'blog',
   'contact',
   'ai-fixer',
+  'cash',
 ] as const;
 
 export const FEATURES_MAP: Record<SubscriptionTier, string[]> = {
@@ -108,6 +109,7 @@ export const MANAGEABLE_FEATURES: { key: string; label: string; group: string }[
   { key: 'admissions', label: 'Admissions', group: 'People' },
   { key: 'student-payments', label: 'Student Payments', group: 'Finance' },
   { key: 'teacher-payments', label: 'Teacher Payments', group: 'Finance' },
+  { key: 'cash', label: 'Cash / Caisse', group: 'Finance' },
   { key: 'timetabling', label: 'Timetabling', group: 'Planning' },
   { key: 'teacher-portal', label: 'Teacher Portal', group: 'Portals' },
   { key: 'student-portal', label: 'Student Portal', group: 'Portals' },

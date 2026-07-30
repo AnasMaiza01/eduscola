@@ -41,5 +41,6 @@ export * from './teacher-session';
 export * from './deliberation';
 export * from './audit';
 export * from './lms';
+export * from './cash';
 export * from './security/field-cipher';
 export * from './security/password-policy';

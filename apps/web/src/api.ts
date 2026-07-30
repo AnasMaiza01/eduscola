@@ -1506,6 +1506,7 @@ export const MANAGEABLE_FEATURES: { key: string; label: string; group: string }[
   { key: 'attendance', label: 'Attendance', group: 'Academics' },
   { key: 'transcripts', label: 'Transcripts', group: 'Academics' },
   { key: 'admissions', label: 'Admissions', group: 'People' },
+  { key: 'cash', label: 'Cash (Caisse)', group: 'Finance' },
   { key: 'student-payments', label: 'Student Payments', group: 'Finance' },
   { key: 'teacher-payments', label: 'Teacher Payments', group: 'Finance' },
   { key: 'timetabling', label: 'Timetabling', group: 'Planning' },
@@ -1805,6 +1806,179 @@ export async function apiMarkPaymentPaid(id: string, status: 'paid' | 'partial' 
 export async function apiDeletePayment(id: string): Promise<void> {
   const res = await fetch(`${BASE}/payments/${id}`, { method: 'DELETE', headers: authHeader() });
   if (!res.ok) await paymentError(res, 'Failed to delete payment');
+}
+
+// --- Cash (Caisse) ----------------------------------------------------------
+
+export const EXPENSE_CATEGORIES = ['supplies', 'utilities', 'maintenance', 'travel', 'equipment', 'services', 'other'] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+export const EXPENSE_STATUSES = ['pending', 'approved', 'paid', 'rejected'] as const;
+export type ExpenseStatus = (typeof EXPENSE_STATUSES)[number];
+export type TransactionType = 'credit' | 'debit';
+
+export interface ExpenseItem {
+  id: string; description: string; amount: number; category: ExpenseCategory;
+  status: ExpenseStatus; paidAt: string | null; paidBy: string | null;
+  notes: string | null; createdAt: string; updatedAt: string;
+}
+export interface ExpenseSummary {
+  pending: number; approved: number; paid: number; rejected: number;
+  totalPending: number; totalApproved: number; totalPaid: number;
+}
+export interface TransactionItem {
+  id: string; type: TransactionType; amount: number; description: string;
+  category: string | null; referenceType: string | null; referenceId: string | null;
+  balanceAfter: number; createdAt: string;
+}
+export interface CashBalance { balance: number; lastUpdated: string; }
+export interface PeriodSummary { credits: number; debits: number; net: number; count: number; }
+export interface PlanItem {
+  id: string; label: string; totalAmount: number; installmentCount: number;
+  startDate: string; description: string | null; createdAt: string; updatedAt: string;
+  installments: InstallmentItem[];
+}
+export interface InstallmentItem {
+  id: string; planId: string; amount: number; dueDate: string; paidAt: string | null;
+  notes: string | null; createdAt: string; updatedAt: string;
+}
+
+async function cashError(res: Response, fallback: string): Promise<never> {
+  const body = await res.json().catch(() => ({}));
+  throw new Error(body.message ?? fallback);
+}
+
+/** GET /cash/expenses */
+export async function apiListExpenses(filters?: { category?: string; status?: string; dateFrom?: string; dateTo?: string }): Promise<ExpenseItem[]> {
+  const sp = new URLSearchParams();
+  if (filters) { Object.entries(filters).forEach(([k, v]) => v && sp.set(k, v)); }
+  const s = sp.toString();
+  const res = await fetch(`${BASE}/cash/expenses${s ? '?' + s : ''}`, { headers: authHeader() });
+  if (!res.ok) return cashError(res, 'Failed to load expenses');
+  return (await res.json()).expenses as ExpenseItem[];
+}
+
+/** GET /cash/expenses/summary */
+export async function apiExpenseSummary(): Promise<ExpenseSummary> {
+  const res = await fetch(`${BASE}/cash/expenses/summary`, { headers: authHeader() });
+  if (!res.ok) return cashError(res, 'Failed to load summary');
+  return (await res.json()).summary as ExpenseSummary;
+}
+
+/** POST /cash/expenses */
+export async function apiCreateExpense(input: { description: string; amount: number; category?: ExpenseCategory; notes?: string }): Promise<ExpenseItem> {
+  const res = await fetch(`${BASE}/cash/expenses`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return cashError(res, 'Failed to create expense');
+  return (await res.json()).expense as ExpenseItem;
+}
+
+/** PATCH /cash/expenses/:id */
+export async function apiUpdateExpense(id: string, input: Record<string, unknown>): Promise<ExpenseItem> {
+  const res = await fetch(`${BASE}/cash/expenses/${id}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return cashError(res, 'Failed to update expense');
+  return (await res.json()).expense as ExpenseItem;
+}
+
+/** POST /cash/expenses/:id/approve */
+export async function apiApproveExpense(id: string): Promise<ExpenseItem> {
+  const res = await fetch(`${BASE}/cash/expenses/${id}/approve`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) return cashError(res, 'Failed to approve expense');
+  return (await res.json()).expense as ExpenseItem;
+}
+
+/** POST /cash/expenses/:id/pay */
+export async function apiPayExpense(id: string, paidBy?: string): Promise<ExpenseItem> {
+  const res = await fetch(`${BASE}/cash/expenses/${id}/pay`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ paidBy: paidBy ?? '' }),
+  });
+  if (!res.ok) return cashError(res, 'Failed to pay expense');
+  return (await res.json()).expense as ExpenseItem;
+}
+
+/** POST /cash/expenses/:id/reject */
+export async function apiRejectExpense(id: string): Promise<ExpenseItem> {
+  const res = await fetch(`${BASE}/cash/expenses/${id}/reject`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) return cashError(res, 'Failed to reject expense');
+  return (await res.json()).expense as ExpenseItem;
+}
+
+/** DELETE /cash/expenses/:id */
+export async function apiDeleteExpense(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/cash/expenses/${id}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) await cashError(res, 'Failed to delete expense');
+}
+
+/** GET /cash/transactions */
+export async function apiListTransactions(filters?: { dateFrom?: string; dateTo?: string; type?: string; category?: string }): Promise<TransactionItem[]> {
+  const sp = new URLSearchParams();
+  if (filters) { Object.entries(filters).forEach(([k, v]) => v && sp.set(k, v)); }
+  const s = sp.toString();
+  const res = await fetch(`${BASE}/cash/transactions${s ? '?' + s : ''}`, { headers: authHeader() });
+  if (!res.ok) return cashError(res, 'Failed to load transactions');
+  return (await res.json()).transactions as TransactionItem[];
+}
+
+/** GET /cash/transactions/balance */
+export async function apiCashBalance(): Promise<CashBalance> {
+  const res = await fetch(`${BASE}/cash/transactions/balance`, { headers: authHeader() });
+  if (!res.ok) return cashError(res, 'Failed to load balance');
+  return (await res.json()) as CashBalance;
+}
+
+/** GET /cash/transactions/summary?period= */
+export async function apiPeriodSummary(period: 'day' | 'week' | 'month'): Promise<PeriodSummary> {
+  const res = await fetch(`${BASE}/cash/transactions/summary?period=${period}`, { headers: authHeader() });
+  if (!res.ok) return cashError(res, 'Failed to load summary');
+  return (await res.json()).summary as PeriodSummary;
+}
+
+/** POST /cash/transactions */
+export async function apiCreateTransaction(input: { type: TransactionType; amount: number; description: string; category?: string }): Promise<TransactionItem> {
+  const res = await fetch(`${BASE}/cash/transactions`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return cashError(res, 'Failed to create transaction');
+  return (await res.json()).transaction as TransactionItem;
+}
+
+/** GET /cash/plans */
+export async function apiListPlans(): Promise<PlanItem[]> {
+  const res = await fetch(`${BASE}/cash/plans`, { headers: authHeader() });
+  if (!res.ok) return cashError(res, 'Failed to load plans');
+  return (await res.json()).plans as PlanItem[];
+}
+
+/** POST /cash/plans */
+export async function apiCreatePlan(input: { label: string; totalAmount: number; installmentCount: number; startDate: string; description?: string }): Promise<PlanItem> {
+  const res = await fetch(`${BASE}/cash/plans`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return cashError(res, 'Failed to create plan');
+  return (await res.json()).plan as PlanItem;
+}
+
+/** DELETE /cash/plans/:id */
+export async function apiDeletePlan(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/cash/plans/${id}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) await cashError(res, 'Failed to delete plan');
+}
+
+/** POST /cash/installments/:id/mark-paid */
+export async function apiMarkInstallmentPaid(id: string, notes?: string): Promise<InstallmentItem> {
+  const res = await fetch(`${BASE}/cash/installments/${id}/mark-paid`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ notes: notes ?? '' }),
+  });
+  if (!res.ok) return cashError(res, 'Failed to mark installment paid');
+  return (await res.json()).installment as InstallmentItem;
 }
 
 // --- Teacher Payments -------------------------------------------------------

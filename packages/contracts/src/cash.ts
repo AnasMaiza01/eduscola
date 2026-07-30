@@ -1,0 +1,115 @@
+import { z } from 'zod';
+
+export const EXPENSE_CATEGORIES = ['supplies', 'utilities', 'maintenance', 'travel', 'equipment', 'services', 'other'] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+export const EXPENSE_STATUSES = ['pending', 'approved', 'paid', 'rejected'] as const;
+export type ExpenseStatus = (typeof EXPENSE_STATUSES)[number];
+
+export const TRANSACTION_TYPES = ['credit', 'debit'] as const;
+export type TransactionType = (typeof TRANSACTION_TYPES)[number];
+
+export const CreateExpenseSchema = z.object({
+  description: z.string().min(1),
+  amount: z.number().positive(),
+  category: z.enum(EXPENSE_CATEGORIES).default('other'),
+  notes: z.string().optional(),
+});
+export type CreateExpenseDto = z.infer<typeof CreateExpenseSchema>;
+
+export const UpdateExpenseSchema = z.object({
+  description: z.string().min(1).optional(),
+  amount: z.number().positive().optional(),
+  category: z.enum(EXPENSE_CATEGORIES).optional(),
+  notes: z.string().nullable().optional(),
+});
+export type UpdateExpenseDto = z.infer<typeof UpdateExpenseSchema>;
+
+export const CreateTransactionSchema = z.object({
+  type: z.enum(TRANSACTION_TYPES),
+  amount: z.number().positive(),
+  description: z.string().min(1),
+  category: z.string().optional(),
+  referenceType: z.string().optional(),
+  referenceId: z.string().optional(),
+});
+export type CreateTransactionDto = z.infer<typeof CreateTransactionSchema>;
+
+export const CreateInstallmentPlanSchema = z.object({
+  label: z.string().min(1),
+  totalAmount: z.number().positive(),
+  installmentCount: z.number().int().positive(),
+  startDate: z.string().min(1),
+  description: z.string().optional(),
+});
+export type CreateInstallmentPlanDto = z.infer<typeof CreateInstallmentPlanSchema>;
+
+export interface ExpenseResponse {
+  id: string;
+  description: string;
+  amount: number;
+  category: ExpenseCategory;
+  status: ExpenseStatus;
+  paidAt: string | null;
+  paidBy: string | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExpenseSummaryResponse {
+  pending: number;
+  approved: number;
+  paid: number;
+  rejected: number;
+  totalPending: number;
+  totalApproved: number;
+  totalPaid: number;
+}
+
+export interface TransactionResponse {
+  id: string;
+  type: TransactionType;
+  amount: number;
+  description: string;
+  category: string | null;
+  referenceType: string | null;
+  referenceId: string | null;
+  balanceAfter: number;
+  createdAt: string;
+}
+
+export interface BalanceResponse {
+  balance: number;
+  lastUpdated: string;
+}
+
+export interface PeriodSummaryResponse {
+  credits: number;
+  debits: number;
+  net: number;
+  count: number;
+}
+
+export interface InstallmentPlanResponse {
+  id: string;
+  label: string;
+  totalAmount: number;
+  installmentCount: number;
+  startDate: string;
+  description: string | null;
+  createdAt: string;
+  updatedAt: string;
+  installments: InstallmentResponse[];
+}
+
+export interface InstallmentResponse {
+  id: string;
+  planId: string;
+  amount: number;
+  dueDate: string;
+  paidAt: string | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}

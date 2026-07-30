@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-cash",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cash / Caisse business plugin. Expense tracking (validated → approved → paid), cash register (transactions, balances, period summaries), installment plans with scheduled payments. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}
