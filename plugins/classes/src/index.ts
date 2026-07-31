@@ -289,6 +289,11 @@ const classes: PluginModule = {
           ALTER TABLE classes__cohort ADD COLUMN IF NOT EXISTS cc_weight   INTEGER,
                                       ADD COLUMN IF NOT EXISTS exam_weight INTEGER;`,
       },
+      {
+        // Year-scoped cohort lists filter on academic_year_id.
+        id: '0005_cohort_academic_year_index',
+        up: `CREATE INDEX IF NOT EXISTS idx_classes__cohort_academic_year ON classes__cohort (academic_year_id);`,
+      },
     ],
   },
 
@@ -334,7 +339,8 @@ const classes: PluginModule = {
      * offered as something to schedule or enroll into. `getById` still resolves
      * them, so an existing slot pointing at one keeps its name.
      */
-    reg.onRequest('list', 1, async (_payload, ctx) => {
+    reg.onRequest('list', 1, async (payload, ctx) => {
+      const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
       const rows = await ctx.db.query<ClassRow>(`${SELECT_CLASS} ORDER BY c.id DESC`);
       if (rows.length) {
         // Resolve each unique course/teacher once.
@@ -344,7 +350,11 @@ const classes: PluginModule = {
         for (const tid of new Set(rows.map((r) => r.teacher_id))) teacherNames.set(tid, await resolveName(ctx, 'teachers', tid, 'teacher'));
         return { classes: rows.map((r) => toResponse(r, courseNames.get(r.course_id) ?? null, teacherNames.get(r.teacher_id) ?? null)) };
       }
-      const cohorts = await selectCohorts(ctx, 'WHERE c.deleted_at IS NULL ORDER BY c.name', []);
+      // classes__class has no academic_year_id — the year filter applies to the
+      // cohort fallback only (a cohort's imported year IS a scheduling year id).
+      const yearId = academicYearId != null ? String(academicYearId).trim() : '';
+      const whereSql = yearId ? 'WHERE c.deleted_at IS NULL AND c.academic_year_id = $1 ORDER BY c.name' : 'WHERE c.deleted_at IS NULL ORDER BY c.name';
+      const cohorts = await selectCohorts(ctx, whereSql, yearId ? [yearId] : []);
       if (!cohorts.length) return { classes: [] };
       const counts = await cohortStudentCounts(ctx, cohorts.map((c) => String(c.id)));
       return { classes: cohorts.map((c) => cohortToResponse(c, counts[String(c.id)] ?? 0)) };
@@ -403,10 +413,14 @@ const classes: PluginModule = {
      * showing "Cohort 1087" instead of its name would lose information. Callers
      * can tell them apart via `deleted_at`.
      */
-    reg.onRequest('listCohorts', 1, async (_payload, ctx) => {
+    reg.onRequest('listCohorts', 1, async (payload, ctx) => {
+      const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
+      const yearId = academicYearId != null ? String(academicYearId).trim() : '';
+      const where = yearId ? 'WHERE academic_year_id = $1 ORDER BY name' : 'ORDER BY name';
       const cohorts = await ctx.db.query(
         `SELECT id, name, program_id, level, year, capacity, academic_year_id, deleted_at
-           FROM classes__cohort ORDER BY name`,
+           FROM classes__cohort ${where}`,
+        yearId ? [yearId] : [],
       );
       return { cohorts };
     });

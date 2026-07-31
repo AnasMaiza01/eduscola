@@ -14,6 +14,7 @@ export const CreateSessionSchema = z.object({
   date: z.string().min(1), // ISO date 'YYYY-MM-DD'
   time: z.string().min(1).optional(), // 'HH:MM' / 'HH:MM:SS'
   teacherId: z.string().min(1).optional(), // resolved from the JWT by the caller
+  academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
 });
 export type CreateSessionDto = z.infer<typeof CreateSessionSchema>;
 
@@ -35,6 +36,7 @@ export const GetSessionsByClassSchema = z.object({
   classId: z.string().min(1),
   from: z.string().min(1).optional(),
   to: z.string().min(1).optional(),
+  academicYearId: z.string().min(1).optional(),
 });
 export type GetSessionsByClassDto = z.infer<typeof GetSessionsByClassSchema>;
 
@@ -42,6 +44,7 @@ export const GetSessionsByStudentSchema = z.object({
   studentId: z.string().min(1),
   from: z.string().min(1).optional(),
   to: z.string().min(1).optional(),
+  academicYearId: z.string().min(1).optional(),
 });
 export type GetSessionsByStudentDto = z.infer<typeof GetSessionsByStudentSchema>;
 
@@ -63,6 +66,8 @@ export interface SessionResponse {
   className: string | null;
   courseName: string | null;
   teacherName: string | null;
+  /** The scheduling__academic_year this session belongs to (null when un-scoped). */
+  academicYearId: string | null;
   date: string;
   time: string | null;
   records: AttendanceRecordEntry[];

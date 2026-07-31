@@ -18,6 +18,7 @@ export const CreateCourseSchema = z.object({
   teacherId: z.string().min(1).optional(),
   programId: z.string().min(1).optional(), // optional link to a program (no DB FK)
   moduleId: z.string().min(1).optional(), // optional link to a module/UE (no DB FK)
+  academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
 });
 export type CreateCourseDto = z.infer<typeof CreateCourseSchema>;
 
@@ -48,6 +49,8 @@ export interface CourseResponse {
   teacher_name: string | null;
   program_id: string | null;
   module_id: string | null;
+  /** The scheduling__academic_year this course belongs to (null when un-scoped). */
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -83,6 +83,7 @@ export const CreateTeacherPaymentSchema = z
     totalHours: z.number().nonnegative(),
     description: z.string().min(1).optional(),
     status: z.enum(TEACHER_PAYMENT_STATUSES).default('unpaid'),
+    academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
   })
   .refine((v) => v.periodStart < v.periodEnd, { message: 'periodStart must be before periodEnd', path: ['periodEnd'] });
 export type CreateTeacherPaymentDto = z.infer<typeof CreateTeacherPaymentSchema>;
@@ -123,6 +124,7 @@ export interface TeacherPaymentResponse {
   description: string | null;
   status: TeacherPaymentStatus;
   paymentDate: string | null;
+  academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -135,11 +137,12 @@ export const GetTeacherPaymentsByPeriodSchema = z.object({
   teacherId: z.string().min(1),
   from: z.string().min(1),
   to: z.string().min(1),
+  academicYearId: z.string().min(1).optional(),
 });
 export type GetTeacherPaymentsByPeriodDto = z.infer<typeof GetTeacherPaymentsByPeriodSchema>;
 
 /** Summary for the whole tenant, or scoped to one teacher when teacherId is given. */
-export const GetTeacherPaymentSummarySchema = z.object({ teacherId: z.string().min(1).optional() });
+export const GetTeacherPaymentSummarySchema = z.object({ teacherId: z.string().min(1).optional(), academicYearId: z.string().min(1).optional() });
 export type GetTeacherPaymentSummaryDto = z.infer<typeof GetTeacherPaymentSummarySchema>;
 
 export interface TeacherPaymentSummaryResponse {

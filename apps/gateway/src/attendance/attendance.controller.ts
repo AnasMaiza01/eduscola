@@ -50,7 +50,7 @@ export class AttendanceController {
   }
 
   @Post('sessions')
-  async createSession(@Body() body: { classId?: string; date?: string; time?: string; teacherId?: string }) {
+  async createSession(@Body() body: { classId?: string; date?: string; time?: string; teacherId?: string; academicYearId?: string }) {
     this.scope.assertClass(await this.scope.resolve(), body.classId);
     const res = await this.call('createSession', { ...body });
     if (!res.ok) {
@@ -62,12 +62,13 @@ export class AttendanceController {
   }
 
   @Get('sessions')
-  async listSessions(@Query('classId') classId?: string, @Query('from') from?: string, @Query('to') to?: string) {
+  async listSessions(@Query('classId') classId?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('academicYearId') academicYearId?: string) {
     if (classId) this.scope.assertClass(await this.scope.resolve(), classId);
     const res = await this.call('listSessions', {
       ...(classId ? { classId } : {}),
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
+      ...(academicYearId ? { academicYearId } : {}),
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     const scope = await this.scope.resolve();
@@ -119,9 +120,9 @@ export class AttendanceController {
   }
 
   @Get('students/:studentId')
-  async byStudent(@Param('studentId') studentId: string, @Query('from') from?: string, @Query('to') to?: string) {
+  async byStudent(@Param('studentId') studentId: string, @Query('from') from?: string, @Query('to') to?: string, @Query('academicYearId') academicYearId?: string) {
     this.scope.assertStudent(await this.scope.resolve(), studentId);
-    const res = await this.call('getByStudent', { studentId, ...(from ? { from } : {}), ...(to ? { to } : {}) });
+    const res = await this.call('getByStudent', { studentId, ...(from ? { from } : {}), ...(to ? { to } : {}), ...(academicYearId ? { academicYearId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'history failed');
     return res.payload; // { sessions: [...] }
   }

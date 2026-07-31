@@ -30,12 +30,20 @@ interface ModuleRow {
   semester: number;
   credits: number;
   description: string | null;
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
 
 const COLUMNS =
-  'id, program_id, name, code, semester::int AS semester, credits::float8 AS credits, description, created_at, updated_at';
+  'id, program_id, name, code, semester::int AS semester, credits::float8 AS credits, description, academic_year_id::text AS academic_year_id, created_at, updated_at';
+
+/** The tenant's active academic year, best-effort over the bus (see programs). */
+async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
+  const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
+  const year = res.ok ? (res.payload as { year?: { id?: unknown } }).year : null;
+  return year?.id != null ? String(year.id) : null;
+}
 
 /** Resolve a program's name over the bus. Best-effort: null if unresolvable. */
 async function resolveProgramName(ctx: PluginExecutionContext, programId: string): Promise<string | null> {
@@ -67,6 +75,7 @@ async function toResponse(ctx: PluginExecutionContext, row: ModuleRow): Promise<
     semester: row.semester,
     credits: row.credits,
     description: row.description,
+    academicYearId: row.academic_year_id ?? null,
     courseCount,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -89,6 +98,7 @@ async function toResponses(ctx: PluginExecutionContext, rows: ModuleRow[]): Prom
       semester: row.semester,
       credits: row.credits,
       description: row.description,
+      academicYearId: row.academic_year_id ?? null,
       courseCount: await resolveCourseCount(ctx, row.id),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -140,6 +150,16 @@ const modules: PluginModule = {
                updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
              );`,
       },
+      {
+        // The academic year a module belongs to (matches scheduling__academic_year
+        // ids). Already present on Prisma-migrated tenants; declared here for
+        // runtime-provisioned ones. Indexed because year-scoped lists scan it.
+        id: '0002_module_academic_year',
+        up: `
+          ALTER TABLE modules__module ADD COLUMN IF NOT EXISTS academic_year_id TEXT;
+          CREATE INDEX IF NOT EXISTS idx_modules__module_academic_year ON modules__module (academic_year_id);`,
+        down: `ALTER TABLE modules__module DROP COLUMN IF EXISTS academic_year_id;`,
+      },
     ],
   },
 
@@ -161,12 +181,13 @@ const modules: PluginModule = {
       const m = parsed.data;
       // Validate the referenced program exists (over the bus) BEFORE opening the tx.
       await assertProgramExists(ctx, m.programId);
+      const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       const id = await ctx.tx(async (t) => {
         if (await codeTaken(t, m.code.trim())) throw new Error(`a module with code "${m.code}" already exists`);
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO modules__module (program_id, name, code, semester, credits, description)
-           VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-          [m.programId, m.name.trim(), m.code.trim(), m.semester, m.credits, m.description?.trim() ?? null],
+          `INSERT INTO modules__module (program_id, name, code, semester, credits, description, academic_year_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+          [m.programId, m.name.trim(), m.code.trim(), m.semester, m.credits, m.description?.trim() ?? null, academicYearId],
         );
         t.emit('modules.module.created', 1, { id: rows[0].id, code: m.code, programId: m.programId });
         return rows[0].id;
@@ -191,6 +212,10 @@ const modules: PluginModule = {
       if (f.semester !== undefined) {
         params.push(f.semester);
         clauses.push(`semester = $${params.length}`);
+      }
+      if (f.academicYearId) {
+        params.push(f.academicYearId);
+        clauses.push(`academic_year_id = $${params.length}`);
       }
       const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
       let sql = `SELECT ${COLUMNS} FROM modules__module ${where} ORDER BY semester ASC, id DESC`;

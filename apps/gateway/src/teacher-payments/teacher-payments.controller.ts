@@ -138,7 +138,7 @@ export class TeacherPaymentsController {
   // --- payments -------------------------------------------------------------
 
   @Get()
-  async list(@Query('status') status?: string, @Query('teacherId') teacherId?: string) {
+  async list(@Query('status') status?: string, @Query('teacherId') teacherId?: string, @Query('academicYearId') academicYearId?: string) {
     // A scoped teacher's own id OVERRIDES the query parameter — this is the
     // route that leaked another teacher's pay via ?teacherId=.
     const { scope, lockedTeacherId } = await this.payrollScope();
@@ -146,6 +146,7 @@ export class TeacherPaymentsController {
     const res = await this.call('list', {
       ...(status ? { status } : {}),
       ...(effective ? { teacherId: effective } : {}),
+      ...(academicYearId ? { academicYearId } : {}),
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     const payments = this.keepOwn(scope, ((res.payload as any)?.payments ?? []) as any[]);
@@ -163,18 +164,28 @@ export class TeacherPaymentsController {
   }
 
   @Get('summary')
-  async summary(@Query('teacherId') teacherId?: string) {
+  async summary(@Query('teacherId') teacherId?: string, @Query('academicYearId') academicYearId?: string) {
     const { lockedTeacherId } = await this.payrollScope();
     const effective = lockedTeacherId ?? teacherId;
-    const res = await this.call('getSummary', { ...(effective ? { teacherId: effective } : {}) });
+    const res = await this.call('getSummary', { ...(effective ? { teacherId: effective } : {}), ...(academicYearId ? { academicYearId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getSummary failed');
     return res.payload; // { summary }
   }
 
   @Get('by-period')
-  async byPeriod(@Query('teacherId') teacherId: string, @Query('from') from: string, @Query('to') to: string) {
+  async byPeriod(
+    @Query('teacherId') teacherId: string,
+    @Query('from') from: string,
+    @Query('to') to: string,
+    @Query('academicYearId') academicYearId?: string,
+  ) {
     const { scope, lockedTeacherId } = await this.payrollScope();
-    const res = await this.call('getByPeriod', { teacherId: lockedTeacherId ?? teacherId, from, to });
+    const res = await this.call('getByPeriod', {
+      teacherId: lockedTeacherId ?? teacherId,
+      from,
+      to,
+      ...(academicYearId ? { academicYearId } : {}),
+    });
     if (!res.ok) return this.fail(res.error?.message ?? 'getByPeriod failed');
     const payments = this.keepOwn(scope, ((res.payload as any)?.payments ?? []) as any[]);
     return { payments };

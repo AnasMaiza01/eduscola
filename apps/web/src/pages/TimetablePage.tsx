@@ -111,6 +111,7 @@ export function TimetablePage() {
   // student, "My Children's Courses" for a parent — one route, one page.
   const moduleTitle = useModuleLabel('timetable');
   const { selected: selectedYear, years: academicYears } = useAcademicYear();
+  const academicYearId = selectedYear ? String(selectedYear.id) : undefined;
   const [slots, setSlots] = useState<TimetableSlot[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -168,23 +169,23 @@ export function TimetablePage() {
     // Only the view selector needs these, and apiListTeachers 403s for a
     // Student — so a learner must not request them at all.
     if (learner) return;
-    apiListClasses().then(setClasses).catch(() => setClasses([]));
+    apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([]));
     apiListRooms().then(setRooms).catch(() => setRooms([]));
     apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
-  }, []);
+  }, [academicYearId]);
 
   const reload = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const grid = view !== 'all' && viewId ? await apiTimetableBy(view, viewId) : await apiListTimetable();
+      const grid = view !== 'all' && viewId ? await apiTimetableBy(view, viewId) : await apiListTimetable(academicYearId);
       setSlots(grid.slots);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
     }
-  }, [view, viewId]);
+  }, [view, viewId, academicYearId]);
 
   useEffect(() => {
     reload();
@@ -277,6 +278,7 @@ export function TimetablePage() {
           startTime: cand.startTime,
           endTime: cand.endTime,
           term: selectedYear?.name ?? undefined,
+          academicYearId,
         };
         const created = await apiCreateSlot(input);
         const box = history.boxFor(String(created.id));
@@ -295,7 +297,7 @@ export function TimetablePage() {
     } finally {
       setBusy(false);
     }
-  }, [history, reload, flash, selectedYear]);
+  }, [history, reload, flash, selectedYear, academicYearId]);
 
   /** Drop handler: authoritative server check, then commit or park for a decision. */
   const onDropCell = useCallback(async (day: number, hour: number) => {
@@ -652,6 +654,7 @@ export function TimetablePage() {
           defaultClassId={editing.classId}
           classes={classes}
           rooms={rooms}
+          academicYearId={academicYearId}
           onClose={() => setEditing(null)}
           onDelete={deleteSlot}
           onSaved={async (msg) => { setEditing(null); flash(msg); await reload(); }}
@@ -711,7 +714,7 @@ function ConflictDialog({ pending, onCancel, onAdjust }: { pending: PendingDrop;
   );
 }
 
-function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId, classes, rooms, onClose, onSaved, onDelete }: {
+function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId, classes, rooms, academicYearId, onClose, onSaved, onDelete }: {
   slot: TimetableSlot | null;
   defaultDay?: number;
   defaultStart?: string;
@@ -719,6 +722,7 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
   defaultClassId?: string;
   classes: ClassItem[];
   rooms: Room[];
+  academicYearId?: string;
   onClose: () => void;
   onSaved: (message: string) => void | Promise<void>;
   onDelete: (slot: TimetableSlot) => Promise<void>;
@@ -789,7 +793,7 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
         weekParity: form.weekParity ?? 'all',
       };
       if (slot) await apiUpdateSlot(slot.id, payload);
-      else await apiCreateSlot({ ...payload, roomId: payload.roomId ?? undefined, term: payload.term ?? undefined });
+      else await apiCreateSlot({ ...payload, roomId: payload.roomId ?? undefined, term: payload.term ?? undefined, academicYearId });
       await onSaved('Saved');
     } catch (err) {
       setError((err as Error).message);

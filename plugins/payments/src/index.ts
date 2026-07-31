@@ -32,12 +32,20 @@ interface PaymentRow {
   status: PaymentStatus;
   payment_date: string | null;
   description: string | null;
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
 
 const COLUMNS = `id, student_id, amount::float8 AS amount, due_date::text AS due_date,
-  status, payment_date::text AS payment_date, description, created_at, updated_at`;
+  status, payment_date::text AS payment_date, description, academic_year_id::text AS academic_year_id, created_at, updated_at`;
+
+/** The tenant's active academic year, best-effort over the bus (see programs). */
+async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
+  const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
+  const year = res.ok ? (res.payload as { year?: { id?: unknown } }).year : null;
+  return year?.id != null ? String(year.id) : null;
+}
 
 /** Resolve studentName for a set of payment rows — one students.list call, deduped. */
 async function resolvePayments(ctx: PluginExecutionContext, rows: PaymentRow[]): Promise<PaymentResponse[]> {
@@ -59,6 +67,7 @@ async function resolvePayments(ctx: PluginExecutionContext, rows: PaymentRow[]):
     status: r.status,
     paymentDate: r.payment_date,
     description: r.description,
+    academicYearId: r.academic_year_id ?? null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }));
@@ -105,6 +114,16 @@ const payments: PluginModule = {
                updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
              );`,
       },
+      {
+        // The academic year a payment belongs to (matches scheduling__academic_year
+        // ids). Already present on Prisma-migrated tenants; declared here for
+        // runtime-provisioned ones. Indexed because year-scoped lists scan it.
+        id: '0002_payment_academic_year',
+        up: `
+          ALTER TABLE payments__payment ADD COLUMN IF NOT EXISTS academic_year_id TEXT;
+          CREATE INDEX IF NOT EXISTS idx_payments__payment_academic_year ON payments__payment (academic_year_id);`,
+        down: `ALTER TABLE payments__payment DROP COLUMN IF EXISTS academic_year_id;`,
+      },
     ],
   },
 
@@ -116,11 +135,12 @@ const payments: PluginModule = {
       const parsed = CreatePaymentSchema.safeParse(payload);
       if (!parsed.success) throw new Error('studentId, a positive amount and dueDate are required');
       const p = parsed.data;
+      const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO payments__payment (student_id, amount, due_date, status, description)
-           VALUES ($1,$2,$3::date,$4,$5) RETURNING id`,
-          [p.studentId, p.amount, p.dueDate, p.status, p.description?.trim() ?? null],
+          `INSERT INTO payments__payment (student_id, amount, due_date, status, description, academic_year_id)
+           VALUES ($1,$2,$3::date,$4,$5,$6) RETURNING id`,
+          [p.studentId, p.amount, p.dueDate, p.status, p.description?.trim() ?? null, academicYearId],
         );
         t.emit('payments.payment.created', 1, { id: rows[0].id, studentId: p.studentId, amount: p.amount });
         return rows[0].id;
@@ -130,14 +150,16 @@ const payments: PluginModule = {
       return { payment: (await resolvePayments(ctx, [row]))[0] };
     });
 
-    // list (optionally filtered by status / studentId), soonest-due first.
+    // list (optionally filtered by status / studentId / academic year), soonest-due first.
     reg.onRequest('list', 1, async (payload, ctx) => {
       const status = (payload as { status?: unknown }).status;
       const studentId = (payload as { studentId?: unknown }).studentId;
+      const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
       const where: string[] = [];
       const params: unknown[] = [];
       if (typeof status === 'string' && status) { params.push(status); where.push(`status = $${params.length}`); }
       if (typeof studentId === 'string' && studentId) { params.push(studentId); where.push(`student_id = $${params.length}`); }
+      if (academicYearId != null && String(academicYearId).trim()) { params.push(String(academicYearId)); where.push(`academic_year_id = $${params.length}`); }
       const sql = `SELECT ${COLUMNS} FROM payments__payment ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY due_date ASC, id DESC`;
       return { payments: await resolvePayments(ctx, await ctx.db.query<PaymentRow>(sql, params)) };
     });
@@ -153,9 +175,12 @@ const payments: PluginModule = {
     reg.onRequest('getByStudent', 1, async (payload, ctx) => {
       const parsed = GetPaymentsByStudentSchema.safeParse(payload);
       if (!parsed.success) throw new Error('studentId is required');
+      const params: unknown[] = [parsed.data.studentId];
+      let extra = '';
+      if (parsed.data.academicYearId) { params.push(parsed.data.academicYearId); extra = ` AND academic_year_id = $${params.length}`; }
       const rows = await ctx.db.query<PaymentRow>(
-        `SELECT ${COLUMNS} FROM payments__payment WHERE student_id = $1 ORDER BY due_date ASC, id DESC`,
-        [parsed.data.studentId],
+        `SELECT ${COLUMNS} FROM payments__payment WHERE student_id = $1${extra} ORDER BY due_date ASC, id DESC`,
+        params,
       );
       return { payments: await resolvePayments(ctx, rows) };
     });
@@ -170,19 +195,22 @@ const payments: PluginModule = {
       return { payments: await resolvePayments(ctx, rows) };
     });
 
-    // Financial roll-up, tenant-wide or scoped to one student.
+    // Financial roll-up, tenant-wide or scoped to one student (+ optional year).
     reg.onRequest('getSummary', 1, async (payload, ctx) => {
       const parsed = GetPaymentSummarySchema.safeParse(payload ?? {});
       const studentId = parsed.success ? parsed.data.studentId : undefined;
+      const academicYearId = parsed.success ? parsed.data.academicYearId : undefined;
       const params: unknown[] = [];
-      let where = '';
-      if (studentId) { params.push(studentId); where = `WHERE student_id = $1`; }
+      const where: string[] = [];
+      if (studentId) { params.push(studentId); where.push(`student_id = $${params.length}`); }
+      if (academicYearId) { params.push(academicYearId); where.push(`academic_year_id = $${params.length}`); }
+      const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
       const rows = await ctx.db.query<{ total_due: number; total_paid: number; overdue_count: number }>(
         `SELECT
            COALESCE(SUM(amount) FILTER (WHERE status <> 'paid'), 0)::float8 AS total_due,
            COALESCE(SUM(amount) FILTER (WHERE status = 'paid'), 0)::float8  AS total_paid,
            COUNT(*) FILTER (WHERE status <> 'paid' AND due_date < CURRENT_DATE)::int AS overdue_count
-         FROM payments__payment ${where}`,
+         FROM payments__payment ${whereSql}`,
         params,
       );
       const r = rows[0];

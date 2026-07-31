@@ -26,11 +26,19 @@ interface ProgramRow {
   description: string | null;
   duration_years: number;
   grade_formula: string;
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
 
-const COLUMNS = 'id, name, code, description, duration_years::int AS duration_years, grade_formula, created_at, updated_at';
+const COLUMNS = 'id, name, code, description, duration_years::int AS duration_years, grade_formula, academic_year_id::text AS academic_year_id, created_at, updated_at';
+
+/** The tenant's active academic year, best-effort over the bus (see students). */
+async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
+  const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
+  const year = res.ok ? (res.payload as { year?: { id?: unknown } }).year : null;
+  return year?.id != null ? String(year.id) : null;
+}
 
 async function countFrom(ctx: PluginExecutionContext, plugin: string, programId: string): Promise<number> {
   const res = await ctx.request(plugin, 'getCountByProgram', 1, { programId });
@@ -51,6 +59,7 @@ async function toResponse(ctx: PluginExecutionContext, row: ProgramRow): Promise
     description: row.description,
     durationYears: row.duration_years,
     gradeFormula: row.grade_formula,
+    academicYearId: row.academic_year_id ?? null,
     studentCount,
     courseCount,
     createdAt: row.created_at,
@@ -98,6 +107,16 @@ const programs: PluginModule = {
         up: `ALTER TABLE programs__program ADD COLUMN IF NOT EXISTS grade_formula TEXT NOT NULL DEFAULT 'CC_40_EX_60';`,
         down: `ALTER TABLE programs__program DROP COLUMN IF EXISTS grade_formula;`,
       },
+      {
+        // The academic year a program belongs to (matches scheduling__academic_year
+        // ids). Already present on Prisma-migrated tenants; declared here for
+        // runtime-provisioned ones. Indexed because year-scoped lists scan it.
+        id: '0003_program_academic_year',
+        up: `
+          ALTER TABLE programs__program ADD COLUMN IF NOT EXISTS academic_year_id TEXT;
+          CREATE INDEX IF NOT EXISTS idx_programs__program_academic_year ON programs__program (academic_year_id);`,
+        down: `ALTER TABLE programs__program DROP COLUMN IF EXISTS academic_year_id;`,
+      },
     ],
   },
 
@@ -117,12 +136,13 @@ const programs: PluginModule = {
       const parsed = CreateProgramSchema.safeParse(payload);
       if (!parsed.success) throw new Error('name and code are required');
       const p = parsed.data;
+      const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       const id = await ctx.tx(async (t) => {
         if (await codeTaken(t, p.code.trim())) throw new Error(`a program with code "${p.code}" already exists`);
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO programs__program (name, code, description, duration_years, grade_formula)
-           VALUES ($1,$2,$3,$4,COALESCE($5,'CC_40_EX_60')) RETURNING id`,
-          [p.name.trim(), p.code.trim(), p.description?.trim() ?? null, p.durationYears, p.gradeFormula ?? null],
+          `INSERT INTO programs__program (name, code, description, duration_years, grade_formula, academic_year_id)
+           VALUES ($1,$2,$3,$4,COALESCE($5,'CC_40_EX_60'),$6) RETURNING id`,
+          [p.name.trim(), p.code.trim(), p.description?.trim() ?? null, p.durationYears, p.gradeFormula ?? null, academicYearId],
         );
         t.emit('programs.program.created', 1, { id: rows[0].id, code: p.code });
         return rows[0].id;
@@ -135,12 +155,16 @@ const programs: PluginModule = {
       const parsed = GetProgramsSchema.safeParse(payload ?? {});
       const f = parsed.success ? parsed.data : {};
       const params: unknown[] = [];
-      let where = '';
+      const where: string[] = [];
       if (f.search) {
         params.push(`%${f.search}%`);
-        where = `WHERE name ILIKE $${params.length} OR code ILIKE $${params.length}`;
+        where.push(`(name ILIKE $${params.length} OR code ILIKE $${params.length})`);
       }
-      let sql = `SELECT ${COLUMNS} FROM programs__program ${where} ORDER BY id DESC`;
+      if (f.academicYearId) {
+        params.push(f.academicYearId);
+        where.push(`academic_year_id = $${params.length}`);
+      }
+      let sql = `SELECT ${COLUMNS} FROM programs__program ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC`;
       if (f.limit !== undefined) { params.push(f.limit); sql += ` LIMIT $${params.length}`; }
       if (f.offset !== undefined) { params.push(f.offset); sql += ` OFFSET $${params.length}`; }
       const rows = await ctx.db.query<ProgramRow>(sql, params);

@@ -16,6 +16,7 @@ import {
 } from '../api';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
+import { useAcademicYear } from '../academic-year';
 import { downloadCsv } from '../utils/exportCsv';
 
 const PAGE_SIZE = 8;
@@ -41,6 +42,9 @@ export function PaymentsPage() {
   // Students/parents reach this page read-only: the API filters their rows,
   // and `canWrite` hides every mutating control (the backend enforces too).
   const mayWrite = useSubscription().canWrite('student-payments');
+  // Payments are scoped to the header's selected year.
+  const { selected } = useAcademicYear();
+  const academicYearId = selected ? String(selected.id) : undefined;
   const [payments, setPayments] = useState<Payment[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [summary, setSummary] = useState<PaymentSummary | null>(null);
@@ -56,16 +60,16 @@ export function PaymentsPage() {
   const [marking, setMarking] = useState<Payment | null>(null);
 
   useEffect(() => {
-    apiListStudents().then(setStudents).catch(() => setStudents([]));
-  }, []);
+    apiListStudents(academicYearId).then(setStudents).catch(() => setStudents([]));
+  }, [academicYearId]);
 
   async function reload() {
     setLoading(true);
     setError(null);
     try {
       const [list, sum] = await Promise.all([
-        apiListPayments({ status: filterStatus || undefined, studentId: filterStudent || undefined }),
-        apiPaymentSummary(filterStudent || undefined),
+        apiListPayments({ status: filterStatus || undefined, studentId: filterStudent || undefined, academicYearId }),
+        apiPaymentSummary(filterStudent || undefined, academicYearId),
       ]);
       setPayments(list);
       setSummary(sum);
@@ -79,7 +83,7 @@ export function PaymentsPage() {
 
   useEffect(() => {
     reload();
-  }, [filterStatus, filterStudent]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filterStatus, filterStudent, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pageCount = Math.max(1, Math.ceil(payments.length / PAGE_SIZE));
   const current = useMemo(() => payments.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [payments, page]);
@@ -296,6 +300,7 @@ export function PaymentsPage() {
         <PaymentModal
           payment={editing.payment}
           students={students}
+          academicYearId={academicYearId}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -342,11 +347,13 @@ function StatusBadge({ payment }: { payment: Payment }) {
 function PaymentModal({
   payment,
   students,
+  academicYearId,
   onClose,
   onSaved,
 }: {
   payment: Payment | null;
   students: Student[];
+  academicYearId?: string;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
@@ -356,6 +363,7 @@ function PaymentModal({
     dueDate: payment?.dueDate ?? today(),
     description: payment?.description ?? '',
     status: payment?.status ?? 'unpaid',
+    academicYearId,
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -375,9 +383,10 @@ function PaymentModal({
         dueDate: form.dueDate,
         description: (form.description ?? '').toString().trim() || null,
         status: form.status,
+        academicYearId,
       };
       if (payment) await apiUpdatePayment(payment.id, payload);
-      else await apiCreatePayment({ ...payload, description: payload.description ?? undefined });
+      else await apiCreatePayment({ ...payload, description: payload.description ?? undefined, academicYearId });
       await onSaved();
     } catch (err) {
       setError((err as Error).message);

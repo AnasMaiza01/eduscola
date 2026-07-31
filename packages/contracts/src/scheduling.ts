@@ -65,6 +65,7 @@ export const CreateCalendarEventSchema = z.object({
   startTime: z.string().min(1).optional(),
   endTime: z.string().min(1).optional(),
   color: z.string().min(1).optional(),
+  academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
 });
 export type CreateCalendarEventDto = z.infer<typeof CreateCalendarEventSchema>;
 
@@ -90,6 +91,8 @@ export interface CalendarEventResponse {
   startTime: string | null;
   endTime: string | null;
   color: string | null;
+  /** The scheduling__academic_year this event belongs to (null when un-scoped). */
+  academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -100,6 +103,7 @@ export const GetCalendarEventsSchema = z.object({
   type: z.enum(CALENDAR_EVENT_TYPES).optional(),
   limit: z.number().int().positive().optional(),
   offset: z.number().int().nonnegative().optional(),
+  academicYearId: z.string().min(1).optional(),
 });
 export type GetCalendarEventsDto = z.infer<typeof GetCalendarEventsSchema>;
 
@@ -156,6 +160,7 @@ export const CreateTimetableSlotSchema = z
     roomId: z.string().min(1).optional(),
     term: z.string().min(1).optional(),
     weekParity: z.enum(WEEK_PARITIES).default('all'),
+    academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
   })
   .refine((v) => v.startTime < v.endTime, { message: 'startTime must be before endTime', path: ['endTime'] });
 export type CreateTimetableSlotDto = z.infer<typeof CreateTimetableSlotSchema>;
@@ -192,6 +197,8 @@ export interface TimetableSlotResponse {
   term: string | null;
   /** 'all' = every week; 'even'/'odd' = alternating weeks (semaine paire/impaire). */
   weekParity: WeekParity;
+  /** The scheduling__academic_year this slot belongs to (null when un-scoped). */
+  academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
 }

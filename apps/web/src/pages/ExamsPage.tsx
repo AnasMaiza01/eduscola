@@ -3,6 +3,7 @@ import { Armchair, FileSpreadsheet, Plus, Loader2, Pencil, Printer, Trash2, Chev
 import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, apiListTeachers, apiListRooms, apiGenerateExamSeating, apiGetExamSeating, Exam, ExamInput, ExamSeat, ClassItem, Teacher, Room } from '../api';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
+import { useAcademicYear } from '../academic-year';
 import { downloadCsv } from '../utils/exportCsv';
 import { useAuth } from '../auth';
 import { useChild } from '../child-context';
@@ -39,16 +40,18 @@ export function ExamsPage() {
 /** Read-only exam schedule for the signed-in student, or their children. */
 function MyExams({ moduleTitle }: { moduleTitle: string }) {
   const { isParent } = useChild();
+  const { selected } = useAcademicYear();
+  const academicYearId = selected ? String(selected.id) : undefined;
   const [exams, setExams] = useState<Exam[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
-    apiListExams()
+    apiListExams(undefined, academicYearId)
       .then((rows) => { if (live) setExams(rows); })
       .catch((e) => { if (live) { setError((e as Error).message); setExams([]); } });
     return () => { live = false; };
-  }, []);
+  }, [academicYearId]);
 
   // Upcoming first, then past — a learner cares about what is coming.
   const today = new Date().toISOString().slice(0, 10);
@@ -131,6 +134,9 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
   // Students/parents never reach this component (see ExamsPage above);
   // `canWrite` still gates a read-only staff role such as a restricted Manager.
   const mayWrite = useSubscription().canWrite('exams');
+  // Exams are scoped to the header's selected year (list, class picker, create).
+  const { selected } = useAcademicYear();
+  const academicYearId = selected ? String(selected.id) : undefined;
   const [exams, setExams] = useState<Exam[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -146,14 +152,14 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
   const [seatingFor, setSeatingFor] = useState<Exam | null>(null);
 
   useEffect(() => {
-    apiListClasses().then(setClasses).catch(() => setClasses([]));
-  }, []);
+    apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([]));
+  }, [academicYearId]);
 
   async function reload() {
     setLoading(true);
     setError(null);
     try {
-      setExams(await apiListExams({ classId: filterClass || undefined, from: from || undefined, to: to || undefined }));
+      setExams(await apiListExams({ classId: filterClass || undefined, from: from || undefined, to: to || undefined }, academicYearId));
       setPage(1);
     } catch (e) {
       setError((e as Error).message);
@@ -164,7 +170,7 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
 
   useEffect(() => {
     reload();
-  }, [filterClass, from, to]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filterClass, from, to, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pageCount = Math.max(1, Math.ceil(exams.length / PAGE_SIZE));
   const current = useMemo(() => exams.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [exams, page]);
@@ -360,6 +366,7 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
         <ExamModal
           exam={editing.exam}
           classes={classes}
+          academicYearId={academicYearId}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -377,11 +384,13 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
 function ExamModal({
   exam,
   classes,
+  academicYearId,
   onClose,
   onSaved,
 }: {
   exam: Exam | null;
   classes: ClassItem[];
+  academicYearId?: string;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
@@ -422,7 +431,7 @@ function ExamModal({
         coefficient: Number(form.coefficient) || 1,
       };
       if (exam) await apiUpdateExam(exam.id, payload);
-      else await apiCreateExam({ ...payload, room: payload.room ?? undefined, roomId: payload.roomId ?? undefined, description: payload.description ?? undefined });
+      else await apiCreateExam({ ...payload, room: payload.room ?? undefined, roomId: payload.roomId ?? undefined, description: payload.description ?? undefined, academicYearId });
       await onSaved();
     } catch (err) {
       setError((err as Error).message);

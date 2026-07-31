@@ -56,6 +56,7 @@ export class ModulesController {
     @Query('search') search?: string,
     @Query('programId') programId?: string,
     @Query('semester') semester?: string,
+    @Query('academicYearId') academicYearId?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
@@ -63,6 +64,7 @@ export class ModulesController {
       ...(search ? { search } : {}),
       ...(programId ? { programId } : {}),
       ...(semester !== undefined ? { semester: Number(semester) } : {}),
+      ...(academicYearId ? { academicYearId } : {}),
       ...(limit !== undefined ? { limit: Number(limit) } : {}),
       ...(offset !== undefined ? { offset: Number(offset) } : {}),
     });
@@ -87,7 +89,7 @@ export class ModulesController {
 
   @Post()
   async create(
-    @Body() body: { programId?: string; name?: string; code?: string; semester?: number; credits?: number; description?: string },
+    @Body() body: { programId?: string; name?: string; code?: string; semester?: number; credits?: number; description?: string; academicYearId?: string },
   ) {
     const res = await this.call('create', { ...body });
     if (!res.ok) return this.fail(res.error?.message ?? 'create failed');

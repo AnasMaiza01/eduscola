@@ -20,6 +20,7 @@ import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAuth } from '../auth';
 import { useChild } from '../child-context';
+import { useAcademicYear } from '../academic-year';
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
@@ -53,6 +54,8 @@ export function AttendancePage() {
 function MyAttendance({ moduleTitle }: { moduleTitle: string }) {
   const { user } = useAuth();
   const { isParent, selectedChildId, children } = useChild();
+  const { selected } = useAcademicYear();
+  const academicYearId = selected ? String(selected.id) : undefined;
   const [sessions, setSessions] = useState<AttendanceSession[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,13 +68,13 @@ function MyAttendance({ moduleTitle }: { moduleTitle: string }) {
     // student never has to know their own studentId (they cannot read
     // /students at all).
     const load = isParent
-      ? (selectedChildId ? apiParentChildAttendance(selectedChildId).then((r) => r.sessions) : Promise.resolve([]))
-      : apiStudentAttendance().then((r) => r.sessions);
+      ? (selectedChildId ? apiParentChildAttendance(selectedChildId, academicYearId).then((r) => r.sessions) : Promise.resolve([]))
+      : apiStudentAttendance(academicYearId).then((r) => r.sessions);
     load
       .then((rows) => { if (live) setSessions(rows); })
       .catch((e) => { if (live) { setError((e as Error).message); setSessions([]); } });
     return () => { live = false; };
-  }, [isParent, selectedChildId, user?.role]);
+  }, [isParent, selectedChildId, academicYearId, user?.role]);
 
   // A record is per (session, student); for a learner the API returns only
   // their own, so the first record IS their status for that session.
@@ -158,9 +161,12 @@ function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
   // Students/parents never reach this component (see AttendancePage above);
   // `canWrite` still gates a read-only staff role such as a restricted Manager.
   const mayWrite = useSubscription().canWrite('attendance');
+  // Sessions are scoped to the header's selected year.
+  const { selected } = useAcademicYear();
+  const academicYearId = selected ? String(selected.id) : undefined;
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [myTeacherId, setMyTeacherId] = useState<string | null>(null);
-  const [selected, setSelected] = useState('');
+  const [selectedClass, setSelectedClass] = useState('');
   const [sessions, setSessions] = useState<AttendanceSession[]>([]);
   const [todaySessions, setTodaySessions] = useState<AttendanceSession[]>([]);
   const [newDate, setNewDate] = useState(todayStr());
@@ -173,7 +179,7 @@ function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
   useEffect(() => {
     (async () => {
       try {
-        const [cls, me, teachers] = await Promise.all([apiListClasses(), apiAuthMe(), apiListTeachers()]);
+        const [cls, me, teachers] = await Promise.all([apiListClasses(academicYearId), apiAuthMe(), apiListTeachers()]);
         setClasses(cls);
         const mine = teachers.find((t) => t.email === me.email);
         setMyTeacherId(mine ? mine.id : null);
@@ -182,7 +188,7 @@ function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
         setError((e as Error).message);
       }
     })();
-  }, []);
+  }, [academicYearId]);
 
   const visibleClasses = useMemo(
     () => (myTeacherId ? classes.filter((c) => c.teacher_id === myTeacherId) : classes),
@@ -190,7 +196,7 @@ function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
   );
 
   async function loadSessions(classId: string) {
-    setSelected(classId);
+    setSelectedClass(classId);
     setError(null);
     if (!classId) {
       setSessions([]);
@@ -198,7 +204,7 @@ function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
     }
     setLoading(true);
     try {
-      setSessions(await apiListSessions(classId));
+      setSessions(await apiListSessions({ classId, academicYearId }));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -207,12 +213,12 @@ function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
   }
 
   async function createSession() {
-    if (!selected || !newDate) return;
+    if (!selectedClass || !newDate) return;
     setCreating(true);
     setError(null);
     try {
-      await apiCreateSession({ classId: selected, date: newDate, time: newTime || undefined, teacherId: myTeacherId ?? undefined });
-      await loadSessions(selected);
+      await apiCreateSession({ classId: selectedClass, date: newDate, time: newTime || undefined, teacherId: myTeacherId ?? undefined, academicYearId });
+      await loadSessions(selectedClass);
       if (newDate === todayStr()) setTodaySessions(await apiTodaySessions(myTeacherId ?? undefined));
     } catch (e) {
       setError((e as Error).message);
@@ -233,7 +239,7 @@ function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
 
   async function afterTake() {
     setTaking(null);
-    if (selected) await loadSessions(selected);
+    if (selectedClass) await loadSessions(selectedClass);
     setTodaySessions(await apiTodaySessions(myTeacherId ?? undefined));
   }
 
@@ -277,7 +283,7 @@ function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
       <div className="card flex flex-wrap items-end gap-4">
         <div className="min-w-[220px] flex-1">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Class</label>
-          <select className="field" value={selected} onChange={(e) => loadSessions(e.target.value)}>
+          <select className="field" value={selectedClass} onChange={(e) => loadSessions(e.target.value)}>
             <option value="">Select a class…</option>
             {visibleClasses.map((c) => (
               <option key={c.id} value={c.id}>
@@ -295,7 +301,7 @@ function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
           <input className="field" type="time" value={newTime} onChange={(e) => setNewTime(e.target.value)} />
         </div>
         {mayWrite && (
-          <button className="btn-primary" onClick={createSession} disabled={!selected || creating}>
+          <button className="btn-primary" onClick={createSession} disabled={!selectedClass || creating}>
             {creating ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Plus size={16} className="mr-1.5" />}
             New session
           </button>
@@ -303,7 +309,7 @@ function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
       </div>
 
       <div className="card p-0 overflow-hidden">
-        {!selected ? (
+        {!selectedClass ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <CalendarCheck size={26} className="text-surface-400" />
             <p className="text-sm text-surface-500">Pick a class to see its sessions.</p>

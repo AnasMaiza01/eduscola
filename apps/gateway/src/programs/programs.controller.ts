@@ -51,11 +51,12 @@ export class ProgramsController {
   }
 
   @Get()
-  async list(@Query('search') search?: string, @Query('limit') limit?: string, @Query('offset') offset?: string) {
+  async list(@Query('search') search?: string, @Query('limit') limit?: string, @Query('offset') offset?: string, @Query('academicYearId') academicYearId?: string) {
     const res = await this.call('list', {
       ...(search ? { search } : {}),
       ...(limit !== undefined ? { limit: Number(limit) } : {}),
       ...(offset !== undefined ? { offset: Number(offset) } : {}),
+      ...(academicYearId ? { academicYearId } : {}),
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     return res.payload; // { programs: [...] }
@@ -70,7 +71,7 @@ export class ProgramsController {
   }
 
   @Post()
-  async create(@Body() body: { name?: string; code?: string; description?: string; durationYears?: number }) {
+  async create(@Body() body: { name?: string; code?: string; description?: string; durationYears?: number; academicYearId?: string }) {
     const res = await this.call('create', { ...body });
     if (!res.ok) return this.fail(res.error?.message ?? 'create failed');
     return res.payload; // { program }

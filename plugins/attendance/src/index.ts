@@ -30,6 +30,7 @@ interface SessionRow {
   date: string;
   time: string | null;
   teacher_id: string | null;
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -39,7 +40,14 @@ interface RecordRow {
   status: AttendanceStatus;
 }
 
-const SESSION_COLS = `id, class_id, date::text AS date, to_char(time, 'HH24:MI') AS time, teacher_id, created_at, updated_at`;
+const SESSION_COLS = `id, class_id, date::text AS date, to_char(time, 'HH24:MI') AS time, teacher_id, academic_year_id::text AS academic_year_id, created_at, updated_at`;
+
+/** The tenant's active academic year, best-effort over the bus (see programs). */
+async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
+  const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
+  const year = res.ok ? (res.payload as { year?: { id?: unknown } }).year : null;
+  return year?.id != null ? String(year.id) : null;
+}
 
 /** Resolve class + student names for a set of sessions (deduped) and attach records. */
 async function resolveSessions(
@@ -76,6 +84,7 @@ async function resolveSessions(
       className: info?.className ?? null,
       courseName: info?.courseName ?? null,
       teacherName: info?.teacherName ?? null,
+      academicYearId: s.academic_year_id ?? null,
       date: s.date,
       time: s.time,
       records,
@@ -131,6 +140,16 @@ const attendance: PluginModule = {
             PRIMARY KEY (session_id, student_id)
           );`,
       },
+      {
+        // The academic year a session belongs to (matches scheduling__academic_year
+        // ids). Already present on Prisma-migrated tenants; declared here for
+        // runtime-provisioned ones. Indexed because year-scoped lists scan it.
+        id: '0002_attendance_academic_year',
+        up: `
+          ALTER TABLE attendance__session ADD COLUMN IF NOT EXISTS academic_year_id TEXT;
+          CREATE INDEX IF NOT EXISTS idx_attendance__session_academic_year ON attendance__session (academic_year_id);`,
+        down: `ALTER TABLE attendance__session DROP COLUMN IF EXISTS academic_year_id;`,
+      },
     ],
   },
 
@@ -163,13 +182,14 @@ const attendance: PluginModule = {
       const parsed = CreateSessionSchema.safeParse(payload);
       if (!parsed.success) throw new Error('classId and date are required');
       const { classId, date, time, teacherId } = parsed.data;
+      const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       const id = await ctx.tx(async (t) => {
         const dup = await t.query('SELECT 1 FROM attendance__session WHERE class_id = $1 AND date = $2::date', [classId, date]);
         if (dup.length) throw new Error('a session already exists for this class on this date');
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO attendance__session (class_id, date, time, teacher_id)
-           VALUES ($1, $2::date, $3::time, $4) RETURNING id`,
-          [classId, date, time ?? null, teacherId ?? null],
+          `INSERT INTO attendance__session (class_id, date, time, teacher_id, academic_year_id)
+           VALUES ($1, $2::date, $3::time, $4, $5) RETURNING id`,
+          [classId, date, time ?? null, teacherId ?? null, academicYearId],
         );
         t.emit('attendance.session.created', 1, { id: rows[0].id, classId, date });
         return rows[0].id;
@@ -232,6 +252,7 @@ const attendance: PluginModule = {
       const where: string[] = [];
       const params: unknown[] = [];
       if (f.classId) { params.push(f.classId); where.push(`class_id = $${params.length}`); }
+      if (f.academicYearId) { params.push(f.academicYearId); where.push(`academic_year_id = $${params.length}`); }
       if (f.from) { params.push(f.from); where.push(`date >= $${params.length}::date`); }
       if (f.to) { params.push(f.to); where.push(`date <= $${params.length}::date`); }
       const sql = `SELECT ${SESSION_COLS} FROM attendance__session ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY date DESC, id DESC`;
@@ -248,13 +269,14 @@ const attendance: PluginModule = {
     reg.onRequest('getByStudent', 1, async (payload, ctx) => {
       const parsed = GetSessionsByStudentSchema.safeParse(payload);
       if (!parsed.success) throw new Error('studentId is required');
-      const { studentId, from, to } = parsed.data;
+      const { studentId, from, to, academicYearId } = parsed.data;
       const params: unknown[] = [studentId];
       const extra: string[] = [];
+      if (academicYearId) { params.push(academicYearId); extra.push(`AND s.academic_year_id = $${params.length}`); }
       if (from) { params.push(from); extra.push(`AND s.date >= $${params.length}::date`); }
       if (to) { params.push(to); extra.push(`AND s.date <= $${params.length}::date`); }
       const sessions = await ctx.db.query<SessionRow>(
-        `SELECT s.id, s.class_id, s.date::text AS date, to_char(s.time, 'HH24:MI') AS time, s.teacher_id, s.created_at, s.updated_at
+        `SELECT s.id, s.class_id, s.date::text AS date, to_char(s.time, 'HH24:MI') AS time, s.teacher_id, s.academic_year_id::text AS academic_year_id, s.created_at, s.updated_at
            FROM attendance__session s
           WHERE EXISTS (SELECT 1 FROM attendance__record r WHERE r.session_id = s.id AND r.student_id = $1) ${extra.join(' ')}
           ORDER BY s.date DESC, s.id DESC`,

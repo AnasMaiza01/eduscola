@@ -14,6 +14,7 @@ export const CreateProgramSchema = z.object({
   description: z.string().min(1).optional(),
   durationYears: z.number().int().positive().default(3),
   gradeFormula: z.string().regex(/^CC_\d{1,2}_EX_\d{1,2}$/).optional(),
+  academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
 });
 export type CreateProgramDto = z.infer<typeof CreateProgramSchema>;
 
@@ -30,11 +31,12 @@ export const UpdateProgramSchema = z
   });
 export type UpdateProgramDto = z.infer<typeof UpdateProgramSchema>;
 
-/** List filter — optional search over name/code + pagination. */
+/** List filter — optional search over name/code + pagination + academic year. */
 export const GetProgramsSchema = z.object({
   search: z.string().min(1).optional(),
   limit: z.number().int().positive().max(500).optional(),
   offset: z.number().int().nonnegative().optional(),
+  academicYearId: z.string().min(1).optional(),
 });
 export type GetProgramsDto = z.infer<typeof GetProgramsSchema>;
 
@@ -47,6 +49,8 @@ export interface ProgramResponse {
   durationYears: number;
   /** e.g. 'CC_40_EX_60' — continuous control 40%, final exam 60%. */
   gradeFormula: string;
+  /** The scheduling__academic_year this program belongs to (null when un-scoped). */
+  academicYearId: string | null;
   studentCount: number;
   courseCount: number;
   createdAt: string;

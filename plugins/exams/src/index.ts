@@ -32,13 +32,22 @@ interface ExamRow {
   invigilators: string[];
   coefficient: number;
   description: string | null;
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
 
 const COLUMNS = `id, class_id, name, date::text AS date,
   to_char(start_time, 'HH24:MI') AS start_time, to_char(end_time, 'HH24:MI') AS end_time,
-  room, room_id, invigilators, coefficient::float8 AS coefficient, description, created_at, updated_at`;
+  room, room_id, invigilators, coefficient::float8 AS coefficient, description,
+  academic_year_id::text AS academic_year_id, created_at, updated_at`;
+
+/** The tenant's active academic year, best-effort over the bus (see students). */
+async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
+  const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
+  const year = res.ok ? (res.payload as { year?: { id?: unknown } }).year : null;
+  return year?.id != null ? String(year.id) : null;
+}
 
 /** Resolve class/course/teacher/invigilator/room names for a set of exams (deduped). */
 async function resolveExams(ctx: PluginExecutionContext, rows: ExamRow[]): Promise<ExamResponse[]> {
@@ -80,6 +89,7 @@ async function resolveExams(ctx: PluginExecutionContext, rows: ExamRow[]): Promi
       invigilatorNames: invigilators.map((tid) => invigilatorNames.get(tid)).filter((n): n is string => !!n),
       coefficient: r.coefficient,
       description: r.description,
+      academicYearId: r.academic_year_id ?? null,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     };
@@ -147,6 +157,16 @@ const exams: PluginModule = {
                ALTER TABLE exams__exam DROP COLUMN IF EXISTS invigilators;
                ALTER TABLE exams__exam DROP COLUMN IF EXISTS room_id;`,
       },
+      {
+        // The academic year an exam belongs to (matches scheduling__academic_year
+        // ids). Already present on Prisma-migrated tenants; declared here for
+        // runtime-provisioned ones. Indexed because year-scoped lists scan it.
+        id: '0003_exam_academic_year',
+        up: `
+          ALTER TABLE exams__exam ADD COLUMN IF NOT EXISTS academic_year_id TEXT;
+          CREATE INDEX IF NOT EXISTS idx_exams__exam_academic_year ON exams__exam (academic_year_id);`,
+        down: `ALTER TABLE exams__exam DROP COLUMN IF EXISTS academic_year_id;`,
+      },
     ],
   },
 
@@ -176,14 +196,15 @@ const exams: PluginModule = {
       const parsed = CreateExamSchema.safeParse(payload);
       if (!parsed.success) throw new Error('classId, name, date, startTime and endTime are required (endTime after startTime)');
       const e = parsed.data;
+      const academicYearId = e.academicYearId != null ? String(e.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       const id = await ctx.tx(async (t) => {
         if (await overlaps(t, e.classId, e.date, e.startTime, e.endTime)) {
           throw new Error('exam overlaps an existing exam for this class on this date');
         }
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO exams__exam (class_id, name, date, start_time, end_time, room, room_id, invigilators, coefficient, description)
-           VALUES ($1,$2,$3::date,$4::time,$5::time,$6,$7,$8::jsonb,$9,$10) RETURNING id`,
-          [e.classId, e.name.trim(), e.date, e.startTime, e.endTime, e.room?.trim() ?? null, e.roomId ?? null, JSON.stringify(e.invigilators ?? []), e.coefficient, e.description?.trim() ?? null],
+          `INSERT INTO exams__exam (class_id, name, date, start_time, end_time, room, room_id, invigilators, coefficient, description, academic_year_id)
+           VALUES ($1,$2,$3::date,$4::time,$5::time,$6,$7,$8::jsonb,$9,$10,$11) RETURNING id`,
+          [e.classId, e.name.trim(), e.date, e.startTime, e.endTime, e.room?.trim() ?? null, e.roomId ?? null, JSON.stringify(e.invigilators ?? []), e.coefficient, e.description?.trim() ?? null, academicYearId],
         );
         t.emit('exams.exam.created', 1, { id: rows[0].id, classId: e.classId, name: e.name });
         return rows[0].id;
@@ -266,7 +287,7 @@ const exams: PluginModule = {
       return { id: deletedId, deleted: true };
     });
 
-    // list (optionally filtered by classId / date range).
+    // list (optionally filtered by classId / date range / academic year).
     reg.onRequest('list', 1, async (payload, ctx) => {
       const f = GetExamsByClassSchema.partial().safeParse(payload ?? {});
       const filters = f.success ? f.data : {};
@@ -275,6 +296,7 @@ const exams: PluginModule = {
       if (filters.classId) { params.push(filters.classId); where.push(`class_id = $${params.length}`); }
       if (filters.from) { params.push(filters.from); where.push(`date >= $${params.length}::date`); }
       if (filters.to) { params.push(filters.to); where.push(`date <= $${params.length}::date`); }
+      if (filters.academicYearId) { params.push(filters.academicYearId); where.push(`academic_year_id = $${params.length}`); }
       const sql = `SELECT ${COLUMNS} FROM exams__exam ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY date DESC, start_time DESC, id DESC`;
       return { exams: await resolveExams(ctx, await ctx.db.query<ExamRow>(sql, params)) };
     });
@@ -290,11 +312,12 @@ const exams: PluginModule = {
     reg.onRequest('getByClass', 1, async (payload, ctx) => {
       const parsed = GetExamsByClassSchema.safeParse(payload);
       if (!parsed.success) throw new Error('classId is required');
-      const { classId, from, to } = parsed.data;
+      const { classId, from, to, academicYearId } = parsed.data;
       const params: unknown[] = [classId];
       const extra: string[] = [];
       if (from) { params.push(from); extra.push(`AND date >= $${params.length}::date`); }
       if (to) { params.push(to); extra.push(`AND date <= $${params.length}::date`); }
+      if (academicYearId) { params.push(academicYearId); extra.push(`AND academic_year_id = $${params.length}`); }
       const rows = await ctx.db.query<ExamRow>(
         `SELECT ${COLUMNS} FROM exams__exam WHERE class_id = $1 ${extra.join(' ')} ORDER BY date DESC, start_time DESC, id DESC`,
         params,

@@ -70,12 +70,13 @@ interface EventRow {
   start_time: string | null;
   end_time: string | null;
   color: string | null;
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
 const EVENT_COLUMNS = `id, title, date::text AS date, type, description,
   to_char(start_time, 'HH24:MI') AS start_time, to_char(end_time, 'HH24:MI') AS end_time,
-  color, created_at, updated_at`;
+  color, academic_year_id::text AS academic_year_id, created_at, updated_at`;
 const toEvent = (r: EventRow): CalendarEventResponse => ({
   id: r.id,
   title: r.title,
@@ -85,6 +86,7 @@ const toEvent = (r: EventRow): CalendarEventResponse => ({
   startTime: r.start_time,
   endTime: r.end_time,
   color: r.color,
+  academicYearId: r.academic_year_id ?? null,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
@@ -120,12 +122,13 @@ interface SlotRow {
   room_id: string | null;
   term: string | null;
   week_parity: 'all' | 'even' | 'odd';
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
 const SLOT_COLUMNS = `id, class_id, day_of_week,
   to_char(start_time, 'HH24:MI') AS start_time, to_char(end_time, 'HH24:MI') AS end_time,
-  room_id, term, week_parity, created_at, updated_at`;
+  room_id, term, week_parity, academic_year_id::text AS academic_year_id, created_at, updated_at`;
 
 /** Class info (name/course/teacher) resolved from the Classes plugin over the bus. */
 interface ClassInfo {
@@ -184,6 +187,7 @@ async function resolveSlots(ctx: PluginExecutionContext, rows: SlotRow[]): Promi
       roomName: r.room_id ? rooms.get(String(r.room_id)) ?? null : null,
       term: r.term,
       weekParity: r.week_parity,
+      academicYearId: r.academic_year_id ?? null,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     };
@@ -225,6 +229,13 @@ async function findConflicts(
     const ct = classes.get(c.class_id)?.teacherId ?? null;
     return !!(proposedTeacher && ct && String(ct) === String(proposedTeacher)); // same teacher
   });
+}
+
+/** The tenant's active academic year, best-effort (also lives in other plugins). */
+async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
+  const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
+  const year = res.ok ? (res.payload as { year?: { id?: unknown } }).year : null;
+  return year?.id != null ? String(year.id) : null;
 }
 
 const scheduling: PluginModule = {
@@ -338,6 +349,23 @@ const scheduling: PluginModule = {
         id: '0003_slot_week_parity',
         up: `ALTER TABLE scheduling__timetable_slot ADD COLUMN IF NOT EXISTS week_parity TEXT NOT NULL DEFAULT 'all';`,
         down: `ALTER TABLE scheduling__timetable_slot DROP COLUMN IF EXISTS week_parity;`,
+      },
+      {
+        // Year-scoped calendars/timetables: events and slots carry the academic
+        // year they belong to (matches scheduling__academic_year ids). Already
+        // present on Prisma-migrated tenants; declared here for runtime ones.
+        id: '0004_event_academic_year',
+        up: `
+          ALTER TABLE scheduling__calendar_event ADD COLUMN IF NOT EXISTS academic_year_id TEXT;
+          CREATE INDEX IF NOT EXISTS idx_scheduling__calendar_event_academic_year ON scheduling__calendar_event (academic_year_id);`,
+        down: `ALTER TABLE scheduling__calendar_event DROP COLUMN IF EXISTS academic_year_id;`,
+      },
+      {
+        id: '0005_slot_academic_year',
+        up: `
+          ALTER TABLE scheduling__timetable_slot ADD COLUMN IF NOT EXISTS academic_year_id TEXT;
+          CREATE INDEX IF NOT EXISTS idx_scheduling__timetable_slot_academic_year ON scheduling__timetable_slot (academic_year_id);`,
+        down: `ALTER TABLE scheduling__timetable_slot DROP COLUMN IF EXISTS academic_year_id;`,
       },
     ],
   },
@@ -454,11 +482,12 @@ const scheduling: PluginModule = {
       const parsed = CreateCalendarEventSchema.safeParse(payload);
       if (!parsed.success) throw new Error('title, date and a valid type are required');
       const e = parsed.data;
+      const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO scheduling__calendar_event (title, date, type, description, start_time, end_time, color)
-           VALUES ($1,$2::date,$3,$4,$5::time,$6::time,$7) RETURNING id`,
-          [e.title.trim(), e.date, e.type, e.description?.trim() ?? null, e.startTime ?? null, e.endTime ?? null, e.color?.trim() ?? null],
+          `INSERT INTO scheduling__calendar_event (title, date, type, description, start_time, end_time, color, academic_year_id)
+           VALUES ($1,$2::date,$3,$4,$5::time,$6::time,$7,$8) RETURNING id`,
+          [e.title.trim(), e.date, e.type, e.description?.trim() ?? null, e.startTime ?? null, e.endTime ?? null, e.color?.trim() ?? null, academicYearId],
         );
         t.emit('scheduling.calendar-event.created', 1, { id: rows[0].id, type: e.type, date: e.date });
         return rows[0].id;
@@ -475,6 +504,7 @@ const scheduling: PluginModule = {
       if (f.from) { params.push(f.from); where.push(`date >= $${params.length}::date`); }
       if (f.to) { params.push(f.to); where.push(`date <= $${params.length}::date`); }
       if (f.type) { params.push(f.type); where.push(`type = $${params.length}`); }
+      if (f.academicYearId) { params.push(f.academicYearId); where.push(`academic_year_id = $${params.length}`); }
       const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
       let tail = ' ORDER BY date ASC, start_time ASC NULLS FIRST, id ASC';
       if (f.limit) { params.push(f.limit); tail += ` LIMIT $${params.length}`; }
@@ -646,6 +676,7 @@ const scheduling: PluginModule = {
       const parsed = CreateTimetableSlotSchema.safeParse(payload);
       if (!parsed.success) throw new Error('classId, dayOfWeek (0-6), startTime and endTime (start before end) are required');
       const s = parsed.data;
+      const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       // Referenced entities must exist: class over the bus, room in our own table.
       const clsRes = await ctx.request('classes', 'getById', 1, { id: s.classId });
       if (!(clsRes.ok && (clsRes.payload as { class?: unknown }).class)) throw new Error('class not found');
@@ -658,9 +689,9 @@ const scheduling: PluginModule = {
 
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO scheduling__timetable_slot (class_id, day_of_week, start_time, end_time, room_id, term, week_parity)
-           VALUES ($1,$2,$3::time,$4::time,$5,$6,$7) RETURNING id`,
-          [s.classId, s.dayOfWeek, s.startTime, s.endTime, s.roomId ?? null, s.term ?? null, s.weekParity],
+          `INSERT INTO scheduling__timetable_slot (class_id, day_of_week, start_time, end_time, room_id, term, week_parity, academic_year_id)
+           VALUES ($1,$2,$3::time,$4::time,$5,$6,$7,$8) RETURNING id`,
+          [s.classId, s.dayOfWeek, s.startTime, s.endTime, s.roomId ?? null, s.term ?? null, s.weekParity, academicYearId],
         );
         t.emit('scheduling.timetable-slot.created', 1, { id: rows[0].id, classId: s.classId });
         return rows[0].id;
@@ -669,8 +700,14 @@ const scheduling: PluginModule = {
       return { slot: (await resolveSlots(ctx, [(await fetchSlot(ctx, id))!]))[0] };
     });
 
-    reg.onRequest('listSlots', 1, async (_payload, ctx) => {
-      const rows = await ctx.db.query<SlotRow>(`SELECT ${SLOT_COLUMNS} FROM scheduling__timetable_slot ORDER BY day_of_week ASC, start_time ASC, id ASC`);
+    reg.onRequest('listSlots', 1, async (payload, ctx) => {
+      const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
+      const yearId = academicYearId != null ? String(academicYearId).trim() : '';
+      const where = yearId ? 'WHERE academic_year_id = $1' : '';
+      const rows = await ctx.db.query<SlotRow>(
+        `SELECT ${SLOT_COLUMNS} FROM scheduling__timetable_slot ${where} ORDER BY day_of_week ASC, start_time ASC, id ASC`,
+        yearId ? [yearId] : [],
+      );
       return { slots: await resolveSlots(ctx, rows), days: DAYS };
     });
 

@@ -10,6 +10,7 @@ import {
   ModuleInput,
   Program,
 } from '../api';
+import { useAcademicYear } from '../academic-year';
 
 /**
  * Modules (Unités d'Enseignement): groups of courses within a program. Lists
@@ -18,6 +19,9 @@ import {
  * Per-tenant code uniqueness and program existence are enforced server-side.
  */
 export function ModulesPage() {
+  // Modules are scoped to the header's selected year.
+  const { selected } = useAcademicYear();
+  const academicYearId = selected ? String(selected.id) : undefined;
   const [modules, setModules] = useState<Module[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [search, setSearch] = useState('');
@@ -37,6 +41,7 @@ export function ModulesPage() {
           search: search.trim() || undefined,
           programId: programFilter || undefined,
           semester: semesterFilter ? Number(semesterFilter) : undefined,
+          academicYearId,
         }),
       );
     } catch (e) {
@@ -55,7 +60,7 @@ export function ModulesPage() {
   useEffect(() => {
     const t = setTimeout(reload, 200); // debounce the search box
     return () => clearTimeout(t);
-  }, [search, programFilter, semesterFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [search, programFilter, semesterFilter, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function onDeleteConfirmed() {
     if (!deleting) return;
@@ -191,6 +196,7 @@ export function ModulesPage() {
         <ModuleModal
           module={editing.module}
           programs={programs}
+          academicYearId={academicYearId}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -207,11 +213,13 @@ export function ModulesPage() {
 function ModuleModal({
   module,
   programs,
+  academicYearId,
   onClose,
   onSaved,
 }: {
   module: Module | null;
   programs: Program[];
+  academicYearId?: string;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
@@ -236,6 +244,7 @@ function ModuleModal({
         semester: Number(semester) || 1,
         credits: Number(credits) || 0,
         description: description.trim() || null,
+        academicYearId,
       };
       if (module) await apiUpdateModule(module.id, payload);
       else await apiCreateModule({ ...payload, description: payload.description ?? undefined });

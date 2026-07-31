@@ -30,8 +30,16 @@ interface CourseRow {
   teacher_id: string | null;
   program_id: string | null;
   module_id: string | null;
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** The tenant's active academic year, best-effort over the bus (see programs). */
+async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
+  const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
+  const year = res.ok ? (res.payload as { year?: { id?: unknown } }).year : null;
+  return year?.id != null ? String(year.id) : null;
 }
 
 /** Resolve a teacher's name over the bus. Best-effort: null if unresolvable. */
@@ -56,12 +64,13 @@ const toResponse = (row: CourseRow, teacherName: string | null): CourseResponse 
   teacher_name: teacherName,
   program_id: row.program_id,
   module_id: row.module_id,
+  academic_year_id: row.academic_year_id ?? null,
   created_at: row.created_at,
   updated_at: row.updated_at,
 });
 
 const COLUMNS =
-  'id, name, code, description, credits::float8 AS credits, teacher_id, program_id, module_id, created_at, updated_at';
+  'id, name, code, description, credits::float8 AS credits, teacher_id, program_id, module_id, academic_year_id::text AS academic_year_id, created_at, updated_at';
 
 const courses: PluginModule = {
   manifest: {
@@ -110,6 +119,16 @@ const courses: PluginModule = {
         id: '0003_course_module',
         up: `ALTER TABLE courses__course ADD COLUMN IF NOT EXISTS module_id TEXT;`,
       },
+      {
+        // The academic year a course belongs to (matches scheduling__academic_year
+        // ids). Already present on Prisma-migrated tenants; declared here for
+        // runtime-provisioned ones. Indexed because year-scoped lists scan it.
+        id: '0004_course_academic_year',
+        up: `
+          ALTER TABLE courses__course ADD COLUMN IF NOT EXISTS academic_year_id TEXT;
+          CREATE INDEX IF NOT EXISTS idx_courses__course_academic_year ON courses__course (academic_year_id);`,
+        down: `ALTER TABLE courses__course DROP COLUMN IF EXISTS academic_year_id;`,
+      },
     ],
   },
 
@@ -120,12 +139,13 @@ const courses: PluginModule = {
       const parsed = CreateCourseSchema.safeParse(payload);
       if (!parsed.success) throw new Error('name, code and credits are required');
       const { name, code, description, credits, teacherId, programId, moduleId } = parsed.data;
+      const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
 
       const row = await ctx.tx(async (t) => {
         const rows = await t.query<CourseRow>(
-          `INSERT INTO courses__course (name, code, description, credits, teacher_id, program_id, module_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${COLUMNS}`,
-          [name.trim(), code.trim(), description?.trim() ?? null, credits, teacherId ?? null, programId ?? null, moduleId ?? null],
+          `INSERT INTO courses__course (name, code, description, credits, teacher_id, program_id, module_id, academic_year_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${COLUMNS}`,
+          [name.trim(), code.trim(), description?.trim() ?? null, credits, teacherId ?? null, programId ?? null, moduleId ?? null, academicYearId],
         );
         const created = rows[0];
         t.emit('courses.course.created', 1, { id: created.id, name: created.name, code: created.code });
@@ -136,10 +156,18 @@ const courses: PluginModule = {
       return { course: toResponse(row, teacherName) };
     });
 
-    // List this tenant's courses (newest first), resolving each unique teacher once.
-    reg.onRequest('list', 1, async (_payload, ctx) => {
+    // List this tenant's courses (newest first), optionally year-scoped, resolving each unique teacher once.
+    reg.onRequest('list', 1, async (payload, ctx) => {
+      const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
+      const params: unknown[] = [];
+      const where: string[] = [];
+      if (academicYearId != null && String(academicYearId).trim()) {
+        params.push(String(academicYearId));
+        where.push(`academic_year_id = $${params.length}`);
+      }
       const rows = await ctx.db.query<CourseRow>(
-        `SELECT ${COLUMNS} FROM courses__course ORDER BY id DESC`,
+        `SELECT ${COLUMNS} FROM courses__course ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC`,
+        params,
       );
       const names = new Map<string, string | null>();
       for (const id of new Set(rows.map((r) => r.teacher_id).filter((x): x is string => !!x))) {

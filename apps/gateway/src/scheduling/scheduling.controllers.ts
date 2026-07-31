@@ -128,13 +128,14 @@ export class CalendarController extends SchedulingBase {
   }
 
   @Get()
-  async list(@Query('from') from?: string, @Query('to') to?: string, @Query('type') type?: string, @Query('limit') limit?: string, @Query('offset') offset?: string) {
+  async list(@Query('from') from?: string, @Query('to') to?: string, @Query('type') type?: string, @Query('limit') limit?: string, @Query('offset') offset?: string, @Query('academicYearId') academicYearId?: string) {
     const res = await this.call('listEvents', {
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
       ...(type ? { type } : {}),
       ...(limit ? { limit: Number(limit) } : {}),
       ...(offset ? { offset: Number(offset) } : {}),
+      ...(academicYearId ? { academicYearId } : {}),
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     return res.payload; // { events }
@@ -259,8 +260,8 @@ export class TimetableController extends SchedulingBase {
   }
 
   @Get()
-  async list() {
-    const res = await this.call('listSlots', {});
+  async list(@Query('academicYearId') academicYearId?: string) {
+    const res = await this.call('listSlots', { ...(academicYearId ? { academicYearId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     const scope = await this.scope.resolve();
     // A teacher sees the slots of the classes they teach; a student/parent the

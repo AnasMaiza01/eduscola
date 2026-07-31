@@ -19,6 +19,7 @@ export const CreateModuleSchema = z.object({
   semester: z.number().int().positive(),
   credits: z.number().nonnegative().default(0),
   description: z.string().min(1).optional(),
+  academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
 });
 export type CreateModuleDto = z.infer<typeof CreateModuleSchema>;
 
@@ -37,11 +38,12 @@ export const UpdateModuleSchema = z
   });
 export type UpdateModuleDto = z.infer<typeof UpdateModuleSchema>;
 
-/** List filter — optional search over name/code + program/semester filter + pagination. */
+/** List filter — optional search over name/code + program/semester filter + pagination + academic year. */
 export const GetModulesSchema = z.object({
   search: z.string().min(1).optional(),
   programId: z.string().min(1).optional(),
   semester: z.number().int().positive().optional(),
+  academicYearId: z.string().min(1).optional(),
   limit: z.number().int().positive().max(500).optional(),
   offset: z.number().int().nonnegative().optional(),
 });
@@ -64,6 +66,8 @@ export interface ModuleResponse {
   credits: number;
   description: string | null;
   courseCount: number;
+  /** The scheduling__academic_year this module belongs to (null when un-scoped). */
+  academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
 }

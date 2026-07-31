@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
@@ -53,8 +54,8 @@ export class GradesController {
   }
 
   @Get()
-  async list() {
-    const res = await this.call('list', {});
+  async list(@Query('academicYearId') academicYearId?: string) {
+    const res = await this.call('list', { ...(academicYearId ? { academicYearId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     const scope = await this.scope.resolve();
     // NOTE: the grades plugin returns snake_case fields (class_id/student_id),
@@ -64,7 +65,7 @@ export class GradesController {
   }
 
   @Post('bulk')
-  async bulk(@Body() body: { classId?: string; type?: string; teacherId?: string; grades?: unknown }) {
+  async bulk(@Body() body: { classId?: string; type?: string; teacherId?: string; academicYearId?: string; grades?: unknown }) {
     this.scope.assertClass(await this.scope.resolve(), body.classId);
     const res = await this.call('bulkCreate', { ...body });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'bulk create failed');
@@ -72,17 +73,17 @@ export class GradesController {
   }
 
   @Get('class/:classId')
-  async byClass(@Param('classId') classId: string) {
+  async byClass(@Param('classId') classId: string, @Query('academicYearId') academicYearId?: string) {
     this.scope.assertClass(await this.scope.resolve(), classId);
-    const res = await this.call('getByClass', { classId });
+    const res = await this.call('getByClass', { classId, ...(academicYearId ? { academicYearId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getByClass failed');
     return res.payload; // { grades: [...] }
   }
 
   @Get('student/:studentId')
-  async byStudent(@Param('studentId') studentId: string) {
+  async byStudent(@Param('studentId') studentId: string, @Query('academicYearId') academicYearId?: string) {
     this.scope.assertStudent(await this.scope.resolve(), studentId);
-    const res = await this.call('getByStudent', { studentId });
+    const res = await this.call('getByStudent', { studentId, ...(academicYearId ? { academicYearId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getByStudent failed');
     return res.payload; // { grades: [...] }
   }
@@ -100,7 +101,7 @@ export class GradesController {
   @Post()
   async create(
     @Body()
-    body: { classId?: string; studentId?: string; value?: number; type?: string; coefficient?: number; date?: string; teacherId?: string },
+    body: { classId?: string; studentId?: string; value?: number; type?: string; coefficient?: number; date?: string; teacherId?: string; academicYearId?: string },
   ) {
     this.scope.assertClass(await this.scope.resolve(), body.classId);
     const res = await this.call('create', { ...body });

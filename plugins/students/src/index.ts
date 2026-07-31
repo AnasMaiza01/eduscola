@@ -1,4 +1,4 @@
-import { PluginModule, PluginRegistration } from '@eduscola/contracts';
+import { PluginExecutionContext, PluginModule, PluginRegistration } from '@eduscola/contracts';
 
 /**
  * Students — the first real business plugin.
@@ -57,6 +57,17 @@ const EDITABLE_COLUMNS = [
 
 /** NOT NULL in the schema — an empty string must not be written as NULL. */
 const REQUIRED_COLUMNS = new Set<string>(['name', 'email']);
+
+/** The tenant's active academic year, best-effort over the bus. Used as the
+ * default year when a create payload omits academicYearId. A missing scheduling
+ * plugin (or a tenant with no years) yields null — the row is created
+ * un-scoped rather than failing.
+ */
+async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
+  const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
+  const year = res.ok ? (res.payload as { year?: { id?: unknown } }).year : null;
+  return year?.id != null ? String(year.id) : null;
+}
 
 const students: PluginModule = {
   manifest: {
@@ -153,6 +164,12 @@ const students: PluginModule = {
             ADD COLUMN IF NOT EXISTS updated_at                TIMESTAMPTZ DEFAULT now(),
             ADD COLUMN IF NOT EXISTS deleted_at                TIMESTAMPTZ;`,
       },
+      {
+        // Year-scoped lists (Students/Grades/Exams/…) filter on academic_year_id —
+        // an index keeps the per-year scan cheap even with thousands of rows.
+        id: '0005_student_academic_year_index',
+        up: `CREATE INDEX IF NOT EXISTS idx_students__student_academic_year ON students__student (academic_year_id);`,
+      },
     ],
   },
 
@@ -163,14 +180,15 @@ const students: PluginModule = {
       const email = String(payload.email ?? '').trim();
       if (!name || !email) throw new Error('name and email are required');
       const programId = payload.programId != null ? String(payload.programId).trim() || null : null;
+      const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
 
       // Insert + event emit in ONE tenant transaction: if the row commits, the
       // student.created event is written to the outbox in the same commit and
       // delivered at least once (no lost events on a crash after the insert).
       const student = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string; name: string; email: string; program_id: string | null; created_at: string }>(
-          'INSERT INTO students__student (name, email, program_id) VALUES ($1, $2, $3) RETURNING id, name, email, program_id, created_at',
-          [name, email, programId],
+          'INSERT INTO students__student (name, email, program_id, academic_year_id) VALUES ($1, $2, $3, $4) RETURNING id, name, email, program_id, created_at',
+          [name, email, programId, academicYearId],
         );
         const created = rows[0];
         t.emit('students.student.created', 1, { id: created.id, name, email });
@@ -188,13 +206,22 @@ const students: PluginModule = {
     // money. Those live on `get`, which the gateway restricts to Admin/Manager.
     reg.onRequest('list', 1, async (payload, ctx) => {
       const programId = (payload as { programId?: unknown }).programId;
-      const cols = 'id, name, email, program_id, created_at, first_name, last_name, class_id, year';
-      const students = programId
-        ? await ctx.db.query(
-            `SELECT ${cols} FROM students__student WHERE program_id = $1 ORDER BY id DESC`,
-            [String(programId)],
-          )
-        : await ctx.db.query(`SELECT ${cols} FROM students__student ORDER BY id DESC`);
+      const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
+      const cols = 'id, name, email, program_id, created_at, first_name, last_name, class_id, year, academic_year_id';
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (programId != null && String(programId).trim()) {
+        params.push(String(programId));
+        where.push(`program_id = $${params.length}`);
+      }
+      if (academicYearId != null && String(academicYearId).trim()) {
+        params.push(String(academicYearId));
+        where.push(`academic_year_id = $${params.length}`);
+      }
+      const students = await ctx.db.query(
+        `SELECT ${cols} FROM students__student ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC`,
+        params,
+      );
       return { students };
     });
 
@@ -206,9 +233,13 @@ const students: PluginModule = {
      * passport, address, parent contacts and fees. Widening `list` to serve the
      * export would have leaked all of that to every teacher.
      */
-    reg.onRequest('listFull', 1, async (_payload, ctx) => {
+    reg.onRequest('listFull', 1, async (payload, ctx) => {
+      const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
+      const where = academicYearId != null && String(academicYearId).trim() ? ` WHERE academic_year_id = $1` : '';
+      const params = where ? [String(academicYearId)] : [];
       const students = await ctx.db.query(
-        `SELECT ${FULL_COLUMNS} FROM students__student ORDER BY id`,
+        `SELECT ${FULL_COLUMNS} FROM students__student${where} ORDER BY id`,
+        params,
       );
       return { students };
     });
@@ -288,11 +319,12 @@ const students: PluginModule = {
       if (!name || !email) throw new Error('name and email are required');
       const programId = payload.programId != null ? String(payload.programId).trim() || null : null;
       const applicantId = payload.applicantId != null ? String(payload.applicantId).trim() || null : null;
+      const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
 
       const student = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string; name: string; email: string; program_id: string | null; applicant_id: string | null; created_at: string }>(
-          'INSERT INTO students__student (name, email, program_id, applicant_id) VALUES ($1, $2, $3, $4) RETURNING id, name, email, program_id, applicant_id, created_at',
-          [name, email, programId, applicantId],
+          'INSERT INTO students__student (name, email, program_id, applicant_id, academic_year_id) VALUES ($1, $2, $3, $4, $5) RETURNING id, name, email, program_id, applicant_id, created_at',
+          [name, email, programId, applicantId, academicYearId],
         );
         const created = rows[0];
         t.emit('students.student.created', 1, { id: created.id, name, email });

@@ -79,6 +79,8 @@ export interface GradeResponse {
   course_name: string | null;
   student_name: string | null;
   teacher_name: string | null;
+  /** The scheduling__academic_year this grade belongs to (null when un-scoped). */
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }

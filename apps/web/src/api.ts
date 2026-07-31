@@ -488,6 +488,8 @@ export interface Student {
   last_name?: string | null;
   class_id?: string | null;
   year?: string | null;
+  /** The scheduling__academic_year this student belongs to (null when un-scoped). */
+  academic_year_id?: string | null;
 }
 
 /**
@@ -619,9 +621,10 @@ export async function apiSetGradingFormula(classId: string, ccWeight: number | n
   return (await res.json()) as GradingFormula;
 }
 
-/** GET /classes/cohorts — reference data for resolving class_id to a name. */
-export async function apiListCohorts(): Promise<Cohort[]> {
-  const res = await fetch(`${BASE}/classes/cohorts`, { headers: authHeader() });
+/** GET /classes/cohorts — reference data for resolving class_id to a name (optionally scoped to a year). */
+export async function apiListCohorts(academicYearId?: string): Promise<Cohort[]> {
+  const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
+  const res = await fetch(`${BASE}/classes/cohorts${qs}`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
     throw new Error('Failed to load cohorts');
@@ -629,9 +632,10 @@ export async function apiListCohorts(): Promise<Cohort[]> {
   return (await res.json()).cohorts as Cohort[];
 }
 
-/** GET /students — this tenant's students. */
-export async function apiListStudents(): Promise<Student[]> {
-  const res = await fetch(`${BASE}/students`, { headers: authHeader() });
+/** GET /students — this tenant's students (optionally scoped to an academic year). */
+export async function apiListStudents(academicYearId?: string): Promise<Student[]> {
+  const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
+  const res = await fetch(`${BASE}/students${qs}`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
     throw new Error('Failed to load students');
@@ -640,12 +644,12 @@ export async function apiListStudents(): Promise<Student[]> {
   return data.students as Student[];
 }
 
-/** POST /students — create a student in this tenant (optionally linked to a program). */
-export async function apiCreateStudent(name: string, email: string, programId?: string): Promise<Student> {
+/** POST /students — create a student in this tenant (optionally linked to a program + academic year). */
+export async function apiCreateStudent(name: string, email: string, programId?: string, academicYearId?: string): Promise<Student> {
   const res = await fetch(`${BASE}/students`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify({ name, email, ...(programId ? { programId } : {}) }),
+    body: JSON.stringify({ name, email, ...(programId ? { programId } : {}), ...(academicYearId ? { academicYearId } : {}) }),
   });
   if (!res.ok) {
     handleUnauthorized(res);
@@ -760,6 +764,7 @@ export interface Course {
   teacher_name: string | null;
   program_id: string | null;
   module_id: string | null;
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -772,6 +777,7 @@ export interface CourseInput {
   teacherId?: string | null;
   programId?: string | null;
   moduleId?: string | null;
+  academicYearId?: string | null;
 }
 
 async function courseError(res: Response, fallback: string): Promise<never> {
@@ -781,8 +787,11 @@ async function courseError(res: Response, fallback: string): Promise<never> {
 }
 
 /** GET /courses — this tenant's courses (each with the teacher name resolved via the bus). */
-export async function apiListCourses(): Promise<Course[]> {
-  const res = await fetch(`${BASE}/courses`, { headers: authHeader() });
+export async function apiListCourses(filters?: { academicYearId?: string }): Promise<Course[]> {
+  const qs = new URLSearchParams();
+  if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
+  const q = qs.toString();
+  const res = await fetch(`${BASE}/courses${q ? `?${q}` : ''}`, { headers: authHeader() });
   if (!res.ok) return courseError(res, 'Failed to load courses');
   return (await res.json()).courses as Course[];
 }
@@ -865,8 +874,9 @@ async function classError(res: Response, fallback: string): Promise<never> {
 }
 
 /** GET /classes — this tenant's classes (course + teacher names + roster count resolved server-side). */
-export async function apiListClasses(): Promise<ClassItem[]> {
-  const res = await fetch(`${BASE}/classes`, { headers: authHeader() });
+export async function apiListClasses(academicYearId?: string): Promise<ClassItem[]> {
+  const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
+  const res = await fetch(`${BASE}/classes${qs}`, { headers: authHeader() });
   if (!res.ok) return classError(res, 'Failed to load classes');
   return (await res.json()).classes as ClassItem[];
 }
@@ -942,6 +952,7 @@ export interface Grade {
   course_name: string | null;
   student_name: string | null;
   teacher_name: string | null;
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -959,15 +970,17 @@ async function gradeError(res: Response, fallback: string): Promise<never> {
 }
 
 /** GET /grades/class/:classId — all grades for a class (names resolved via bus). */
-export async function apiGradesByClass(classId: string): Promise<Grade[]> {
-  const res = await fetch(`${BASE}/grades/class/${classId}`, { headers: authHeader() });
+export async function apiGradesByClass(classId: string, academicYearId?: string): Promise<Grade[]> {
+  const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
+  const res = await fetch(`${BASE}/grades/class/${classId}${qs}`, { headers: authHeader() });
   if (!res.ok) return gradeError(res, 'Failed to load class grades');
   return (await res.json()).grades as Grade[];
 }
 
 /** GET /grades/student/:studentId — all grades for a student. */
-export async function apiGradesByStudent(studentId: string): Promise<Grade[]> {
-  const res = await fetch(`${BASE}/grades/student/${studentId}`, { headers: authHeader() });
+export async function apiGradesByStudent(studentId: string, academicYearId?: string): Promise<Grade[]> {
+  const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
+  const res = await fetch(`${BASE}/grades/student/${studentId}${qs}`, { headers: authHeader() });
   if (!res.ok) return gradeError(res, 'Failed to load student grades');
   return (await res.json()).grades as Grade[];
 }
@@ -978,6 +991,7 @@ export async function apiBulkCreateGrades(input: {
   type?: string;
   category?: GradeCategory;
   teacherId?: string;
+  academicYearId?: string;
   grades: BulkGradeItem[];
 }): Promise<{ grades: Grade[]; count: number }> {
   const res = await fetch(`${BASE}/grades/bulk`, {
@@ -1112,6 +1126,7 @@ export interface AttendanceSession {
   teacherName: string | null;
   date: string;
   time: string | null;
+  academicYearId: string | null;
   records: AttendanceRecordEntry[];
   presentCount: number;
   absentCount: number;
@@ -1124,9 +1139,12 @@ async function attendanceError(res: Response, fallback: string): Promise<never> 
 }
 
 /** GET /attendance/sessions?classId= — sessions (optionally for one class). */
-export async function apiListSessions(classId?: string): Promise<AttendanceSession[]> {
-  const qs = classId ? `?classId=${encodeURIComponent(classId)}` : '';
-  const res = await fetch(`${BASE}/attendance/sessions${qs}`, { headers: authHeader() });
+export async function apiListSessions(filters?: { classId?: string; academicYearId?: string }): Promise<AttendanceSession[]> {
+  const qs = new URLSearchParams();
+  if (filters?.classId) qs.set('classId', filters.classId);
+  if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
+  const q = qs.toString();
+  const res = await fetch(`${BASE}/attendance/sessions${q ? `?${q}` : ''}`, { headers: authHeader() });
   if (!res.ok) return attendanceError(res, 'Failed to load sessions');
   return (await res.json()).sessions as AttendanceSession[];
 }
@@ -1145,6 +1163,7 @@ export async function apiCreateSession(input: {
   date: string;
   time?: string;
   teacherId?: string;
+  academicYearId?: string;
 }): Promise<AttendanceSession> {
   const res = await fetch(`${BASE}/attendance/sessions`, {
     method: 'POST',
@@ -1185,8 +1204,11 @@ export async function apiUpdateRecord(id: string, studentId: string, status: Att
 }
 
 /** GET /attendance/students/:studentId — a student's attendance history. */
-export async function apiAttendanceByStudent(studentId: string): Promise<AttendanceSession[]> {
-  const res = await fetch(`${BASE}/attendance/students/${studentId}`, { headers: authHeader() });
+export async function apiAttendanceByStudent(studentId: string, filters?: { academicYearId?: string }): Promise<AttendanceSession[]> {
+  const qs = new URLSearchParams();
+  if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
+  const q = qs.toString();
+  const res = await fetch(`${BASE}/attendance/students/${studentId}${q ? `?${q}` : ''}`, { headers: authHeader() });
   if (!res.ok) return attendanceError(res, 'Failed to load history');
   return (await res.json()).sessions as AttendanceSession[];
 }
@@ -1210,6 +1232,7 @@ export interface Exam {
   invigilatorNames: string[];
   coefficient: number;
   description: string | null;
+  academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1231,6 +1254,7 @@ export interface ExamInput {
   invigilators?: string[];
   coefficient?: number;
   description?: string | null;
+  academicYearId?: string;
 }
 
 async function examError(res: Response, fallback: string): Promise<never> {
@@ -1239,12 +1263,13 @@ async function examError(res: Response, fallback: string): Promise<never> {
   throw new Error(body.message ?? fallback);
 }
 
-/** GET /exams — exams (optionally filtered by class + date range). */
-export async function apiListExams(filters?: { classId?: string; from?: string; to?: string }): Promise<Exam[]> {
+/** GET /exams — exams (optionally filtered by class + date range + academic year). */
+export async function apiListExams(filters?: { classId?: string; from?: string; to?: string }, academicYearId?: string): Promise<Exam[]> {
   const qs = new URLSearchParams();
   if (filters?.classId) qs.set('classId', filters.classId);
   if (filters?.from) qs.set('from', filters.from);
   if (filters?.to) qs.set('to', filters.to);
+  if (academicYearId) qs.set('academicYearId', academicYearId);
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/exams${suffix}`, { headers: authHeader() });
   if (!res.ok) return examError(res, 'Failed to load exams');
@@ -1290,6 +1315,7 @@ export interface Program {
   gradeFormula: string;
   studentCount: number;
   courseCount: number;
+  academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1300,6 +1326,7 @@ export interface ProgramInput {
   description?: string | null;
   durationYears?: number;
   gradeFormula?: string;
+  academicYearId?: string;
 }
 
 async function programError(res: Response, fallback: string): Promise<never> {
@@ -1309,9 +1336,12 @@ async function programError(res: Response, fallback: string): Promise<never> {
 }
 
 /** GET /programs?search= — programs (with student/course counts resolved server-side). */
-export async function apiListPrograms(search?: string): Promise<Program[]> {
-  const qs = search ? `?search=${encodeURIComponent(search)}` : '';
-  const res = await fetch(`${BASE}/programs${qs}`, { headers: authHeader() });
+export async function apiListPrograms(search?: string, academicYearId?: string): Promise<Program[]> {
+  const qs = new URLSearchParams();
+  if (search) qs.set('search', search);
+  if (academicYearId) qs.set('academicYearId', academicYearId);
+  const suffix = qs.toString() ? `?${qs}` : '';
+  const res = await fetch(`${BASE}/programs${suffix}`, { headers: authHeader() });
   if (!res.ok) return programError(res, 'Failed to load programs');
   return (await res.json()).programs as Program[];
 }
@@ -1356,6 +1386,7 @@ export interface Module {
   credits: number;
   description: string | null;
   courseCount: number;
+  academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1367,6 +1398,7 @@ export interface ModuleInput {
   semester: number;
   credits?: number;
   description?: string | null;
+  academicYearId?: string | null;
 }
 
 async function moduleError(res: Response, fallback: string): Promise<never> {
@@ -1376,11 +1408,12 @@ async function moduleError(res: Response, fallback: string): Promise<never> {
 }
 
 /** GET /modules?search=&programId=&semester= — modules (program name + course count resolved server-side). */
-export async function apiListModules(filters?: { search?: string; programId?: string; semester?: number }): Promise<Module[]> {
+export async function apiListModules(filters?: { search?: string; programId?: string; semester?: number; academicYearId?: string }): Promise<Module[]> {
   const qs = new URLSearchParams();
   if (filters?.search) qs.set('search', filters.search);
   if (filters?.programId) qs.set('programId', filters.programId);
   if (filters?.semester !== undefined) qs.set('semester', String(filters.semester));
+  if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/modules${suffix}`, { headers: authHeader() });
   if (!res.ok) return moduleError(res, 'Failed to load modules');
@@ -1712,6 +1745,7 @@ export interface Payment {
   status: PaymentStatus;
   paymentDate: string | null;
   description: string | null;
+  academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1722,6 +1756,7 @@ export interface PaymentInput {
   dueDate: string;
   description?: string | null;
   status?: PaymentStatus;
+  academicYearId?: string | null;
 }
 
 export interface PaymentSummary {
@@ -1737,10 +1772,11 @@ async function paymentError(res: Response, fallback: string): Promise<never> {
 }
 
 /** GET /payments?status=&studentId= — payments (studentName resolved server-side). */
-export async function apiListPayments(filters?: { status?: PaymentStatus; studentId?: string }): Promise<Payment[]> {
+export async function apiListPayments(filters?: { status?: PaymentStatus; studentId?: string; academicYearId?: string }): Promise<Payment[]> {
   const qs = new URLSearchParams();
   if (filters?.status) qs.set('status', filters.status);
   if (filters?.studentId) qs.set('studentId', filters.studentId);
+  if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/payments${suffix}`, { headers: authHeader() });
   if (!res.ok) return paymentError(res, 'Failed to load payments');
@@ -1755,16 +1791,22 @@ export async function apiOverduePayments(): Promise<Payment[]> {
 }
 
 /** GET /payments/summary?studentId= — totals (tenant-wide, or scoped to a student). */
-export async function apiPaymentSummary(studentId?: string): Promise<PaymentSummary> {
-  const qs = studentId ? `?studentId=${encodeURIComponent(studentId)}` : '';
-  const res = await fetch(`${BASE}/payments/summary${qs}`, { headers: authHeader() });
+export async function apiPaymentSummary(studentId?: string, academicYearId?: string): Promise<PaymentSummary> {
+  const qs = new URLSearchParams();
+  if (studentId) qs.set('studentId', studentId);
+  if (academicYearId) qs.set('academicYearId', academicYearId);
+  const q = qs.toString();
+  const res = await fetch(`${BASE}/payments/summary${q ? `?${q}` : ''}`, { headers: authHeader() });
   if (!res.ok) return paymentError(res, 'Failed to load summary');
   return (await res.json()).summary as PaymentSummary;
 }
 
 /** GET /payments/student/:studentId — a student's payment history. */
-export async function apiPaymentsByStudent(studentId: string): Promise<Payment[]> {
-  const res = await fetch(`${BASE}/payments/student/${studentId}`, { headers: authHeader() });
+export async function apiPaymentsByStudent(studentId: string, filters?: { academicYearId?: string }): Promise<Payment[]> {
+  const qs = new URLSearchParams();
+  if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
+  const q = qs.toString();
+  const res = await fetch(`${BASE}/payments/student/${studentId}${q ? `?${q}` : ''}`, { headers: authHeader() });
   if (!res.ok) return paymentError(res, 'Failed to load payments');
   return (await res.json()).payments as Payment[];
 }
@@ -2006,6 +2048,7 @@ export interface TeacherPayment {
   description: string | null;
   status: TeacherPaymentStatus;
   paymentDate: string | null;
+  academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -2018,6 +2061,7 @@ export interface TeacherPaymentInput {
   totalHours: number;
   description?: string | null;
   status?: TeacherPaymentStatus;
+  academicYearId?: string | null;
 }
 
 export interface PaymentCalculation {
@@ -2081,10 +2125,11 @@ export async function apiCalculateTeacherPayment(input: { teacherId: string; per
 
 // Payments
 /** GET /teacher-payments?status=&teacherId= — teacher payments (teacherName resolved). */
-export async function apiListTeacherPayments(filters?: { status?: TeacherPaymentStatus; teacherId?: string }): Promise<TeacherPayment[]> {
+export async function apiListTeacherPayments(filters?: { status?: TeacherPaymentStatus; teacherId?: string; academicYearId?: string }): Promise<TeacherPayment[]> {
   const qs = new URLSearchParams();
   if (filters?.status) qs.set('status', filters.status);
   if (filters?.teacherId) qs.set('teacherId', filters.teacherId);
+  if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/teacher-payments${suffix}`, { headers: authHeader() });
   if (!res.ok) return tpError(res, 'Failed to load teacher payments');
@@ -2099,9 +2144,12 @@ export async function apiPendingTeacherPayments(): Promise<TeacherPayment[]> {
 }
 
 /** GET /teacher-payments/summary?teacherId= — totals (tenant-wide or per teacher). */
-export async function apiTeacherPaymentSummary(teacherId?: string): Promise<TeacherPaymentSummary> {
-  const qs = teacherId ? `?teacherId=${encodeURIComponent(teacherId)}` : '';
-  const res = await fetch(`${BASE}/teacher-payments/summary${qs}`, { headers: authHeader() });
+export async function apiTeacherPaymentSummary(teacherId?: string, academicYearId?: string): Promise<TeacherPaymentSummary> {
+  const qs = new URLSearchParams();
+  if (teacherId) qs.set('teacherId', teacherId);
+  if (academicYearId) qs.set('academicYearId', academicYearId);
+  const q = qs.toString();
+  const res = await fetch(`${BASE}/teacher-payments/summary${q ? `?${q}` : ''}`, { headers: authHeader() });
   if (!res.ok) return tpError(res, 'Failed to load summary');
   return (await res.json()).summary as TeacherPaymentSummary;
 }
@@ -2355,6 +2403,7 @@ export interface CalendarEvent {
   startTime: string | null;
   endTime: string | null;
   color: string | null;
+  academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -2367,14 +2416,16 @@ export interface CalendarEventInput {
   startTime?: string | null;
   endTime?: string | null;
   color?: string | null;
+  academicYearId?: string;
 }
 
-/** GET /calendar/events — events (optionally filtered by date range + type). */
-export async function apiListCalendarEvents(filters?: { from?: string; to?: string; type?: CalendarEventType }): Promise<CalendarEvent[]> {
+/** GET /calendar/events — events (optionally filtered by date range + type + academic year). */
+export async function apiListCalendarEvents(filters?: { from?: string; to?: string; type?: CalendarEventType }, academicYearId?: string): Promise<CalendarEvent[]> {
   const qs = new URLSearchParams();
   if (filters?.from) qs.set('from', filters.from);
   if (filters?.to) qs.set('to', filters.to);
   if (filters?.type) qs.set('type', filters.type);
+  if (academicYearId) qs.set('academicYearId', academicYearId);
   const suffix = qs.toString() ? `?${qs}` : '';
   const res = await fetch(`${BASE}/calendar/events${suffix}`, { headers: authHeader() });
   if (!res.ok) return schedulingError(res, 'Failed to load calendar');
@@ -2485,6 +2536,7 @@ export interface TimetableSlot {
   roomName: string | null;
   term: string | null;
   weekParity: 'all' | 'even' | 'odd';
+  academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -2497,6 +2549,7 @@ export interface TimetableSlotInput {
   weekParity?: 'all' | 'even' | 'odd';
   roomId?: string | null;
   term?: string | null;
+  academicYearId?: string;
 }
 
 export interface TimetableGrid {
@@ -2510,8 +2563,9 @@ export interface ConflictCheck {
 }
 
 /** GET /timetable — all slots for this tenant (+ day labels). */
-export async function apiListTimetable(): Promise<TimetableGrid> {
-  const res = await fetch(`${BASE}/timetable`, { headers: authHeader() });
+export async function apiListTimetable(academicYearId?: string): Promise<TimetableGrid> {
+  const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
+  const res = await fetch(`${BASE}/timetable${qs}`, { headers: authHeader() });
   if (!res.ok) return schedulingError(res, 'Failed to load timetable');
   return (await res.json()) as TimetableGrid;
 }
@@ -2715,17 +2769,23 @@ export const apiTeacherHonoraires = () => portalGet<{ payments: TeacherPayment[]
 export const apiStudentMe = () => portalGet<{ student: Student }>('/portal/student/me');
 export const apiStudentClasses = () => portalGet<{ classes: ClassItem[] }>('/portal/student/classes');
 export const apiStudentSchedule = () => portalGet<{ slots: TimetableSlot[]; days: string[] }>('/portal/student/schedule');
-export const apiStudentGrades = () => portalGet<{ grades: Grade[] }>('/portal/student/grades');
-export const apiStudentAttendance = () => portalGet<{ sessions: AttendanceSession[] }>('/portal/student/attendance');
-export const apiStudentPayments = () => portalGet<{ payments: Payment[] }>('/portal/student/payments');
+export const apiStudentGrades = (academicYearId?: string) =>
+  portalGet<{ grades: Grade[] }>(`/portal/student/grades${academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : ''}`);
+export const apiStudentAttendance = (academicYearId?: string) =>
+  portalGet<{ sessions: AttendanceSession[] }>(`/portal/student/attendance${academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : ''}`);
+export const apiStudentPayments = (academicYearId?: string) =>
+  portalGet<{ payments: Payment[] }>(`/portal/student/payments${academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : ''}`);
 export const apiStudentExams = () => portalGet<{ exams: Exam[] }>('/portal/student/exams');
 
 // Parent portal
 export const apiParentMe = () => portalGet<{ parent: Parent }>('/portal/parent/me');
 export const apiParentPortalChildren = () => portalGet<{ children: ParentChild[] }>('/portal/parent/children');
-export const apiParentChildGrades = (studentId: string) => portalGet<{ grades: Grade[] }>(`/portal/parent/child/${studentId}/grades`);
-export const apiParentChildAttendance = (studentId: string) => portalGet<{ sessions: AttendanceSession[] }>(`/portal/parent/child/${studentId}/attendance`);
-export const apiParentChildPayments = (studentId: string) => portalGet<{ payments: Payment[] }>(`/portal/parent/child/${studentId}/payments`);
+export const apiParentChildGrades = (studentId: string, academicYearId?: string) =>
+  portalGet<{ grades: Grade[] }>(`/portal/parent/child/${studentId}/grades${academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : ''}`);
+export const apiParentChildAttendance = (studentId: string, academicYearId?: string) =>
+  portalGet<{ sessions: AttendanceSession[] }>(`/portal/parent/child/${studentId}/attendance${academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : ''}`);
+export const apiParentChildPayments = (studentId: string, academicYearId?: string) =>
+  portalGet<{ payments: Payment[] }>(`/portal/parent/child/${studentId}/payments${academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : ''}`);
 
 // --- Global Search ----------------------------------------------------------
 

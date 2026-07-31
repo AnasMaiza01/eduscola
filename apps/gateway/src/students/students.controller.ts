@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
@@ -40,7 +41,7 @@ export class StudentsController {
   ) {}
 
   @Get()
-  async list() {
+  async list(@Query('academicYearId') academicYearId?: string) {
     const ctx = this.context.get(); // tenant resolved by the middleware
     const res = await this.bus.request({
       targetPlugin: 'students',
@@ -49,7 +50,7 @@ export class StudentsController {
       tenantId: ctx.tenantId,
       source: 'gateway',
       correlationId: ctx.correlationId,
-      payload: {},
+      payload: { ...(academicYearId ? { academicYearId } : {}) },
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     const scope = await this.scope.resolve();
@@ -58,7 +59,7 @@ export class StudentsController {
   }
 
   @Post()
-  async create(@Body() body: { name?: string; email?: string; programId?: string }) {
+  async create(@Body() body: { name?: string; email?: string; programId?: string; academicYearId?: string }) {
     // A scoped role (Teacher/Parent/Student) may not create tenant-wide students.
     this.scope.assertNotScoped(await this.scope.resolve());
     const ctx = this.context.get();
@@ -74,7 +75,12 @@ export class StudentsController {
       tenantId: ctx.tenantId,
       source: 'gateway',
       correlationId: ctx.correlationId,
-      payload: { name: body.name, email: body.email, ...(body.programId !== undefined ? { programId: body.programId } : {}) },
+      payload: {
+        name: body.name,
+        email: body.email,
+        ...(body.programId !== undefined ? { programId: body.programId } : {}),
+        ...(body.academicYearId !== undefined ? { academicYearId: body.academicYearId } : {}),
+      },
     });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'create failed');
     return res.payload; // { student }
@@ -91,7 +97,7 @@ export class StudentsController {
   @Get('export')
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
-  async exportAll() {
+  async exportAll(@Query('academicYearId') academicYearId?: string) {
     const ctx = this.context.get();
     const res = await this.bus.request({
       targetPlugin: 'students',
@@ -100,7 +106,7 @@ export class StudentsController {
       tenantId: ctx.tenantId,
       source: 'gateway',
       correlationId: ctx.correlationId,
-      payload: {},
+      payload: { ...(academicYearId ? { academicYearId } : {}) },
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'export failed');
     return res.payload; // { students }

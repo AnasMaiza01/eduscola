@@ -30,12 +30,26 @@ interface GradeRow {
   date: string;
   teacher_id: string | null;
   category: 'cc' | 'exam' | 'rattrapage' | 'project';
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
 
 const COLUMNS = `id, class_id, student_id, value::float8 AS value, type, category,
-  coefficient::float8 AS coefficient, date::text AS date, teacher_id, created_at, updated_at`;
+  coefficient::float8 AS coefficient, date::text AS date, teacher_id,
+  academic_year_id::text AS academic_year_id, created_at, updated_at`;
+
+/**
+ * The tenant's active academic year, best-effort over the bus. Used as the
+ * default year when a create payload omits academicYearId. A missing scheduling
+ * plugin (or a tenant with no years) yields null — the row is created
+ * un-scoped rather than failing.
+ */
+async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
+  const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
+  const year = res.ok ? (res.payload as { year?: { id?: unknown } }).year : null;
+  return year?.id != null ? String(year.id) : null;
+}
 
 /**
  * Resolve every cross-module name for a set of grade rows, deduped: each unique
@@ -77,6 +91,7 @@ async function resolveGrades(ctx: PluginExecutionContext, rows: GradeRow[]): Pro
     course_name: classInfo.get(r.class_id)?.courseName ?? null,
     student_name: studentNames.get(String(r.student_id)) ?? null,
     teacher_name: r.teacher_id ? teacherNames.get(r.teacher_id) ?? null : null,
+    academic_year_id: r.academic_year_id ?? null,
     created_at: r.created_at,
     updated_at: r.updated_at,
   }));
@@ -128,6 +143,16 @@ const grades: PluginModule = {
         up: `ALTER TABLE grades__grade ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'cc';`,
         down: `ALTER TABLE grades__grade DROP COLUMN IF EXISTS category;`,
       },
+      {
+        // The academic year a grade belongs to (matches scheduling__academic_year
+        // ids). Already present on Prisma-migrated tenants; declared here for
+        // runtime-provisioned ones. Indexed because year-scoped lists scan it.
+        id: '0003_grade_academic_year',
+        up: `
+          ALTER TABLE grades__grade ADD COLUMN IF NOT EXISTS academic_year_id TEXT;
+          CREATE INDEX IF NOT EXISTS idx_grades__grade_academic_year ON grades__grade (academic_year_id);`,
+        down: `ALTER TABLE grades__grade DROP COLUMN IF EXISTS academic_year_id;`,
+      },
     ],
   },
 
@@ -139,11 +164,12 @@ const grades: PluginModule = {
       const parsed = CreateGradeSchema.safeParse(payload);
       if (!parsed.success) throw new Error('classId, studentId and value are required');
       const g = parsed.data;
+      const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO grades__grade (class_id, student_id, value, type, category, coefficient, date, teacher_id)
-           VALUES ($1,$2,$3,$4,COALESCE($5,'cc'),COALESCE($6,1),COALESCE($7::timestamptz, now()),$8) RETURNING id`,
-          [g.classId, g.studentId, g.value, g.type ?? null, g.category ?? null, g.coefficient ?? null, g.date ?? null, g.teacherId ?? null],
+          `INSERT INTO grades__grade (class_id, student_id, value, type, category, coefficient, date, teacher_id, academic_year_id)
+           VALUES ($1,$2,$3,$4,COALESCE($5,'cc'),COALESCE($6,1),COALESCE($7::timestamptz, now()),$8,$9) RETURNING id`,
+          [g.classId, g.studentId, g.value, g.type ?? null, g.category ?? null, g.coefficient ?? null, g.date ?? null, g.teacherId ?? null, academicYearId],
         );
         t.emit('grades.grade.created', 1, { id: rows[0].id, classId: g.classId, studentId: g.studentId });
         return rows[0].id;
@@ -158,13 +184,14 @@ const grades: PluginModule = {
       const parsed = BulkGradeSchema.safeParse(payload);
       if (!parsed.success) throw new Error('classId and a non-empty grades array are required');
       const b = parsed.data;
+      const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       const ids = await ctx.tx(async (t) => {
         const out: string[] = [];
         for (const item of b.grades) {
           const rows = await t.query<{ id: string }>(
-            `INSERT INTO grades__grade (class_id, student_id, value, type, category, coefficient, teacher_id)
-             VALUES ($1,$2,$3,$4,COALESCE($5,'cc'),COALESCE($6,1),$7) RETURNING id`,
-            [b.classId, item.studentId, item.value, b.type ?? null, b.category ?? null, item.coefficient ?? null, b.teacherId ?? null],
+            `INSERT INTO grades__grade (class_id, student_id, value, type, category, coefficient, teacher_id, academic_year_id)
+             VALUES ($1,$2,$3,$4,COALESCE($5,'cc'),COALESCE($6,1),$7,$8) RETURNING id`,
+            [b.classId, item.studentId, item.value, b.type ?? null, b.category ?? null, item.coefficient ?? null, b.teacherId ?? null, academicYearId],
           );
           t.emit('grades.grade.created', 1, { id: rows[0].id, classId: b.classId, studentId: item.studentId });
           out.push(rows[0].id);
@@ -178,8 +205,11 @@ const grades: PluginModule = {
       return { grades: await resolveGrades(ctx, rows), count: ids.length };
     });
 
-    reg.onRequest('list', 1, async (_payload, ctx) => {
-      const rows = await ctx.db.query<GradeRow>(`SELECT ${COLUMNS} FROM grades__grade ORDER BY id DESC`);
+    reg.onRequest('list', 1, async (payload, ctx) => {
+      const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
+      const yearId = academicYearId != null ? String(academicYearId).trim() : '';
+      const where = yearId ? 'WHERE academic_year_id = $1' : '';
+      const rows = await ctx.db.query<GradeRow>(`SELECT ${COLUMNS} FROM grades__grade ${where} ORDER BY id DESC`, yearId ? [yearId] : []);
       return { grades: await resolveGrades(ctx, rows) };
     });
 
@@ -194,14 +224,26 @@ const grades: PluginModule = {
     reg.onRequest('getByClass', 1, async (payload, ctx) => {
       const classId = String((payload as { classId?: unknown }).classId ?? '').trim();
       if (!classId) throw new Error('classId is required');
-      const rows = await ctx.db.query<GradeRow>(`SELECT ${COLUMNS} FROM grades__grade WHERE class_id = $1 ORDER BY id DESC`, [classId]);
+      const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
+      const yearId = academicYearId != null ? String(academicYearId).trim() : '';
+      const where = yearId ? 'WHERE class_id = $1 AND academic_year_id = $2' : 'WHERE class_id = $1';
+      const rows = await ctx.db.query<GradeRow>(
+        `SELECT ${COLUMNS} FROM grades__grade ${where} ORDER BY id DESC`,
+        yearId ? [classId, yearId] : [classId],
+      );
       return { grades: await resolveGrades(ctx, rows) };
     });
 
     reg.onRequest('getByStudent', 1, async (payload, ctx) => {
       const studentId = String((payload as { studentId?: unknown }).studentId ?? '').trim();
       if (!studentId) throw new Error('studentId is required');
-      const rows = await ctx.db.query<GradeRow>(`SELECT ${COLUMNS} FROM grades__grade WHERE student_id = $1 ORDER BY id DESC`, [studentId]);
+      const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
+      const yearId = academicYearId != null ? String(academicYearId).trim() : '';
+      const where = yearId ? 'WHERE student_id = $1 AND academic_year_id = $2' : 'WHERE student_id = $1';
+      const rows = await ctx.db.query<GradeRow>(
+        `SELECT ${COLUMNS} FROM grades__grade ${where} ORDER BY id DESC`,
+        yearId ? [studentId, yearId] : [studentId],
+      );
       return { grades: await resolveGrades(ctx, rows) };
     });
 

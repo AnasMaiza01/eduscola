@@ -58,7 +58,7 @@ export class ExamsController {
   }
 
   @Get()
-  async list(@Query('classId') classId?: string, @Query('from') from?: string, @Query('to') to?: string) {
+  async list(@Query('classId') classId?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('academicYearId') academicYearId?: string) {
     // An explicit ?classId= must be a class the caller is IN — otherwise a
     // student could aim the filter at another class. assertEnrolledClass 404s
     // exactly like assertClass did, but admits enrolled students/parents.
@@ -67,6 +67,7 @@ export class ExamsController {
       ...(classId ? { classId } : {}),
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
+      ...(academicYearId ? { academicYearId } : {}),
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     const scope = await this.scope.resolve();
@@ -78,11 +79,16 @@ export class ExamsController {
   }
 
   @Get('class/:classId')
-  async byClass(@Param('classId') classId: string, @Query('from') from?: string, @Query('to') to?: string) {
+  async byClass(@Param('classId') classId: string, @Query('from') from?: string, @Query('to') to?: string, @Query('academicYearId') academicYearId?: string) {
     // A list of exams for a class the caller belongs to — same data the filtered
     // list above would return, so membership is consistent here too.
     this.scope.assertEnrolledClass(await this.scope.resolve(), classId);
-    const res = await this.call('getByClass', { classId, ...(from ? { from } : {}), ...(to ? { to } : {}) });
+    const res = await this.call('getByClass', {
+      classId,
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+      ...(academicYearId ? { academicYearId } : {}),
+    });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getByClass failed');
     return res.payload; // { exams: [...] }
   }

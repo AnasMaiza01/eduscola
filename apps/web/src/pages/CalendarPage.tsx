@@ -5,6 +5,7 @@ import {
   apiListAcademicYears, apiCreateAcademicYear, apiUpdateAcademicYear, apiDeleteAcademicYear,
   CalendarEvent, CalendarEventInput, CalendarEventType, AcademicYear, AcademicYearInput,
 } from '../api';
+import { useAcademicYear } from '../academic-year';
 
 const TYPE_META: Record<CalendarEventType, { label: string; chip: string; dot: string }> = {
   holiday: { label: 'Holiday', chip: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300', dot: 'bg-red-500' },
@@ -45,6 +46,9 @@ function TabButton({ active, onClick, icon, label }: { active: boolean; onClick:
 
 function CalendarTab() {
   const now = new Date();
+  // Events are scoped to the header's selected year; new events are created in it.
+  const { selected } = useAcademicYear();
+  const academicYearId = selected ? String(selected.id) : undefined;
   const [cursor, setCursor] = useState({ y: now.getFullYear(), m: now.getMonth() });
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [filterType, setFilterType] = useState<'' | CalendarEventType>('');
@@ -61,14 +65,14 @@ function CalendarTab() {
     try {
       const from = iso(cursor.y, cursor.m, 1);
       const to = iso(cursor.y, cursor.m, daysInMonth);
-      setEvents(await apiListCalendarEvents({ from, to, type: filterType || undefined }));
+      setEvents(await apiListCalendarEvents({ from, to, type: filterType || undefined }, academicYearId));
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
     }
   }
-  useEffect(() => { reload(); }, [cursor.y, cursor.m, filterType]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { reload(); }, [cursor.y, cursor.m, filterType, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byDay = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
@@ -148,12 +152,12 @@ function CalendarTab() {
         {Object.entries(TYPE_META).map(([k, v]) => (<span key={k} className="inline-flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-full ${v.dot}`} />{v.label}</span>))}
       </div>
 
-      {editing && <EventModal event={editing.event} defaultDate={editing.date} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
+      {editing && <EventModal event={editing.event} defaultDate={editing.date} academicYearId={academicYearId} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
     </div>
   );
 }
 
-function EventModal({ event, defaultDate, onClose, onSaved }: { event: CalendarEvent | null; defaultDate?: string; onClose: () => void; onSaved: () => void | Promise<void> }) {
+function EventModal({ event, defaultDate, academicYearId, onClose, onSaved }: { event: CalendarEvent | null; defaultDate?: string; academicYearId?: string; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const [form, setForm] = useState<CalendarEventInput>({
     title: event?.title ?? '',
     date: event?.date ?? defaultDate ?? '',
@@ -185,7 +189,7 @@ function EventModal({ event, defaultDate, onClose, onSaved }: { event: CalendarE
       if (event) await apiUpdateCalendarEvent(event.id, payload);
       else await apiCreateCalendarEvent({
         title: payload.title, date: payload.date, type: payload.type,
-        description: payload.description ?? undefined, startTime: payload.startTime ?? undefined, endTime: payload.endTime ?? undefined, color: payload.color ?? undefined,
+        description: payload.description ?? undefined, startTime: payload.startTime ?? undefined, endTime: payload.endTime ?? undefined, color: payload.color ?? undefined, academicYearId,
       });
       await onSaved();
     } catch (err) {

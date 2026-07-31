@@ -19,6 +19,7 @@ import {
 import { useI18n } from '../i18n';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
+import { useAcademicYear } from '../academic-year';
 import { downloadCsv } from '../utils/exportCsv';
 import { useAuth } from '../auth';
 import { useChild } from '../child-context';
@@ -57,6 +58,8 @@ export function GradesPage() {
 function MyGrades({ moduleTitle }: { moduleTitle: string }) {
   const { t } = useI18n();
   const { isParent, selectedChildId, children } = useChild();
+  const { selected } = useAcademicYear();
+  const academicYearId = selected ? String(selected.id) : undefined;
   const [grades, setGrades] = useState<Grade[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,13 +71,13 @@ function MyGrades({ moduleTitle }: { moduleTitle: string }) {
     // Identity comes from the JWT, so a student never needs their own id —
     // they cannot read /students at all.
     const load = isParent
-      ? (selectedChildId ? apiParentChildGrades(selectedChildId).then((r) => r.grades) : Promise.resolve([] as Grade[]))
-      : apiStudentGrades().then((r) => r.grades);
+      ? (selectedChildId ? apiParentChildGrades(selectedChildId, academicYearId).then((r) => r.grades) : Promise.resolve([] as Grade[]))
+      : apiStudentGrades(academicYearId).then((r) => r.grades);
     load
       .then((rows) => { if (live) setGrades(rows); })
       .catch((e) => { if (live) { setError((e as Error).message); setGrades([]); } });
     return () => { live = false; };
-  }, [isParent, selectedChildId]);
+  }, [isParent, selectedChildId, academicYearId]);
 
   const average = useMemo(() => (grades && grades.length ? weightedAverage(grades) : null), [grades]);
 
@@ -162,6 +165,10 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   // `canWrite` still gates a read-only staff role such as a restricted Manager.
   const mayWrite = useSubscription().canWrite('grades');
   const { t } = useI18n();
+  // Grades are scoped to the header's selected year: the class list, the marks
+  // shown per class, the bulk-save and the history modal all carry it.
+  const { selected: selectedYear } = useAcademicYear();
+  const academicYearId = selectedYear ? String(selectedYear.id) : undefined;
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [myTeacherId, setMyTeacherId] = useState<string | null>(null);
   const [selected, setSelected] = useState('');
@@ -200,7 +207,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   useEffect(() => {
     (async () => {
       try {
-        const [cls, me, teachers] = await Promise.all([apiListClasses(), apiAuthMe(), apiListTeachers()]);
+        const [cls, me, teachers] = await Promise.all([apiListClasses(academicYearId), apiAuthMe(), apiListTeachers()]);
         setClasses(cls);
         const mine = teachers.find((t) => t.email === me.email);
         setMyTeacherId(mine ? mine.id : null);
@@ -208,7 +215,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         setError((e as Error).message);
       }
     })();
-  }, []);
+  }, [academicYearId]);
 
   const visibleClasses = useMemo(
     () => (myTeacherId ? classes.filter((c) => c.teacher_id === myTeacherId) : classes),
@@ -226,7 +233,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
     }
     setLoading(true);
     try {
-      const [r, g] = await Promise.all([apiGetClassStudents(classId), apiGradesByClass(classId)]);
+      const [r, g] = await Promise.all([apiGetClassStudents(classId), apiGradesByClass(classId, academicYearId)]);
       setRoster(r);
       setGrades(g);
     } catch (e) {
@@ -273,10 +280,11 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         type: batchType.trim() || undefined,
         category: batchCategory,
         teacherId: myTeacherId ?? undefined,
+        academicYearId,
         grades: items,
       });
       setInputs({});
-      const g = await apiGradesByClass(selected);
+      const g = await apiGradesByClass(selected, academicYearId);
       setGrades(g);
     } catch (e) {
       setError((e as Error).message);
@@ -440,22 +448,22 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         )}
       </div>
 
-      {history && <StudentHistory student={history} onClose={() => setHistory(null)} />}
+      {history && <StudentHistory student={history} onClose={() => setHistory(null)} academicYearId={academicYearId} />}
     </div>
   );
 }
 
 /** Student Detail: every grade for a student (across classes) + overall average. */
-function StudentHistory({ student, onClose }: { student: RosterStudent; onClose: () => void }) {
+function StudentHistory({ student, onClose, academicYearId }: { student: RosterStudent; onClose: () => void; academicYearId?: string }) {
   const { t } = useI18n();
   const [grades, setGrades] = useState<Grade[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiGradesByStudent(student.id)
+    apiGradesByStudent(student.id, academicYearId)
       .then(setGrades)
       .catch((e) => setError((e as Error).message));
-  }, [student.id]);
+  }, [student.id, academicYearId]);
 
   const avg = grades ? weightedAverage(grades) : null;
 

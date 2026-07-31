@@ -8,6 +8,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   UnauthorizedException,
   UseGuards,
@@ -237,23 +238,23 @@ export class StudentPortalController extends PortalBase {
 
   @Feature('portal.student.grades')
   @Get('grades')
-  async grades(@Req() req: any) {
+  async grades(@Req() req: any, @Query('academicYearId') academicYearId?: string) {
     const s = await this.me(req);
-    return this.ask('grades', 'getByStudent', { studentId: s.id }); // { grades }
+    return this.ask('grades', 'getByStudent', { studentId: s.id, ...(academicYearId ? { academicYearId } : {}) }); // { grades }
   }
 
   @Feature('portal.student.attendance')
   @Get('attendance')
-  async attendance(@Req() req: any) {
+  async attendance(@Req() req: any, @Query('academicYearId') academicYearId?: string) {
     const s = await this.me(req);
-    return this.ask('attendance', 'getByStudent', { studentId: s.id }); // { sessions }
+    return this.ask('attendance', 'getByStudent', { studentId: s.id, ...(academicYearId ? { academicYearId } : {}) }); // { sessions }
   }
 
   @Feature('portal.student.payments')
   @Get('payments')
-  async payments(@Req() req: any) {
+  async payments(@Req() req: any, @Query('academicYearId') academicYearId?: string) {
     const s = await this.me(req);
-    return this.ask('payments', 'getByStudent', { studentId: s.id }); // { payments }
+    return this.ask('payments', 'getByStudent', { studentId: s.id, ...(academicYearId ? { academicYearId } : {}) }); // { payments }
   }
 
   @Feature('portal.student.exams')
@@ -332,23 +333,23 @@ export class ParentPortalController extends PortalBase {
 
   @Feature('portal.parent.grades')
   @Get('child/:studentId/grades')
-  async childGrades(@Req() req: any, @Param('studentId') studentId: string) {
+  async childGrades(@Req() req: any, @Param('studentId') studentId: string, @Query('academicYearId') academicYearId?: string) {
     await this.assertChild(req, studentId);
-    return this.ask('grades', 'getByStudent', { studentId }); // { grades }
+    return this.ask('grades', 'getByStudent', { studentId, ...(academicYearId ? { academicYearId } : {}) }); // { grades }
   }
 
   @Feature('portal.parent.attendance')
   @Get('child/:studentId/attendance')
-  async childAttendance(@Req() req: any, @Param('studentId') studentId: string) {
+  async childAttendance(@Req() req: any, @Param('studentId') studentId: string, @Query('academicYearId') academicYearId?: string) {
     await this.assertChild(req, studentId);
-    return this.ask('attendance', 'getByStudent', { studentId }); // { sessions }
+    return this.ask('attendance', 'getByStudent', { studentId, ...(academicYearId ? { academicYearId } : {}) }); // { sessions }
   }
 
   @Feature('portal.parent.payments')
   @Get('child/:studentId/payments')
-  async childPayments(@Req() req: any, @Param('studentId') studentId: string) {
+  async childPayments(@Req() req: any, @Param('studentId') studentId: string, @Query('academicYearId') academicYearId?: string) {
     await this.assertChild(req, studentId);
-    return this.ask('payments', 'getByStudent', { studentId }); // { payments }
+    return this.ask('payments', 'getByStudent', { studentId, ...(academicYearId ? { academicYearId } : {}) }); // { payments }
   }
 
   /** All document requests across this parent's children (for the e-signature inbox). */

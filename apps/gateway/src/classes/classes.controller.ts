@@ -10,6 +10,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
@@ -56,8 +57,8 @@ export class ClassesController {
   }
 
   @Get()
-  async list() {
-    const res = await this.call('list', {});
+  async list(@Query('academicYearId') academicYearId?: string) {
+    const res = await this.call('list', { ...(academicYearId ? { academicYearId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     const scope = await this.scope.resolve();
     // MEMBERSHIP, not authority: a student/parent sees the classes they are
@@ -80,8 +81,8 @@ export class ClassesController {
   @Get('cohorts')
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
-  async cohorts() {
-    const res = await this.call('listCohorts', {});
+  async cohorts(@Query('academicYearId') academicYearId?: string) {
+    const res = await this.call('listCohorts', { ...(academicYearId ? { academicYearId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'cohort lookup failed');
     return res.payload; // { cohorts }
   }

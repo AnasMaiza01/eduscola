@@ -14,6 +14,7 @@ import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
 import { useI18n } from '../i18n';
 import { Skeleton } from '../components/Skeleton';
+import { useAcademicYear } from '../academic-year';
 
 /** BCP-47 locale for date/time formatting, following the app language. */
 const localeFor = (lang: string) => (lang === 'fr' ? 'fr-FR' : 'en-US');
@@ -362,9 +363,11 @@ function TeacherDashboard() {
 function StudentDashboard() {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const { selected } = useAcademicYear();
+  const academicYearId = selected ? String(selected.id) : undefined;
   const classes = useScopedValue(() => apiStudentClasses().then((r) => r.classes));
-  const grades = useScopedValue(() => apiStudentGrades().then((r) => r.grades));
-  const sessions = useScopedValue(() => apiStudentAttendance().then((r) => r.sessions));
+  const grades = useScopedValue(() => apiStudentGrades(academicYearId).then((r) => r.grades), [academicYearId]);
+  const sessions = useScopedValue(() => apiStudentAttendance(academicYearId).then((r) => r.sessions), [academicYearId]);
   const [unread, setUnread] = useState<number | null>(null);
   useEffect(() => { apiUnreadCount().then(setUnread).catch(() => undefined); }, []);
 

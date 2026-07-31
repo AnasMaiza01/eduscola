@@ -19,6 +19,7 @@ export const CreateExamSchema = z
     invigilators: z.array(z.string().min(1)).max(10).optional(), // teacher ids
     coefficient: z.number().positive().default(1),
     description: z.string().min(1).optional(),
+    academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
   })
   .refine((v) => v.startTime < v.endTime, { message: 'endTime must be after startTime', path: ['endTime'] });
 export type CreateExamDto = z.infer<typeof CreateExamSchema>;
@@ -47,6 +48,7 @@ export const GetExamsByClassSchema = z.object({
   classId: z.string().min(1),
   from: z.string().min(1).optional(),
   to: z.string().min(1).optional(),
+  academicYearId: z.string().min(1).optional(),
 });
 export type GetExamsByClassDto = z.infer<typeof GetExamsByClassSchema>;
 
@@ -71,6 +73,8 @@ export interface ExamResponse {
   invigilatorNames: string[]; // resolved over the bus, best-effort
   coefficient: number;
   description: string | null;
+  /** The scheduling__academic_year this exam belongs to (null when un-scoped). */
+  academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
 }

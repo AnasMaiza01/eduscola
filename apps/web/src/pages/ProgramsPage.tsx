@@ -2,6 +2,7 @@ import { useEffect, useState, FormEvent } from 'react';
 import { GraduationCap, Plus, Loader2, Pencil, Trash2, Search, X, Users, BookMarked } from 'lucide-react';
 import { apiListPrograms, apiCreateProgram, apiUpdateProgram, apiDeleteProgram, Program, ProgramInput } from '../api';
 import { useI18n } from '../i18n';
+import { useAcademicYear } from '../academic-year';
 
 /**
  * Programs (Filières): academic tracks. Lists name/code/description/duration plus
@@ -11,6 +12,9 @@ import { useI18n } from '../i18n';
  */
 export function ProgramsPage() {
   const { t } = useI18n();
+  // Programs are scoped to the header's selected year.
+  const { selected } = useAcademicYear();
+  const academicYearId = selected ? String(selected.id) : undefined;
   const [programs, setPrograms] = useState<Program[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -22,7 +26,7 @@ export function ProgramsPage() {
     setLoading(true);
     setError(null);
     try {
-      setPrograms(await apiListPrograms(search.trim() || undefined));
+      setPrograms(await apiListPrograms(search.trim() || undefined, academicYearId));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -33,7 +37,7 @@ export function ProgramsPage() {
   useEffect(() => {
     const t = setTimeout(reload, 200); // debounce the search box
     return () => clearTimeout(t);
-  }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [search, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function onDeleteConfirmed() {
     if (!deleting) return;
@@ -142,6 +146,7 @@ export function ProgramsPage() {
       {editing && (
         <ProgramModal
           program={editing.program}
+          academicYearId={academicYearId}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -157,10 +162,12 @@ export function ProgramsPage() {
 
 function ProgramModal({
   program,
+  academicYearId,
   onClose,
   onSaved,
 }: {
   program: Program | null;
+  academicYearId?: string;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
@@ -186,7 +193,7 @@ function ProgramModal({
         gradeFormula: gradeFormula || undefined,
       };
       if (program) await apiUpdateProgram(program.id, payload);
-      else await apiCreateProgram({ ...payload, description: payload.description ?? undefined });
+      else await apiCreateProgram({ ...payload, description: payload.description ?? undefined, academicYearId });
       await onSaved();
     } catch (err) {
       setError((err as Error).message);

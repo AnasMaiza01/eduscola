@@ -52,6 +52,7 @@ interface PaymentRow {
   description: string | null;
   status: TeacherPaymentStatus;
   payment_date: string | null;
+  academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -61,7 +62,7 @@ const RATE_COLUMNS = `id, teacher_id, rate_per_hour::float8 AS rate_per_hour,
 const PAYMENT_COLUMNS = `id, teacher_id, amount::float8 AS amount,
   period_start::text AS period_start, period_end::text AS period_end,
   total_hours::float8 AS total_hours, description, status,
-  payment_date::text AS payment_date, created_at, updated_at`;
+  payment_date::text AS payment_date, academic_year_id, created_at, updated_at`;
 
 /** Resolve teacher names for a set of ids over the bus (teachers.getById, deduped). */
 async function teacherNameMap(ctx: PluginExecutionContext, ids: string[]): Promise<Map<string, string | null>> {
@@ -99,6 +100,7 @@ async function resolvePayments(ctx: PluginExecutionContext, rows: PaymentRow[]):
     description: r.description,
     status: r.status,
     paymentDate: r.payment_date,
+    academicYearId: r.academic_year_id,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }));
@@ -161,6 +163,13 @@ const teacherPayments: PluginModule = {
             created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
             updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
           );`,
+      },
+      {
+        id: '0002_teacher_payment_academic_year',
+        up: `
+          ALTER TABLE teacher_payments__payment ADD COLUMN IF NOT EXISTS academic_year_id BIGINT;
+          CREATE INDEX IF NOT EXISTS idx_teacher_payments__payment_academic_year
+            ON teacher_payments__payment (academic_year_id);`,
       },
     ],
   },
@@ -258,11 +267,16 @@ const teacherPayments: PluginModule = {
       const parsed = CreateTeacherPaymentSchema.safeParse(payload);
       if (!parsed.success) throw new Error('teacherId, a positive amount, period (start before end) and totalHours are required');
       const p = parsed.data;
+      let academicYearId = p.academicYearId ?? null;
+      if (!academicYearId) {
+        const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
+        academicYearId = res.ok ? String((res.payload as { year?: { id?: unknown } }).year?.id ?? '') || null : null;
+      }
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO teacher_payments__payment (teacher_id, amount, period_start, period_end, total_hours, description, status)
-           VALUES ($1,$2,$3::date,$4::date,$5,$6,$7) RETURNING id`,
-          [p.teacherId, p.amount, p.periodStart, p.periodEnd, p.totalHours, p.description?.trim() ?? null, p.status],
+          `INSERT INTO teacher_payments__payment (teacher_id, amount, period_start, period_end, total_hours, description, status, academic_year_id)
+           VALUES ($1,$2,$3::date,$4::date,$5,$6,$7,$8) RETURNING id`,
+          [p.teacherId, p.amount, p.periodStart, p.periodEnd, p.totalHours, p.description?.trim() ?? null, p.status, academicYearId],
         );
         t.emit('teacher-payments.payment.created', 1, { id: rows[0].id, teacherId: p.teacherId, amount: p.amount });
         return rows[0].id;
@@ -276,10 +290,12 @@ const teacherPayments: PluginModule = {
     reg.onRequest('list', 1, async (payload, ctx) => {
       const status = (payload as { status?: unknown }).status;
       const teacherId = (payload as { teacherId?: unknown }).teacherId;
+      const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
       const where: string[] = [];
       const params: unknown[] = [];
       if (typeof status === 'string' && status) { params.push(status); where.push(`status = $${params.length}`); }
       if (typeof teacherId === 'string' && teacherId) { params.push(teacherId); where.push(`teacher_id = $${params.length}`); }
+      if (typeof academicYearId === 'string' && academicYearId) { params.push(academicYearId); where.push(`academic_year_id = $${params.length}::bigint`); }
       const sql = `SELECT ${PAYMENT_COLUMNS} FROM teacher_payments__payment ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY period_end DESC, id DESC`;
       return { payments: await resolvePayments(ctx, await ctx.db.query<PaymentRow>(sql, params)) };
     });
@@ -295,12 +311,15 @@ const teacherPayments: PluginModule = {
     reg.onRequest('getByPeriod', 1, async (payload, ctx) => {
       const parsed = GetTeacherPaymentsByPeriodSchema.safeParse(payload);
       if (!parsed.success) throw new Error('teacherId, from and to are required');
-      const { teacherId, from, to } = parsed.data;
+      const { teacherId, from, to, academicYearId } = parsed.data;
+      const where: string[] = [`teacher_id = $1`, `period_start <= $3::date AND period_end >= $2::date`];
+      const params: unknown[] = [teacherId, from, to];
+      if (academicYearId) { params.push(academicYearId); where.push(`academic_year_id = $${params.length}::bigint`); }
       const rows = await ctx.db.query<PaymentRow>(
         `SELECT ${PAYMENT_COLUMNS} FROM teacher_payments__payment
-          WHERE teacher_id = $1 AND period_start <= $3::date AND period_end >= $2::date
+          WHERE ${where.join(' AND ')}
           ORDER BY period_end DESC, id DESC`,
-        [teacherId, from, to],
+        params,
       );
       return { payments: await resolvePayments(ctx, rows) };
     });
@@ -315,15 +334,18 @@ const teacherPayments: PluginModule = {
     reg.onRequest('getSummary', 1, async (payload, ctx) => {
       const parsed = GetTeacherPaymentSummarySchema.safeParse(payload ?? {});
       const teacherId = parsed.success ? parsed.data.teacherId : undefined;
+      const academicYearId = parsed.success ? parsed.data.academicYearId : undefined;
       const params: unknown[] = [];
-      let where = '';
-      if (teacherId) { params.push(teacherId); where = `WHERE teacher_id = $1`; }
+      const where: string[] = [];
+      if (teacherId) { params.push(teacherId); where.push(`teacher_id = $${params.length}`); }
+      if (academicYearId) { params.push(academicYearId); where.push(`academic_year_id = $${params.length}::bigint`); }
+      const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
       const rows = await ctx.db.query<{ total_unpaid: number; total_paid: number; pending_count: number }>(
         `SELECT
            COALESCE(SUM(amount) FILTER (WHERE status = 'unpaid'), 0)::float8 AS total_unpaid,
            COALESCE(SUM(amount) FILTER (WHERE status = 'paid'), 0)::float8   AS total_paid,
            COUNT(*) FILTER (WHERE status = 'unpaid')::int AS pending_count
-         FROM teacher_payments__payment ${where}`,
+         FROM teacher_payments__payment ${whereSql}`,
         params,
       );
       const r = rows[0];

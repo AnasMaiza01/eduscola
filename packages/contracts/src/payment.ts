@@ -21,6 +21,7 @@ export const CreatePaymentSchema = z.object({
   dueDate: z.string().min(1),
   description: z.string().min(1).optional(),
   status: z.enum(PAYMENT_STATUSES).default('unpaid'),
+  academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
 });
 export type CreatePaymentDto = z.infer<typeof CreatePaymentSchema>;
 
@@ -45,7 +46,10 @@ export const MarkPaymentSchema = z.object({
 });
 export type MarkPaymentDto = z.infer<typeof MarkPaymentSchema>;
 
-export const GetPaymentsByStudentSchema = z.object({ studentId: z.string().min(1) });
+export const GetPaymentsByStudentSchema = z.object({
+  studentId: z.string().min(1),
+  academicYearId: z.string().min(1).optional(),
+});
 export type GetPaymentsByStudentDto = z.infer<typeof GetPaymentsByStudentSchema>;
 
 /** All overdue payments (status <> 'paid' AND dueDate < today) for the tenant. */
@@ -53,7 +57,7 @@ export const GetOverduePaymentsSchema = z.object({}).passthrough();
 export type GetOverduePaymentsDto = z.infer<typeof GetOverduePaymentsSchema>;
 
 /** Summary for the whole tenant, or scoped to one student when studentId is given. */
-export const GetPaymentSummarySchema = z.object({ studentId: z.string().min(1).optional() });
+export const GetPaymentSummarySchema = z.object({ studentId: z.string().min(1).optional(), academicYearId: z.string().min(1).optional() });
 export type GetPaymentSummaryDto = z.infer<typeof GetPaymentSummarySchema>;
 
 /** A payment as returned by the plugin, with studentName resolved via the bus. */
@@ -66,6 +70,8 @@ export interface PaymentResponse {
   status: PaymentStatus;
   paymentDate: string | null;
   description: string | null;
+  /** The scheduling__academic_year this payment belongs to (null when un-scoped). */
+  academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
 }

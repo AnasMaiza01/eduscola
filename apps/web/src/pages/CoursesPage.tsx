@@ -15,6 +15,7 @@ import {
 } from '../api';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
+import { useAcademicYear } from '../academic-year';
 
 const PAGE_SIZE = 5;
 
@@ -31,6 +32,9 @@ export function CoursesPage() {
   // Students/parents reach this page read-only: the API filters their rows,
   // and `canWrite` hides every mutating control (the backend enforces too).
   const mayWrite = useSubscription().canWrite('courses');
+  // Courses are scoped to the header's selected year.
+  const { selected } = useAcademicYear();
+  const academicYearId = selected ? String(selected.id) : undefined;
   const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +47,7 @@ export function CoursesPage() {
     setLoading(true);
     setError(null);
     try {
-      setCourses(await apiListCourses());
+      setCourses(await apiListCourses({ academicYearId }));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -53,7 +57,7 @@ export function CoursesPage() {
 
   useEffect(() => {
     reload();
-  }, []);
+  }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pageCount = Math.max(1, Math.ceil(courses.length / PAGE_SIZE));
   const current = useMemo(() => courses.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [courses, page]);
@@ -179,6 +183,7 @@ export function CoursesPage() {
       {editing && (
         <CourseModal
           course={editing.course}
+          academicYearId={academicYearId}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -196,10 +201,12 @@ export function CoursesPage() {
 
 function CourseModal({
   course,
+  academicYearId,
   onClose,
   onSaved,
 }: {
   course: Course | null;
+  academicYearId?: string;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
@@ -233,7 +240,7 @@ function CourseModal({
       setModuleId('');
       return;
     }
-    apiListModules({ programId })
+    apiListModules({ programId, academicYearId })
       .then((ms) => {
         setModules(ms);
         // Drop a stale module selection that isn't in the chosen program.
@@ -255,6 +262,7 @@ function CourseModal({
         teacherId: teacherId || null,
         programId: programId || null,
         moduleId: moduleId || null,
+        academicYearId,
       };
       if (course) await apiUpdateCourse(course.id, payload);
       else

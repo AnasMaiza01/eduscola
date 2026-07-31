@@ -10,6 +10,7 @@ import { SetPasswordModal } from '../components/SetPasswordModal';
 import { downloadCsv } from '../utils/exportCsv';
 import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
+import { useAcademicYear } from '../academic-year';
 
 /**
  * Real Students page: lists this tenant's students in a table and lets you add
@@ -25,6 +26,10 @@ export function StudentsPage() {
   const { canWrite } = useSubscription();
   const mayWrite = canWrite('students');
   const navigate = useNavigate();
+  // The whole list is scoped to the header's selected academic year (omitting it
+  // would return EVERY year's students — the admin-friendly default).
+  const { selected } = useAcademicYear();
+  const academicYearId = selected ? String(selected.id) : undefined;
   // The detail record is Admin/Manager only (GET /students/:id is role-gated),
   // so only staff get clickable rows — a Teacher clicking through would 403.
   const { user } = useAuth();
@@ -134,7 +139,7 @@ export function StudentsPage() {
     setLoading(true);
     setError(null);
     try {
-      setStudents(await apiListStudents());
+      setStudents(await apiListStudents(academicYearId));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -144,13 +149,13 @@ export function StudentsPage() {
 
   useEffect(() => {
     reload();
-    apiListPrograms()
+    apiListPrograms(undefined, academicYearId)
       .then(setPrograms)
       .catch(() => setPrograms([]));
     // Staff-only endpoint; for anyone else it 403s and the Class column simply
     // stays blank rather than showing a raw id.
-    if (isStaff) apiListCohorts().then(setCohorts).catch(() => setCohorts([]));
-  }, [isStaff]);
+    if (isStaff) apiListCohorts(academicYearId).then(setCohorts).catch(() => setCohorts([]));
+  }, [isStaff, academicYearId]);
 
   const cohortName = useMemo(() => {
     const m = new Map(cohorts.map((c) => [String(c.id), c.name]));
@@ -162,7 +167,7 @@ export function StudentsPage() {
     setSaving(true);
     setError(null);
     try {
-      await apiCreateStudent(name.trim(), email.trim(), programId || undefined);
+      await apiCreateStudent(name.trim(), email.trim(), programId || undefined, academicYearId);
       // Second call by design: the students plugin may not touch the control
       // plane, so the login is created through the auth endpoint. If it fails
       // the student record still exists — surface the error and let the admin

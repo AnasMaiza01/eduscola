@@ -54,10 +54,11 @@ export class PaymentsController {
   }
 
   @Get()
-  async list(@Query('status') status?: string, @Query('studentId') studentId?: string) {
+  async list(@Query('status') status?: string, @Query('studentId') studentId?: string, @Query('academicYearId') academicYearId?: string) {
     const res = await this.call('list', {
       ...(status ? { status } : {}),
       ...(studentId ? { studentId } : {}),
+      ...(academicYearId ? { academicYearId } : {}),
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     // A student sees their own payments, a parent their children's. A TEACHER
@@ -74,7 +75,7 @@ export class PaymentsController {
   }
 
   @Get('summary')
-  async summary(@Query('studentId') studentId?: string) {
+  async summary(@Query('studentId') studentId?: string, @Query('academicYearId') academicYearId?: string) {
     const scope = await this.scope.resolve();
     this.scope.assertNoTeacherMoney(scope);
     if (studentId) this.scope.assertStudent(scope, studentId);
@@ -82,17 +83,17 @@ export class PaymentsController {
     // plugin's default: aggregate over their own students instead (a student has
     // exactly one, a parent one per child). Returning 400 here would break the
     // Payments page for them, and passing it through would leak the tenant total.
-    if (!studentId && scope.scoped) return { summary: await this.summaryForOwnStudents(scope.studentIds) };
-    const res = await this.call('getSummary', { ...(studentId ? { studentId } : {}) });
+    if (!studentId && scope.scoped) return { summary: await this.summaryForOwnStudents(scope.studentIds, academicYearId) };
+    const res = await this.call('getSummary', { ...(studentId ? { studentId } : {}), ...(academicYearId ? { academicYearId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getSummary failed');
     return res.payload; // { summary }
   }
 
   /** Sum the per-student summaries the caller is entitled to see. */
-  private async summaryForOwnStudents(studentIds: Set<string>): Promise<Record<string, number>> {
+  private async summaryForOwnStudents(studentIds: Set<string>, academicYearId?: string): Promise<Record<string, number>> {
     const total: Record<string, number> = { totalDue: 0, totalPaid: 0, overdueCount: 0 };
     for (const id of studentIds) {
-      const res = await this.call('getSummary', { studentId: id });
+      const res = await this.call('getSummary', { studentId: id, ...(academicYearId ? { academicYearId } : {}) });
       const s = (res.payload as { summary?: Record<string, unknown> })?.summary ?? {};
       for (const key of Object.keys(total)) total[key] += Number(s[key] ?? 0);
     }
@@ -100,11 +101,11 @@ export class PaymentsController {
   }
 
   @Get('student/:studentId')
-  async byStudent(@Param('studentId') studentId: string) {
+  async byStudent(@Param('studentId') studentId: string, @Query('academicYearId') academicYearId?: string) {
     const scope = await this.scope.resolve();
     this.scope.assertNoTeacherMoney(scope);
     this.scope.assertStudent(scope, studentId);
-    const res = await this.call('getByStudent', { studentId });
+    const res = await this.call('getByStudent', { studentId, ...(academicYearId ? { academicYearId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getByStudent failed');
     return res.payload; // { payments: [...] }
   }

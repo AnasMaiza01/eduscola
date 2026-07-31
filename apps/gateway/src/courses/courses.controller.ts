@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
@@ -47,8 +48,8 @@ export class CoursesController {
   }
 
   @Get()
-  async list() {
-    const res = await this.call('list', {});
+  async list(@Query('academicYearId') academicYearId?: string) {
+    const res = await this.call('list', { ...(academicYearId ? { academicYearId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     const scope = await this.scope.resolve();
     // Teachers see the courses they teach; students/parents the ones they (or
@@ -67,7 +68,7 @@ export class CoursesController {
 
   @Post()
   async create(
-    @Body() body: { name?: string; code?: string; description?: string; credits?: number; teacherId?: string; programId?: string; moduleId?: string },
+    @Body() body: { name?: string; code?: string; description?: string; credits?: number; teacherId?: string; programId?: string; moduleId?: string; academicYearId?: string },
   ) {
     const res = await this.call('create', {
       name: body.name,
@@ -77,6 +78,7 @@ export class CoursesController {
       teacherId: body.teacherId,
       programId: body.programId,
       moduleId: body.moduleId,
+      academicYearId: body.academicYearId,
     });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'create failed');
     return res.payload; // { course }
