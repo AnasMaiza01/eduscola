@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SUBSCRIPTION_TIERS } from './subscription';
+import { ISO_COUNTRY_CODES, ORG_TYPES, REGISTRATION_LANGUAGES, TENANT_CODE_RE } from './registration';
 
 /**
  * Super Admin backoffice contracts — the platform-owner control panel.
@@ -55,6 +56,53 @@ export const SuspendTenantSchema = z.object({
   reason: z.string().trim().max(500).optional(),
 });
 export type SuspendTenantDto = z.infer<typeof SuspendTenantSchema>;
+
+/**
+ * Super-admin tenant provisioning. The platform owner creates a NEW organisation
+ * and its first Admin on the prospect's behalf — the same provisioning path the
+ * self-service wizard uses, minus the password field: the gateway mints a
+ * temporary password instead (returned once + emailed best-effort).
+ *
+ * The prospect never accepted terms/privacy here (the ADMIN is acting, not
+ * them), so those stay NULL — never claimed as accepted.
+ */
+export const AdminCreateTenantSchema = z.object({
+  tenantName: z.string().trim().min(1).max(200),
+  tenantCode: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(2)
+    .max(40)
+    .regex(TENANT_CODE_RE, 'code must be lowercase letters, digits or underscores, starting with a letter'),
+  /** The new tenant's first Admin. */
+  email: z.string().trim().toLowerCase().email().max(200),
+  userFullName: z.string().trim().min(1).max(200).optional(),
+  phone: z.string().trim().min(3).max(40).optional(),
+  orgType: z.enum(ORG_TYPES).optional(),
+  country: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine((c) => ISO_COUNTRY_CODES.includes(c), 'country must be an ISO 3166-1 alpha-2 code')
+    .optional(),
+  language: z.enum(REGISTRATION_LANGUAGES).optional(),
+  contactPerson: z.string().trim().min(1).max(200).optional(),
+  timezone: z.string().trim().min(1).max(100).optional(),
+});
+export type AdminCreateTenantDto = z.infer<typeof AdminCreateTenantSchema>;
+
+/** Result of provisioning a tenant as a super admin. `temporaryPassword` is
+ *  the prospect's first password, shown ONCE; `emailed` reports whether the
+ *  best-effort credential email was sent. */
+export interface AdminCreateTenantResult {
+  tenantId: string;
+  code: string;
+  name: string;
+  adminEmail: string;
+  temporaryPassword: string;
+  emailed: boolean;
+}
 
 export const UpdateTenantSubscriptionSchema = z.object({
   tier: z.enum(SUBSCRIPTION_TIERS),

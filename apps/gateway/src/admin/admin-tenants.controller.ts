@@ -1,7 +1,10 @@
-import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
-import { ListTenantsSchema, SuspendTenantSchema, UpdateTenantSubscriptionSchema } from '@eduscola/contracts';
+import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { randomBytes } from 'crypto';
+import { v4 as uuid } from 'uuid';
+import { AdminCreateTenantSchema, AdminCreateTenantResult, ListTenantsSchema, SuspendTenantSchema, UpdateTenantSubscriptionSchema } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { SuperAdminGuard } from '../auth/super-admin.guard';
+import { AuthService } from '../auth/auth.service';
 import { CoreClient } from '../core-client.service';
 import { actorOf, firstIssue, mapCoreError, RequestWithUser } from './admin.util';
 
@@ -17,13 +20,75 @@ import { actorOf, firstIssue, mapCoreError, RequestWithUser } from './admin.util
 @Controller('admin/tenants')
 @UseGuards(AuthGuard, SuperAdminGuard)
 export class AdminTenantsController {
-  constructor(private readonly core: CoreClient) {}
+  constructor(
+    private readonly core: CoreClient,
+    private readonly auth: AuthService,
+  ) {}
 
   @Get()
   async list(@Query() query: Record<string, unknown>) {
     const parsed = ListTenantsSchema.safeParse(query);
     if (!parsed.success) throw new BadRequestException(firstIssue(parsed.error));
     return this.core.adminListTenants(parsed.data);
+  }
+
+  /**
+   * Provision a brand-new organisation and its first Admin on a prospect's
+   * behalf — the same provisioning path as self-service registration, but the
+   * password is minted HERE (Argon2-hashed; only the hash crosses the bus),
+   * returned once to the super admin and best-effort emailed to the prospect.
+   * The prospect never consented here, so terms/privacy stay NULL.
+   */
+  @Post()
+  async create(@Body() body: unknown, @Req() req: RequestWithUser): Promise<AdminCreateTenantResult> {
+    const parsed = AdminCreateTenantSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(firstIssue(parsed.error));
+    const {
+      tenantName, tenantCode, email, userFullName, phone, orgType, country, language, contactPerson, timezone,
+    } = parsed.data;
+
+    const temporaryPassword = randomBytes(18).toString('base64url');
+    const passwordHash = await this.auth.hashPassword(temporaryPassword);
+    let result: { tenantId: string; userId: string; role: string };
+    try {
+      result = await this.core.adminCreateTenant(
+        {
+          tenantName, tenantCode, email, passwordHash, userId: uuid(),
+          userFullName, phone, orgType, country, language, contactPerson, timezone,
+        },
+        actorOf(req),
+      );
+    } catch (e) {
+      const msg = (e as Error).message;
+      if (/already exists/i.test(msg)) throw new ConflictException(msg);
+      throw new BadRequestException(msg);
+    }
+
+    let emailed = false;
+    try {
+      emailed = await this.core.sendMail({
+        to: email,
+        subject: 'Your EduScola account is ready',
+        text:
+          `A platform administrator created your organisation on EduScola.\n\n` +
+          `Organisation: ${tenantName}\n` +
+          `Sign in at the organisation's login page with:\n\n` +
+          `Email: ${email}\n` +
+          `Temporary password: ${temporaryPassword}\n\n` +
+          `Please sign in and change it immediately.`,
+      });
+    } catch {
+      emailed = false; // email is best-effort; the temp password is still returned
+    }
+
+    return {
+      tenantId: result.tenantId,
+      code: result.tenantId,
+      name: tenantName,
+      adminEmail: email,
+      temporaryPassword,
+      emailed,
+    };
   }
 
   @Get(':id')

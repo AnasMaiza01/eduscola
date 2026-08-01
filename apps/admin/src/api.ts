@@ -284,6 +284,83 @@ export interface CmsMedia {
   createdAt: string;
 }
 
+// --- leads (CDC §6 commercial pipeline) -------------------------------------
+// The marketing site's contact + demo forms land in the control-plane `leads`
+// table; this is where the platform's sales team reads and triages them.
+// Shapes mirrored by hand from packages/contracts/src/lead.ts.
+
+export const LEAD_KINDS = ['contact', 'demo'] as const;
+export type LeadKind = (typeof LEAD_KINDS)[number];
+export const LEAD_STATUSES = ['new', 'contacted', 'qualified', 'won', 'lost'] as const;
+export type LeadStatus = (typeof LEAD_STATUSES)[number];
+
+export interface LeadResponse {
+  id: string;
+  kind: LeadKind;
+  name: string;
+  email: string;
+  phone: string | null;
+  organization: string | null;
+  jobTitle: string | null;
+  country: string | null;
+  message: string | null;
+  details: Record<string, unknown>;
+  utm: Record<string, string>;
+  pageUrl: string | null;
+  status: LeadStatus;
+  notes: string | null;
+  consentAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface ListLeadsResult {
+  leads: LeadResponse[];
+  total: number;
+}
+
+export function listLeads(q: { kind?: string; status?: string; limit?: number; offset?: number } = {}): Promise<ListLeadsResult> {
+  const params = new URLSearchParams();
+  if (q.kind) params.set('kind', q.kind);
+  if (q.status) params.set('status', q.status);
+  if (q.limit !== undefined) params.set('limit', String(q.limit));
+  if (q.offset !== undefined) params.set('offset', String(q.offset));
+  const qs = params.toString();
+  return api.get<ListLeadsResult>(`/admin/leads${qs ? `?${qs}` : ''}`);
+}
+export function getLead(id: string): Promise<{ lead: LeadResponse }> {
+  return api.get<{ lead: LeadResponse }>(`/admin/leads/${id}`);
+}
+export function updateLead(id: string, body: { status?: string; notes?: string | null }): Promise<{ lead: LeadResponse }> {
+  return api.patch<{ lead: LeadResponse }>(`/admin/leads/${id}`, body);
+}
+
+// --- tenant provisioning (super admin creates org + first Admin) ------------
+// Same control-plane path as self-service registration; the gateway mints the
+// temporary password, returns it once and best-effort emails the prospect.
+
+export interface CreateTenantInput {
+  tenantName: string;
+  tenantCode: string;
+  email: string;
+  userFullName?: string;
+  phone?: string;
+  orgType?: string;
+  country?: string;
+  language?: string;
+  contactPerson?: string;
+}
+export interface CreateTenantResult {
+  tenantId: string;
+  code: string;
+  name: string;
+  adminEmail: string;
+  temporaryPassword: string;
+  emailed: boolean;
+}
+export function createTenant(input: CreateTenantInput): Promise<CreateTenantResult> {
+  return api.post<CreateTenantResult>('/admin/tenants', input);
+}
+
 export const cms = {
   list: (q: { kind?: string; locale?: string; status?: string } = {}) => {
     const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]).toString();

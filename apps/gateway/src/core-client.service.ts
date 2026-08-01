@@ -286,6 +286,29 @@ export class CoreClient {
       id, tier, actorUserId: actor.userId, actorEmail: actor.email,
     })).tenant as TenantResponse;
   }
+  /** Provision a brand-new org + its first Admin as a super admin. The password
+   *  hash (never the plaintext) crosses the bus; core audits the action. */
+  async adminCreateTenant(
+    input: {
+      tenantName: string;
+      tenantCode: string;
+      email: string;
+      passwordHash: string;
+      userId: string;
+      userFullName?: string;
+      timezone?: string;
+      phone?: string;
+      orgType?: string;
+      country?: string;
+      language?: string;
+      contactPerson?: string;
+    },
+    actor: AdminActor,
+  ): Promise<{ tenantId: string; userId: string; role: string }> {
+    return (await this.call('adminCreateTenant', {
+      ...input, actorUserId: actor.userId, actorEmail: actor.email,
+    })) as unknown as { tenantId: string; userId: string; role: string };
+  }
   async adminGetTenantUsage(id: string): Promise<TenantUsageResponse> {
     return (await this.call('adminGetTenantUsage', { id })).usage as TenantUsageResponse;
   }

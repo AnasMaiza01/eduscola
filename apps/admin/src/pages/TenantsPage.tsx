@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Plus } from 'lucide-react';
 import { api, ListTenantsResult, SUBSCRIPTION_TIERS, TenantResponse } from '../api';
 import { ErrorNote, Modal, PageHeader, Spinner, StatusBadge, TierBadge, fmtDate } from '../ui';
+import { CreateTenantModal } from '../components/CreateTenantModal';
 
 const PAGE = 20;
 
@@ -13,6 +15,7 @@ export function TenantsPage() {
   const [tier, setTier] = useState('');
   const [offset, setOffset] = useState(0);
   const [modal, setModal] = useState<{ kind: 'suspend' | 'tier'; tenant: TenantResponse } | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const load = useCallback(() => {
     setData(null);
@@ -37,7 +40,15 @@ export function TenantsPage() {
 
   return (
     <div>
-      <PageHeader title="Tenants" subtitle="Every organization on the platform." />
+      <PageHeader
+        title="Tenants"
+        subtitle="Every organization on the platform."
+        actions={
+          <button className="btn-primary" onClick={() => setCreateOpen(true)}>
+            <Plus size={16} /> Create tenant
+          </button>
+        }
+      />
 
       <div className="mb-4 flex flex-wrap gap-3">
         <input
@@ -144,6 +155,11 @@ export function TenantsPage() {
       )}
       {modal?.kind === 'tier' && (
         <TierModal tenant={modal.tenant} onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />
+      )}
+      {createOpen && (
+        <CreateTenantModal
+          onClose={() => { setCreateOpen(false); load(); }}
+        />
       )}
     </div>
   );

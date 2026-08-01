@@ -370,6 +370,41 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
+    // Same provisioning path, invoked by a SUPER ADMIN on a prospect's behalf
+    // (Phase: admin-created tenants). Reuses createTenantWithAdmin so the org,
+    // its schema, roles, plugins and first Admin are all provisioned identically
+    // to self-service — the password hash is minted gateway-side. Audited in
+    // super_admin_audit (no prospect PII: no email, no password, no code).
+    await this.bus.respond('core', 'adminCreateTenant', 1, (req) =>
+      this.handle(req, async (p) => {
+        const str = (v: unknown): string | undefined => (v != null ? String(v) : undefined);
+        const result = await this.provisioning.createTenantWithAdmin({
+          tenantName: String(p.tenantName),
+          tenantCode: String(p.tenantCode),
+          email: String(p.email),
+          passwordHash: String(p.passwordHash),
+          userId: String(p.userId),
+          userFullName: str(p.userFullName),
+          timezone: str(p.timezone),
+          phone: str(p.phone),
+          orgType: str(p.orgType),
+          country: str(p.country),
+          language: str(p.language),
+          contactPerson: str(p.contactPerson),
+        });
+        await this.repo.insertSuperAdminAudit({
+          ...actorOf(p),
+          action: 'tenant.create',
+          targetType: 'tenant',
+          targetId: result.tenantId,
+          tenantId: result.tenantId,
+          detail: { tenantName: String(p.tenantName) },
+        });
+        this.teams.provisionInBackground(String(p.userId));
+        return result;
+      }),
+    );
+
     // --- roles (RBAC), all tenant-scoped by the caller's tenantId ------------
     await this.bus.respond('core', 'listRoles', 1, (req) =>
       this.handle(req, async (p) => ({
@@ -971,7 +1006,7 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 67 });
+    this.log.info('control-plane RPC responders registered', { operations: 68 });
   }
 
   /**
