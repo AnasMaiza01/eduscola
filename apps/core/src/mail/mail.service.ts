@@ -77,7 +77,7 @@ export class MailService {
   }
 
   private senderEmail(): string {
-    return process.env.BREVO_SENDER_EMAIL || process.env.MAIL_FROM || 'noreply@eduscola.local';
+    return process.env.BREVO_SENDER_EMAIL || process.env.MAIL_FROM || 'noreply@eduscola.com';
   }
   private senderName(): string {
     return process.env.BREVO_SENDER_NAME || 'EduScola';
@@ -87,7 +87,7 @@ export class MailService {
   }
   /**
    * RFC 5322 "From" header for the SMTP transport. Honours an explicit MAIL_FROM
-   * (which may already carry a display name, e.g. `EduScola <noreply@iteam.tn>`);
+   * (which may already carry a display name, e.g. `EduScola <noreply@eduscola.com>`);
    * otherwise composes `"<name>" <email>` so the professional sender name shows on
    * SMTP too. The Brevo API path sets name/email directly in its JSON `sender`.
    */
