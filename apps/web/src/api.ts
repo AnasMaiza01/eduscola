@@ -660,6 +660,19 @@ export async function apiCreateStudent(name: string, email: string, programId?: 
   return data.student as Student;
 }
 
+/** DELETE /students/:id — delete a student (Admin/Manager only). */
+export async function apiDeleteStudent(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/students/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: authHeader(),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Failed to delete student');
+  }
+}
+
 // --- Teachers ---------------------------------------------------------------
 
 export interface Teacher {

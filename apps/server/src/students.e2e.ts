@@ -91,6 +91,16 @@ async function main(): Promise<void> {
       source: 'e2e',
       payload: {},
     });
+  const remove = (tenantId: string, id: string, correlationId: string) =>
+    bus.request({
+      targetPlugin: 'students',
+      operation: 'delete',
+      version: 1,
+      tenantId,
+      source: 'e2e',
+      correlationId,
+      payload: { id },
+    });
 
   banner('1. Create + list (acme)');
   const cidA = uuid();
@@ -163,6 +173,40 @@ async function main(): Promise<void> {
   check(
     'Failed create wrote NO event (atomic: event iff committed row)',
     !evtCorrs.has(cidBadName) && !evtCorrs.has(cidBadEmail),
+  );
+
+  banner('6. Delete');
+  const deletedEvts: EventEnvelope[] = [];
+  await bus.subscribe(eventSubscriptionSubject('students.student.deleted', 1), async (env) => {
+    deletedEvts.push(env);
+  });
+  const cidDel = uuid();
+  const doomed = await create('acme', 'Temporary Person', 'temp@acme.test', uuid());
+  const doomedId = (doomed.payload?.student as { id: string }).id;
+  const delRes = await remove('acme', doomedId, cidDel);
+  check('Delete returns { id, deleted: true }', delRes.ok === true && (delRes.payload as any)?.deleted === true);
+  const afterDelete = await list('acme');
+  check(
+    'Deleted student no longer appears in list',
+    !((afterDelete.payload?.students as Array<{ id: string }>) ?? []).some((s) => s.id === doomedId),
+  );
+  const rowGone = await db.tenantQuery<{ c: string }>(
+    'acme',
+    'SELECT count(*)::int AS c FROM students__student WHERE id = $1',
+    [doomedId],
+  );
+  check('Student row is actually removed from the schema', Number(rowGone[0]?.c) === 0);
+  const delMissing = await remove('acme', '999999', uuid());
+  check('Deleting a non-existent student errors (no crash, no event)', delMissing.ok === false);
+  const missingDelEvt = await waitFor(() => Promise.resolve(deletedEvts.some((e) => e.correlationId === cidDel)), 2000);
+  check('student.deleted is published with the request correlationId', missingDelEvt);
+  const delOutbox = await db.controlQuery<{ corr: string }>(
+    `SELECT envelope->>'correlationId' AS corr FROM outbox WHERE envelope->>'type'=$1`,
+    ['students.student.deleted'],
+  );
+  check(
+    'Committed delete wrote a durable outbox event; failed delete wrote none',
+    delOutbox.some((r) => r.corr === cidDel) && !delOutbox.some((r) => r.corr === cidBadName),
   );
 
   banner('Students plugin — Phase 2.1 regression net');

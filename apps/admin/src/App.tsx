@@ -12,6 +12,7 @@ import { AuditPage } from './pages/AuditPage';
 import { HealthPage } from './pages/HealthPage';
 import { CmsPage } from './pages/CmsPage';
 import { SiteAnalyticsPage } from './pages/SiteAnalyticsPage';
+import { SecurityPage } from './pages/SecurityPage';
 
 /** Gate every backoffice route behind a stored session; server enforces too. */
 function Protected({ children }: { children: ReactNode }) {
@@ -38,6 +39,7 @@ export default function App() {
         <Route path="/health" element={<Protected><HealthPage /></Protected>} />
         <Route path="/cms" element={<Protected><CmsPage /></Protected>} />
         <Route path="/analytics" element={<Protected><SiteAnalyticsPage /></Protected>} />
+        <Route path="/security" element={<Protected><SecurityPage /></Protected>} />
         <Route path="*" element={<Navigate to={isAuthed() ? '/dashboard' : '/login'} replace />} />
       </Routes>
     </BrowserRouter>

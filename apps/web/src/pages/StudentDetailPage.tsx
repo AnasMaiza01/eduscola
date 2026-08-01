@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Loader2, Pencil, Save, X, User } from 'lucide-react';
+import { ArrowLeft, Loader2, Pencil, Save, X, User, Trash2, AlertTriangle } from 'lucide-react';
 import {
-  apiGetStudent, apiUpdateStudent, apiListPrograms, apiListCohorts,
+  apiGetStudent, apiUpdateStudent, apiDeleteStudent, apiListPrograms, apiListCohorts,
   StudentDetail, Program, Cohort,
 } from '../api';
 import { useSubscription } from '../subscription';
@@ -129,6 +129,8 @@ export function StudentDetailPage() {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -154,6 +156,19 @@ export function StudentDetailPage() {
     const m = new Map(cohorts.map((c) => [String(c.id), c.name]));
     return (cid: unknown) => (cid == null ? '' : m.get(String(cid)) ?? `#${cid}`);
   }, [cohorts]);
+
+  async function onDelete() {
+    if (!student) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await apiDeleteStudent(student.id);
+      navigate('/dashboard/students');
+    } catch (e) {
+      setError((e as Error).message);
+      setDeleting(false);
+    }
+  }
 
   function startEdit() {
     if (!student) return;
@@ -258,7 +273,52 @@ export function StudentDetailPage() {
             <Pencil size={15} className="mr-1.5" /> Edit student
           </button>
         )}
+        {mayWrite && !editing && (
+          <button
+            className="inline-flex items-center rounded-lg border border-red-200 px-3 py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:hover:bg-red-500/10"
+            onClick={() => setConfirmingDelete(true)}
+            title="Permanently delete this student"
+          >
+            <Trash2 size={15} className="mr-1.5" /> Delete
+          </button>
+        )}
       </div>
+
+      {confirmingDelete && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmingDelete(false);
+          }}
+        >
+          <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+            <h2 className="flex items-center gap-2 text-lg font-semibold">
+              <AlertTriangle size={18} className="text-red-500" /> Delete student?
+            </h2>
+            <p className="text-sm text-surface-600 dark:text-surface-300">
+              This permanently removes <span className="font-medium">{student.name}</span>
+              {student.email ? <> ({student.email})</> : null} and every record linked to them. This cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
+                onClick={() => setConfirmingDelete(false)}
+                disabled={deleting}
+              >
+                Cancel
+              </button>
+              <button
+                className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                onClick={onDelete}
+                disabled={deleting}
+              >
+                {deleting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />}
+                {deleting ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {error && (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>

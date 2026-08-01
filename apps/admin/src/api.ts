@@ -186,6 +186,47 @@ export const api = {
   del: <T>(path: string) => request<T>('DELETE', path),
 };
 
+// --- MFA for the signed-in super admin --------------------------------------
+// The gateway's /auth/mfa/* endpoints are generic (any authenticated account);
+// the backoffice just needs a client + UI for them. Shapes mirror the tenant
+// web app's api.ts by hand (this SPA does not import the contracts package).
+
+/** GET /auth/me — identity read straight from the verified JWT (incl. mfaEnabled claim). */
+export interface AuthMeResponse {
+  userId: string;
+  email: string;
+  tenantId: string | null;
+  role: string | null;
+  mfaEnabled?: boolean;
+}
+export function authMe(): Promise<AuthMeResponse> {
+  return api.get<AuthMeResponse>('/auth/me');
+}
+
+/** POST /auth/mfa/setup — begin enrolment; returns a QR data URL + the secret. */
+export interface MfaSetupResult {
+  qrDataUrl: string;
+  secret: string;
+  otpauthUrl: string;
+}
+export function mfaSetup(): Promise<MfaSetupResult> {
+  return api.post<MfaSetupResult>('/auth/mfa/setup');
+}
+
+/** POST /auth/mfa/verify — confirm the first OTP; returns the recovery codes (once). */
+export interface MfaVerifyResult {
+  enabled: boolean;
+  recoveryCodes: string[];
+}
+export function mfaVerify(otp: string): Promise<MfaVerifyResult> {
+  return api.post<MfaVerifyResult>('/auth/mfa/verify', { otp });
+}
+
+/** POST /auth/mfa/disable — turn MFA off (requires a current OTP). */
+export function mfaDisable(otp: string): Promise<void> {
+  return api.post<void>('/auth/mfa/disable', { otp });
+}
+
 // --- CMS (CDC §10) ----------------------------------------------------------
 // Shapes mirrored by hand from packages/contracts/src/cms.ts — this SPA
 // deliberately does not import the contracts package (see the header).

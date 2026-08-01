@@ -1,6 +1,6 @@
 import { ReactNode, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut, FileEdit, BarChart3 } from 'lucide-react';
+import { Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut, FileEdit, BarChart3, ShieldCheck } from 'lucide-react';
 import { clearSession, getAdminEmail } from './api';
 import { AssistantWidget } from './AssistantWidget';
 
@@ -16,6 +16,7 @@ const NAV = [
   { to: '/analytics', label: 'Site Analytics', icon: BarChart3 },
   { to: '/audit', label: 'Audit Log', icon: ScrollText },
   { to: '/health', label: 'System Health', icon: Activity },
+  { to: '/security', label: 'Security', icon: ShieldCheck },
 ];
 
 export function Layout({ children }: { children: ReactNode }) {

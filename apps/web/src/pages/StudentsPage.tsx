@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, Plus, Loader2, KeyRound, Pencil, ChevronRight, Download } from 'lucide-react';
+import { Users, Plus, Loader2, KeyRound, Pencil, ChevronRight, Download, Trash2, AlertTriangle } from 'lucide-react';
 import {
   apiListStudents, apiCreateStudent, apiAdminSetPassword, apiListPrograms, apiListCohorts,
   Student, Program, Cohort, StudentDetail,
-  apiExportStudents,
+  apiExportStudents, apiDeleteStudent,
 } from '../api';
 import { SetPasswordModal } from '../components/SetPasswordModal';
 import { downloadCsv } from '../utils/exportCsv';
@@ -109,6 +109,8 @@ export function StudentsPage() {
   const [query, setQuery] = useState('');
   const [password, setPassword] = useState('');
   const [pwTarget, setPwTarget] = useState<Student | null>(null);
+  const [deleting, setDeleting] = useState<Student | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
   const [page, setPage] = useState(1);
 
   /**
@@ -144,6 +146,18 @@ export function StudentsPage() {
       setError((e as Error).message);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function onDeleteConfirmed() {
+    if (!deleting) return;
+    try {
+      await apiDeleteStudent(deleting.id);
+      setDeleting(null);
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+      setDeleting(null);
     }
   }
 
@@ -382,27 +396,34 @@ export function StudentsPage() {
                       </td>
                     )}
                     <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center justify-end gap-1.5">
-                        {isStaff && mayWrite && (
-                          <button
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-surface-200 px-2.5 py-1.5 text-xs font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
-                            onClick={() => navigate(`/dashboard/students/${s.id}`)}
-                            title="Open this student's record to edit it"
-                          >
-                            <Pencil size={13} /> Edit
-                          </button>
-                        )}
-                        {mayWrite ? (
-                          <button
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-surface-200 px-2.5 py-1.5 text-xs font-medium hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
-                            onClick={() => setPwTarget(s)}
-                            disabled={!s.email}
-                            title={s.email ? 'Set or reset this student’s password' : 'No email on this record'}
-                          >
-                            <KeyRound size={13} /> Password
-                          </button>
+                      <div className="flex items-center justify-end gap-1">
+                        {isStaff && mayWrite ? (
+                          <>
+                            <button
+                              className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800"
+                              title={s.email ? 'Set or reset this student’s password' : 'No email on this record'}
+                              onClick={() => setPwTarget(s)}
+                              disabled={!s.email}
+                            >
+                              <KeyRound size={15} />
+                            </button>
+                            <button
+                              className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                              title="Edit"
+                              onClick={() => navigate(`/dashboard/students/${s.id}`)}
+                            >
+                              <Pencil size={15} />
+                            </button>
+                            <button
+                              className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                              title="Delete"
+                              onClick={() => setDeleting(s)}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </>
                         ) : (
-                          !isStaff && <span className="text-xs text-surface-400">—</span>
+                          <span className="text-xs text-surface-400">—</span>
                         )}
                       </div>
                     </td>
@@ -444,6 +465,46 @@ export function StudentsPage() {
 
       {pwTarget && (
         <SetPasswordModal person={pwTarget} role="Student" onClose={() => setPwTarget(null)} />
+      )}
+
+      {deleting && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDeleting(null);
+          }}
+        >
+          <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+            <h2 className="flex items-center gap-2 text-lg font-semibold">
+              <AlertTriangle size={18} className="text-red-500" /> Delete student?
+            </h2>
+            <p className="text-sm text-surface-600 dark:text-surface-300">
+              This permanently removes <span className="font-medium">{deleting.name}</span>
+              {deleting.email ? <> ({deleting.email})</> : null} and every record linked to them. This cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
+                onClick={() => setDeleting(null)}
+                disabled={deletingBusy}
+              >
+                Cancel
+              </button>
+              <button
+                className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                onClick={async () => {
+                  setDeletingBusy(true);
+                  await onDeleteConfirmed();
+                  setDeletingBusy(false);
+                }}
+                disabled={deletingBusy}
+              >
+                {deletingBusy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />}
+                {deletingBusy ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

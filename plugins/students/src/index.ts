@@ -76,7 +76,10 @@ const students: PluginModule = {
     version: '0.1.0',
     dependencies: [],
     data: { namespace: 'students' },
-    publishes: [{ type: 'students.student.created', version: 1 }],
+    publishes: [
+      { type: 'students.student.created', version: 1 },
+      { type: 'students.student.deleted', version: 1 },
+    ],
     subscribes: ['students.student.created.v1'],
     rpc: [
       { operation: 'create', version: 1 },
@@ -84,6 +87,7 @@ const students: PluginModule = {
       { operation: 'get', version: 1 },
       { operation: 'listFull', version: 1 },
       { operation: 'update', version: 1 },
+      { operation: 'delete', version: 1 },
       { operation: 'getCountByProgram', version: 1 },
       { operation: 'getCountsByClass', version: 1 },
       { operation: 'createFromApplicant', version: 1 },
@@ -375,6 +379,22 @@ const students: PluginModule = {
       const counts: Record<string, number> = {};
       for (const r of rows) counts[String(r.class_id)] = r.count;
       return { counts };
+    });
+
+    // Delete a student, then announce it. Hard delete, matching every other
+    // plugin (teachers, modules, payments…): the row is gone, so lists, counts
+    // and detail reads need no deleted_at filter.
+    reg.onRequest('delete', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const deletedId = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>('DELETE FROM students__student WHERE id = $1 RETURNING id', [id]);
+        if (!rows[0]) throw new Error('student not found');
+        t.emit('students.student.deleted', 1, { id: rows[0].id });
+        return rows[0].id;
+      });
+      ctx.logger.info('student deleted', { id: deletedId });
+      return { id: deletedId, deleted: true };
     });
 
     // Consume our own event — proof the backbone delivers it.

@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   Get,
   InternalServerErrorException,
   NotFoundException,
@@ -166,5 +167,34 @@ export class StudentsController {
       throw new BadRequestException(message);
     }
     return res.payload; // { student }
+  }
+
+  /**
+   * Delete a student. Admin/Manager only — deleting a row is a tenant-wide
+   * destructive write, so a scoped role must never reach it. Mirrors the
+   * create gate (assertNotScoped) and the role gate on detail reads.
+   */
+  @Delete(':id')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async remove(@Param('id') id: string) {
+    // A scoped role (Teacher/Parent/Student) may not delete tenant-wide students.
+    this.scope.assertNotScoped(await this.scope.resolve());
+    const ctx = this.context.get();
+    const res = await this.bus.request({
+      targetPlugin: 'students',
+      operation: 'delete',
+      version: 1,
+      tenantId: ctx.tenantId,
+      source: 'gateway',
+      correlationId: ctx.correlationId,
+      payload: { id },
+    });
+    if (!res.ok) {
+      const message = res.error?.message ?? 'delete failed';
+      if (/not found/i.test(message)) throw new NotFoundException('Student not found');
+      throw new BadRequestException(message);
+    }
+    return res.payload; // { id, deleted: true }
   }
 }
