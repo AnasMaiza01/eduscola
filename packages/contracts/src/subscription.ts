@@ -14,15 +14,15 @@ export type SubscriptionTier = (typeof SUBSCRIPTION_TIERS)[number];
  * Which feature keys each tier unlocks. Higher tiers are supersets. The keys are
  * logical feature names (NOT plugin ids) referenced by the gateway's @Feature().
  */
-const STARTER_FEATURES = ['students', 'teachers', 'courses', 'classes'] as const;
+// Programs + modules are in STARTER on purpose: courses hang off modules, and
+// modules hang off programs, so a Courses feature without them would be useless.
+const STARTER_FEATURES = ['students', 'teachers', 'courses', 'classes', 'programs', 'modules'] as const;
 const PROFESSIONAL_FEATURES = [
   ...STARTER_FEATURES,
   'grades',
   'exams',
   'attendance',
   'transcripts',
-  'programs',
-  'modules',
   'student-payments',
 ] as const;
 /**

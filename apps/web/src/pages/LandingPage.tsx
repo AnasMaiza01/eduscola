@@ -853,6 +853,7 @@ const PLANS: {
     features: [
       'Up to 200 students, 20 teachers, 50 classes',
       'Students, teachers, courses and classes',
+      'Programs and modules',
       'Your own subdomain and custom branding',
     ],
   },
