@@ -170,14 +170,16 @@ function PageLoader() {
 export default function App() {
   return (
     <AuthProvider>
-      {/* BrandingProvider wraps the WHOLE app, not just /dashboard: the sign-in
-          page is white-labelled per tenant and resolves its branding from the
-          subdomain with no token. It sits inside AuthProvider because it reloads
-          when the session changes. */}
-      <BrandingProvider>
       <I18nProvider>
       <ToastProvider>
       <BrowserRouter>
+        {/* BrandingProvider wraps the whole app (sign-in and dashboard are both
+            white-labelled) but sits INSIDE the router so it can react to route
+            changes: a tenant's theme applies only on the tenant's own surfaces
+            (its subdomain + the /dashboard shell), never on the platform's
+            public marketing site, even while a session is active. It sits inside
+            AuthProvider because it reloads when the session changes. */}
+        <BrandingProvider>
         {/* §12: the PUBLIC site's language. A validated catalogue, never runtime
             machine translation — see i18n/marketing-locale.ts. Wraps everything
             because the provider also sets <html lang>/<html dir>, and a visitor
@@ -314,10 +316,10 @@ export default function App() {
           <AnalyticsRouteTracker />
         </Suspense>
         </MarketingLocaleProvider>
+        </BrandingProvider>
       </BrowserRouter>
       </ToastProvider>
       </I18nProvider>
-      </BrandingProvider>
     </AuthProvider>
   );
 }

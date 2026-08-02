@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useRef, ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   apiGetBranding,
   apiGetPublicBranding,
@@ -62,6 +63,7 @@ function applyFavicon(href: string): void {
 
 export function BrandingProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
+  const location = useLocation();
   const [branding, setBrandingState] = useState<Branding | null>(null);
   const [publicBranding, setPublicBranding] = useState<BrandingValue['publicBranding']>(null);
   const [loading, setLoading] = useState(true);
@@ -103,11 +105,32 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
 
   // Tab title, favicon and palette follow the AUTHENTICATED branding once it
   // arrives (it is the authoritative copy, and an Admin editing branding sees
-  // the change immediately through setBranding).
+  // the change immediately through setBranding) — but ONLY on the tenant's OWN
+  // surfaces. A tenant's theme must never repaint the PLATFORM's public site
+  // (landing + marketing), which the apex serves and which a signed-in session
+  // can still be browsing — the single-host dev/CI build especially shares one
+  // origin for everything. Tenant surfaces are the tenant's subdomain (its
+  // sign-in page + dashboard, getTenantCode() non-null) and, on hosts where no
+  // subdomain can ever be parsed, the /dashboard shell. Everywhere else the
+  // default EduScola look stands, even while signed in.
+  const appliedRef = useRef<{ kind: 'tenant' | 'platform'; branding: typeof branding } | null>(null);
   useEffect(() => {
     if (!branding) return;
-    applyBrandingSideEffects(branding.name, branding.faviconUrl, branding.primaryColor, branding.secondaryColor, branding.logoUrl, branding.dark);
-  }, [branding]);
+    const tenantSurface = getTenantCode() !== null || location.pathname.startsWith('/dashboard');
+    const kind: 'tenant' | 'platform' = tenantSurface ? 'tenant' : 'platform';
+    const applied = appliedRef.current;
+    // Re-apply only when the branding copy CHANGES (an Admin edit repaints
+    // immediately) or when the surface kind flips (dashboard ↔ public site).
+    // Navigating within the same surface must NOT re-apply: it would clobber
+    // the dashboard header's per-session manual dark toggle on every route.
+    if (applied && applied.kind === kind && applied.branding === branding) return;
+    appliedRef.current = { kind, branding };
+    if (tenantSurface) {
+      applyBrandingSideEffects(branding.name, branding.faviconUrl, branding.primaryColor, branding.secondaryColor, branding.logoUrl, branding.dark);
+    } else {
+      applyBrandingSideEffects(null, null, undefined, undefined, null, false);
+    }
+  }, [branding, location.pathname]);
 
   // Restore the stock look on unmount (sign-out), so one tenant's colours never
   // linger into another's sign-in page in the same tab.
