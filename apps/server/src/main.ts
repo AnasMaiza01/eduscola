@@ -128,6 +128,12 @@ async function bootstrap(): Promise<void> {
   await outbox.relayPending();
   setInterval(() => void outbox.relayPending().catch(() => undefined), 5000);
 
+  // Tenant soft-delete (0035): purge once on boot (recover a missed window)
+  // then every 24h. Idempotent — no expired tenants → no-op.
+  const provisioning = app.get(ProvisioningService);
+  await provisioning.purgeExpiredTenants().catch(() => undefined);
+  setInterval(() => void provisioning.purgeExpiredTenants().catch(() => undefined), 24 * 60 * 60 * 1000);
+
   const transport = process.env.EVENT_TRANSPORT ?? 'memory';
   // eslint-disable-next-line no-console
   console.log(`\n✅ Core service up (transport=${transport}). Answering over the bus; no HTTP.\n`);

@@ -75,9 +75,25 @@ function toTenantResponse(row: TenantRow, userCount: number): TenantResponse {
     subscriptionTier: row.subscription_tier,
     subscriptionStatus: row.status,
     isSuspended: row.is_suspended,
+    // Tenant soft-delete (0035): a deleted tenant's status reflects its window
+    // FIRST (an erased organisation is neither active nor merely suspended);
+    // otherwise the existing suspension state wins.
+    status:
+      row.deleted_at == null
+        ? (row.is_suspended ? 'suspended' : 'active')
+        : row.delete_expires_at != null && new Date(row.delete_expires_at).getTime() < Date.now()
+          ? 'deleted_expired'
+          : 'deleted_pending',
+    deletedAt: iso(row.deleted_at),
+    deleteExpiresAt: iso(row.delete_expires_at),
+    deletedBy: row.deleted_by,
+    daysRemaining:
+      row.deleted_at != null && row.delete_expires_at != null
+        ? Math.max(0, Math.ceil((new Date(row.delete_expires_at).getTime() - Date.now()) / 86_400_000))
+        : null,
     userCount,
     createdAt: iso(row.created_at) ?? new Date(0).toISOString(),
-    updatedAt: latestOf(row.subscription_updated_at, row.suspended_at),
+    updatedAt: latestOf(row.subscription_updated_at, row.suspended_at, row.deleted_at),
   };
 }
 function toUserResponse(row: UserRow & { tenant_name: string | null }): UserResponse {
@@ -602,6 +618,27 @@ export class ControlPlaneRpc implements OnModuleInit {
         return { tenant: toTenantResponse(t, await this.repo.countUsersInTenant(t.id)) };
       }),
     );
+    await this.bus.respond('core', 'adminDeleteTenant', 1, (req) =>
+      this.handle(req, async (p) => {
+        const a = actorOf(p);
+        const t = await this.repo.softDeleteTenant(String(p.id), a.actorUserId);
+        await this.repo.insertSuperAdminAudit({
+          ...a, action: 'tenant.delete', targetType: 'tenant', targetId: t.id, tenantId: t.id,
+          detail: { deletedAt: iso(t.deleted_at), deleteExpiresAt: iso(t.delete_expires_at) },
+        });
+        return { tenant: { id: t.id, deletedAt: iso(t.deleted_at), deleteExpiresAt: iso(t.delete_expires_at) } };
+      }),
+    );
+    await this.bus.respond('core', 'adminRestoreTenant', 1, (req) =>
+      this.handle(req, async (p) => {
+        const a = actorOf(p);
+        const t = await this.repo.restoreTenant(String(p.id));
+        await this.repo.insertSuperAdminAudit({
+          ...a, action: 'tenant.restore', targetType: 'tenant', targetId: t.id, tenantId: t.id,
+        });
+        return { tenant: { id: t.id, restoredAt: new Date().toISOString() } };
+      }),
+    );
     await this.bus.respond('core', 'adminGetTenantUsage', 1, (req) =>
       this.handle(req, async (p) => {
         const u = await this.repo.getTenantUsageData(String(p.id));
@@ -1006,7 +1043,7 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 68 });
+    this.log.info('control-plane RPC responders registered', { operations: 70 });
   }
 
   /**

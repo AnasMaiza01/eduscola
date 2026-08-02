@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, GoneException, NotFoundException } from '@nestjs/common';
 import type { ZodError } from 'zod';
 import { UserClaims } from '../auth/auth.service';
 import { AdminActor } from '../core-client.service';
@@ -21,11 +21,13 @@ export function firstIssue(err: ZodError): string {
 
 /**
  * Map a core RPC error to an HTTP status: a "not found" from the repo becomes a
- * 404, anything else a 400. Core throws plain Errors across the bus, so we match
- * on the message.
+ * 404, a tenant whose 15-day undo window has passed becomes a 410 Gone (the
+ * restore target no longer exists), anything else a 400. Core throws plain
+ * Errors across the bus, so we match on the message.
  */
 export function mapCoreError(e: unknown): never {
   const msg = (e as Error).message ?? 'request failed';
+  if (/permanently deleted/i.test(msg)) throw new GoneException(msg);
   if (/not found/i.test(msg)) throw new NotFoundException(msg);
   throw new BadRequestException(msg);
 }

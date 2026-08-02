@@ -111,11 +111,18 @@ model Tenant {
   suspended_reason        String?
   subscription_updated_at DateTime?            @db.Timestamptz(6)
   subscription_updated_by String?              @db.Uuid
+  /// Tenant soft-delete (0035). deleted_at set → the tenant is in its 15-day
+  /// undo window (delete_expires_at = deleted_at + 15 days); after that the
+  /// daily purge job drops the tenant schema and this row irreversibly.
+  deleted_at              DateTime?            @db.Timestamptz(6)
+  delete_expires_at       DateTime?            @db.Timestamptz(6)
+  deleted_by              String?              @db.Uuid
   entitlements            Entitlement[]
   pluginInstallations     PluginInstallation[]
   roles                   Role[]
   users                   User[]
 
+  @@index([delete_expires_at], map: "tenants_delete_expires_idx")
   @@map("tenants")
 }
 

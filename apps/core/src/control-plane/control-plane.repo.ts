@@ -54,6 +54,10 @@ export interface TenantRow {
   suspended_reason: string | null;
   subscription_updated_at: string | null;
   subscription_updated_by: string | null;
+  /** Tenant soft-delete (0035): NULL until an operator deletes the organization. */
+  deleted_at: string | null;
+  delete_expires_at: string | null;
+  deleted_by: string | null;
 }
 export interface PluginRow {
   id: string;
@@ -675,6 +679,63 @@ export class ControlPlaneRepo {
     if (!rows[0]) throw new Error('tenant not found');
     this.cache.invalidateAll(tenantId);
     return ControlPlaneRepo.mapTenant(rows[0]);
+  }
+
+  // --- tenant soft-delete (0035) ---------------------------------------------
+  // The 15-day undo window: DELETE sets the timestamps, RESTORE clears them,
+  // and the daily purge job permanently drops the schema + row once the window
+  // has passed. The cached tenant row is flushed on every transition so the
+  // gateway's per-request deleted-tenant guard sees the new state immediately.
+
+  /** Soft-delete a tenant: stamps deleted_at + delete_expires_at (now + 15 days).
+   *  Idempotent — deleting an already-deleted tenant is a no-op returning the
+   *  row as-is. The purger never leaves a row behind, so a found row is always
+   *  within (or before) its window; one that has slipped past its window is
+   *  still returned unchanged, the cron catches it next run. */
+  async softDeleteTenant(tenantId: string, deletedBy: string | null): Promise<TenantRow> {
+    const rows = await this.db.controlQuery<TenantRow>(
+      `UPDATE tenants
+          SET deleted_at = COALESCE(deleted_at, now()),
+              delete_expires_at = COALESCE(delete_expires_at, now() + interval '15 days'),
+              deleted_by = COALESCE(deleted_by, $2)
+        WHERE id = $1
+      RETURNING *`,
+      [tenantId, deletedBy],
+    );
+    if (!rows[0]) throw new Error('tenant not found');
+    this.cache.invalidateAll(tenantId);
+    return ControlPlaneRepo.mapTenant(rows[0]);
+  }
+
+  /**
+   * Restore a soft-deleted tenant within its 15-day window. Throws when the
+   * window has already passed (the daily purge has not run yet but the tenant is
+   * semantically gone) so the gateway can answer 410 Gone. Idempotent — restoring
+   * a live tenant returns it unchanged.
+   */
+  async restoreTenant(tenantId: string): Promise<TenantRow> {
+    const row = await this.getTenant(tenantId);
+    if (!row) throw new Error('tenant not found');
+    if (row.deleted_at && row.delete_expires_at && new Date(row.delete_expires_at).getTime() < Date.now()) {
+      throw new Error('tenant permanently deleted');
+    }
+    const rows = await this.db.controlQuery<TenantRow>(
+      `UPDATE tenants SET deleted_at = NULL, delete_expires_at = NULL, deleted_by = NULL
+        WHERE id = $1 RETURNING *`,
+      [tenantId],
+    );
+    if (!rows[0]) throw new Error('tenant not found');
+    this.cache.invalidateAll(tenantId);
+    return ControlPlaneRepo.mapTenant(rows[0]);
+  }
+
+  /** Tenants whose 15-day undo window has passed — the daily purge candidates. */
+  async listExpiredTenants(): Promise<Array<{ id: string; name: string; deleted_by: string | null; deleted_at: string }>> {
+    return this.db.controlQuery(
+      `SELECT id, name, deleted_by, deleted_at FROM tenants
+        WHERE deleted_at IS NOT NULL AND delete_expires_at IS NOT NULL AND delete_expires_at < now()
+        ORDER BY delete_expires_at`,
+    );
   }
 
   /** Usage snapshot: control-plane user count + tenant-schema academic counts. */

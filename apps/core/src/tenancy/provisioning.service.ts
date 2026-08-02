@@ -158,4 +158,32 @@ export class ProvisioningService {
     await this.pools.close(id);
     this.log.warn('tenant deprovisioned (schema dropped)', { tenantId: id, schema });
   }
+
+  /**
+   * The daily purge half of tenant soft-delete (0035). Every tenant whose
+   * 15-day undo window has passed is erased IRREVERSIBLY: schema dropped, row
+   * deleted (cascading roles/users/entitlements/installations). Each purge is
+   * audited FIRST (while the row still exists) so the trail can say which
+   * organization, who deleted it and when — then the row is gone.
+   *
+   * Idempotent + safe to run on every boot: no expired tenant → no-op.
+   */
+  async purgeExpiredTenants(): Promise<{ purged: number }> {
+    const expired = await this.repo.listExpiredTenants();
+    for (const t of expired) {
+      await this.repo.insertSuperAdminAudit({
+        actorUserId: t.deleted_by,
+        action: 'tenant.purge',
+        targetType: 'tenant',
+        targetId: t.id,
+        tenantId: t.id,
+        detail: { name: t.name, deletedAt: t.deleted_at },
+      });
+      await this.deprovisionTenant(t.id);
+    }
+    if (expired.length > 0) {
+      this.log.warn('purged expired soft-deleted tenants', { count: expired.length });
+    }
+    return { purged: expired.length };
+  }
 }

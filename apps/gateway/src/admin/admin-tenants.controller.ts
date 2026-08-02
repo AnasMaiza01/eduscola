@@ -1,7 +1,7 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { v4 as uuid } from 'uuid';
-import { AdminCreateTenantSchema, AdminCreateTenantResult, ListTenantsSchema, SuspendTenantSchema, UpdateTenantSubscriptionSchema } from '@eduscola/contracts';
+import { AdminCreateTenantSchema, AdminCreateTenantResult, DeleteTenantResult, ListTenantsSchema, RestoreTenantResult, SuspendTenantSchema, UpdateTenantSubscriptionSchema } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { SuperAdminGuard } from '../auth/super-admin.guard';
 import { AuthService } from '../auth/auth.service';
@@ -133,6 +133,37 @@ export class AdminTenantsController {
     if (!parsed.success) throw new BadRequestException(firstIssue(parsed.error));
     try {
       return { tenant: await this.core.adminUpdateTenantSubscription(id, parsed.data.tier, actorOf(req)) };
+    } catch (e) {
+      mapCoreError(e);
+    }
+  }
+
+  /**
+   * Soft-delete an organization: the tenant keeps its row + schema for 15 days
+   * (the undo window), its members are locked out immediately (DeletedTenantGuard
+   * + the login check), and it surfaces in the list as `deleted_pending`. The
+   * daily purge then drops the schema + row irreversibly. Audited by core.
+   */
+  @Delete(':id')
+  async remove(@Param('id') id: string, @Req() req: RequestWithUser): Promise<DeleteTenantResult> {
+    try {
+      const r = await this.core.adminDeleteTenant(id, actorOf(req));
+      return { id: r.id, deleted_at: r.deletedAt, delete_expires_at: r.deleteExpiresAt };
+    } catch (e) {
+      mapCoreError(e);
+    }
+  }
+
+  /**
+   * Undo a deletion within the 15-day window. A tenant whose window has already
+   * passed is semantically gone — the purge may not have run yet, but restore
+   * still answers 410 Gone rather than resurrecting a doomed row.
+   */
+  @Post(':id/restore')
+  async restore(@Param('id') id: string, @Req() req: RequestWithUser): Promise<RestoreTenantResult> {
+    try {
+      const r = await this.core.adminRestoreTenant(id, actorOf(req));
+      return { id: r.id, restored_at: r.restoredAt };
     } catch (e) {
       mapCoreError(e);
     }

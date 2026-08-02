@@ -74,6 +74,7 @@
     "e2e:ai-fixer": "ts-node -r tsconfig-paths/register apps/server/src/ai-fixer.e2e.ts",
     "e2e:registration": "ts-node -r tsconfig-paths/register apps/server/src/registration.e2e.ts",
     "e2e:backoffice": "ts-node -r tsconfig-paths/register apps/server/src/backoffice.e2e.ts",
+    "e2e:tenant-deletion": "ts-node -r tsconfig-paths/register apps/server/src/tenant-deletion.e2e.ts",
     "e2e:monitoring": "ts-node -r tsconfig-paths/register apps/server/src/monitoring.e2e.ts",
     "e2e:verification": "ts-node -r tsconfig-paths/register apps/server/src/verification.e2e.ts",
     "e2e:admin-activation": "ts-node -r tsconfig-paths/register apps/server/src/admin-activation.e2e.ts",

@@ -142,6 +142,12 @@ async function bootstrap(): Promise<void> {
   await outbox.relayPending();
   setInterval(() => void outbox.relayPending().catch(() => undefined), 5000);
 
+  // Tenant soft-delete (0035): purge on boot + every 24h (idempotent no-op
+  // when nothing is past its 15-day undo window).
+  const provisioning = app.get(ProvisioningService);
+  await provisioning.purgeExpiredTenants().catch(() => undefined);
+  setInterval(() => void provisioning.purgeExpiredTenants().catch(() => undefined), 24 * 60 * 60 * 1000);
+
   const port = Number(process.env.GATEWAY_PORT ?? 3000);
   await app.listen(port);
   // eslint-disable-next-line no-console

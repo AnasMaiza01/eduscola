@@ -313,6 +313,13 @@ export class AuthController {
     const tenant = await this.core.getTenant(user.tenant_id);
     if (!tenant) throw new UnauthorizedException(`School "${user.tenant_id}" is not set up`);
 
+    // Soft-deleted tenant (0035): members are locked out for the whole 15-day
+    // undo window — the data is hidden and doomed. A platform owner must still
+    // be able to sign in to restore the organization (mirrors suspension).
+    if (tenant.deleted_at && !user.is_super_admin) {
+      throw new ForbiddenException('This tenant has been deleted. Please contact your administrator.');
+    }
+
     // Suspension kill-switch (Super Admin backoffice, 0022). A suspended USER is
     // locked out unconditionally; a suspended TENANT locks out its members — but
     // never a platform owner, who must still sign in to lift the suspension.

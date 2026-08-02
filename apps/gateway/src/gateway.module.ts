@@ -1,11 +1,12 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
-import { APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import cookieParser = require('cookie-parser');
 import { BusModule } from '@eduscola/bus';
 import { AuthService } from './auth/auth.service';
 import { AuthGuard } from './auth/auth.guard';
 import { RolesGuard } from './auth/roles.guard';
 import { FeatureGuard } from './auth/feature.guard';
+import { DeletedTenantGuard } from './auth/deleted-tenant.guard';
 import { TokenBlacklistService } from './auth/token-blacklist.service';
 import { MfaService } from './auth/mfa.service';
 import { SecurityHeadersMiddleware } from './middleware/security-headers.middleware';
@@ -163,6 +164,11 @@ import { TenancyModule } from './tenancy/tenancy.module';
     RolesGuard,
     SuperAdminGuard,
     FeatureGuard,
+    // Global: runs on EVERY route. Blocks members of soft-deleted/purged tenants
+    // (0035); skips super admins, anonymous requests, and routes that resolve no
+    // member tenant. Registered BEFORE the AuthGuard list so it also shields
+    // routes without an explicit guard.
+    { provide: APP_GUARD, useClass: DeletedTenantGuard },
     TokenBlacklistService,
     MfaService,
     SessionService,

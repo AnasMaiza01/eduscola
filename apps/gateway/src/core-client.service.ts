@@ -125,6 +125,9 @@ export interface TenantRecord {
   subscription_tier?: string | null;
   /** Super Admin backoffice (0022): tenant suspension kill-switch. */
   is_suspended?: boolean;
+  /** Tenant soft-delete (0035): set → the organization is in its undo window. */
+  deleted_at?: string | null;
+  delete_expires_at?: string | null;
 }
 
 // Control-plane operations are not tenant-scoped; this is a routing placeholder
@@ -285,6 +288,16 @@ export class CoreClient {
     return (await this.call('adminUpdateTenantSubscription', {
       id, tier, actorUserId: actor.userId, actorEmail: actor.email,
     })).tenant as TenantResponse;
+  }
+  /** Soft-delete a tenant: 15-day undo window opens (0035). Audited by core. */
+  async adminDeleteTenant(id: string, actor: AdminActor): Promise<{ id: string; deletedAt: string; deleteExpiresAt: string }> {
+    return (await this.call('adminDeleteTenant', { id, actorUserId: actor.userId, actorEmail: actor.email }))
+      .tenant as { id: string; deletedAt: string; deleteExpiresAt: string };
+  }
+  /** Restore a soft-deleted tenant inside its window. 410 Gone once purged. */
+  async adminRestoreTenant(id: string, actor: AdminActor): Promise<{ id: string; restoredAt: string }> {
+    return (await this.call('adminRestoreTenant', { id, actorUserId: actor.userId, actorEmail: actor.email }))
+      .tenant as { id: string; restoredAt: string };
   }
   /** Provision a brand-new org + its first Admin as a super admin. The password
    *  hash (never the plaintext) crosses the bus; core audits the action. */

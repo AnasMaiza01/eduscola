@@ -125,7 +125,32 @@ export function TierBadge({ tier }: { tier: string }) {
   );
 }
 
-export function StatusBadge({ suspended }: { suspended: boolean }) {
+export function StatusBadge({
+  suspended,
+  status,
+  daysRemaining,
+}: {
+  suspended: boolean;
+  /** Tenant lifecycle (0035); passed by the tenants table. When absent, the
+   *  component falls back to the suspension-only behavior (users, tenant detail). */
+  status?: 'active' | 'suspended' | 'deleted_pending' | 'deleted_expired';
+  daysRemaining?: number | null;
+}) {
+  if (status === 'deleted_expired') {
+    return (
+      <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">
+        Deleted (expired)
+      </span>
+    );
+  }
+  if (status === 'deleted_pending') {
+    const days = typeof daysRemaining === 'number' ? daysRemaining : null;
+    return (
+      <span className="rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-semibold text-orange-800">
+        Deleted{days !== null ? ` (${days} day${days === 1 ? '' : 's'} left)` : ''}
+      </span>
+    );
+  }
   return suspended ? (
     <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700">Suspended</span>
   ) : (

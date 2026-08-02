@@ -14,7 +14,9 @@ export function TenantsPage() {
   const [status, setStatus] = useState('');
   const [tier, setTier] = useState('');
   const [offset, setOffset] = useState(0);
-  const [modal, setModal] = useState<{ kind: 'suspend' | 'tier'; tenant: TenantResponse } | null>(null);
+  const [modal, setModal] = useState<
+    { kind: 'suspend' | 'tier' | 'delete' | 'restore'; tenant: TenantResponse } | null
+  >(null);
   const [createOpen, setCreateOpen] = useState(false);
 
   const load = useCallback(() => {
@@ -105,21 +107,34 @@ export function TenantsPage() {
                   <td className="px-4 py-3 capitalize text-surface-600">{t.type?.replace(/_/g, ' ') ?? '—'}</td>
                   <td className="px-4 py-3"><TierBadge tier={t.subscriptionTier} /></td>
                   <td className="px-4 py-3 text-surface-700">{t.userCount}</td>
-                  <td className="px-4 py-3"><StatusBadge suspended={t.isSuspended} /></td>
+                  <td className="px-4 py-3"><StatusBadge suspended={t.isSuspended} status={t.status} daysRemaining={t.daysRemaining} /></td>
                   <td className="px-4 py-3 text-surface-500">{fmtDate(t.createdAt)}</td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-2">
-                      <button className="btn-secondary" onClick={() => setModal({ kind: 'tier', tenant: t })}>
-                        Tier
-                      </button>
-                      {t.isSuspended ? (
-                        <button className="btn-secondary" onClick={() => unsuspend(t)}>
-                          Unsuspend
+                      {t.status === 'deleted_pending' ? (
+                        <button className="btn-secondary" onClick={() => setModal({ kind: 'restore', tenant: t })}>
+                          Restore
                         </button>
+                      ) : t.status === 'deleted_expired' ? (
+                        <span className="text-xs italic text-surface-400">purge pending</span>
                       ) : (
-                        <button className="btn-danger" onClick={() => setModal({ kind: 'suspend', tenant: t })}>
-                          Suspend
-                        </button>
+                        <>
+                          <button className="btn-secondary" onClick={() => setModal({ kind: 'tier', tenant: t })}>
+                            Tier
+                          </button>
+                          {t.isSuspended ? (
+                            <button className="btn-secondary" onClick={() => unsuspend(t)}>
+                              Unsuspend
+                            </button>
+                          ) : (
+                            <button className="btn-danger" onClick={() => setModal({ kind: 'suspend', tenant: t })}>
+                              Suspend
+                            </button>
+                          )}
+                          <button className="btn-danger" onClick={() => setModal({ kind: 'delete', tenant: t })}>
+                            Delete
+                          </button>
+                        </>
                       )}
                     </div>
                   </td>
@@ -155,6 +170,12 @@ export function TenantsPage() {
       )}
       {modal?.kind === 'tier' && (
         <TierModal tenant={modal.tenant} onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />
+      )}
+      {modal?.kind === 'delete' && (
+        <DeleteModal tenant={modal.tenant} onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />
+      )}
+      {modal?.kind === 'restore' && (
+        <RestoreModal tenant={modal.tenant} onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />
       )}
       {createOpen && (
         <CreateTenantModal
@@ -231,6 +252,71 @@ function TierModal({ tenant, onClose, onDone }: { tenant: TenantResponse; onClos
           }}
         >
           Save
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function DeleteModal({ tenant, onClose, onDone }: { tenant: TenantResponse; onClose: () => void; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Modal title={`Delete ${tenant.name}`} onClose={onClose}>
+      <p className="mb-3 text-sm text-surface-600">
+        Are you sure you want to delete {tenant.name}? This action can be undone within 15 days. Members are locked
+        out immediately.
+      </p>
+      {error && <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+      <div className="flex justify-end gap-2">
+        <button className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button
+          className="btn-danger"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await api.del(`/admin/tenants/${tenant.id}`);
+              onDone();
+            } catch (e) {
+              setError((e as Error).message);
+              setBusy(false);
+            }
+          }}
+        >
+          Delete tenant
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function RestoreModal({ tenant, onClose, onDone }: { tenant: TenantResponse; onClose: () => void; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Modal title={`Restore ${tenant.name}`} onClose={onClose}>
+      <p className="mb-3 text-sm text-surface-600">
+        Are you sure you want to restore {tenant.name}? All data will be accessible again.
+      </p>
+      {error && <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+      <div className="flex justify-end gap-2">
+        <button className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button
+          className="btn-primary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await api.post(`/admin/tenants/${tenant.id}/restore`);
+              onDone();
+            } catch (e) {
+              setError((e as Error).message);
+              setBusy(false);
+            }
+          }}
+        >
+          Restore tenant
         </button>
       </div>
     </Modal>

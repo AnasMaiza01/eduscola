@@ -40,9 +40,33 @@ export interface TenantResponse {
   subscriptionTier: string;
   subscriptionStatus: string; // tenants.status ('active' by default)
   isSuspended: boolean;
+  /** Soft-delete lifecycle (0035): a deleted tenant's state wins over suspension.
+   *  `deleted_pending` = inside the 15-day undo window (see `daysRemaining`);
+   *  `deleted_expired` = past it, the daily purge will drop the data. */
+  status: 'active' | 'suspended' | 'deleted_pending' | 'deleted_expired';
+  /** Set once an operator deleted the organization (0035); null = live. */
+  deletedAt: string | null;
+  deleteExpiresAt: string | null;
+  /** The acting super admin (users.id) who deleted the organization. */
+  deletedBy: string | null;
+  /** Whole days left before the purge erases the tenant; null when not deleted. */
+  daysRemaining: number | null;
   userCount: number;
   createdAt: string;
   updatedAt: string | null;
+}
+
+/** DELETE /admin/tenants/:id — the undo window timestamps, as specified. */
+export interface DeleteTenantResult {
+  id: string;
+  deleted_at: string;
+  delete_expires_at: string;
+}
+
+/** POST /admin/tenants/:id/restore — the instant the tenant came back. */
+export interface RestoreTenantResult {
+  id: string;
+  restored_at: string;
 }
 
 export interface ListTenantsResult {

@@ -32,9 +32,26 @@ export interface TenantResponse {
   subscriptionTier: string;
   subscriptionStatus: string;
   isSuspended: boolean;
+  /** Soft-delete lifecycle (0035): a deleted tenant's state wins over suspension. */
+  status: 'active' | 'suspended' | 'deleted_pending' | 'deleted_expired';
+  deletedAt: string | null;
+  deleteExpiresAt: string | null;
+  deletedBy: string | null;
+  daysRemaining: number | null;
   userCount: number;
   createdAt: string;
   updatedAt: string | null;
+}
+/** DELETE /admin/tenants/:id — the undo-window timestamps (spec shape). */
+export interface DeleteTenantResult {
+  id: string;
+  deleted_at: string;
+  delete_expires_at: string;
+}
+/** POST /admin/tenants/:id/restore — when the organization came back. */
+export interface RestoreTenantResult {
+  id: string;
+  restored_at: string;
 }
 export interface ListTenantsResult {
   tenants: TenantResponse[];
