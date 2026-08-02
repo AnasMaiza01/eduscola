@@ -52,6 +52,31 @@ test.describe('subscription', () => {
     await expect(isoRow).toHaveClass(/text-surface-400/);
   });
 
+  test('the feature checklist lists available features before unavailable ones', async ({ adminPage }) => {
+    await setTier('starter');
+    await adminPage.goto('/dashboard/subscription');
+    await expect(adminPage.getByText('Starter', { exact: true })).toBeVisible();
+
+    // The Features card holds the only checklist on the page. Label TEXT is not
+    // stable here (the shell autotranslates to French), so assert on the row
+    // icons instead: an available row carries the emerald check, a locked row
+    // the muted X. Starter unlocks exactly six of the twenty rows.
+    const rows = adminPage.locator('h2', { hasText: /^Features$/ }).locator('xpath=..').locator('ul li');
+    await expect(rows).toHaveCount(20);
+    for (let i = 0; i < 6; i++) {
+      await expect(rows.nth(i).locator('span.bg-emerald-100')).toBeVisible();
+    }
+    for (let i = 6; i < 20; i++) {
+      await expect(rows.nth(i).locator('span.bg-emerald-100')).toHaveCount(0);
+      await expect(rows.nth(i).locator('span.bg-surface-100')).toBeVisible();
+    }
+    // Spot-check the boundary by name: ISO 21001 is enterprise-only, sits at
+    // catalogue index 18 (0-based), and must remain in the locked half — the
+    // last locked row, straight after AI Assistant (locked) and before
+    // Competency Management (locked). The label survives autotranslation.
+    await expect(rows.nth(18)).toContainText('ISO 21001');
+  });
+
   test('a direct hit on /dashboard/iso while on starter shows the upgrade prompt, not the ISO page', async ({ adminPage }) => {
     await setTier('starter');
     await adminPage.goto('/dashboard/iso');

@@ -38,6 +38,18 @@ export function SubscriptionPage() {
 
   const featureSet = useMemo(() => new Set(subscription?.features ?? []), [subscription]);
 
+  // Available features first, then the ones this plan does not unlock. The sort
+  // is STABLE (ES2019+), so within each group the catalogue order is preserved.
+  const sortedFeatures = useMemo(
+    () =>
+      [...FEATURE_LABELS].sort((a, b) => {
+        const aOn = featureSet.has(a.key);
+        const bOn = featureSet.has(b.key);
+        return aOn === bOn ? 0 : aOn ? -1 : 1;
+      }),
+    [featureSet],
+  );
+
   if (loading || !subscription) {
     return (
       <div className="mx-auto max-w-4xl">
@@ -91,7 +103,7 @@ export function SubscriptionPage() {
       <div className="card">
         <h2 className="mb-4 text-lg font-semibold">Features</h2>
         <ul className="grid gap-2 sm:grid-cols-2">
-          {FEATURE_LABELS.map((f) => {
+          {sortedFeatures.map((f) => {
             const on = featureSet.has(f.key);
             return (
               <li key={f.key} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm ${on ? 'text-surface-800 dark:text-surface-200' : 'text-surface-400'}`}>
