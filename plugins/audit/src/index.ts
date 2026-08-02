@@ -6,6 +6,8 @@ import {
   ErrorSeverity,
   RecordAuditSchema,
   ReportErrorSchema,
+  TECHNICAL_ACTION_PATTERNS,
+  TECHNICAL_ENTITY_PATTERNS,
 } from '@eduscola/contracts';
 
 /**
@@ -58,6 +60,27 @@ const toError = (r: ErrorRow): ErrorLogResponse => ({
   userEmail: r.user_email,
   createdAt: r.created_at,
 });
+
+/**
+ * Append the "hide technical/system rows" predicate to a WHERE-clause builder.
+ * Applied by listLogs/logStats unless the caller explicitly passed
+ * `excludeTechnical: false` (the DEFAULT is true: technical rows stay stored
+ * for forensics, they are only hidden from the audit UI). The patterns come
+ * from contracts so every audit surface filters identically.
+ */
+function pushTechnicalExclusion(conds: string[], params: unknown[], excludeTechnical: unknown): void {
+  if (excludeTechnical === false) return;
+  const tech: string[] = [];
+  for (const p of TECHNICAL_ACTION_PATTERNS) {
+    params.push(p);
+    tech.push(`action ILIKE $${params.length}`);
+  }
+  for (const p of TECHNICAL_ENTITY_PATTERNS) {
+    params.push(p);
+    tech.push(`entity_type ILIKE $${params.length}`);
+  }
+  conds.push(`NOT (${tech.join(' OR ')})`);
+}
 
 const audit: PluginModule = {
   manifest: {
@@ -128,8 +151,8 @@ const audit: PluginModule = {
     });
 
     reg.onRequest('listLogs', 1, async (payload, ctx) => {
-      const { userEmail, entityType, action, from, to, limit, offset } = payload as {
-        userEmail?: string; entityType?: string; action?: string; from?: string; to?: string; limit?: number; offset?: number;
+      const { userEmail, entityType, action, from, to, limit, offset, excludeTechnical } = payload as {
+        userEmail?: string; entityType?: string; action?: string; from?: string; to?: string; limit?: number; offset?: number; excludeTechnical?: boolean;
       };
       const params: unknown[] = [];
       const conds: string[] = [];
@@ -138,6 +161,7 @@ const audit: PluginModule = {
       if (action) { params.push(action); conds.push(`action = $${params.length}`); }
       if (from) { params.push(from); conds.push(`created_at >= $${params.length}::timestamptz`); }
       if (to) { params.push(to); conds.push(`created_at <= $${params.length}::timestamptz`); }
+      pushTechnicalExclusion(conds, params, excludeTechnical);
       const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
       const total = Number(
         (await ctx.db.query<{ c: string }>(`SELECT count(*)::int AS c FROM audit__log ${where}`, params))[0]?.c ?? 0,
@@ -153,9 +177,14 @@ const audit: PluginModule = {
       return { logs: rows.map(toLog), total };
     });
 
-    reg.onRequest('logStats', 1, async (_payload, ctx) => {
+    reg.onRequest('logStats', 1, async (payload, ctx) => {
+      const params: unknown[] = [];
+      const conds: string[] = [];
+      pushTechnicalExclusion(conds, params, (payload as { excludeTechnical?: unknown }).excludeTechnical);
+      const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
       const rows = await ctx.db.query<{ action: string; count: number }>(
-        `SELECT action, count(*)::int AS count FROM audit__log GROUP BY action ORDER BY count DESC`,
+        `SELECT action, count(*)::int AS count FROM audit__log ${where} GROUP BY action ORDER BY count DESC`,
+        params,
       );
       const total = rows.reduce((s, r) => s + r.count, 0);
       return { stats: { total, byAction: Object.fromEntries(rows.map((r) => [r.action, r.count])) } };

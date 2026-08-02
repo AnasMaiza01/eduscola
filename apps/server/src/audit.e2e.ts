@@ -16,7 +16,9 @@ import studentsPlugin from '@eduscola/plugin-students';
 import teachersPlugin from '@eduscola/plugin-teachers';
 import auditPlugin from '@eduscola/plugin-audit';
 import * as jwt from 'jsonwebtoken';
+import { v4 as uuid } from 'uuid';
 import { GatewayModule } from '../../gateway/src/gateway.module';
+import { AuthService } from '../../gateway/src/auth/auth.service';
 
 /* eslint-disable no-console */
 /**
@@ -59,6 +61,7 @@ async function main(): Promise<void> {
   const runtime = app.get(PluginRuntime);
   const bus = app.get(EventBus);
   const db = app.get(Database);
+  const auth = app.get(AuthService);
 
   await migrations.runControlPlane();
   for (const [id, name] of [
@@ -80,6 +83,14 @@ async function main(): Promise<void> {
     }
   }
 
+  // Super admin for the control-plane /admin/audit filter checks.
+  const SUPER_EMAIL = 'audit-super@platform.test';
+  await db.controlQuery(`DELETE FROM users WHERE email = ANY($1)`, [[SUPER_EMAIL]]);
+  const superId = uuid();
+  await repo.insertUser(superId, SUPER_EMAIL, await auth.hashPassword('SuperOwnerPassword-1'), 'acme');
+  await repo.setSuperAdmin(superId, true);
+  await db.controlQuery(`UPDATE users SET email_verified=true WHERE id=$1`, [superId]);
+
   const events: EventEnvelope[] = [];
   await bus.subscribe(eventSubscriptionSubject('audit.error.reported', 1), async (env) => {
     events.push(env);
@@ -90,6 +101,11 @@ async function main(): Promise<void> {
   const admin = token('acme', 'Admin');
   const plain = token('acme', 'Student', 'student@acme.test');
   const globexAdmin = token('globex', 'Admin');
+  const superToken = jwt.sign(
+    { userId: superId, email: SUPER_EMAIL, tenantId: 'acme', role: 'Admin', isSuperAdmin: true },
+    secret,
+    { algorithm: 'HS256', expiresIn: 3600 },
+  );
 
   const PORT = Number(process.env.E2E_AUDIT_PORT ?? 4128);
   await app.listen(PORT);
@@ -134,6 +150,31 @@ async function main(): Promise<void> {
   const stats = (await send('GET', '/audit/stats', admin)).body.stats;
   check('stats aggregate by action', stats.total >= 2 && stats.byAction.create >= 1 && stats.byAction.update >= 1);
 
+  // Technical/system rows (e.g. page translations → POST /i18n/translate is
+  // caught by the interceptor as entity_type 'i18n') must be HIDDEN from the
+  // audit UI by default but still STORED. The filter is server-side: default
+  // excludeTechnical=true, opt out with ?excludeTechnical=false.
+  const translated = await send('POST', '/i18n/translate', admin, { texts: ['Save', 'Cancel'], target: 'en' });
+  check('translation endpoint succeeds (target=en needs no LLM key)', translated.ok);
+  const techStored = await waitFor(async () => {
+    const { logs } = (await send('GET', '/audit?excludeTechnical=false', admin)).body;
+    return Array.isArray(logs) && logs.some((l: any) => l.entityType === 'i18n' && l.entityId === 'translate');
+  });
+  check('translation write reaches the audit store', techStored);
+
+  const defaultList = (await send('GET', '/audit', admin)).body;
+  const defaultLogs = defaultList.logs as any[];
+  check('default list hides i18n/translate rows', !defaultLogs.some((l: any) => l.entityType === 'i18n'));
+  check('default list still shows user actions (students create)', defaultLogs.some((l: any) => l.entityType === 'students' && l.action === 'create'));
+  const rawRows = await db.tenantQuery<{ n: number }>('acme', `SELECT count(*)::int AS n FROM audit__log WHERE entity_type = 'i18n'`);
+  check('technical rows remain stored in the DB', rawRows[0]?.n === 1);
+  const allList = (await send('GET', '/audit?excludeTechnical=false', admin)).body;
+  check('excludeTechnical=false reveals the translation row', (allList.logs as any[]).some((l: any) => l.entityType === 'i18n' && l.entityId === 'translate'));
+  const techStats = (await send('GET', '/audit/stats?excludeTechnical=false', admin)).body.stats;
+  const defStats = (await send('GET', '/audit/stats', admin)).body.stats;
+  check('stats exclude technical rows by default', defStats.total < techStats.total);
+  check('stats count the technical action when shown', (techStats.byAction.create ?? 0) > (defStats.byAction.create ?? 0));
+
   // ==========================================================================
   banner('3. Error reporting');
   const reported = await send('POST', '/errors', plain, { message: 'TypeError: x is undefined', stack: 'at foo()', url: '/dashboard', severity: 'error' });
@@ -158,9 +199,27 @@ async function main(): Promise<void> {
   banner('5. Event emitted for error reports');
   check('audit.error.reported published', await waitFor(() => events.some((e) => e.type === 'audit.error.reported' && e.tenantId === 'acme')));
 
+  // ==========================================================================
+  banner('6. Control-plane /admin/audit hides technical rows by default');
+  await repo.insertSuperAdminAudit({ actorEmail: SUPER_EMAIL, action: 'tenant.create', targetType: 'tenant', targetId: 'faketenant-1' });
+  await repo.insertSuperAdminAudit({ actorEmail: SUPER_EMAIL, action: 'translate', targetType: 'i18n', targetId: 'translate' });
+  const def = await send('GET', '/admin/audit', superToken);
+  check('super admin list → 200', def.ok);
+  check('default hides the technical (translate/i18n) row', !(def.body.entries ?? []).some((e: any) => e.action === 'translate'));
+  check('default still shows the user action (tenant.create)', (def.body.entries ?? []).some((e: any) => e.action === 'tenant.create'));
+  const all = await send('GET', '/admin/audit?excludeTechnical=false', superToken);
+  check('excludeTechnical=false reveals the technical row', (all.body.entries ?? []).some((e: any) => e.action === 'translate'));
+  const rawSuper = await db.controlQuery<{ n: number }>(`SELECT count(*)::int AS n FROM super_admin_audit WHERE action = 'translate'`);
+  check('control-plane technical rows remain stored', rawSuper[0]?.n === 1);
+  check('non-super-admin /admin/audit → 403', (await send('GET', '/admin/audit', admin)).status === 403);
+
   banner('Audit plugin — E2E');
   const allPass = Object.values(results).every(Boolean);
   console.log(allPass ? '\nALL CHECKS PASSED ✅' : '\nSOME CHECKS FAILED ❌');
+  // Leave no trace: remove the fake super-admin rows + the throwaway user so the
+  // shared dev DB's audit trail stays honest.
+  await db.controlQuery(`DELETE FROM super_admin_audit WHERE actor_email = $1`, [SUPER_EMAIL]);
+  await db.controlQuery(`DELETE FROM users WHERE email = $1`, [SUPER_EMAIL]);
   await app.close();
   process.exit(allPass ? 0 : 1);
 }

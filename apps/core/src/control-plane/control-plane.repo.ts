@@ -10,6 +10,8 @@ import {
   FEATURES_MAP,
   encryptField,
   decryptField,
+  TECHNICAL_ACTION_PATTERNS,
+  TECHNICAL_ENTITY_PATTERNS,
 } from '@eduscola/contracts';
 import { v4 as uuid } from 'uuid';
 import { Database } from '../database/database.service';
@@ -888,13 +890,36 @@ export class ControlPlaneRepo {
     );
   }
 
-  async listSuperAdminAudit(limit: number, offset: number): Promise<{ rows: SuperAdminAuditRow[]; total: number }> {
+  async listSuperAdminAudit(
+    limit: number,
+    offset: number,
+    excludeTechnical = true,
+  ): Promise<{ rows: SuperAdminAuditRow[]; total: number }> {
+    const params: unknown[] = [];
+    const conds: string[] = [];
+    if (excludeTechnical) {
+      const tech: string[] = [];
+      for (const p of TECHNICAL_ACTION_PATTERNS) {
+        params.push(p);
+        tech.push(`action ILIKE $${params.length}`);
+      }
+      for (const p of TECHNICAL_ENTITY_PATTERNS) {
+        params.push(p);
+        tech.push(`target_type ILIKE $${params.length}`);
+      }
+      conds.push(`NOT (${tech.join(' OR ')})`);
+    }
+    params.push(limit, offset);
+    const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
     const rows = await this.db.controlQuery<SuperAdminAuditRow>(
       `SELECT id, actor_user_id, actor_email, action, target_type, target_id, tenant_id, detail, created_at
-         FROM super_admin_audit ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2`,
-      [limit, offset],
+         FROM super_admin_audit ${where} ORDER BY created_at DESC, id DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
+      params,
     );
-    const totalRows = await this.db.controlQuery<{ c: number }>(`SELECT count(*)::int AS c FROM super_admin_audit`);
+    const totalRows = await this.db.controlQuery<{ c: number }>(
+      `SELECT count(*)::int AS c FROM super_admin_audit ${where}`,
+      params.slice(0, params.length - 2),
+    );
     return { rows, total: totalRows[0]?.c ?? 0 };
   }
 

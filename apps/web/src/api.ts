@@ -3970,15 +3970,15 @@ async function auditError(res: Response, fallback: string): Promise<never> {
   throw new Error(body.message ?? fallback);
 }
 
-export async function apiListAuditLogs(filters?: { userEmail?: string; entityType?: string; action?: string; limit?: number; offset?: number }): Promise<{ logs: AuditLog[]; total: number }> {
+export async function apiListAuditLogs(filters?: { userEmail?: string; entityType?: string; action?: string; limit?: number; offset?: number; excludeTechnical?: boolean }): Promise<{ logs: AuditLog[]; total: number }> {
   const params = new URLSearchParams(Object.entries(filters ?? {}).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]));
   const qs = params.toString();
   const res = await fetch(`${BASE}/audit${qs ? `?${qs}` : ''}`, { headers: authHeader() });
   if (!res.ok) return auditError(res, 'Failed to load audit logs');
   return res.json();
 }
-export async function apiAuditStats(): Promise<{ total: number; byAction: Record<string, number> }> {
-  const res = await fetch(`${BASE}/audit/stats`, { headers: authHeader() });
+export async function apiAuditStats(excludeTechnical = true): Promise<{ total: number; byAction: Record<string, number> }> {
+  const res = await fetch(`${BASE}/audit/stats?excludeTechnical=${excludeTechnical}`, { headers: authHeader() });
   if (!res.ok) return auditError(res, 'Failed to load audit stats');
   return (await res.json()).stats;
 }

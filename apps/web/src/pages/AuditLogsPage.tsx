@@ -61,6 +61,7 @@ function AuditTab() {
   const [stats, setStats] = useState<{ total: number; byAction: Record<string, number> } | null>(null);
   const [entityType, setEntityType] = useState('');
   const [action, setAction] = useState('');
+  const [showTechnical, setShowTechnical] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -69,8 +70,13 @@ function AuditTab() {
     setError(null);
     try {
       const [res, s] = await Promise.all([
-        apiListAuditLogs({ entityType: entityType || undefined, action: action || undefined, limit: 100 }),
-        apiAuditStats(),
+        apiListAuditLogs({
+          entityType: entityType || undefined,
+          action: action || undefined,
+          limit: 100,
+          excludeTechnical: !showTechnical,
+        }),
+        apiAuditStats(!showTechnical),
       ]);
       setLogs(res.logs);
       setTotal(res.total);
@@ -83,7 +89,7 @@ function AuditTab() {
   }
   useEffect(() => {
     reload();
-  }, [entityType, action]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [entityType, action, showTechnical]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="flex flex-col gap-3">
@@ -108,6 +114,15 @@ function AuditTab() {
           <option value="update">update</option>
           <option value="delete">delete</option>
         </select>
+        <label className="flex cursor-pointer items-center gap-2 self-center text-xs text-surface-500 dark:text-surface-400">
+          <input
+            type="checkbox"
+            checked={showTechnical}
+            onChange={(e) => setShowTechnical(e.target.checked)}
+            className="h-3.5 w-3.5 accent-brand-600"
+          />
+          Show technical logs
+        </label>
         <span className="self-center text-xs text-surface-400">{total} record{total === 1 ? '' : 's'}</span>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}

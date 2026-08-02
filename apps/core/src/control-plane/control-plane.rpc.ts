@@ -729,7 +729,8 @@ export class ControlPlaneRpc implements OnModuleInit {
       this.handle(req, async (p) => {
         const limit = Number(p.limit ?? 100);
         const offset = Number(p.offset ?? 0);
-        const { rows, total } = await this.repo.listSuperAdminAudit(limit, offset);
+        const excludeTechnical = p.excludeTechnical !== 'false';
+        const { rows, total } = await this.repo.listSuperAdminAudit(limit, offset, excludeTechnical);
         return { entries: rows.map(toAuditEntry), total, limit, offset };
       }),
     );

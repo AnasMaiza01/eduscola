@@ -8,14 +8,15 @@ export function AuditPage() {
   const [data, setData] = useState<ListAuditResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
+  const [showTechnical, setShowTechnical] = useState(false);
 
   const load = useCallback(() => {
     setData(null);
     api
-      .get<ListAuditResult>(`/admin/audit?limit=${PAGE}&offset=${offset}`)
+      .get<ListAuditResult>(`/admin/audit?limit=${PAGE}&offset=${offset}${showTechnical ? '&excludeTechnical=false' : ''}`)
       .then(setData)
       .catch((e) => setError(e.message));
-  }, [offset]);
+  }, [offset, showTechnical]);
 
   useEffect(() => {
     load();
@@ -24,6 +25,20 @@ export function AuditPage() {
   return (
     <div>
       <PageHeader title="Audit Log" subtitle="Every super-admin action — who, what, when, and the target." />
+      <div className="mb-4 flex items-center justify-end">
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-surface-500">
+          <input
+            type="checkbox"
+            checked={showTechnical}
+            onChange={(e) => {
+              setOffset(0);
+              setShowTechnical(e.target.checked);
+            }}
+            className="h-3.5 w-3.5 accent-brand-600"
+          />
+          Show technical logs
+        </label>
+      </div>
       {error && <ErrorNote message={error} />}
       {!data ? (
         <Spinner />

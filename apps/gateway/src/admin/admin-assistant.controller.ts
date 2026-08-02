@@ -84,7 +84,7 @@ export class AdminAssistantController {
       this.core.adminGetSystemStats(),
       this.core.adminListTenants({ limit: 50, offset: 0 }),
       this.core.getSystemHealth().catch(() => null),
-      this.core.adminGetAuditLogs({ limit: 20, offset: 0 }),
+      this.core.adminGetAuditLogs({ limit: 20, offset: 0, excludeTechnical: 'true' }),
     ]);
     const context = {
       stats,

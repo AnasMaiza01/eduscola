@@ -57,6 +57,7 @@ export class AuditController extends AuditBase {
     @Query('action') action?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
+    @Query('excludeTechnical') excludeTechnical?: string,
   ) {
     return this.call('listLogs', {
       ...(userEmail ? { userEmail } : {}),
@@ -64,12 +65,13 @@ export class AuditController extends AuditBase {
       ...(action ? { action } : {}),
       ...(limit ? { limit: Number(limit) } : {}),
       ...(offset ? { offset: Number(offset) } : {}),
+      excludeTechnical: !(excludeTechnical === 'false'),
     }); // { logs, total }
   }
 
   @Get('stats')
-  stats() {
-    return this.call('logStats', {}); // { stats }
+  stats(@Query('excludeTechnical') excludeTechnical?: string) {
+    return this.call('logStats', { excludeTechnical: !(excludeTechnical === 'false') }); // { stats }
   }
 }
 

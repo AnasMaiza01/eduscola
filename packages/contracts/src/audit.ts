@@ -18,6 +18,25 @@ export const RecordAuditSchema = z.object({
 });
 export type RecordAuditDto = z.infer<typeof RecordAuditSchema>;
 
+/**
+ * Technical/system audit rows are recorded for forensics but hidden from the
+ * audit UI by default. A row is "technical" when its action or entity marks it
+ * as machinery rather than a user-initiated change: i18n translation batches
+ * (`POST /i18n/translate` is caught by the interceptor as entity_type 'i18n'),
+ * health checks, cron/background jobs. Extend these arrays to hide more — the
+ * list is the single source of truth for every audit list endpoint (the
+ * per-tenant plugin's listLogs/logStats and the control-plane /admin/audit).
+ *
+ * The exclusion is applied as `NOT (action ILIKE any(action) OR
+ * entity_type ILIKE any(entity))` — matching the spec's "translate must hide
+ * translation_export too" intent, and it is always SERVER-side so the payload
+ * is reduced. `record` never applies it: rows are always stored, only listed
+ * or aggregated with `excludeTechnical` (default true) are filtered.
+ */
+export const TECHNICAL_ACTION_PATTERNS: readonly string[] = ['%translate%', '%translation%'];
+export const TECHNICAL_ENTITY_PATTERNS: readonly string[] = ['%translation%', '%i18n%', '%health%', '%cron%'];
+
+
 export interface AuditLogResponse {
   id: string;
   userEmail: string | null;
