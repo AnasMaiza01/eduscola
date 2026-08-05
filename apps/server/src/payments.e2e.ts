@@ -104,10 +104,11 @@ async function main(): Promise<void> {
     });
   }
 
-  const token = (tenantId: string) =>
-    jwt.sign({ userId: `e2e-${tenantId}`, email: `${tenantId}@e2e.test`, tenantId }, secret, { algorithm: 'HS256', expiresIn: 3600 });
+  const token = (tenantId: string, role?: string) =>
+    jwt.sign({ userId: `e2e-${tenantId}`, email: `${tenantId}@e2e.test`, tenantId, ...(role ? { role } : {}) }, secret, { algorithm: 'HS256', expiresIn: 3600 });
   const acme = token('acme');
   const globex = token('globex');
+  const acmeAdmin = token('acme', 'Admin');
 
   const PORT = Number(process.env.E2E_PAYMENTS_PORT ?? 4095);
   await app.listen(PORT);
@@ -188,7 +189,46 @@ async function main(): Promise<void> {
   check('summary(grace) after paying the overdue one: totalDue=200, totalPaid=100, overdueCount=0', sum2.totalDue === 200 && sum2.totalPaid === 100 && sum2.overdueCount === 0);
 
   // ==========================================================================
-  banner('6. Tenant isolation (acme ↔ globex)');
+  banner('6. feeType + cash report (getReport)');
+  const feePayment = (await send('POST', '/payments', acme, { studentId: ada.id, amount: 500, dueDate: '2026-09-15', feeType: 'registration' })).body.payment;
+  check('create stores the feeType', feePayment?.feeType === 'registration');
+  const defaultFee = (await send('POST', '/payments', acme, { studentId: alan.id, amount: 700, dueDate: '2026-09-16' })).body.payment;
+  check('create without feeType defaults to tuition', defaultFee?.feeType === 'tuition');
+  const badFee = await send('POST', '/payments', acme, { studentId: ada.id, amount: 100, dueDate: '2026-09-17', feeType: 'nonsense' });
+  check('create with an unknown feeType → 400', badFee.status === 400);
+
+  // Baseline BEFORE this section's payments: earlier sections already marked
+  // payments paid today, so assert on the DELTA this section produces.
+  const before = (await send('GET', `/payments/report?from=${today()}&to=${today()}`, acmeAdmin)).body.report;
+  const beforeIncome = before?.incomeTotal ?? 0;
+  const beforeFeeTuition = (before?.byFeeType ?? []).find((r: { fee_type: string }) => r.fee_type === 'tuition')?.collected ?? 0;
+  const beforeFeeReg = (before?.byFeeType ?? []).find((r: { fee_type: string }) => r.fee_type === 'registration')?.collected ?? 0;
+
+  // Three collections on the same date: two paid/tuition + one paid/registration,
+  // plus one UNPAID which must never appear in the income totals.
+  await send('POST', `/payments/${feePayment.id}/mark-paid`, acme, { status: 'paid' });
+  await send('POST', `/payments/${defaultFee.id}/mark-paid`, acme, { status: 'paid' });
+  const dupTuition = (await send('POST', '/payments', acme, { studentId: alan.id, amount: 300, dueDate: '2026-09-18' })).body.payment;
+  await send('POST', `/payments/${dupTuition.id}/mark-paid`, acme, { status: 'paid' });
+  await send('POST', '/payments', acme, { studentId: ada.id, amount: 9999, dueDate: '2026-09-19' }); // unpaid → excluded
+
+  const report = (await send('GET', `/payments/report?from=${today()}&to=${today()}`, acmeAdmin)).body.report;
+  check('report → 2xx with incomeTotal summing only paid/partial', report?.incomeTotal === beforeIncome + 1500);
+  const byFeeType = (report?.byFeeType ?? []) as Array<{ fee_type: string; collected: number }>;
+  const feeTypeMap = Object.fromEntries(byFeeType.map((r) => [r.fee_type, r.collected]));
+  check(
+    'report groups collected by fee type (tuition +1000, registration +500)',
+    feeTypeMap.tuition === beforeFeeTuition + 1000 && feeTypeMap.registration === beforeFeeReg + 500,
+  );
+  const byDate = (report?.byDate ?? []) as Array<{ date: string; collected: number }>;
+  check(
+    'report groups by date and its rows sum to incomeTotal',
+    byDate.length >= 1 && byDate.reduce((s, r) => s + r.collected, 0) === report.incomeTotal,
+  );
+  check('report is Admin/Manager only (bare token → 403)', (await send('GET', `/payments/report?from=${today()}&to=${today()}`, acme)).status === 403);
+
+  // ==========================================================================
+  banner('7. Tenant isolation (acme ↔ globex)');
   const gStudent = await mkStudent(globex, 'Globex Student', 'gs@globex.test');
   await send('POST', '/payments', globex, { studentId: gStudent.id, amount: 999, dueDate: '2026-09-01' });
   const acmeAll = (await send('GET', '/payments', acme)).body.payments as any[];
@@ -199,13 +239,13 @@ async function main(): Promise<void> {
   check('row counts isolated per schema (t_globex=1)', globexDb === 1 && acmeDb >= 4);
 
   // ==========================================================================
-  banner('7. Authentication (AuthGuard on every /payments route)');
+  banner('8. Authentication (AuthGuard on every /payments route)');
   check('GET /payments without token → 401', (await send('GET', '/payments')).status === 401);
   check('POST /payments without token → 401', (await send('POST', '/payments', undefined, { studentId: ada.id, amount: 10, dueDate: '2026-09-01' })).status === 401);
   check('GET /payments/overdue with forged token → 401', (await send('GET', '/payments/overdue', `${acme}TAMPER`)).status === 401);
 
   // ==========================================================================
-  banner('8. Events emitted on the backbone');
+  banner('9. Events emitted on the backbone');
   const gotCreated = await waitFor(() => events.some((e) => e.type === 'payments.payment.created' && e.tenantId === 'acme'));
   check(
     'payment.created + updated + marked-paid all published',

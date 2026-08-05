@@ -10,11 +10,17 @@ import {
   apiStudentGrades,
   apiParentChildGrades,
   apiAuthMe,
+  apiClassAverage,
+  apiPublishResults,
+  apiGetPublication,
+  gradeReportPdfUrl,
   weightedAverage,
   ClassItem,
   RosterStudent,
   Grade,
   GradeCategory,
+  ClassAverage,
+  Publication,
 } from '../api';
 import { useI18n } from '../i18n';
 import { useSubscription } from '../subscription';
@@ -176,11 +182,15 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   const [grades, setGrades] = useState<Grade[]>([]);
   const [batchType, setBatchType] = useState('exam');
   const [batchCategory, setBatchCategory] = useState<GradeCategory>('cc');
+  const [batchSemester, setBatchSemester] = useState('S1');
   const [inputs, setInputs] = useState<Record<string, { value: string; coef: string }>>({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<RosterStudent | null>(null);
+  const [classAvg, setClassAvg] = useState<ClassAverage | null>(null);
+  const [publication, setPublication] = useState<Publication | null>(null);
+  const [averaging, setAveraging] = useState(false);
 
   /**
    * Per-CLASS export: one row per (student, grade) for the selected class, which
@@ -226,6 +236,8 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
     setSelected(classId);
     setInputs({});
     setError(null);
+    setClassAvg(null);
+    setPublication(null);
     if (!classId) {
       setRoster([]);
       setGrades([]);
@@ -236,10 +248,35 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
       const [r, g] = await Promise.all([apiGetClassStudents(classId), apiGradesByClass(classId, academicYearId)]);
       setRoster(r);
       setGrades(g);
+      apiGetPublication(classId).then((ps) => setPublication(ps?.[0] ?? null)).catch(() => undefined);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function computeClassAverage() {
+    if (!selected) return;
+    setAveraging(true);
+    setError(null);
+    try {
+      setClassAvg(await apiClassAverage(selected, academicYearId));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setAveraging(false);
+    }
+  }
+
+  async function togglePublication() {
+    if (!selected) return;
+    setError(null);
+    try {
+      const next = await apiPublishResults(selected, !publication?.published);
+      setPublication(next);
+    } catch (e) {
+      setError((e as Error).message);
     }
   }
 
@@ -279,6 +316,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         classId: selected,
         type: batchType.trim() || undefined,
         category: batchCategory,
+        semester: batchSemester,
         teacherId: myTeacherId ?? undefined,
         academicYearId,
         grades: items,
@@ -323,9 +361,17 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Category')}</label>
           <select className="field" value={batchCategory} onChange={(e) => setBatchCategory(e.target.value as GradeCategory)}>
             <option value="cc">CC (contrôle continu)</option>
+            <option value="tp">TP</option>
             <option value="exam">{t('Exam')}</option>
             <option value="rattrapage">{t('Rattrapage')}</option>
             <option value="project">{t('Project')}</option>
+          </select>
+        </div>
+        <div className="w-24">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Semester')}</label>
+          <select className="field" value={batchSemester} onChange={(e) => setBatchSemester(e.target.value)}>
+            <option value="S1">S1</option>
+            <option value="S2">S2</option>
           </select>
         </div>
         <div className="flex items-center gap-2">
@@ -449,6 +495,71 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
       </div>
 
       {history && <StudentHistory student={history} onClose={() => setHistory(null)} academicYearId={academicYearId} />}
+
+      {selected && (
+        <div className="card space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{t('Class average & publication')}</h3>
+              <p className="text-xs text-surface-500">
+                {t('Averages use the class or program grading formula (CC/TP/Exam). Publishing makes results visible to students.')}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
+                onClick={computeClassAverage}
+                disabled={averaging}
+              >
+                {averaging ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <History size={15} className="mr-1.5" />}
+                {classAvg ? t('Recompute') : t('Compute')}
+              </button>
+              {mayWrite && publication && (
+                <button
+                  className={
+                    'inline-flex items-center rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-40 ' +
+                    (publication.published ? 'bg-surface-200 text-surface-700 hover:bg-surface-300 dark:bg-surface-800 dark:text-surface-200' : 'btn-primary')
+                  }
+                  onClick={togglePublication}
+                >
+                  {publication.published ? t('Unpublish') : t('Publish results')}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {publication?.published && (
+            <p className="inline-flex items-center gap-1.5 rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700 dark:bg-green-500/10 dark:text-green-300">
+              {t('Published')} {publication.publishedAt ? `· ${String(publication.publishedAt).slice(0, 10)}` : ''}
+            </p>
+          )}
+
+          {classAvg && (
+            <div className="overflow-x-auto rounded-lg border border-surface-200 dark:border-surface-800">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-surface-200 text-left text-xs uppercase text-surface-400 dark:border-surface-800">
+                    <th className="px-4 py-2">{t('Student')}</th>
+                    <th className="px-4 py-2 text-right">{t('Final average')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                  {classAvg.students.map((s) => (
+                    <tr key={s.studentId}>
+                      <td className="px-4 py-2">{s.studentName ?? s.studentId}</td>
+                      <td className="px-4 py-2 text-right font-semibold">{fmt(s.finalAverage)}</td>
+                    </tr>
+                  ))}
+                  <tr className="bg-surface-50 dark:bg-surface-800/60">
+                    <td className="px-4 py-2 font-semibold">{t('Class average')}</td>
+                    <td className="px-4 py-2 text-right font-bold text-brand-700 dark:text-brand-300">{fmt(classAvg.classAverage)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -480,9 +591,20 @@ function StudentHistory({ student, onClose, academicYearId }: { student: RosterS
             <h2 className="text-lg font-semibold">{student.name ?? `#${student.id}`} — {t('grades')}</h2>
             <p className="text-sm text-surface-500">{t('Overall average')}: {fmt(avg)}</p>
           </div>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600">
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-1">
+            <a
+              href={gradeReportPdfUrl(student.id)}
+              target="_blank"
+              rel="noreferrer"
+              className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+              title={t('Download grade report PDF')}
+            >
+              <Download size={15} />
+            </a>
+            <button onClick={onClose} className="text-surface-400 hover:text-surface-600">
+              <X size={18} />
+            </button>
+          </div>
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="max-h-72 overflow-auto rounded-lg border border-surface-200 dark:border-surface-800">

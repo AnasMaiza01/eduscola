@@ -11,7 +11,26 @@ import { z } from 'zod';
  * 'YYYY-MM-DD'; times are 'HH:MM'.
  */
 
+// --- shared timetable primitives --------------------------------------------
+
+/** Day labels, index 0 = Monday … 6 = Sunday (dayOfWeek stored 0-6). */
+export const TIMETABLE_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
+
+export const WEEK_PARITIES = ['all', 'even', 'odd'] as const;
+export type WeekParity = (typeof WEEK_PARITIES)[number];
+
+/** What kind of session a slot is — regular teaching vs. one-off events. */
+export const SCHEDULE_TYPES = ['regular', 'exam', 'catch-up'] as const;
+export type ScheduleType = (typeof SCHEDULE_TYPES)[number];
+
 // --- rooms ------------------------------------------------------------------
+
+/** Room kinds — `tp_lab` gets priority for practical (TP) courses at generation. */
+export const ROOM_TYPES = ['amphi', 'salle', 'tp_lab', 'td_room'] as const;
+export type RoomType = (typeof ROOM_TYPES)[number];
+
+/** Common equipment tags used by the timetable generator's room matching. */
+export const ROOM_EQUIPMENT_TYPES = ['projector', 'whiteboard', 'computers', 'screen', 'sound', 'air_conditioning'] as const;
 
 export const CreateRoomSchema = z.object({
   name: z.string().min(1),
@@ -19,6 +38,8 @@ export const CreateRoomSchema = z.object({
   capacity: z.number().int().positive(), // must be > 0
   equipment: z.array(z.string().min(1)).optional(),
   description: z.string().min(1).optional(),
+  type: z.enum(ROOM_TYPES).optional(),
+  isActive: z.boolean().optional(),
 });
 export type CreateRoomDto = z.infer<typeof CreateRoomSchema>;
 
@@ -29,6 +50,8 @@ export const UpdateRoomSchema = z
     capacity: z.number().int().positive().optional(),
     equipment: z.array(z.string().min(1)).optional(),
     description: z.string().min(1).nullable().optional(),
+    type: z.enum(ROOM_TYPES).nullable().optional(),
+    isActive: z.boolean().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' });
 export type UpdateRoomDto = z.infer<typeof UpdateRoomSchema>;
@@ -40,6 +63,8 @@ export interface RoomResponse {
   capacity: number;
   equipment: string[];
   description: string | null;
+  type: RoomType | null;
+  isActive: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -47,10 +72,32 @@ export interface RoomResponse {
 export const GetRoomsSchema = z.object({
   search: z.string().optional(),
   minCapacity: z.number().int().positive().optional(),
+  type: z.enum(ROOM_TYPES).optional(),
+  equipment: z.array(z.string().min(1)).optional(),
+  isActive: z.boolean().optional(),
   limit: z.number().int().positive().optional(),
   offset: z.number().int().nonnegative().optional(),
 });
 export type GetRoomsDto = z.infer<typeof GetRoomsSchema>;
+
+/** Ask whether a room is free for a proposed weekly (or one-off) slot. */
+export const GetRoomAvailabilitySchema = z
+  .object({
+    dayOfWeek: z.number().int().min(0).max(6),
+    startTime: z.string().min(1),
+    endTime: z.string().min(1),
+    weekParity: z.enum(WEEK_PARITIES).optional(),
+    specificDate: z.string().min(1).optional(), // 'YYYY-MM-DD' (one-off check)
+    excludeSlotId: z.string().min(1).optional(),
+  })
+  .refine((v) => v.startTime < v.endTime, { message: 'startTime must be before endTime', path: ['endTime'] });
+export type GetRoomAvailabilityDto = z.infer<typeof GetRoomAvailabilitySchema>;
+
+export interface RoomAvailabilityResponse {
+  roomId: string;
+  available: boolean;
+  conflicts: TimetableSlotResponse[];
+}
 
 // --- calendar events --------------------------------------------------------
 
@@ -145,12 +192,6 @@ export interface AcademicYearResponse {
 
 // --- timetable (Phase 8 Step 2) ---------------------------------------------
 
-/** Day labels, index 0 = Monday … 6 = Sunday (dayOfWeek stored 0-6). */
-export const TIMETABLE_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
-
-export const WEEK_PARITIES = ['all', 'even', 'odd'] as const;
-export type WeekParity = (typeof WEEK_PARITIES)[number];
-
 export const CreateTimetableSlotSchema = z
   .object({
     classId: z.string().min(1),
@@ -161,6 +202,16 @@ export const CreateTimetableSlotSchema = z
     term: z.string().min(1).optional(),
     weekParity: z.enum(WEEK_PARITIES).default('all'),
     academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
+    // Optional overrides: when absent the slot inherits the class's own course
+    // and teacher (resolved over the bus). Stored on the slot so an exam or a
+    // substitute teacher does not rewrite the class.
+    courseId: z.string().min(1).optional(),
+    teacherId: z.string().min(1).optional(),
+    // One-off sessions (exams, catch-ups) pin a date instead of a weekday.
+    specificDate: z.string().min(1).optional(),
+    scheduleType: z.enum(SCHEDULE_TYPES).optional(),
+    validFrom: z.string().min(1).optional(),
+    validTo: z.string().min(1).optional(),
   })
   .refine((v) => v.startTime < v.endTime, { message: 'startTime must be before endTime', path: ['endTime'] });
 export type CreateTimetableSlotDto = z.infer<typeof CreateTimetableSlotSchema>;
@@ -174,6 +225,12 @@ export const UpdateTimetableSlotSchema = z
     roomId: z.string().min(1).nullable().optional(),
     term: z.string().min(1).nullable().optional(),
     weekParity: z.enum(WEEK_PARITIES).optional(),
+    courseId: z.string().min(1).nullable().optional(),
+    teacherId: z.string().min(1).nullable().optional(),
+    specificDate: z.string().min(1).nullable().optional(),
+    scheduleType: z.enum(SCHEDULE_TYPES).nullable().optional(),
+    validFrom: z.string().min(1).nullable().optional(),
+    validTo: z.string().min(1).nullable().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' })
   .refine((v) => v.startTime === undefined || v.endTime === undefined || v.startTime < v.endTime, {
@@ -187,7 +244,9 @@ export interface TimetableSlotResponse {
   id: string;
   classId: string;
   className: string | null;
+  courseId: string | null;
   courseName: string | null;
+  teacherId: string | null;
   teacherName: string | null;
   dayOfWeek: number;
   startTime: string;
@@ -197,11 +256,31 @@ export interface TimetableSlotResponse {
   term: string | null;
   /** 'all' = every week; 'even'/'odd' = alternating weeks (semaine paire/impaire). */
   weekParity: WeekParity;
+  scheduleType: ScheduleType;
+  /** One-off date (exams/catch-ups). When set, dayOfWeek/weekParity derive from it. */
+  specificDate: string | null;
+  validFrom: string | null;
+  validTo: string | null;
   /** The scheduling__academic_year this slot belongs to (null when un-scoped). */
   academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
 }
+
+/** Filters accepted by listSlots: any combination, ANDed together. */
+export const GetSlotsSchema = z.object({
+  classId: z.string().min(1).optional(),
+  teacherId: z.string().min(1).optional(),
+  roomId: z.string().min(1).optional(),
+  courseId: z.string().min(1).optional(),
+  dayOfWeek: z.number().int().min(0).max(6).optional(),
+  scheduleType: z.enum(SCHEDULE_TYPES).optional(),
+  term: z.string().min(1).optional(),
+  academicYearId: z.string().min(1).optional(),
+  from: z.string().min(1).optional(), // specificDate >= from
+  to: z.string().min(1).optional(), // specificDate <= to
+});
+export type GetSlotsDto = z.infer<typeof GetSlotsSchema>;
 
 /** Daily planning ("cahier de texte" day sheet) for one calendar date. */
 export const DailyPlanningSchema = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
@@ -225,7 +304,9 @@ export interface TimetableGridResponse {
 /**
  * Ask whether a proposed slot conflicts. Provide any of classId / teacherId /
  * roomId (the dimensions to check) plus the day + time window. `excludeSlotId`
- * omits a slot from the check (used when editing that slot).
+ * omits a slot from the check (used when editing that slot). `specificDate`
+ * checks a one-off slot (it clashes with same-date one-offs and with regular
+ * slots on that date's weekday/parity).
  */
 export const CheckConflictSchema = z
   .object({
@@ -235,6 +316,8 @@ export const CheckConflictSchema = z
     dayOfWeek: z.number().int().min(0).max(6),
     startTime: z.string().min(1),
     endTime: z.string().min(1),
+    weekParity: z.enum(WEEK_PARITIES).optional(),
+    specificDate: z.string().min(1).optional(),
     excludeSlotId: z.string().min(1).optional(),
   })
   .refine((v) => v.startTime < v.endTime, { message: 'startTime must be before endTime', path: ['endTime'] });
@@ -244,3 +327,46 @@ export interface ConflictCheckResponse {
   hasConflict: boolean;
   conflicts: TimetableSlotResponse[];
 }
+
+// --- timetable: automatic generation ----------------------------------------
+
+/**
+ * Automatic timetable generation. For every class that still needs slots (or
+ * every class when `replaceExisting`), plan one 2-hour session per 2 weekly
+ * teaching hours across the working week, spread deterministically and placed
+ * only where the class's teacher is free. When `assignRooms` is set, each
+ * session also gets the best matching FREE room — practical (TP) courses prefer
+ * `tp_lab` rooms, TD prefer `td_room`, CM prefer `amphi` (see ROOM_PREFERENCE
+ * in the scheduling plugin). Anything that cannot be placed is reported, never
+ * forced: the server refuses to create a conflicting slot.
+ */
+export const GenerateTimetableSchema = z.object({
+  academicYearId: z.string().min(1).optional(),
+  term: z.string().min(1).optional(),
+  assignRooms: z.boolean().default(true),
+  /** Delete the targeted classes' existing slots first (re-generate from scratch). */
+  replaceExisting: z.boolean().default(false),
+  /** Session length in minutes (default 120). */
+  sessionMinutes: z.number().int().min(30).max(480).optional(),
+  /** Days to schedule on (0=Mon … 6=Sun; default Mon–Fri). */
+  days: z.array(z.number().int().min(0).max(6)).optional(),
+  /** First hour of the day to place sessions (default 8). */
+  startHour: z.number().int().min(0).max(23).optional(),
+  /** Last hour of the day to place sessions (exclusive, default 18). */
+  endHour: z.number().int().min(0).max(23).optional(),
+});
+export type GenerateTimetableDto = z.infer<typeof GenerateTimetableSchema>;
+
+export interface TimetableGenerationResponse {
+  created: number;
+  classes: number;
+  /** Classes that could not be fully placed — every one is a human decision. */
+  skipped: Array<{ classId: string; className: string | null; reason: string }>;
+  conflicts: TimetableSlotResponse[];
+}
+
+// --- timetable: exports ------------------------------------------------------
+
+/** Export formats for the class/teacher/room timetable views. */
+export const TIMETABLE_EXPORT_FORMATS = ['ical', 'csv'] as const;
+export type TimetableExportFormat = (typeof TIMETABLE_EXPORT_FORMATS)[number];

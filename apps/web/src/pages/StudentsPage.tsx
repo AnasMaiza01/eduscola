@@ -108,10 +108,14 @@ export function StudentsPage() {
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
   const [password, setPassword] = useState('');
+  const [emailLogin, setEmailLogin] = useState(false);
   const [pwTarget, setPwTarget] = useState<Student | null>(null);
   const [deleting, setDeleting] = useState<Student | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
   const [page, setPage] = useState(1);
+  // Server-side list filters (the gateway forwards them to the plugin).
+  const [classFilter, setClassFilter] = useState('');
+  const [nationalityFilter, setNationalityFilter] = useState('');
 
   /**
    * Search + pagination are CLIENT-side: the gateway's GET /students returns the
@@ -129,6 +133,14 @@ export function StudentsPage() {
     );
   }, [students, query]);
 
+  // Nationality dropdown options come from the records themselves (there is no
+  // country master in the students plugin).
+  const nationalities = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of students) if (s.nationality) set.add(s.nationality);
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [students]);
+
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   // Clamp rather than store a corrected page: filtering can shrink the list
   // below the current page, and a stale `page` would render an empty table.
@@ -141,7 +153,13 @@ export function StudentsPage() {
     setLoading(true);
     setError(null);
     try {
-      setStudents(await apiListStudents(academicYearId));
+      setStudents(
+        await apiListStudents({
+          ...(academicYearId ? { academicYearId } : {}),
+          ...(classFilter ? { classId: classFilter } : {}),
+          ...(nationalityFilter ? { nationality: nationalityFilter } : {}),
+        }),
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -169,7 +187,8 @@ export function StudentsPage() {
     // Staff-only endpoint; for anyone else it 403s and the Class column simply
     // stays blank rather than showing a raw id.
     if (isStaff) apiListCohorts(academicYearId).then(setCohorts).catch(() => setCohorts([]));
-  }, [isStaff, academicYearId]);
+    // Reload when a filter changes (the class/nationality filters are SERVER-side).
+  }, [isStaff, academicYearId, classFilter, nationalityFilter]);
 
   const cohortName = useMemo(() => {
     const m = new Map(cohorts.map((c) => [String(c.id), c.name]));
@@ -181,20 +200,28 @@ export function StudentsPage() {
     setSaving(true);
     setError(null);
     try {
-      await apiCreateStudent(name.trim(), email.trim(), programId || undefined, academicYearId);
-      // Second call by design: the students plugin may not touch the control
-      // plane, so the login is created through the auth endpoint. If it fails
-      // the student record still exists — surface the error and let the admin
-      // retry with the row's Password button rather than losing the record.
-      try {
-        await apiAdminSetPassword(email.trim(), password, 'Student', name.trim());
-      } catch (pwErr) {
-        setError(`Student created, but the login could not be set: ${(pwErr as Error).message}`);
+      const fields = { name: name.trim(), email: email.trim(), ...(programId ? { programId } : {}), ...(academicYearId ? { academicYearId } : {}) };
+      if (emailLogin) {
+        // Welcome email path: the gateway provisions the Student login (creating
+        // it if needed) and emails the credentials. The student row is created
+        // FIRST; if the login/mail fails the record still exists and the admin
+        // can use the row's Password button rather than losing the record.
+        await apiCreateStudent(fields, { sendEmail: true });
+      } else {
+        await apiCreateStudent(fields);
+        if (password.trim()) {
+          try {
+            await apiAdminSetPassword(fields.email, password.trim(), 'Student', fields.name);
+          } catch (pwErr) {
+            setError(`Student created, but the login could not be set: ${(pwErr as Error).message}`);
+          }
+        }
       }
       setName('');
       setEmail('');
       setProgramId('');
       setPassword('');
+      setEmailLogin(false);
       setShowForm(false);
       await reload(); // show it instantly
     } catch (err) {
@@ -254,7 +281,7 @@ export function StudentsPage() {
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-                Password
+                Password <span className="text-surface-400">(optional)</span>
               </label>
               <input
                 className="field"
@@ -263,10 +290,9 @@ export function StudentsPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="new-password"
                 minLength={6}
-                required
                 placeholder="At least 6 characters"
               />
-              <p className="mt-1 text-xs text-surface-400">Creates the student's login and emails it to them.</p>
+              <p className="mt-1 text-xs text-surface-400">Sets the student's login and emails it to them.</p>
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
@@ -282,6 +308,15 @@ export function StudentsPage() {
               </select>
             </div>
           </div>
+          <label className="flex items-center gap-2 text-sm text-surface-600 dark:text-surface-300">
+            <input
+              type="checkbox"
+              className="h-4 w-4 rounded border-surface-300 accent-brand-600"
+              checked={emailLogin}
+              onChange={(e) => setEmailLogin(e.target.checked)}
+            />
+            Email the student their login (a temporary password is generated if you leave the field above empty)
+          </label>
           <div className="flex gap-2">
             <button type="submit" className="btn-primary" disabled={saving}>
               {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
@@ -306,7 +341,7 @@ export function StudentsPage() {
 
       <div className="card p-0 overflow-hidden">
         {!loading && students.length > 0 && (
-          <div className="border-b border-surface-200 p-3 dark:border-surface-800">
+          <div className="space-y-2 border-b border-surface-200 p-3 dark:border-surface-800">
             <input
               className="field"
               value={query}
@@ -317,6 +352,40 @@ export function StudentsPage() {
               placeholder="Search students by name or email…"
               aria-label="Search students by name or email"
             />
+            {isStaff && (
+              <div className="flex flex-wrap gap-2">
+                <select
+                  className="field w-auto"
+                  value={classFilter}
+                  onChange={(e) => { setClassFilter(e.target.value); setPage(1); }}
+                  aria-label="Filter by class"
+                >
+                  <option value="">All classes</option>
+                  {cohorts.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+                <select
+                  className="field w-auto"
+                  value={nationalityFilter}
+                  onChange={(e) => { setNationalityFilter(e.target.value); setPage(1); }}
+                  aria-label="Filter by nationality"
+                >
+                  <option value="">All nationalities</option>
+                  {nationalities.map((n) => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
+                </select>
+                {(classFilter || nationalityFilter) && (
+                  <button
+                    className="rounded-lg px-3 py-2 text-xs font-semibold text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                    onClick={() => { setClassFilter(''); setNationalityFilter(''); }}
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
         {loading ? (
@@ -379,8 +448,23 @@ export function StudentsPage() {
                   >
                     <td className="px-4 py-3 text-surface-400">{s.id}</td>
                     <td className="px-4 py-3 font-medium">
-                      <span className="inline-flex items-center gap-1">
+                      <span className="inline-flex items-center gap-1.5">
                         {s.name}
+                        {s.is_redoublant && (
+                          <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">
+                            Redoublant
+                          </span>
+                        )}
+                        {s.is_scholarship && (
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                            Scholarship
+                          </span>
+                        )}
+                        {s.is_cancelled && (
+                          <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-red-700 dark:bg-red-500/15 dark:text-red-300">
+                            Cancelled
+                          </span>
+                        )}
                         {isStaff && <ChevronRight size={13} className="text-surface-300 dark:text-surface-600" />}
                       </span>
                     </td>

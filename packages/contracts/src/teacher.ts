@@ -18,6 +18,27 @@ export const CreateTeacherSchema = z.object({
 });
 export type CreateTeacherDto = z.infer<typeof CreateTeacherSchema>;
 
+/** The contract types a teacher can hold — mirrors the `type` column values the UI offers. */
+export const TEACHER_TYPES = ['permanent', 'vacataire', 'contractuel'] as const;
+export type TeacherType = (typeof TEACHER_TYPES)[number];
+
+/** Honorific prefixes offered on the teacher form (stored in `title`). */
+export const TEACHER_TITLES = ['M.', 'Mme', 'Dr.', 'Prof.'] as const;
+export type TeacherTitle = (typeof TEACHER_TITLES)[number];
+
+/**
+ * Server-side filters for the teacher LIST. The list stays narrow and is the op
+ * scoped roles reach, so filtering on `type`/`specialization`/`is_active` must
+ * not widen its returned columns — filters only narrow the WHERE clause.
+ */
+export const TeacherListQuerySchema = z.object({
+  name: z.string().optional(),
+  type: z.enum(TEACHER_TYPES).optional(),
+  specialization: z.string().optional(),
+  isActive: z.boolean().optional(),
+});
+export type TeacherListQuery = z.infer<typeof TeacherListQuerySchema>;
+
 /** Partial update — at least one field; refined below. */
 export const UpdateTeacherSchema = z
   .object({
@@ -38,4 +59,17 @@ export interface TeacherResponse {
   subject: string | null;
   created_at: string;
   updated_at: string;
+  /** Full-record fields — present on single-record reads, absent from `list`. */
+  first_name?: string | null;
+  last_name?: string | null;
+  phone?: string | null;
+  specialization?: string | null;
+  photo?: string | null;
+  is_active?: boolean | null;
+  type?: string | null;
+  title?: string | null;
+  email_pro?: string | null;
+  qualification?: string | null;
+  program_id?: string | null;
+  deleted_at?: string | null;
 }

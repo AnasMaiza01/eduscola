@@ -118,15 +118,26 @@ async function main(): Promise<void> {
     semester: 1,
     credits: 12,
     description: 'Foundational courses',
+    coefficient: 3,
+    heuresCours: 30,
+    heuresTd: 15,
+    heuresTp: 10,
+    regime: 'normal',
+    prerequisites: ['MATH101', 'PHYS201'],
   });
   const mod = created.body.module;
   const mid = mod?.id ?? '';
   check('create → 2xx + module with programId/semester/credits + zero courseCount', created.ok && !!mid && mod.programId === acmeProg.id && mod.semester === 1 && mod.credits === 12 && mod.courseCount === 0);
+  check('create stores curriculum metadata', mod.coefficient === 3 && mod.heuresCours === 30 && mod.heuresTd === 15 && mod.heuresTp === 10 && mod.regime === 'normal');
+  check('prerequisites stored as an array', Array.isArray(mod.prerequisites) && mod.prerequisites.length === 2 && mod.prerequisites.includes('MATH101'));
   check('create resolves programName over the bus', mod.programName === 'Bachelor CS');
   check('list includes the module', ((await send('GET', '/modules', acme)).body.modules as any[]).some((m) => m.id === mid));
-  check('getById → 200 + module', (await send('GET', `/modules/${mid}`, acme)).body.module?.id === mid);
-  const upd = await send('PATCH', `/modules/${mid}`, acme, { name: 'Semester 1 Foundations', semester: 2 });
-  check('update patches name + semester', upd.ok && upd.body.module.name === 'Semester 1 Foundations' && upd.body.module.semester === 2);
+  const gotRes = await send('GET', `/modules/${mid}`, acme);
+  check('getById → 200 + module (nested courses: [] on first read)', gotRes.body.module?.id === mid && Array.isArray(gotRes.body.courses) && gotRes.body.courses.length === 0);
+  const upd = await send('PATCH', `/modules/${mid}`, acme, { name: 'Semester 1 Foundations', semester: 2, coefficient: 4, regime: 'special' });
+  check('update patches name + semester + coefficient + regime', upd.ok && upd.body.module.name === 'Semester 1 Foundations' && upd.body.module.semester === 2 && upd.body.module.coefficient === 4 && upd.body.module.regime === 'special');
+  const cleared = await send('PATCH', `/modules/${mid}`, acme, { coefficient: null });
+  check('update can clear coefficient (null)', cleared.ok && cleared.body.module.coefficient === null);
   check('delete → 2xx', (await send('DELETE', `/modules/${mid}`, acme)).ok);
   check('getById after delete → 404', (await send('GET', `/modules/${mid}`, acme)).status === 404);
 
@@ -145,7 +156,7 @@ async function main(): Promise<void> {
   check('update to a non-existent programId → 404', (await send('PATCH', `/modules/${other.body.module.id}`, acme, { programId: '99999999' })).status === 404);
 
   // ==========================================================================
-  banner('4. Cross-module courseCount (courses.getCountByModule over the bus)');
+  banner('4. Cross-module courseCount + nested courses (courses.getCountByModule / list over the bus)');
   const ue = (await send('POST', '/modules', acme, { programId: acmeProg.id, name: 'Programming UE', code: 'UE-PROG', semester: 1 })).body.module;
   // Link 2 courses to this module; one course NOT linked.
   await send('POST', '/courses', acme, { name: 'Intro Prog', code: 'CS101', credits: 3, programId: acmeProg.id, moduleId: ue.id });
@@ -153,6 +164,10 @@ async function main(): Promise<void> {
   await send('POST', '/courses', acme, { name: 'Unlinked', code: 'CS999', credits: 3, programId: acmeProg.id }); // no module
   const ueResolved = (await send('GET', `/modules/${ue.id}`, acme)).body.module;
   check('courseCount resolved via bus = 2 (only linked courses)', ueResolved.courseCount === 2);
+  const ueDetail = await send('GET', `/modules/${ue.id}`, acme);
+  const ueCourses = (ueDetail.body.courses ?? []) as any[];
+  check('getById returns its courses nested', ueCourses.length === 2 && ueCourses.every((c: any) => c.module_id === ue.id));
+  check('nested course resolves module_name + program_name', ueCourses.every((c: any) => c.module_name === 'Programming UE' && c.program_name === 'Bachelor CS'));
 
   // ==========================================================================
   banner('5. getByProgram + search + semester filter');
@@ -182,6 +197,24 @@ async function main(): Promise<void> {
   banner('8. Events emitted on the backbone');
   const gotCreated = await waitFor(() => events.some((e) => e.type === 'modules.module.created' && e.tenantId === 'acme'));
   check('module.created + updated + deleted all published', gotCreated && events.some((e) => e.type === 'modules.module.updated') && events.some((e) => e.type === 'modules.module.deleted'));
+
+  // ==========================================================================
+  banner('9. Soft delete (tombstone, counts exclude it)');
+  const sdMod = (await send('POST', '/modules', acme, { programId: acmeProg.id, name: 'SoftDel UE', code: 'UE-SOFT', semester: 1 })).body.module;
+  await send('POST', '/courses', acme, { name: 'Soft MC1', code: 'SMC1', credits: 3, moduleId: sdMod.id });
+  await send('POST', '/courses', acme, { name: 'Soft MC2', code: 'SMC2', credits: 3, moduleId: sdMod.id });
+  const sdBefore = (await send('GET', `/modules/${sdMod.id}`, acme)).body.module;
+  check('courseCount counts both linked courses', sdBefore.courseCount === 2);
+  const softMC1 = ((await send('GET', '/courses?moduleId=' + sdMod.id, acme)).body.courses as any[]).find((c) => c.code === 'SMC1');
+  await send('DELETE', `/courses/${softMC1.id}`, acme);
+  const sdAfter = (await send('GET', `/modules/${sdMod.id}`, acme)).body.module;
+  check('courseCount excludes soft-deleted courses', sdAfter.courseCount === 1);
+  await send('DELETE', `/modules/${sdMod.id}`, acme);
+  check('getById after soft delete → 404', (await send('GET', `/modules/${sdMod.id}`, acme)).status === 404);
+  const modCodes = ((await send('GET', '/modules', acme)).body.modules as any[]).map((m) => m.code);
+  check('list excludes soft-deleted module', !modCodes.includes('UE-SOFT'));
+  const sdRow = await db.tenantQuery<{ d: string | null }>('acme', 'SELECT deleted_at::text AS d FROM modules__module WHERE code = $1', ['UE-SOFT']);
+  check('DB row kept with deleted_at set (soft, not hard)', sdRow[0]?.d != null);
 
   // ==========================================================================
   banner('Modules plugin — E2E');

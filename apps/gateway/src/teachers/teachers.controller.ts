@@ -10,6 +10,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
@@ -52,8 +53,15 @@ export class TeachersController {
   }
 
   @Get()
-  async list() {
-    const res = await this.call('list', {});
+  async list(@Query() query: { name?: string; type?: string; specialization?: string; isActive?: string }) {
+    // Only forward keys that are actually set (and `isActive` only when it parses
+    // as a boolean) — the plugin filters on what it receives, nothing else.
+    const payload: Record<string, unknown> = {};
+    if (query.name?.trim()) payload.name = query.name.trim();
+    if (query.type) payload.type = query.type;
+    if (query.specialization?.trim()) payload.specialization = query.specialization.trim();
+    if (query.isActive === 'true' || query.isActive === 'false') payload.isActive = query.isActive === 'true';
+    const res = await this.call('list', payload);
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     const scope = await this.scope.resolve();
     // A teacher sees only their own directory row; a student/parent sees none.

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, FormEvent } from 'react';
-import { CalendarClock, Plus, Loader2, X, Trash2, AlertTriangle, Clock, Undo2, Redo2, Check, GripVertical, Search } from 'lucide-react';
+import { CalendarClock, Plus, Loader2, X, Trash2, AlertTriangle, Clock, Undo2, Redo2, Check, GripVertical, Search, Wand2, Download } from 'lucide-react';
 import {
   apiListTimetable, apiTimetableBy, apiCreateSlot, apiUpdateSlot, apiDeleteSlot, apiCheckConflicts,
-  apiListClasses, apiListRooms, apiListTeachers,
-  TimetableSlot, TimetableSlotInput, ClassItem, Room, Teacher,
+  apiListClasses, apiListRooms, apiListTeachers, apiGenerateTimetable, apiExportTimetable,
+  TimetableSlot, TimetableSlotInput, TimetableGenerationOptions, ClassItem, Room, Teacher,
 } from '../api';
 import { useAcademicYear } from '../academic-year';
 import { useStaffWrite } from '../hooks/useStaffWrite';
@@ -129,6 +129,8 @@ export function TimetablePage() {
   const [paletteLimit, setPaletteLimit] = useState(PALETTE_PAGE);
 
   const [editing, setEditing] = useState<{ slot: TimetableSlot | null; day?: number; start?: string; end?: string; classId?: string } | null>(null);
+  const [showGenerate, setShowGenerate] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   // --- drag state -----------------------------------------------------------
   const [drag, setDrag] = useState<DragPayload | null>(null);
@@ -178,7 +180,7 @@ export function TimetablePage() {
     setLoading(true);
     setError(null);
     try {
-      const grid = view !== 'all' && viewId ? await apiTimetableBy(view, viewId) : await apiListTimetable(academicYearId);
+      const grid = view !== 'all' && viewId ? await apiTimetableBy(view, viewId) : await apiListTimetable({ academicYearId });
       setSlots(grid.slots);
     } catch (e) {
       setError((e as Error).message);
@@ -422,6 +424,9 @@ export function TimetablePage() {
               onClick={() => runHistory('redo')} disabled={!history.canRedo || busy} aria-label="Redo">
               <Redo2 size={16} />
             </button>
+            <button className="btn-secondary" onClick={() => setShowGenerate(true)} title="Automatically plan every class's weekly sessions where the teacher is free">
+              <Wand2 size={16} className="mr-1.5" /> Generate
+            </button>
             <button className="btn-primary" onClick={() => setEditing({ slot: null })}>
               <Plus size={16} className="mr-1.5" /> Add Slot
             </button>
@@ -527,6 +532,21 @@ export function TimetablePage() {
           <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={weekend} onChange={(e) => setWeekend(e.target.checked)} />
           Show weekend
         </label>
+        {!learner && view !== 'all' && viewId && (
+          <div className="flex items-center gap-1.5 pb-2">
+            <Download size={15} className="text-surface-400" />
+            {(['ical', 'csv', 'pdf'] as const).map((fmt) => (
+              <button key={fmt} disabled={exporting} onClick={async () => {
+                setExporting(true);
+                try { await apiExportTimetable(view, viewId, fmt); }
+                catch (e) { setError((e as Error).message); }
+                finally { setExporting(false); }
+              }} className="rounded-md border border-surface-200 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-surface-600 hover:bg-surface-100 disabled:opacity-40 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800">
+                {fmt === 'ical' ? 'iCal' : fmt}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
@@ -645,6 +665,14 @@ export function TimetablePage() {
         />
       )}
 
+      {showGenerate && (
+        <GenerateModal
+          academicYearId={academicYearId}
+          onClose={() => setShowGenerate(false)}
+          onGenerated={async (msg) => { setShowGenerate(false); flash(msg); await reload(); }}
+        />
+      )}
+
       {editing && (
         <SlotModal
           slot={editing.slot}
@@ -742,6 +770,8 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
     roomId: slot?.roomId ?? '',
     term: slot?.term ?? (selectedYear?.name ?? ''),
     weekParity: slot?.weekParity ?? 'all',
+    scheduleType: slot?.scheduleType ?? 'regular',
+    specificDate: slot?.specificDate ?? undefined,
   });
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -764,6 +794,7 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
           dayOfWeek: form.dayOfWeek,
           startTime: form.startTime,
           endTime: form.endTime,
+          weekParity: form.weekParity,
           excludeSlotId: slot?.id,
         });
         setConflicts(res.conflicts);
@@ -774,7 +805,7 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
       }
     }, 350);
     return () => { if (debounce.current) clearTimeout(debounce.current); };
-  }, [form.classId, form.roomId, form.dayOfWeek, form.startTime, form.endTime, slot?.id]);
+  }, [form.classId, form.roomId, form.dayOfWeek, form.startTime, form.endTime, form.weekParity, slot?.id]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -791,6 +822,8 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
         roomId: form.roomId || null,
         term: (form.term ?? '').toString().trim() || null,
         weekParity: form.weekParity ?? 'all',
+        scheduleType: form.scheduleType,
+        specificDate: form.specificDate ?? undefined,
       };
       if (slot) await apiUpdateSlot(slot.id, payload);
       else await apiCreateSlot({ ...payload, roomId: payload.roomId ?? undefined, term: payload.term ?? undefined, academicYearId });
@@ -865,6 +898,18 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
               <option value="odd">Odd weeks (impaire)</option>
             </select>
           </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Type</label>
+            <select className="field" value={form.scheduleType ?? 'regular'} onChange={(e) => set('scheduleType', e.target.value as 'regular' | 'exam' | 'catch-up')}>
+              <option value="regular">Regular class</option>
+              <option value="exam">Exam</option>
+              <option value="catch-up">Catch-up session</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Date <span className="text-surface-400">(one-off, optional)</span></label>
+            <input type="date" className="field" value={form.specificDate ?? ''} onChange={(e) => set('specificDate', e.target.value || undefined)} />
+          </div>
         </div>
 
         {/* Real-time conflict feedback */}
@@ -905,5 +950,141 @@ function Overlay({ children, onClose }: { children: React.ReactNode; onClose: ()
     <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       {children}
     </div>
+  );
+}
+
+/**
+ * Automatic generation. Reads each class's course + teacher and the course's
+ * weekly hours, then places 2h sessions across Mon–Fri where the teacher is
+ * free; TP courses prefer tp_lab rooms. Skipped classes are listed, never
+ * forced — the server refuses to write a conflicting slot.
+ */
+function GenerateModal({ academicYearId, onClose, onGenerated }: {
+  academicYearId?: string;
+  onClose: () => void;
+  onGenerated: (message: string) => void | Promise<void>;
+}) {
+  const [opts, setOpts] = useState<TimetableGenerationOptions>({
+    assignRooms: true,
+    replaceExisting: false,
+    sessionMinutes: 120,
+    days: [0, 1, 2, 3, 4],
+    startHour: 8,
+    endHour: 18,
+    academicYearId,
+  });
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<Awaited<ReturnType<typeof apiGenerateTimetable>> | null>(null);
+
+  async function run() {
+    setRunning(true);
+    setError(null);
+    setResult(null);
+    try {
+      setResult(await apiGenerateTimetable(opts));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  const toggleDay = (d: number) =>
+    setOpts((o) => ({ ...o, days: o.days?.includes(d) ? o.days.filter((x) => x !== d) : [...(o.days ?? []), d].sort() }));
+
+  return (
+    <Overlay onClose={onClose}>
+      <div className="w-full max-w-xl space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="flex items-center gap-2 text-lg font-semibold"><Wand2 size={18} /> Generate timetable</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+        </div>
+        <p className="text-sm text-surface-600 dark:text-surface-400">
+          For every class that has a course and a teacher, place {opts.sessionMinutes! / 60}h sessions across the selected days where the
+          teacher is free, and match a free room to each session (TP courses prefer labs). Classes that cannot be placed are reported —
+          nothing is double-booked.
+        </p>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Session length</label>
+            <select className="field" value={opts.sessionMinutes} onChange={(e) => setOpts((o) => ({ ...o, sessionMinutes: Number(e.target.value) }))}>
+              <option value={60}>1 hour</option>
+              <option value={90}>1h30</option>
+              <option value={120}>2 hours</option>
+              <option value={180}>3 hours</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Term <span className="text-surface-400">(optional)</span></label>
+            <input className="field" placeholder="e.g. Fall 2026" value={opts.term ?? ''} onChange={(e) => setOpts((o) => ({ ...o, term: e.target.value || undefined }))} />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Days</label>
+            <div className="flex flex-wrap gap-2">
+              {DAY_LABELS.map((d, i) => (
+                <button key={i} type="button" onClick={() => toggleDay(i)}
+                  className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${opts.days?.includes(i) ? 'border-brand-500 bg-brand-600 text-white' : 'border-surface-200 text-surface-500 hover:bg-surface-100 dark:border-surface-700 dark:hover:bg-surface-800'}`}>
+                  {d}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Day starts</label>
+            <select className="field" value={opts.startHour} onChange={(e) => setOpts((o) => ({ ...o, startHour: Number(e.target.value) }))}>
+              {[6, 7, 8, 9, 10].map((h) => (<option key={h} value={h}>{pad(h)}:00</option>))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Day ends</label>
+            <select className="field" value={opts.endHour} onChange={(e) => setOpts((o) => ({ ...o, endHour: Number(e.target.value) }))}>
+              {[16, 17, 18, 19, 20].map((h) => (<option key={h} value={h}>{pad(h)}:00</option>))}
+            </select>
+          </div>
+          <label className="flex items-center gap-2 text-sm font-medium text-surface-700 dark:text-surface-300">
+            <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={opts.assignRooms} onChange={(e) => setOpts((o) => ({ ...o, assignRooms: e.target.checked }))} />
+            Assign rooms
+          </label>
+          <label className="flex items-center gap-2 text-sm font-medium text-surface-700 dark:text-surface-300">
+            <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={opts.replaceExisting} onChange={(e) => setOpts((o) => ({ ...o, replaceExisting: e.target.checked }))} />
+            Replace existing slots
+          </label>
+        </div>
+
+        {opts.replaceExisting && (
+          <p className="flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+            <AlertTriangle size={14} /> Existing slots for every class will be deleted and rebuilt. This cannot be undone.
+          </p>
+        )}
+
+        {error && <p className="text-sm text-red-600">{error}</p>}
+
+        {result && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm dark:border-emerald-900/50 dark:bg-emerald-950/40">
+            <p className="font-semibold text-emerald-700 dark:text-emerald-300">Generated {result.created} session(s) for {result.classes} class(es).</p>
+            {result.skipped.length > 0 && (
+              <ul className="mt-1.5 space-y-1 text-xs text-emerald-800/90 dark:text-emerald-300/90">
+                {result.skipped.map((s) => (<li key={s.classId} className="flex items-center gap-1"><AlertTriangle size={11} /> {s.className ?? `#${s.classId}`} — {s.reason}</li>))}
+              </ul>
+            )}
+            {result.conflicts.length > 0 && (
+              <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">Blocker: {result.conflicts.length} existing slot(s) that teacher/room clashes prevented using.</p>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Close</button>
+          <button type="button" className="btn-primary" onClick={run} disabled={running || (opts.days?.length ?? 0) === 0}>
+            {running ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Wand2 size={16} className="mr-1.5" />}{running ? 'Generating…' : result ? 'Generate again' : 'Generate'}
+          </button>
+          {result && (
+            <button type="button" className="btn-secondary" onClick={() => onGenerated(`Generated ${result.created} session(s)`)}>Apply</button>
+          )}
+        </div>
+      </div>
+    </Overlay>
   );
 }

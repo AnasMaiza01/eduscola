@@ -53,6 +53,31 @@ export const UpdateDocumentRequestStatusSchema = z.object({
 });
 export type UpdateDocumentRequestStatusDto = z.infer<typeof UpdateDocumentRequestStatusSchema>;
 
+/** Per-student file uploads stored by the documents plugin (photo, CIN/passport, BAC, ...). */
+export const STUDENT_DOCUMENT_CATEGORIES = ['photo', 'cin', 'bac_certificate', 'transcript', 'certificate', 'other'] as const;
+export type StudentDocumentCategory = (typeof STUDENT_DOCUMENT_CATEGORIES)[number];
+
+export const UploadStudentDocumentSchema = z.object({
+  studentId: z.string().min(1),
+  category: z.enum(STUDENT_DOCUMENT_CATEGORIES),
+  originalName: z.string().min(1),
+  mimeType: z.string().optional(),
+  /** Raw file bytes as base64 (the outbox is JSONB; no binary on the bus). */
+  data: z.string().min(1),
+});
+export type UploadStudentDocumentDto = z.infer<typeof UploadStudentDocumentSchema>;
+
+export interface StudentDocumentResponse {
+  id: string;
+  studentId: string;
+  category: StudentDocumentCategory;
+  originalName: string;
+  mimeType: string | null;
+  sizeBytes: number;
+  createdAt: string;
+  dataBase64?: string;
+}
+
 export interface DocumentTypeResponse {
   id: string;
   name: string;

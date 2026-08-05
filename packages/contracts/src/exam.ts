@@ -5,7 +5,22 @@ import { z } from 'zod';
  * + coefficient). classId is a cross-plugin reference stored as a plain string
  * (no DB FK); class/course/teacher names are resolved at read time over the bus.
  * Times are 'HH:MM' strings, date is 'YYYY-MM-DD'.
+ *
+ * An exam can be for a normal session or a RETake ('retake' drives grade
+ * calculation: a retake exam may replace the original exam component), belongs
+ * to a semester (S1/S2), and moves through a lifecycle of statuses.
  */
+
+/** The lifecycle of an exam. */
+export const EXAM_STATUSES = ['scheduled', 'in_progress', 'completed', 'cancelled'] as const;
+export type ExamStatus = (typeof EXAM_STATUSES)[number];
+
+/** normal = première session, retake = session de rattrapage. */
+export const EXAM_SESSIONS = ['normal', 'retake'] as const;
+export type ExamSession = (typeof EXAM_SESSIONS)[number];
+
+export const EXAM_SEMESTERS = ['S1', 'S2'] as const;
+export type ExamSemester = (typeof EXAM_SEMESTERS)[number];
 
 export const CreateExamSchema = z
   .object({
@@ -20,6 +35,11 @@ export const CreateExamSchema = z
     coefficient: z.number().positive().default(1),
     description: z.string().min(1).optional(),
     academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
+    // iteam fidelity — additive and optional (defaults applied server-side).
+    courseId: z.string().min(1).optional(), // resolved from the class when omitted
+    semester: z.enum(EXAM_SEMESTERS).optional(),
+    session: z.enum(EXAM_SESSIONS).optional(),
+    status: z.enum(EXAM_STATUSES).optional(),
   })
   .refine((v) => v.startTime < v.endTime, { message: 'endTime must be after startTime', path: ['endTime'] });
 export type CreateExamDto = z.infer<typeof CreateExamSchema>;
@@ -36,6 +56,9 @@ export const UpdateExamSchema = z
     invigilators: z.array(z.string().min(1)).max(10).optional(),
     coefficient: z.number().positive().optional(),
     description: z.string().min(1).nullable().optional(),
+    semester: z.enum(EXAM_SEMESTERS).nullable().optional(),
+    session: z.enum(EXAM_SESSIONS).optional(),
+    status: z.enum(EXAM_STATUSES).optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' })
   .refine((v) => v.startTime === undefined || v.endTime === undefined || v.startTime < v.endTime, {
@@ -55,11 +78,64 @@ export type GetExamsByClassDto = z.infer<typeof GetExamsByClassSchema>;
 export const GetExamsByDateSchema = z.object({ date: z.string().min(1) });
 export type GetExamsByDateDto = z.infer<typeof GetExamsByDateSchema>;
 
+/** Full list filter set — all optional AND-filters. */
+export const GetExamsSchema = z.object({
+  classId: z.string().min(1).optional(),
+  courseId: z.string().min(1).optional(),
+  from: z.string().min(1).optional(),
+  to: z.string().min(1).optional(),
+  status: z.enum(EXAM_STATUSES).optional(),
+  semester: z.enum(EXAM_SEMESTERS).optional(),
+  session: z.enum(EXAM_SESSIONS).optional(),
+  academicYearId: z.string().min(1).optional(),
+});
+export type GetExamsDto = z.infer<typeof GetExamsSchema>;
+
+/** Batch room assignment: examId + the scheduling-room link (and/or free-text). */
+export const AssignRoomsSchema = z.object({
+  assignments: z
+    .array(
+      z.object({
+        examId: z.string().min(1),
+        roomId: z.string().min(1).nullable().optional(),
+        room: z.string().min(1).nullable().optional(),
+      }),
+    )
+    .min(1),
+});
+export type AssignRoomsDto = z.infer<typeof AssignRoomsSchema>;
+
+/** Set the invigilator teacher ids for one exam (replaces the current list). */
+export const AssignInvigilatorsSchema = z.object({
+  examId: z.string().min(1),
+  invigilators: z.array(z.string().min(1)).max(10).default([]),
+});
+export type AssignInvigilatorsDto = z.infer<typeof AssignInvigilatorsSchema>;
+
+/** Mark one student absent for an exam. Upserts (re-marking updates the reason). */
+export const MarkExamAbsenceSchema = z.object({
+  examId: z.string().min(1),
+  studentId: z.string().min(1),
+  reason: z.string().min(1).nullable().optional(),
+});
+export type MarkExamAbsenceDto = z.infer<typeof MarkExamAbsenceSchema>;
+
+export const GetExamAbsencesSchema = z.object({ examId: z.string().min(1) });
+export type GetExamAbsencesDto = z.infer<typeof GetExamAbsencesSchema>;
+
+/** Remove a previously-marked absence (the student is back to present). */
+export const RemoveExamAbsenceSchema = z.object({
+  examId: z.string().min(1),
+  studentId: z.string().min(1),
+});
+export type RemoveExamAbsenceDto = z.infer<typeof RemoveExamAbsenceSchema>;
+
 /** An exam as returned by the plugin, with cross-module names resolved via the bus. */
 export interface ExamResponse {
   id: string;
   classId: string;
   className: string | null;
+  courseId: string | null;
   courseName: string | null;
   teacherName: string | null;
   name: string;
@@ -75,6 +151,9 @@ export interface ExamResponse {
   description: string | null;
   /** The scheduling__academic_year this exam belongs to (null when un-scoped). */
   academicYearId: string | null;
+  semester: string | null;
+  session: string;
+  status: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -85,4 +164,13 @@ export interface ExamSeatResponse {
   studentId: string;
   studentName: string | null;
   seatNumber: number;
+}
+
+/** A recorded absence for an exam (student name resolved over the bus). */
+export interface ExamAbsenceResponse {
+  examId: string;
+  studentId: string;
+  studentName: string | null;
+  reason: string | null;
+  markedAt: string;
 }

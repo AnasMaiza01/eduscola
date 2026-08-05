@@ -209,6 +209,91 @@ async function main(): Promise<void> {
     delOutbox.some((r) => r.corr === cidDel) && !delOutbox.some((r) => r.corr === cidBadName),
   );
 
+  // Helpers for the newer RPCs (requests + re-enrollment).
+  const call = (operation: string, payload: Record<string, unknown>, tenantId = 'acme') =>
+    bus.request({
+      targetPlugin: 'students',
+      operation,
+      version: 1,
+      tenantId,
+      source: 'e2e',
+      correlationId: uuid(),
+      payload,
+    });
+
+  banner('7. International-student fields (create + update)');
+  const intl = await call('create', {
+    name: 'Mei Chen',
+    email: 'mei@acme.test',
+    nationality: 'Chinese',
+    visaType: 'student-visa',
+    visaExpiry: '2026-12-31',
+    equivalenceAssessment: 'Bac equivalent',
+    languageProficiency: 'B2 French',
+  });
+  const intlStudent = intl.payload?.student as { id: string; visa_type: string; visa_expiry: string; language_proficiency: string } | undefined;
+  check(
+    'create stores the international fields',
+    intl.ok === true && intlStudent?.visa_type === 'student-visa' && intlStudent?.visa_expiry === '2026-12-31' && intlStudent?.language_proficiency === 'B2 French',
+  );
+  const upd = await call('update', { id: intlStudent?.id, visa_type: 'residence-permit', language_proficiency: 'C1 French' });
+  const updStudent = upd.payload?.student as { visa_type: string; language_proficiency: string; equivalence_assessment: string } | undefined;
+  check(
+    'update patches visa + proficiency without touching the rest',
+    upd.ok === true && updStudent?.visa_type === 'residence-permit' && updStudent?.language_proficiency === 'C1 French' && updStudent?.equivalence_assessment === 'Bac equivalent',
+  );
+
+  banner('8. Student requests (create → list → update)');
+  const reqCreated = await call('createRequest', { studentId: intlStudent?.id, type: 'leave', message: 'Sick leave next Monday' });
+  const request = reqCreated.payload?.request as { id: string; type: string; status: string; studentName: string | null } | undefined;
+  check(
+    'createRequest returns pending request with resolved student name',
+    reqCreated.ok === true && request?.status === 'pending' && request?.studentName === 'Mei Chen',
+  );
+  const reqBadType = await call('createRequest', { studentId: intlStudent?.id, type: 'nonsense', message: 'x' });
+  check('createRequest rejects an unknown type', reqBadType.ok === false);
+  const reqNoMsg = await call('createRequest', { studentId: intlStudent?.id, type: 'leave' });
+  check('createRequest requires a message', reqNoMsg.ok === false);
+  const reqNoStudent = await call('createRequest', { studentId: '999999', type: 'other', message: 'hello' });
+  check('createRequest for unknown student → error', reqNoStudent.ok === false);
+
+  const listPending = await call('listRequests', { status: 'pending' });
+  const pendingList = (listPending.payload?.requests as Array<{ id: string }>) ?? [];
+  check('listRequests filter by status=pending finds it', listPending.ok === true && pendingList.some((r) => r.id === request?.id));
+
+  const answered = await call('updateRequest', { id: request?.id, status: 'approved', adminResponse: 'Approved — see the office.' });
+  const answeredReq = answered.payload?.request as { status: string; adminResponse: string } | undefined;
+  check('updateRequest approves + records the response', answered.ok === true && answeredReq?.status === 'approved' && answeredReq?.adminResponse === 'Approved — see the office.');
+  const badStatus = await call('updateRequest', { id: request?.id, status: 'banana' });
+  check('updateRequest rejects an unknown status', badStatus.ok === false);
+  const listApproved = await call('listRequests', { status: 'approved', type: 'leave' });
+  const approvedList = (listApproved.payload?.requests as Array<{ id: string }>) ?? [];
+  check('listRequests filters combine (status + type)', listApproved.ok === true && approvedList.some((r) => r.id === request?.id));
+
+  banner('9. Re-enrollment (copies the record, links the chain)');
+  const enroll = await call('enrollStudent', { id: intlStudent?.id, academicYearId: '2025-2026', year: '2025-2026' });
+  const newRow = enroll.payload?.student as { id: string; previous_student_id: string | null; is_redoublant: boolean; nationality: string | null; visa_type: string | null } | undefined;
+  check(
+    'enrollStudent copies personal columns into a NEW row linked via previous_student_id',
+    enroll.ok === true && newRow?.previous_student_id === String(intlStudent?.id) && newRow?.is_redoublant === true && newRow?.nationality === 'Chinese' && newRow?.visa_type === 'residence-permit',
+  );
+  const enrollAgain = await call('enrollStudent', { id: intlStudent?.id, academicYearId: '2025-2026' });
+  check('double enrollment in the same year is refused (no fork)', enrollAgain.ok === false);
+  const dupYear = await call('enrollStudent', { id: newRow?.id, academicYearId: '2025-2026' });
+  check('enrolling the copy into the same year is refused too', dupYear.ok === false);
+  const chain = await call('getEnrollments', { id: newRow?.id });
+  const enrollments = (chain.payload?.enrollments as Array<{ id: string }>) ?? [];
+  check(
+    'getEnrollments returns the whole chain (original + copy)',
+    chain.ok === true && enrollments.length === 2 && enrollments.some((e) => e.id === String(intlStudent?.id)),
+  );
+  const rowsCopy = await db.tenantQuery<{ c: string }>(
+    'acme',
+    'SELECT count(*)::int AS c FROM students__student WHERE previous_student_id = $1',
+    [String(intlStudent?.id)],
+  );
+  check('the original row is untouched (no data moved)', Number(rowsCopy[0]?.c) === 1);
+
   banner('Students plugin — Phase 2.1 regression net');
   const allPass = Object.values(results).every(Boolean);
   for (const [k, v] of Object.entries(results)) console.log(`  ${v ? '✓' : '✗'} ${k}`);

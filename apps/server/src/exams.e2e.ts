@@ -15,6 +15,7 @@ import { eventSubscriptionSubject, EventEnvelope } from '@eduscola/contracts';
 import teachers from '@eduscola/plugin-teachers';
 import coursesPlugin from '@eduscola/plugin-courses';
 import classesPlugin from '@eduscola/plugin-classes';
+import studentsPlugin from '@eduscola/plugin-students';
 import examsPlugin from '@eduscola/plugin-exams';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
@@ -67,7 +68,7 @@ async function main(): Promise<void> {
   ] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  const plugins = [teachers, coursesPlugin, classesPlugin, examsPlugin];
+  const plugins = [teachers, coursesPlugin, classesPlugin, studentsPlugin, examsPlugin];
   for (const p of plugins) await runtime.register(p);
   // Subscription: these suites exercise Professional/Enterprise features — upgrade the tenants.
   for (const t of ['acme', 'globex']) await repo.updateSubscription(t, 'enterprise');
@@ -76,7 +77,7 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    for (const tbl of ['exams__exam', 'classes__class_student', 'classes__class', 'courses__course', 'teachers__teacher']) {
+    for (const tbl of ['exams__exam', 'classes__class_student', 'classes__class', 'courses__course', 'teachers__teacher', 'students__student']) {
       await db.tenantQuery(t, `DELETE FROM ${tbl}`);
     }
   }
@@ -173,7 +174,9 @@ async function main(): Promise<void> {
   check('each tenant sees only its own exams', acmeExams.length === 3 && globexExams.length === 1 && !acmeExams.some((e) => e.name === 'GX Exam'));
   const acmeDb = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM exams__exam'))[0]?.c);
   const globexDb = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM exams__exam'))[0]?.c);
-  check('row counts isolated per schema (t_acme=3, t_globex=1)', acmeDb === 3 && globexDb === 1);
+  check('row counts isolated per schema (t_acme=4 incl. soft-deleted, t_globex=1)', acmeDb === 4 && globexDb === 1);
+  const softDeletedRows = Number((await db.tenantQuery<{ c: string }>('acme', "SELECT count(*)::int AS c FROM exams__exam WHERE deleted_at IS NOT NULL"))[0]?.c);
+  check('soft-deleted exam row retained in the DB (deleted_at set)', softDeletedRows === 1);
 
   // ==========================================================================
   banner('5. Authentication (AuthGuard on every /exams route)');
@@ -185,6 +188,54 @@ async function main(): Promise<void> {
   banner('6. Events emitted on the backbone');
   const gotCreated = await waitFor(() => events.some((e) => e.type === 'exams.exam.created' && e.tenantId === 'acme'));
   check('exam.created + updated + deleted all published', gotCreated && events.some((e) => e.type === 'exams.exam.updated') && events.some((e) => e.type === 'exams.exam.deleted'));
+
+  // ==========================================================================
+  banner('7. iteam fidelity — semester/session/status + list filters + soft delete');
+  const richExam = (await send('POST', '/exams', acme, {
+    classId: classB.id,
+    name: 'Final S1',
+    date: '2026-12-10',
+    startTime: '09:00',
+    endTime: '11:30',
+    room: 'A-101',
+    semester: 'S1',
+    session: 'normal',
+    status: 'scheduled',
+    invigilators: [teacher.id],
+    description: 'Final examination',
+  })).body.exam;
+  check('create echoes semester/session/status/invigilators/courseId', richExam?.semester === 'S1' && richExam?.session === 'normal' && richExam?.status === 'scheduled' && Array.isArray(richExam?.invigilators) && richExam?.courseId === String(course.id));
+  const stUpd = await send('PATCH', `/exams/${richExam.id}`, acme, { status: 'completed' });
+  check('update transitions status → completed', stUpd.ok && stUpd.body.exam.status === 'completed');
+  const byStatus = (await send('GET', `/exams?status=completed`, acme)).body.exams as any[];
+  check('list filter status=completed → only completed exams', byStatus.some((e) => e.id === richExam.id) && byStatus.every((e) => e.status === 'completed'));
+  const bySem = (await send('GET', `/exams?semester=S1`, acme)).body.exams as any[];
+  check('list filter semester=S1 → only S1 exams', bySem.some((e) => e.id === richExam.id) && bySem.every((e) => e.semester === 'S1'));
+  const bySession = (await send('GET', `/exams?session=normal`, acme)).body.exams as any[];
+  check('list filter session=normal → only normal-session exams', bySession.some((e) => e.id === richExam.id) && bySession.every((e) => e.session === 'normal'));
+  const byCourse = (await send('GET', `/exams?courseId=${course.id}`, acme)).body.exams as any[];
+  check('list filter courseId → only that course\'s exams', byCourse.length > 0 && byCourse.every((e) => e.courseId === String(course.id)));
+  const softDeleted = (await send('DELETE', `/exams/${richExam.id}`, acme)).ok;
+  const listedAfter = (await send('GET', '/exams', acme)).body.exams as any[];
+  check('soft delete: gone from list (row kept in DB)', softDeleted && !listedAfter.some((e) => e.id === richExam.id));
+
+  // ==========================================================================
+  banner('8. Rooms, invigilators and the absence ledger');
+  const roomUpd = await send('POST', `/exams/${e1.body.exam.id}/rooms`, acme, { room: 'A-105' });
+  check('assign room (free-text) → exam.room updated', roomUpd.ok && roomUpd.body.exams?.[0]?.room === 'A-105');
+  const invig = await send('POST', `/exams/${e1.body.exam.id}/invigilators`, acme, { invigilators: [teacher.id] });
+  check('assign invigilators → exam.invigilators = [teacher]', invig.ok && Array.isArray(invig.body.exam?.invigilators) && invig.body.exam.invigilators[0] === teacher.id);
+  const student = (await send('POST', '/students', acme, { name: 'Absent Stu', email: 'absent@acme.test' })).body.student;
+  await send('POST', `/classes/${classA.id}/students`, acme, { studentId: student.id });
+  const absent = await send('POST', `/exams/${e1.body.exam.id}/absences`, acme, { studentId: student.id, reason: 'sick' });
+  check('mark absence (with reason) → absence record', absent.ok && absent.body.absence?.studentId === student.id && absent.body.absence?.reason === 'sick');
+  const absences = (await send('GET', `/exams/${e1.body.exam.id}/absences`, acme)).body.absences as any[];
+  check('get absences → includes the marked student', absences.length === 1 && absences[0].studentId === student.id);
+  check('mark again without reason → reason upserted to null', (await send('POST', `/exams/${e1.body.exam.id}/absences`, acme, { studentId: student.id })).body.absence?.reason === null);
+  const removed = await send('DELETE', `/exams/${e1.body.exam.id}/absences/${student.id}`, acme);
+  const absencesAfter = (await send('GET', `/exams/${e1.body.exam.id}/absences`, acme)).body.absences as any[];
+  check('remove absence → ledger empty again', removed.ok && removed.body.removed === true && absencesAfter.length === 0);
+  check('rooms/invigilators/absences require a valid exam → 4xx', (await send('POST', `/exams/${eid}/rooms`, acme, { room: 'X' })).status === 404);
 
   // ==========================================================================
   banner('Exams plugin — Phase 5 E2E');

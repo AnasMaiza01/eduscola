@@ -19,6 +19,12 @@ export const CreateModuleSchema = z.object({
   semester: z.number().int().positive(),
   credits: z.number().nonnegative().default(0),
   description: z.string().min(1).optional(),
+  coefficient: z.number().nonnegative().optional(),
+  heuresCours: z.number().nonnegative().optional(),
+  heuresTd: z.number().nonnegative().optional(),
+  heuresTp: z.number().nonnegative().optional(),
+  regime: z.string().min(1).optional(), // 'normal' | 'special' | …
+  prerequisites: z.array(z.string().min(1)).optional(), // prerequisite module ids
   academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
 });
 export type CreateModuleDto = z.infer<typeof CreateModuleSchema>;
@@ -32,6 +38,12 @@ export const UpdateModuleSchema = z
     semester: z.number().int().positive().optional(),
     credits: z.number().nonnegative().optional(),
     description: z.string().min(1).nullable().optional(),
+    coefficient: z.number().nonnegative().nullable().optional(),
+    heuresCours: z.number().nonnegative().nullable().optional(),
+    heuresTd: z.number().nonnegative().nullable().optional(),
+    heuresTp: z.number().nonnegative().nullable().optional(),
+    regime: z.string().min(1).nullable().optional(),
+    prerequisites: z.array(z.string().min(1)).nullable().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: 'at least one field is required',
@@ -65,6 +77,16 @@ export interface ModuleResponse {
   semester: number;
   credits: number;
   description: string | null;
+  /** Weight of this module in the program's curriculum (null when unset). */
+  coefficient: number | null;
+  /** Lecture / tutorial / practical-work hours (null when unset). */
+  heuresCours: number | null;
+  heuresTd: number | null;
+  heuresTp: number | null;
+  /** 'normal' | 'special' | custom (null when unset). */
+  regime: string | null;
+  /** Ids of prerequisite modules (empty when none). */
+  prerequisites: string[];
   courseCount: number;
   /** The scheduling__academic_year this module belongs to (null when un-scoped). */
   academicYearId: string | null;

@@ -127,6 +127,65 @@ export class DocumentsController {
     return this.call('documents', 'updateStatus', { id, status: body?.status });
   }
 
+  // ---------------------------------------------- student document storage ---
+  /** 5MB cap — a scanned CIN or BAC certificate fits comfortably; a multi-MB
+   *  base64 payload through the JSONB outbox does not. Mirrored in the plugin. */
+  private readonly MAX_STUDENT_DOC_BYTES = 5 * 1024 * 1024;
+
+  /** Metadata for every file a student uploaded (no bytes). */
+  @Get('student/:studentId/files')
+  async listStudentFiles(@Param('studentId') studentId: string) {
+    this.scope.assertStudent(await this.scope.resolve(), studentId);
+    return this.call('documents', 'listStudentDocuments', { studentId }); // { documents }
+  }
+
+  /** Upload a file (photo, CIN/passport scan, BAC certificate, ...). Body is
+   *  { category, originalName, mimeType?, dataBase64 } — raw bytes travel
+   *  base64 (the bus outbox is JSONB). */
+  @Post('student/:studentId/files')
+  async uploadStudentFile(@Param('studentId') studentId: string, @Body() body: Record<string, unknown>) {
+    this.scope.assertStudent(await this.scope.resolve(), studentId);
+    const category = String(body?.category ?? '').trim();
+    const originalName = String(body?.originalName ?? '').trim();
+    const data = String(body?.dataBase64 ?? '').replace(/\s+/g, '');
+    if (!category || !originalName || !data) {
+      throw new BadRequestException('category, originalName and dataBase64 are required');
+    }
+    if (!['photo', 'cin', 'bac_certificate', 'transcript', 'certificate', 'other'].includes(category)) {
+      throw new BadRequestException('invalid category');
+    }
+    const buf = Buffer.from(data, 'base64');
+    if (!buf.length) throw new BadRequestException('data does not contain any file bytes');
+    if (buf.length > this.MAX_STUDENT_DOC_BYTES) throw new BadRequestException('file is larger than 5MB');
+    return this.call('documents', 'uploadStudentDocument', {
+      studentId,
+      category,
+      originalName,
+      ...(typeof body?.mimeType === 'string' && body.mimeType.trim() ? { mimeType: body.mimeType.trim() } : {}),
+      data,
+    }); // { document }
+  }
+
+  /** Download a file. Fetches the row first so the OWNER is authorise-checked
+   *  (the file's bytes never cross a scope-unchecked path). */
+  @Get('student/files/:id')
+  async downloadStudentFile(@Param('id') id: string, @Res() res: any) {
+    const { document } = await this.call('documents', 'getStudentDocumentFile', { id });
+    this.scope.assertStudent(await this.scope.resolve(), document.studentId);
+    res.setHeader('Content-Type', document.mimeType ?? 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${document.originalName.replace(/[^\w.\- ]/g, '')}"`);
+    res.end(Buffer.from(document.dataBase64, 'base64'));
+  }
+
+  /** Remove a stored file. Deleting a record is a staff action — mirror the
+   *  document-request write gate (Admin/Manager). */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Delete('student/files/:id')
+  deleteStudentFile(@Param('id') id: string) {
+    return this.call('documents', 'deleteStudentDocument', { id });
+  }
+
   /** Class identification for a printable header (course/teacher resolved by the plugin). */
   private async classMeta(classId: string): Promise<{ className: string | null; courseName: string | null; teacherName: string | null }> {
     const { class: cls } = await this.call('classes', 'getById', { id: classId });
@@ -162,7 +221,8 @@ export class DocumentsController {
    *
    * Student-level kinds (?studentId=, authorised with assertStudent):
    *   enrollment-certificate, success-attestation, transcript (?transcriptId=),
-   *   payment-receipt (?paymentId=), attendance-report.
+   *   payment-receipt (?paymentId=), attendance-report, grade-report
+   *   (?semester=, computed live from the grades plugin).
    *
    * Class-level jury kinds (?classId=, authorised with assertClass — these list
    * every student's marks, so they need class AUTHORITY, not membership):
@@ -177,6 +237,7 @@ export class DocumentsController {
     @Query('transcriptId') transcriptId: string | undefined,
     @Query('classId') classId: string | undefined,
     @Query('examId') examId: string | undefined,
+    @Query('semester') semester: string | undefined,
     @Res() res: any,
   ) {
     const ctx = this.context.get();
@@ -241,6 +302,26 @@ export class DocumentsController {
         const { sessions } = await this.call('attendance', 'getByStudent', { studentId: s.id });
         buffer = await this.pdf.attendanceReport(header, s.name, (sessions as any[]) ?? []);
         filename = `releve-assiduite-${s.id}.pdf`;
+        break;
+      }
+      /**
+       * Live grade report — computed from the grades plugin's averages endpoint
+       * rather than a stored transcript snapshot. Student-level, so assertStudent.
+       */
+      case 'grade-report': {
+        const s = await findStudent();
+        const { averages } = await this.call('grades', 'calculateAverages', {
+          studentId: s.id,
+          ...(semester ? { semester } : {}),
+        });
+        buffer = await this.pdf.gradeReport(header, {
+          student: { name: s.name, id: s.id },
+          perClass: averages?.perClass ?? [],
+          semesterAverage: averages?.semesterAverage ?? null,
+          overallAverage: averages?.overallAverage ?? null,
+          semester: semester ?? null,
+        });
+        filename = `bulletin-notes-${s.id}.pdf`;
         break;
       }
       // ------------------------------------------------ deliberation printables

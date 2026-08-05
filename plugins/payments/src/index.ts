@@ -4,11 +4,13 @@ import {
   PluginExecutionContext,
   PaymentResponse,
   PaymentStatus,
+  PaymentFeeType,
   CreatePaymentSchema,
   UpdatePaymentSchema,
   MarkPaymentSchema,
   GetPaymentsByStudentSchema,
   GetPaymentSummarySchema,
+  GetPaymentReportSchema,
 } from '@eduscola/contracts';
 
 /**
@@ -32,13 +34,14 @@ interface PaymentRow {
   status: PaymentStatus;
   payment_date: string | null;
   description: string | null;
+  fee_type: PaymentFeeType;
   academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
 
 const COLUMNS = `id, student_id, amount::float8 AS amount, due_date::text AS due_date,
-  status, payment_date::text AS payment_date, description, academic_year_id::text AS academic_year_id, created_at, updated_at`;
+  status, payment_date::text AS payment_date, description, fee_type, academic_year_id::text AS academic_year_id, created_at, updated_at`;
 
 /** The tenant's active academic year, best-effort over the bus (see programs). */
 async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
@@ -67,6 +70,7 @@ async function resolvePayments(ctx: PluginExecutionContext, rows: PaymentRow[]):
     status: r.status,
     paymentDate: r.payment_date,
     description: r.description,
+    feeType: r.fee_type,
     academicYearId: r.academic_year_id ?? null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -97,6 +101,7 @@ const payments: PluginModule = {
       { operation: 'getByStudent', version: 1 },
       { operation: 'getOverdue', version: 1 },
       { operation: 'getSummary', version: 1 },
+      { operation: 'getReport', version: 1 },
     ],
     entitlement: 'payments',
     migrations: [
@@ -124,6 +129,11 @@ const payments: PluginModule = {
           CREATE INDEX IF NOT EXISTS idx_payments__payment_academic_year ON payments__payment (academic_year_id);`,
         down: `ALTER TABLE payments__payment DROP COLUMN IF EXISTS academic_year_id;`,
       },
+      {
+        id: '0003_payment_fee_type',
+        up: `ALTER TABLE payments__payment ADD COLUMN IF NOT EXISTS fee_type TEXT NOT NULL DEFAULT 'tuition';`,
+        down: `ALTER TABLE payments__payment DROP COLUMN IF EXISTS fee_type;`,
+      },
     ],
   },
 
@@ -138,9 +148,9 @@ const payments: PluginModule = {
       const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO payments__payment (student_id, amount, due_date, status, description, academic_year_id)
-           VALUES ($1,$2,$3::date,$4,$5,$6) RETURNING id`,
-          [p.studentId, p.amount, p.dueDate, p.status, p.description?.trim() ?? null, academicYearId],
+          `INSERT INTO payments__payment (student_id, amount, due_date, status, description, fee_type, academic_year_id)
+           VALUES ($1,$2,$3::date,$4,$5,$6,$7) RETURNING id`,
+          [p.studentId, p.amount, p.dueDate, p.status, p.description?.trim() ?? null, p.feeType, academicYearId],
         );
         t.emit('payments.payment.created', 1, { id: rows[0].id, studentId: p.studentId, amount: p.amount });
         return rows[0].id;
@@ -217,6 +227,62 @@ const payments: PluginModule = {
       return { summary: { totalDue: r?.total_due ?? 0, totalPaid: r?.total_paid ?? 0, overdueCount: r?.overdue_count ?? 0 } };
     });
 
+    /**
+     * Cash report — what the school actually collected. The payments plugin
+     * tracks student fees only (there is no expense ledger), so this is an
+     * INCOME report: cash per day over the range plus a per-fee-type breakdown.
+     * Defaults to the current calendar month. `from`/`to` are inclusive
+     * 'YYYY-MM-DD' bounds on the PAYMENT date (the day money arrived).
+     */
+    reg.onRequest('getReport', 1, async (payload, ctx) => {
+      const parsed = GetPaymentReportSchema.safeParse(payload ?? {});
+      let from = parsed.success && parsed.data.from ? parsed.data.from : null;
+      let to = parsed.success && parsed.data.to ? parsed.data.to : null;
+      const academicYearId = parsed.success ? parsed.data.academicYearId : undefined;
+      if (!from && !to) {
+        // Default to the current calendar month (inclusive through today).
+        const now = new Date();
+        const pad = (n: number) => String(n).padStart(2, '0');
+        from = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
+        to = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      }
+      const params: unknown[] = [];
+      const conds: string[] = [];
+      if (from) { params.push(from); conds.push(`payment_date >= $${params.length}::date`); }
+      if (to) { params.push(to); conds.push(`payment_date <= $${params.length}::date`); }
+      if (academicYearId) { params.push(academicYearId); conds.push(`academic_year_id = $${params.length}`); }
+      const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
+      const byDate = await ctx.db.query<{ date: string; collected: number; count: number }>(
+        `SELECT payment_date::text AS date,
+                COALESCE(SUM(amount) FILTER (WHERE status IN ('paid','partial')), 0)::float8 AS collected,
+                COUNT(*) FILTER (WHERE status IN ('paid','partial'))::int AS count
+           FROM payments__payment ${where}
+          GROUP BY payment_date
+          ORDER BY payment_date ASC`,
+        params,
+      );
+      const byFeeType = await ctx.db.query<{ fee_type: PaymentFeeType; collected: number; count: number }>(
+        `SELECT fee_type,
+                COALESCE(SUM(amount) FILTER (WHERE status IN ('paid','partial')), 0)::float8 AS collected,
+                COUNT(*) FILTER (WHERE status IN ('paid','partial'))::int AS count
+           FROM payments__payment ${where}
+          GROUP BY fee_type
+          ORDER BY collected DESC, fee_type ASC`,
+        params,
+      );
+      const incomeTotal = byDate.reduce((sum, r) => sum + r.collected, 0);
+      return {
+        report: {
+          from,
+          to,
+          incomeTotal,
+          expenseTotal: 0, // no expense ledger in this plugin
+          byDate,
+          byFeeType,
+        },
+      };
+    });
+
     reg.onRequest('update', 1, async (payload, ctx) => {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
@@ -230,8 +296,9 @@ const payments: PluginModule = {
                   amount       = COALESCE($3, amount),
                   due_date     = COALESCE($4::date, due_date),
                   status       = COALESCE($5, status),
-                  description  = CASE WHEN $6::boolean THEN $7 ELSE description END,
-                  payment_date = CASE WHEN $8::boolean THEN $9::date ELSE payment_date END,
+                  fee_type     = COALESCE($6, fee_type),
+                  description  = CASE WHEN $7::boolean THEN $8 ELSE description END,
+                  payment_date = CASE WHEN $9::boolean THEN $10::date ELSE payment_date END,
                   updated_at   = now()
             WHERE id = $1
           RETURNING id`,
@@ -241,6 +308,7 @@ const payments: PluginModule = {
             p.amount ?? null,
             p.dueDate ?? null,
             p.status ?? null,
+            p.feeType ?? null,
             p.description !== undefined,
             p.description ?? null,
             p.paymentDate !== undefined,

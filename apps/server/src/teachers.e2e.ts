@@ -210,6 +210,50 @@ async function main(): Promise<void> {
   await req('DELETE', `/teachers/${t2.id}`, acme);
 
   // ==========================================================================
+  banner('6. List filters (name/type/specialization/isActive)');
+  const f1 = (await (await req('POST', '/teachers', acme, { name: 'Filtered Permanent', email: 'fp@acme.test', subject: 'Math' })).json() as any).teacher;
+  const f2 = (await (await req('POST', '/teachers', acme, { name: 'Filtered Vacataire', email: 'fv@acme.test', subject: 'Physics' })).json() as any).teacher;
+  await req('PATCH', `/teachers/${f1.id}`, acme, { type: 'permanent', specialization: 'Algebra', is_active: true });
+  await req('PATCH', `/teachers/${f2.id}`, acme, { type: 'vacataire', specialization: 'Optics', is_active: false });
+
+  const byType = (await (await req('GET', '/teachers?type=permanent', acme)).json() as any).teachers as any[];
+  check(
+    '?type=permanent returns only permanent teachers',
+    byType.length === 1 && String(byType[0].id) === String(f1.id),
+  );
+
+  const bySpec = (await (await req('GET', '/teachers?specialization=Optics', acme)).json() as any).teachers as any[];
+  check(
+    '?specialization narrows to matching teachers',
+    bySpec.length === 1 && String(bySpec[0].id) === String(f2.id),
+  );
+
+  const byActive = (await (await req('GET', '/teachers?isActive=false', acme)).json() as any).teachers as any[];
+  check(
+    '?isActive=false returns only inactive teachers',
+    byActive.length === 1 && String(byActive[0].id) === String(f2.id),
+  );
+
+  const byName = (await (await req('GET', '/teachers?name=filtered', acme)).json() as any).teachers as any[];
+  check(
+    '?name matches case-insensitively',
+    byName.length === 2 && byName.every((t: any) => String(t.name).toLowerCase().includes('filtered')),
+  );
+
+  // Filters combine, and an invalid `type` value returns an empty set rather
+  // than an error (the plugin's schema just doesn't match).
+  const combined = (await (await req('GET', '/teachers?type=permanent&isActive=false', acme)).json() as any).teachers as any[];
+  check('filters combine with AND', combined.length === 0);
+
+  // The filtered LIST still returns the narrow columns — filters must not widen.
+  check(
+    'filtered list stays narrow (no phone/qualification leaked)',
+    bySpec.length === 1 && !('phone' in bySpec[0]) && !('qualification' in bySpec[0]),
+  );
+  await req('DELETE', `/teachers/${f1.id}`, acme);
+  await req('DELETE', `/teachers/${f2.id}`, acme);
+
+  // ==========================================================================
   banner('Teachers plugin — Phase 4 E2E');
   const allPass = Object.values(results).every(Boolean);
   for (const [k, v] of Object.entries(results)) console.log(`  ${v ? '✓' : '✗'} ${k}`);

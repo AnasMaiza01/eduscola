@@ -10,12 +10,14 @@ import {
   apiExportTeachers,
   Teacher,
   TeacherDetail,
+  TeacherListQuery,
 } from '../api';
 import { SetPasswordModal } from '../components/SetPasswordModal';
 import { downloadCsv } from '../utils/exportCsv';
 import { useSubscription } from '../subscription';
 
 const PAGE_SIZE = 5;
+const TEACHER_TYPES = ['permanent', 'vacataire', 'contractuel'] as const;
 
 /**
  * Teachers management: paginated list + a create/edit modal + a delete
@@ -33,17 +35,21 @@ export function TeachersPage() {
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState('');
   const [exporting, setExporting] = useState(false);
+  // Server-side filters (type/specialization/isActive) — sent to GET /teachers,
+  // unlike the free-text `query` which filters the fetched list client-side.
+  const [filters, setFilters] = useState<TeacherListQuery>({});
 
   // Modal: null = closed; {teacher:null} = create; {teacher} = edit.
   const [editing, setEditing] = useState<{ teacher: Teacher | null } | null>(null);
   const [pwTarget, setPwTarget] = useState<Teacher | null>(null);
   const [deleting, setDeleting] = useState<Teacher | null>(null);
 
-  async function reload() {
+  async function reload(f?: TeacherListQuery) {
+    const active = f ?? filters;
     setLoading(true);
     setError(null);
     try {
-      setTeachers(await apiListTeachers());
+      setTeachers(await apiListTeachers(active));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -51,9 +57,20 @@ export function TeachersPage() {
     }
   }
 
+  // A changed server-side filter refetches (and resets to page 1). Also runs
+  // once on mount with empty filters — the initial full fetch.
   useEffect(() => {
-    reload();
-  }, []);
+    setPage(1);
+    reload(filters);
+  }, [filters.type, filters.specialization, filters.isActive]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const hasFilters = !!(filters.type || filters.specialization || filters.isActive !== undefined);
+
+  function clearFilters() {
+    setFilters({});
+    setQuery('');
+    setPage(1);
+  }
 
   /**
    * Exports the FULL record (all columns), not the 4 the table shows — an admin
@@ -154,8 +171,8 @@ export function TeachersPage() {
       )}
 
       <div className="card p-0 overflow-hidden">
-        {!loading && teachers.length > 0 && (
-          <div className="border-b border-surface-200 p-3 dark:border-surface-800">
+        {!loading && (teachers.length > 0 || hasFilters) && (
+          <div className="space-y-3 border-b border-surface-200 p-3 dark:border-surface-800">
             <input
               className="field"
               value={query}
@@ -163,11 +180,59 @@ export function TeachersPage() {
               placeholder="Search teachers by name, email or subject…"
               aria-label="Search teachers by name, email or subject"
             />
+            {/* Server-side filters: the roster can be large, so these narrow the
+                query itself rather than filtering already-fetched rows. */}
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                className="field w-auto min-w-0 flex-1 sm:flex-none"
+                value={filters.type ?? ''}
+                onChange={(e) => setFilters((p) => ({ ...p, type: e.target.value || undefined }))}
+                aria-label="Filter by contract type"
+              >
+                <option value="">All contract types</option>
+                {TEACHER_TYPES.map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+              <input
+                className="field w-auto min-w-0 flex-1 sm:flex-none"
+                value={filters.specialization ?? ''}
+                onChange={(e) => setFilters((p) => ({ ...p, specialization: e.target.value || undefined }))}
+                placeholder="Specialization…"
+                aria-label="Filter by specialization"
+              />
+              <select
+                className="field w-auto min-w-0 flex-1 sm:flex-none"
+                value={filters.isActive === undefined ? '' : String(filters.isActive)}
+                onChange={(e) =>
+                  setFilters((p) => ({ ...p, isActive: e.target.value === '' ? undefined : e.target.value === 'true' }))
+                }
+                aria-label="Filter by active status"
+              >
+                <option value="">All statuses</option>
+                <option value="true">Active</option>
+                <option value="false">Inactive</option>
+              </select>
+              {hasFilters && (
+                <button
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-500/10"
+                  onClick={clearFilters}
+                >
+                  <X size={13} /> Clear filters
+                </button>
+              )}
+            </div>
           </div>
         )}
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
             <Loader2 size={18} className="animate-spin" /> Loading…
+          </div>
+        ) : teachers.length === 0 && hasFilters ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center">
+            <GraduationCap size={26} className="text-surface-400" />
+            <p className="text-sm text-surface-500">No teachers match these filters.</p>
+            <button className="text-sm font-medium text-brand-600 hover:underline" onClick={clearFilters}>Clear filters</button>
           </div>
         ) : teachers.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">

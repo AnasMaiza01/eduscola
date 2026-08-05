@@ -240,7 +240,8 @@ export class StudentPortalController extends PortalBase {
   @Get('grades')
   async grades(@Req() req: any, @Query('academicYearId') academicYearId?: string) {
     const s = await this.me(req);
-    return this.ask('grades', 'getByStudent', { studentId: s.id, ...(academicYearId ? { academicYearId } : {}) }); // { grades }
+    // Students only ever see PUBLISHED results (grades__publication gate).
+    return this.ask('grades', 'getByStudent', { studentId: s.id, publishedOnly: true, ...(academicYearId ? { academicYearId } : {}) }); // { grades }
   }
 
   @Feature('portal.student.attendance')
@@ -335,7 +336,8 @@ export class ParentPortalController extends PortalBase {
   @Get('child/:studentId/grades')
   async childGrades(@Req() req: any, @Param('studentId') studentId: string, @Query('academicYearId') academicYearId?: string) {
     await this.assertChild(req, studentId);
-    return this.ask('grades', 'getByStudent', { studentId, ...(academicYearId ? { academicYearId } : {}) }); // { grades }
+    // Like the student portal, parents only ever see PUBLISHED results.
+    return this.ask('grades', 'getByStudent', { studentId, publishedOnly: true, ...(academicYearId ? { academicYearId } : {}) }); // { grades }
   }
 
   @Feature('portal.parent.attendance')

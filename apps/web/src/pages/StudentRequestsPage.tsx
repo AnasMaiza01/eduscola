@@ -1,0 +1,229 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Inbox, Loader2, RefreshCw } from 'lucide-react';
+import {
+  apiListStudentRequests, apiUpdateStudentRequest,
+  StudentRequest, StudentRequestStatus, StudentRequestType,
+  STUDENT_REQUEST_TYPES, STUDENT_REQUEST_STATUSES,
+} from '../api';
+import { useAuth } from '../auth';
+
+/**
+ * The Admin/Manager queue for student requests (leave / document / change /
+ * other). Students submit from the "Demandes" tab of their record; staff
+ * triage the whole tenant here in one place. GET /students/requests is
+ * @Roles('Admin', 'Manager') on the gateway, so a Teacher or Student reaching
+ * this route would 403 on the fetch — the route is StaffOnly too.
+ */
+const STATUS_STYLES: Record<StudentRequestStatus, string> = {
+  pending: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+  approved: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+  rejected: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300',
+};
+
+const PAGE_SIZE = 20;
+
+export function StudentRequestsPage() {
+  const { user } = useAuth();
+  const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
+  const navigate = useNavigate();
+  const [requests, setRequests] = useState<StudentRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'' | StudentRequestStatus>('');
+  const [typeFilter, setTypeFilter] = useState<'' | StudentRequestType>('');
+  const [responses, setResponses] = useState<Record<string, string>>({});
+  const [acting, setActing] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+
+  async function reload() {
+    setLoading(true);
+    setError(null);
+    try {
+      const list = await apiListStudentRequests({
+        ...(statusFilter ? { status: statusFilter } : {}),
+        ...(typeFilter ? { type: typeFilter } : {}),
+      });
+      setRequests(list);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusFilter, typeFilter]);
+
+  async function respond(r: StudentRequest, status: 'approved' | 'rejected') {
+    setActing(r.id);
+    setError(null);
+    try {
+      await apiUpdateStudentRequest(r.id, { status, adminResponse: responses[r.id]?.trim() || null });
+      setResponses((p) => ({ ...p, [r.id]: '' }));
+      await reload();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setActing(null);
+    }
+  }
+
+  const filtered = useMemo(() => requests, [requests]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  return (
+    <div className="mx-auto max-w-6xl">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight">Student requests</h1>
+          <p className="mt-0.5 text-sm text-surface-500">
+            Leave, document, change and other requests submitted by students — approve or reject with a written answer.
+          </p>
+        </div>
+        <button
+          onClick={() => {
+            setPage(1);
+            reload();
+          }}
+          className="inline-flex items-center gap-2 rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm font-medium text-surface-700 hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300 dark:hover:bg-surface-800"
+        >
+          <RefreshCw size={15} /> Refresh
+        </button>
+      </div>
+
+      <div className="mb-4 flex flex-wrap gap-2">
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as '' | StudentRequestStatus);
+            setPage(1);
+          }}
+          className="rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-900"
+        >
+          <option value="">All statuses</option>
+          {STUDENT_REQUEST_STATUSES.map((s) => (
+            <option key={s} value={s}>{s}</option>
+          ))}
+        </select>
+        <select
+          value={typeFilter}
+          onChange={(e) => {
+            setTypeFilter(e.target.value as '' | StudentRequestType);
+            setPage(1);
+          }}
+          className="rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-900"
+        >
+          <option value="">All types</option>
+          {STUDENT_REQUEST_TYPES.map((t) => (
+            <option key={t} value={t}>{t}</option>
+          ))}
+        </select>
+      </div>
+
+      {error && (
+        <div className="mb-4 rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="flex justify-center py-16 text-surface-400"><Loader2 className="animate-spin" size={28} /></div>
+      ) : pageItems.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-surface-300 py-16 text-surface-400 dark:border-surface-700">
+          <Inbox size={32} />
+          <p className="text-sm">No requests match these filters.</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {pageItems.map((r) => (
+            <div
+              key={r.id}
+              className="rounded-xl border border-surface-200 bg-white p-4 shadow-sm dark:border-surface-800 dark:bg-surface-900"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{r.type}</span>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_STYLES[r.status]}`}>{r.status}</span>
+                    <span className="text-xs text-surface-400">{new Date(r.createdAt).toLocaleString()}</span>
+                  </div>
+                  {r.studentName && (
+                    <button
+                      onClick={() => navigate(`/dashboard/students/${r.studentId}`)}
+                      className="mt-1 text-sm font-semibold text-brand-600 hover:underline dark:text-brand-400"
+                    >
+                      {r.studentName}
+                    </button>
+                  )}
+                  {r.message && (
+                    <p className="mt-2 whitespace-pre-wrap rounded-lg bg-surface-50 px-3 py-2 text-sm text-surface-700 dark:bg-surface-800 dark:text-surface-300">
+                      {r.message}
+                    </p>
+                  )}
+                  {r.adminResponse && (
+                    <p className="mt-2 rounded-lg border border-brand-100 bg-brand-50 px-3 py-2 text-sm text-brand-800 dark:border-brand-500/20 dark:bg-brand-500/10 dark:text-brand-200">
+                      <span className="font-semibold">Response:</span> {r.adminResponse}
+                    </p>
+                  )}
+                </div>
+                {r.status === 'pending' && isStaff && (
+                  <div className="flex shrink-0 flex-col gap-2 sm:w-72">
+                    <input
+                      value={responses[r.id] ?? ''}
+                      onChange={(e) => setResponses((p) => ({ ...p, [r.id]: e.target.value }))}
+                      placeholder="Your answer to the student (optional)"
+                      className="rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-900"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        disabled={acting === r.id}
+                        onClick={() => respond(r, 'approved')}
+                        className="flex-1 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        {acting === r.id ? <Loader2 size={14} className="animate-spin" /> : 'Approve'}
+                      </button>
+                      <button
+                        disabled={acting === r.id}
+                        onClick={() => respond(r, 'rejected')}
+                        className="flex-1 rounded-lg bg-rose-600 px-3 py-2 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+          {pageCount > 1 && (
+            <div className="flex items-center justify-between border-t border-surface-200 pt-4 dark:border-surface-800">
+              <span className="text-sm text-surface-500">
+                Page {page} of {pageCount} — {filtered.length} request{filtered.length === 1 ? '' : 's'}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  disabled={page <= 1}
+                  onClick={() => setPage(page - 1)}
+                  className="rounded-lg border border-surface-300 px-3 py-1.5 text-sm text-surface-700 hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:text-surface-300"
+                >
+                  Previous
+                </button>
+                <button
+                  disabled={page >= pageCount}
+                  onClick={() => setPage(page + 1)}
+                  className="rounded-lg border border-surface-300 px-3 py-1.5 text-sm text-surface-700 hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:text-surface-300"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

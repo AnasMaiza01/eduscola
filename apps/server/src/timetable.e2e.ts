@@ -211,6 +211,54 @@ async function main(): Promise<void> {
   );
 
   // ==========================================================================
+  banner('11. Room types + automatic generation (timetable generator)');
+  // Rooms with kinds so the generator can match course types.
+  const lab = (await send('POST', '/rooms', acme, { name: 'Phys Lab', code: 'P-LAB', capacity: 20, type: 'tp_lab' })).body.room;
+  const td = (await send('POST', '/rooms', acme, { name: 'TD Room', code: 'P-TD', capacity: 30, type: 'td_room' })).body.room;
+  check('room created with type → reflected', lab.type === 'tp_lab' && td.type === 'td_room' && lab.isActive === true);
+  // Deterministic before generation runs: room1 is booked Tue 08-10 (otherDay), free Thu 08-10.
+  const rmAvailBusy = await send('GET', `/rooms/${room1.id}/availability?dayOfWeek=1&startTime=08:00&endTime=10:00`, acme);
+  check('room availability (booked Tue 8-10) → available false + conflicts', rmAvailBusy.ok && rmAvailBusy.body.available === false && rmAvailBusy.body.conflicts.length >= 1);
+  const rmAvailFree = await send('GET', `/rooms/${room1.id}/availability?dayOfWeek=3&startTime=08:00&endTime=10:00`, acme);
+  check('room availability (free Thu 8-10) → available true', rmAvailFree.ok && rmAvailFree.body.available === true);
+
+  const labCourse = (await send('POST', '/courses', acme, { name: 'Thermodynamics', code: 'PHY201', credits: 4, hoursPerWeek: 4, type: 'TP' })).body.course;
+  // Give the existing CS101 course weekly hours too, so classA2 (no slots yet,
+  // teacher Ada) becomes a second generation candidate alongside labClass.
+  await send('PATCH', `/courses/${course.id}`, acme, { hoursPerWeek: 4 });
+  const labClass = await mkClass(acme, labCourse.id, ada.id, 'PHY201 Lab Group');
+  // classA2 already exists, has a course/teacher and NO slots → it will be generated.
+  const gen = await send('POST', '/timetable/generate', acme, { assignRooms: true, days: [0, 1, 2, 3, 4], startHour: 8, endHour: 18 });
+  check('generate → 2xx with created count', gen.ok && typeof gen.body.created === 'number' && gen.body.created >= 2);
+  check('generate reports per-class results (classes ≥ 2)', typeof gen.body.classes === 'number' && gen.body.classes >= 2);
+  // The TP-lab course's sessions must land in the tp_lab room (preference).
+  const genSlots = (await send('GET', `/timetable/class/${labClass.id}`, acme)).body.slots as any[];
+  check('TP course generated 2 sessions (4h/week → 2×2h)', genSlots.length === 2);
+  check('TP course sessions resolved course+teacher names', genSlots.every((s: any) => s.courseName === 'Thermodynamics' && s.teacherName === 'Ada Lovelace'));
+  check('TP course sessions placed in the tp_lab room (preference)', genSlots.every((s: any) => s.roomName === 'Phys Lab'));
+
+  // Re-running without replaceExisting skips classes that already have slots.
+  const gen2 = await send('POST', '/timetable/generate', acme, { assignRooms: true });
+  check('generate again skips already-scheduled classes', gen2.ok && gen2.body.skipped.some((s: any) => s.reason.includes('already has slots')));
+  // replaceExisting deletes + rebuilds (still conflict-free).
+  const gen3 = await send('POST', '/timetable/generate', acme, { assignRooms: true, replaceExisting: true });
+  check('generate with replaceExisting → 2xx', gen3.ok && gen3.body.created >= 2);
+
+  // ==========================================================================
+  banner('12. Exports (iCal / CSV / PDF)');
+  const ical = await fetch(`${B}/timetable/export/class/${labClass.id}?format=ical`, { headers: { Authorization: `Bearer ${acme}` } });
+  const icalText = await ical.text();
+  check('iCal export → text/calendar + VEVENT', ical.status === 200 && (ical.headers.get('content-type') ?? '').includes('text/calendar') && icalText.includes('BEGIN:VEVENT') && icalText.includes('END:VCALENDAR'));
+  check('iCal export mentions the course + class', icalText.includes('Thermodynamics') && icalText.includes('PHY201 Lab Group'));
+  const csv = await fetch(`${B}/timetable/export/class/${labClass.id}?format=csv`, { headers: { Authorization: `Bearer ${acme}` } });
+  const csvText = await csv.text();
+  check('CSV export → text/csv + header + row', csv.status === 200 && (csv.headers.get('content-type') ?? '').includes('text/csv') && csvText.startsWith('Day,Start,End,Class,Course,Teacher,Room,Type'));
+  check('CSV export contains the course row', csvText.includes('Thermodynamics'));
+  const pdf = await fetch(`${B}/timetable/export/class/${labClass.id}/pdf`, { headers: { Authorization: `Bearer ${acme}` } });
+  check('PDF export → application/pdf', pdf.status === 200 && (pdf.headers.get('content-type') ?? '').includes('application/pdf'));
+  check('bad export scope → 400', (await send('GET', `/timetable/export/bogus/${labClass.id}?format=ical`, acme)).status === 400);
+
+  // ==========================================================================
   banner('Timetable Builder — Phase 8 Step 2 E2E');
   const allPass = Object.values(results).every(Boolean);
   for (const [k, v] of Object.entries(results)) console.log(`  ${v ? '✓' : '✗'} ${k}`);

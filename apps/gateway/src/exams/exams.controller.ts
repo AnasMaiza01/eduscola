@@ -58,15 +58,29 @@ export class ExamsController {
   }
 
   @Get()
-  async list(@Query('classId') classId?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('academicYearId') academicYearId?: string) {
+  async list(
+    @Query('classId') classId?: string,
+    @Query('courseId') courseId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('status') status?: string,
+    @Query('semester') semester?: string,
+    @Query('session') session?: string,
+    @Query('academicYearId') academicYearId?: string,
+  ) {
     // An explicit ?classId= must be a class the caller is IN — otherwise a
     // student could aim the filter at another class. assertEnrolledClass 404s
     // exactly like assertClass did, but admits enrolled students/parents.
     if (classId) this.scope.assertEnrolledClass(await this.scope.resolve(), classId);
+    if (courseId) this.scope.assertCourse(await this.scope.resolve(), courseId);
     const res = await this.call('list', {
       ...(classId ? { classId } : {}),
+      ...(courseId ? { courseId } : {}),
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
+      ...(status ? { status } : {}),
+      ...(semester ? { semester } : {}),
+      ...(session ? { session } : {}),
       ...(academicYearId ? { academicYearId } : {}),
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
@@ -152,6 +166,59 @@ export class ExamsController {
     const res = await this.call('getSeating', { examId: id });
     if (!res.ok) return this.fail(res.error?.message ?? 'seating lookup failed');
     return res.payload; // { seating }
+  }
+
+  // --- rooms / invigilators / absences (iteam parity) ----------------------
+
+  /** Assign a room to one exam (link to a scheduling room and/or free-text). */
+  @Post(':id/rooms')
+  async assignRoom(@Param('id') id: string, @Body() body: { roomId?: string | null; room?: string | null }) {
+    await this.assertOwnsExam(id);
+    const res = await this.call('assignRooms', {
+      assignments: [{ examId: id, ...(body?.roomId !== undefined ? { roomId: body.roomId } : {}), ...(body?.room !== undefined ? { room: body.room } : {}) }],
+    });
+    if (!res.ok) return this.fail(res.error?.message ?? 'room assignment failed');
+    return res.payload; // { exams: [...] }
+  }
+
+  /** Replace an exam's invigilator teacher ids. */
+  @Post(':id/invigilators')
+  async assignInvigilators(@Param('id') id: string, @Body() body: { invigilators?: string[] }) {
+    await this.assertOwnsExam(id);
+    const res = await this.call('assignInvigilators', { examId: id, invigilators: body?.invigilators ?? [] });
+    if (!res.ok) return this.fail(res.error?.message ?? 'invigilator assignment failed');
+    return res.payload; // { exam }
+  }
+
+  /** Mark a student absent for the exam (upserts; reason optional). */
+  @Post(':id/absences')
+  async markAbsence(@Param('id') id: string, @Body() body: { studentId?: string; reason?: string | null }) {
+    await this.assertOwnsExam(id);
+    if (!body?.studentId) throw new BadRequestException('studentId is required');
+    const res = await this.call('markAbsence', { examId: id, studentId: body.studentId, ...(body.reason !== undefined ? { reason: body.reason } : {}) });
+    if (!res.ok) return this.fail(res.error?.message ?? 'absence marking failed');
+    return res.payload; // { absence }
+  }
+
+  /** Remove a previously-marked absence (back to present). */
+  @Delete(':id/absences/:studentId')
+  async removeAbsence(@Param('id') id: string, @Param('studentId') studentId: string) {
+    await this.assertOwnsExam(id);
+    const res = await this.call('removeAbsence', { examId: id, studentId });
+    if (!res.ok) return this.fail(res.error?.message ?? 'absence removal failed');
+    return res.payload; // { removed: true }
+  }
+
+  /**
+   * The exam's absence ledger. Carries per-student records (who was absent and
+   * why), so this stays behind class authority — a student may not read it.
+   */
+  @Get(':id/absences')
+  async getAbsences(@Param('id') id: string) {
+    await this.assertOwnsExam(id);
+    const res = await this.call('listAbsences', { examId: id });
+    if (!res.ok) return this.fail(res.error?.message ?? 'absence lookup failed');
+    return res.payload; // { absences }
   }
 
   /** For scoped roles: load the exam and 403 unless it belongs to their class. */

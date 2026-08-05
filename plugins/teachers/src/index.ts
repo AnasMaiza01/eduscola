@@ -2,6 +2,7 @@ import {
   PluginModule,
   PluginRegistration,
   CreateTeacherSchema,
+  TeacherListQuerySchema,
 } from '@eduscola/contracts';
 
 /**
@@ -140,10 +141,35 @@ const teachers: PluginModule = {
       return { teacher };
     });
 
-    // List this tenant's teachers (newest first).
-    reg.onRequest('list', 1, async (_payload, ctx) => {
+    // List this tenant's teachers (newest first), optionally narrowed by
+    // server-side filters (name/type/specialization/is_active). The returned
+    // columns stay narrow — filters belong in the WHERE clause, never widen what
+    // scoped roles reach.
+    reg.onRequest('list', 1, async (payload, ctx) => {
+      const parsed = TeacherListQuerySchema.safeParse(payload ?? {});
+      const f = parsed.success ? parsed.data : {};
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (typeof f.name === 'string' && f.name.trim()) {
+        params.push(`%${f.name.trim()}%`);
+        where.push(`name ILIKE $${params.length}`);
+      }
+      if (f.type) {
+        params.push(f.type);
+        where.push(`type = $${params.length}`);
+      }
+      if (typeof f.specialization === 'string' && f.specialization.trim()) {
+        params.push(`%${f.specialization.trim()}%`);
+        where.push(`specialization ILIKE $${params.length}`);
+      }
+      if (f.isActive !== undefined) {
+        params.push(f.isActive);
+        where.push(`is_active = $${params.length}`);
+      }
+      const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
       const teachers = await ctx.db.query(
-        'SELECT id, name, email, subject, created_at, updated_at FROM teachers__teacher ORDER BY id DESC',
+        `SELECT id, name, email, subject, created_at, updated_at FROM teachers__teacher ${whereSql} ORDER BY id DESC`,
+        params,
       );
       return { teachers };
     });

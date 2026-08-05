@@ -17,6 +17,7 @@ import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
+import { ScopeService } from '../scope/scope.service';
 
 /**
  * Modules (UE) routes. Forwards to the Modules plugin over the bus, which resolves
@@ -30,6 +31,7 @@ export class ModulesController {
   constructor(
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
+    private readonly scope: ScopeService,
   ) {}
 
   private call(operation: string, payload: Record<string, unknown>) {
@@ -83,13 +85,48 @@ export class ModulesController {
   async getById(@Param('id') id: string) {
     const res = await this.call('getById', { id });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
-    if (!(res.payload as { module?: unknown }).module) throw new NotFoundException('module not found');
-    return res.payload; // { module }
+    const mod = (res.payload as { module?: unknown }).module;
+    if (!mod) throw new NotFoundException('module not found');
+    // Module detail returns the module WITH its courses nested. The merge is
+    // done here (two bus calls) rather than inside the modules plugin because
+    // modules.getById is called by the courses plugin to resolve module_name —
+    // nesting courses there would create a getById ↔ list cycle. The courses
+    // list is scope-filtered (a teacher sees only the courses they teach).
+    const ctx = this.context.get();
+    const courseRes = await this.bus
+      .request({
+        targetPlugin: 'courses',
+        operation: 'list',
+        version: 1,
+        tenantId: ctx.tenantId,
+        source: 'gateway',
+        correlationId: ctx.correlationId,
+        payload: { moduleId: id },
+      })
+      .catch(() => null);
+    const courses = courseRes?.ok ? ((courseRes.payload as { courses?: unknown }).courses ?? []) : [];
+    const scope = await this.scope.resolve();
+    return { module: mod, courses: this.scope.filterByCourse(scope, courses as any[]) };
   }
 
   @Post()
   async create(
-    @Body() body: { programId?: string; name?: string; code?: string; semester?: number; credits?: number; description?: string; academicYearId?: string },
+    @Body()
+    body: {
+      programId?: string;
+      name?: string;
+      code?: string;
+      semester?: number;
+      credits?: number;
+      description?: string;
+      coefficient?: number;
+      heuresCours?: number;
+      heuresTd?: number;
+      heuresTp?: number;
+      regime?: string;
+      prerequisites?: string[];
+      academicYearId?: string;
+    },
   ) {
     const res = await this.call('create', { ...body });
     if (!res.ok) return this.fail(res.error?.message ?? 'create failed');

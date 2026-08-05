@@ -51,9 +51,16 @@ export class ProgramsController {
   }
 
   @Get()
-  async list(@Query('search') search?: string, @Query('limit') limit?: string, @Query('offset') offset?: string, @Query('academicYearId') academicYearId?: string) {
+  async list(
+    @Query('search') search?: string,
+    @Query('level') level?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+    @Query('academicYearId') academicYearId?: string,
+  ) {
     const res = await this.call('list', {
       ...(search ? { search } : {}),
+      ...(level ? { level } : {}),
       ...(limit !== undefined ? { limit: Number(limit) } : {}),
       ...(offset !== undefined ? { offset: Number(offset) } : {}),
       ...(academicYearId ? { academicYearId } : {}),
@@ -66,12 +73,30 @@ export class ProgramsController {
   async getById(@Param('id') id: string) {
     const res = await this.call('getById', { id });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
-    if (!(res.payload as { program?: unknown }).program) throw new NotFoundException('program not found');
-    return res.payload; // { program }
+    const program = (res.payload as { program?: unknown }).program;
+    if (!program) throw new NotFoundException('program not found');
+    // Program detail returns the program WITH its modules nested. The merge
+    // happens here (two bus calls) rather than inside the programs plugin
+    // because programs.getById is called by the modules plugin to resolve
+    // programName — nesting modules there would create a getById ↔ getByProgram
+    // cycle. getByProgram is the leaf: it resolves names but never recurses.
+    const ctx = this.context.get();
+    const mods = await this.bus
+      .request({
+        targetPlugin: 'modules',
+        operation: 'getByProgram',
+        version: 1,
+        tenantId: ctx.tenantId,
+        source: 'gateway',
+        correlationId: ctx.correlationId,
+        payload: { programId: id },
+      })
+      .catch(() => null);
+    return { program, modules: mods?.ok ? ((mods.payload as { modules?: unknown }).modules ?? []) : [] };
   }
 
   @Post()
-  async create(@Body() body: { name?: string; code?: string; description?: string; durationYears?: number; academicYearId?: string }) {
+  async create(@Body() body: { name?: string; code?: string; description?: string; durationYears?: number; gradeFormula?: string; level?: string; tuition?: number; academicYearId?: string }) {
     const res = await this.call('create', { ...body });
     if (!res.ok) return this.fail(res.error?.message ?? 'create failed');
     return res.payload; // { program }

@@ -135,6 +135,7 @@ export function AppShell() {
       label: 'People',
       items: [
         { to: '/dashboard/students', icon: Users, label: mLabel('students'), show: mShow('students') },
+        { to: '/dashboard/students/requests', icon: Inbox, label: 'Student Requests', show: isStaffAdmin && hasFeature('students') },
         { to: '/dashboard/teachers', icon: BookOpen, label: mLabel('teachers'), show: mShow('teachers') },
         { to: '/dashboard/parents', icon: Heart, label: 'Parents', show: isStaffAdmin && hasFeature('parent-portal') },
         { to: '/dashboard/applicants', icon: UserPlus, label: mLabel('admissions'), show: mShow('admissions') },

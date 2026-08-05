@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { Armchair, FileSpreadsheet, Plus, Loader2, Pencil, Printer, Trash2, ChevronLeft, ChevronRight, X , Download } from 'lucide-react';
-import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, apiListTeachers, apiListRooms, apiGenerateExamSeating, apiGetExamSeating, Exam, ExamInput, ExamSeat, ClassItem, Teacher, Room } from '../api';
+import { Armchair, FileSpreadsheet, Plus, Loader2, Pencil, Printer, Trash2, UserX, ChevronLeft, ChevronRight, X , Download } from 'lucide-react';
+import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, apiListTeachers, apiListRooms, apiGenerateExamSeating, apiGetExamSeating, apiGetClassStudents, apiGetExamAbsences, apiMarkExamAbsence, apiRemoveExamAbsence, Exam, ExamInput, ExamSeat, ExamAbsence, ClassItem, Teacher, Room, RosterStudent } from '../api';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
@@ -9,6 +9,13 @@ import { useAuth } from '../auth';
 import { useChild } from '../child-context';
 
 const PAGE_SIZE = 6;
+
+const STATUS_STYLE: Record<string, string> = {
+  scheduled: 'bg-blue-100 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300',
+  in_progress: 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
+  completed: 'bg-green-100 text-green-700 dark:bg-green-500/10 dark:text-green-300',
+  cancelled: 'bg-red-100 text-red-700 dark:bg-red-500/10 dark:text-red-300',
+};
 
 /**
  * Exams scheduling: paginated list (class, course, teacher, date/time, room,
@@ -146,10 +153,14 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
   const [filterClass, setFilterClass] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [filterStatus, setFilterStatus] = useState('');
+  const [filterSemester, setFilterSemester] = useState('');
+  const [filterSession, setFilterSession] = useState('');
 
   const [editing, setEditing] = useState<{ exam: Exam | null } | null>(null);
   const [deleting, setDeleting] = useState<Exam | null>(null);
   const [seatingFor, setSeatingFor] = useState<Exam | null>(null);
+  const [absencesFor, setAbsencesFor] = useState<Exam | null>(null);
 
   useEffect(() => {
     apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([]));
@@ -159,7 +170,10 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
     setLoading(true);
     setError(null);
     try {
-      setExams(await apiListExams({ classId: filterClass || undefined, from: from || undefined, to: to || undefined }, academicYearId));
+      setExams(await apiListExams(
+        { classId: filterClass || undefined, from: from || undefined, to: to || undefined, status: filterStatus || undefined, semester: filterSemester || undefined, session: filterSession || undefined },
+        academicYearId,
+      ));
       setPage(1);
     } catch (e) {
       setError((e as Error).message);
@@ -170,7 +184,7 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
 
   useEffect(() => {
     reload();
-  }, [filterClass, from, to, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filterClass, from, to, filterStatus, filterSemester, filterSession, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pageCount = Math.max(1, Math.ceil(exams.length / PAGE_SIZE));
   const current = useMemo(() => exams.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [exams, page]);
@@ -188,6 +202,9 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
     { header: 'Room', value: (r) => r.roomName ?? r.room },
     { header: 'Invigilators', value: (r) => (r.invigilatorNames ?? []).join(', ') },
     { header: 'Coefficient', value: (r) => r.coefficient },
+    { header: 'Semester', value: (r) => r.semester ?? '' },
+    { header: 'Session', value: (r) => r.session },
+    { header: 'Status', value: (r) => r.status },
   ]);
 
   async function onDeleteConfirmed() {
@@ -245,13 +262,42 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">To</label>
           <input className="field" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </div>
-        {(filterClass || from || to) && (
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Semester</label>
+          <select className="field" value={filterSemester} onChange={(e) => setFilterSemester(e.target.value)}>
+            <option value="">All</option>
+            <option value="S1">S1</option>
+            <option value="S2">S2</option>
+          </select>
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Session</label>
+          <select className="field" value={filterSession} onChange={(e) => setFilterSession(e.target.value)}>
+            <option value="">All</option>
+            <option value="normal">Normal</option>
+            <option value="retake">Retake</option>
+          </select>
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
+          <select className="field" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+            <option value="">All</option>
+            <option value="scheduled">Scheduled</option>
+            <option value="in_progress">In progress</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+        {(filterClass || from || to || filterStatus || filterSemester || filterSession) && (
           <button
             className="rounded-lg px-3 py-2.5 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
             onClick={() => {
               setFilterClass('');
               setFrom('');
               setTo('');
+              setFilterStatus('');
+              setFilterSemester('');
+              setFilterSession('');
             }}
           >
             Clear
@@ -284,6 +330,9 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
                     <th className="px-4 py-3 font-medium">Date</th>
                     <th className="px-4 py-3 font-medium">Time</th>
                     <th className="px-4 py-3 font-medium">Room</th>
+                    <th className="px-4 py-3 font-medium">Sem.</th>
+                    <th className="px-4 py-3 font-medium">Session</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
                     <th className="px-4 py-3 font-medium">Coef</th>
                     <th className="px-4 py-3 font-medium text-right">Actions</th>
                   </tr>
@@ -301,6 +350,13 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
                         {e.startTime}–{e.endTime}
                       </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.room ?? '—'}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.semester ?? '—'}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.session}</td>
+                      <td className="px-4 py-3">
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[e.status] ?? 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300'}`}>
+                          {e.status.replace('_', ' ')}
+                        </span>
+                      </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.coefficient}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1">
@@ -319,6 +375,13 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
                                 onClick={() => setSeatingFor(e)}
                               >
                                 <Armchair size={15} />
+                              </button>
+                              <button
+                                className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                                title="Absences"
+                                onClick={() => setAbsencesFor(e)}
+                              >
+                                <UserX size={15} />
                               </button>
                               <button
                                 className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
@@ -377,6 +440,7 @@ function StaffExams({ moduleTitle }: { moduleTitle: string }) {
 
       {deleting && <ConfirmDelete exam={deleting} onCancel={() => setDeleting(null)} onConfirm={onDeleteConfirmed} />}
       {seatingFor && <SeatingModal exam={seatingFor} onClose={() => setSeatingFor(null)} />}
+      {absencesFor && <AbsencesModal exam={absencesFor} onClose={() => setAbsencesFor(null)} />}
     </div>
   );
 }
@@ -405,6 +469,9 @@ function ExamModal({
     invigilators: exam?.invigilators ?? [],
     coefficient: exam?.coefficient ?? 1,
     description: exam?.description ?? '',
+    semester: exam?.semester ?? 'S1',
+    session: exam?.session ?? 'normal',
+    status: exam?.status ?? 'scheduled',
   });
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -516,6 +583,29 @@ function ExamModal({
               })}
               {teachers.length === 0 && <span className="text-xs text-surface-400">No teachers yet</span>}
             </div>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Semester</label>
+            <select className="field" value={form.semester ?? 'S1'} onChange={(e) => set('semester', e.target.value)}>
+              <option value="S1">S1</option>
+              <option value="S2">S2</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Session</label>
+            <select className="field" value={form.session ?? 'normal'} onChange={(e) => set('session', e.target.value)}>
+              <option value="normal">Normal</option>
+              <option value="retake">Retake (rattrapage)</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
+            <select className="field" value={form.status ?? 'scheduled'} onChange={(e) => set('status', e.target.value)}>
+              <option value="scheduled">Scheduled</option>
+              <option value="in_progress">In progress</option>
+              <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
           </div>
         </div>
         <div>
@@ -648,6 +738,102 @@ function SeatingModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
             </table>
           )}
         </div>
+      </div>
+    </Overlay>
+  );
+}
+
+/** Absence ledger: the class roster with a toggle per student + a reason. */
+function AbsencesModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
+  const [roster, setRoster] = useState<RosterStudent[] | null>(null);
+  const [absences, setAbsences] = useState<ExamAbsence[]>([]);
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiGetClassStudents(exam.classId).then(setRoster).catch(() => setRoster([]));
+    apiGetExamAbsences(exam.id).then(setAbsences).catch(() => undefined);
+  }, [exam.id, exam.classId]);
+
+  const absentIds = new Set(absences.map((a) => a.studentId));
+
+  async function toggle(studentId: string) {
+    setBusyId(studentId);
+    setError(null);
+    try {
+      if (absentIds.has(studentId)) {
+        await apiRemoveExamAbsence(exam.id, studentId);
+        setAbsences((prev) => prev.filter((a) => a.studentId !== studentId));
+      } else {
+        const reason = reasons[studentId]?.trim() || null;
+        const absence = await apiMarkExamAbsence(exam.id, studentId, reason);
+        setAbsences((prev) => [...prev.filter((a) => a.studentId !== studentId), absence]);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <Overlay onClose={onClose}>
+      <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">Absences — {exam.name}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+        </div>
+        <p className="text-sm text-surface-500">{exam.className ?? ''} · {exam.date}</p>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="max-h-96 overflow-y-auto rounded-lg border border-surface-200 dark:border-surface-800">
+          {roster === null ? (
+            <div className="grid h-24 place-items-center text-surface-400"><Loader2 size={18} className="animate-spin" /></div>
+          ) : roster.length === 0 ? (
+            <div className="grid h-24 place-items-center text-sm text-surface-400">The class has no enrolled students.</div>
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-xs uppercase text-surface-400 dark:border-surface-800">
+                  <th className="px-4 py-2 w-12">Absent</th>
+                  <th className="px-4 py-2">Student</th>
+                  <th className="px-4 py-2">Reason</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                {roster.map((s) => {
+                  const isAbsent = absentIds.has(s.id);
+                  return (
+                    <tr key={s.id} className={isAbsent ? 'bg-red-50/60 dark:bg-red-500/5' : ''}>
+                      <td className="px-4 py-2">
+                        <input
+                          type="checkbox"
+                          checked={isAbsent}
+                          disabled={busyId === s.id}
+                          onChange={() => toggle(s.id)}
+                          className="h-4 w-4 rounded border-surface-300 text-brand-600"
+                        />
+                      </td>
+                      <td className="px-4 py-2">{s.name ?? s.id}</td>
+                      <td className="px-4 py-2">
+                        <input
+                          className="field min-w-0 py-1 text-xs"
+                          placeholder={isAbsent ? 'Reason…' : '—'}
+                          value={isAbsent ? (absences.find((a) => a.studentId === s.id)?.reason ?? '') : (reasons[s.id] ?? '')}
+                          onChange={(e) => setReasons((r) => ({ ...r, [s.id]: e.target.value }))}
+                          disabled={busyId === s.id}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+        <p className="text-xs text-surface-400">
+          {absences.length} absent{absences.length === 1 ? '' : 's'} · the ledger also feeds future exam-grade calculation.
+        </p>
       </div>
     </Overlay>
   );

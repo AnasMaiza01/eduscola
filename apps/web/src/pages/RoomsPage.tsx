@@ -5,6 +5,13 @@ import { useAuth } from '../auth';
 
 const PAGE_SIZE = 8;
 
+const ROOM_TYPE_LABELS: Record<string, string> = {
+  amphi: 'Amphitheatre',
+  salle: 'Room',
+  tp_lab: 'TP lab',
+  td_room: 'TD room',
+};
+
 /**
  * Rooms: paginated list of physical rooms (name, code, capacity, equipment) with
  * search, a create/edit modal (equipment entered as comma-separated tags), and
@@ -101,6 +108,7 @@ export function RoomsPage() {
                   <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
                     <th className="px-4 py-3 font-medium">Room</th>
                     <th className="px-4 py-3 font-medium">Code</th>
+                    <th className="px-4 py-3 font-medium">Type</th>
                     <th className="px-4 py-3 font-medium">Capacity</th>
                     <th className="px-4 py-3 font-medium">Equipment</th>
                     <th className="px-4 py-3 font-medium text-right">Actions</th>
@@ -114,6 +122,9 @@ export function RoomsPage() {
                         {r.description && <span className="block text-xs font-normal text-surface-400">{r.description}</span>}
                       </td>
                       <td className="px-4 py-3"><span className="rounded-md bg-surface-100 px-2 py-0.5 font-mono text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300">{r.code}</span></td>
+                      <td className="px-4 py-3">
+                        {r.type ? <span className="rounded-md bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300">{ROOM_TYPE_LABELS[r.type]}</span> : <span className="text-surface-400">—</span>}
+                      </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300"><span className="inline-flex items-center gap-1"><Users size={14} className="text-surface-400" />{r.capacity}</span></td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-1">
@@ -161,6 +172,7 @@ function RoomModal({ room, onClose, onSaved }: { room: Room | null; onClose: () 
     capacity: room?.capacity ?? 30,
     equipment: (room?.equipment ?? []).join(', '),
     description: room?.description ?? '',
+    type: room?.type ?? '',
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -179,6 +191,7 @@ function RoomModal({ room, onClose, onSaved }: { room: Room | null; onClose: () 
         capacity,
         equipment: form.equipment.split(',').map((s) => s.trim()).filter(Boolean),
         description: form.description.trim() || null,
+        type: (form.type || null) as RoomInput['type'],
       };
       if (room) await apiUpdateRoom(room.id, payload);
       else await apiCreateRoom({ ...payload, description: payload.description ?? undefined });
@@ -209,6 +222,16 @@ function RoomModal({ room, onClose, onSaved }: { room: Room | null; onClose: () 
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Capacity</label>
             <input className="field" type="number" min={1} value={form.capacity} onChange={(e) => set('capacity', Number(e.target.value))} required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Type <span className="text-surface-400">(optional)</span></label>
+            <select className="field" value={form.type} onChange={(e) => set('type', e.target.value)}>
+              <option value="">Not specified</option>
+              <option value="amphi">Amphitheatre</option>
+              <option value="salle">Room</option>
+              <option value="tp_lab">TP lab</option>
+              <option value="td_room">TD room</option>
+            </select>
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Equipment <span className="text-surface-400">(comma-separated)</span></label>

@@ -48,8 +48,20 @@ export class CoursesController {
   }
 
   @Get()
-  async list(@Query('academicYearId') academicYearId?: string) {
-    const res = await this.call('list', { ...(academicYearId ? { academicYearId } : {}) });
+  async list(
+    @Query('name') name?: string,
+    @Query('type') type?: string,
+    @Query('moduleId') moduleId?: string,
+    @Query('teacherId') teacherId?: string,
+    @Query('academicYearId') academicYearId?: string,
+  ) {
+    const res = await this.call('list', {
+      ...(name ? { name } : {}),
+      ...(type ? { type } : {}),
+      ...(moduleId ? { moduleId } : {}),
+      ...(teacherId ? { teacherId } : {}),
+      ...(academicYearId ? { academicYearId } : {}),
+    });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     const scope = await this.scope.resolve();
     // Teachers see the courses they teach; students/parents the ones they (or
@@ -68,7 +80,20 @@ export class CoursesController {
 
   @Post()
   async create(
-    @Body() body: { name?: string; code?: string; description?: string; credits?: number; teacherId?: string; programId?: string; moduleId?: string; academicYearId?: string },
+    @Body()
+    body: {
+      name?: string;
+      code?: string;
+      description?: string;
+      credits?: number;
+      teacherId?: string;
+      programId?: string;
+      moduleId?: string;
+      hoursPerWeek?: number;
+      type?: string;
+      coefficient?: number;
+      academicYearId?: string;
+    },
   ) {
     const res = await this.call('create', {
       name: body.name,
@@ -78,6 +103,9 @@ export class CoursesController {
       teacherId: body.teacherId,
       programId: body.programId,
       moduleId: body.moduleId,
+      hoursPerWeek: body.hoursPerWeek,
+      type: body.type,
+      coefficient: body.coefficient,
       academicYearId: body.academicYearId,
     });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'create failed');
@@ -88,7 +116,18 @@ export class CoursesController {
   async update(
     @Param('id') id: string,
     @Body()
-    body: { name?: string; code?: string; description?: string | null; credits?: number; teacherId?: string | null; programId?: string | null; moduleId?: string | null },
+    body: {
+      name?: string;
+      code?: string;
+      description?: string | null;
+      credits?: number;
+      teacherId?: string | null;
+      programId?: string | null;
+      moduleId?: string | null;
+      hoursPerWeek?: number | null;
+      type?: string | null;
+      coefficient?: number | null;
+    },
   ) {
     const res = await this.call('update', {
       id,
@@ -99,6 +138,9 @@ export class CoursesController {
       ...(body.teacherId !== undefined ? { teacherId: body.teacherId } : {}),
       ...(body.programId !== undefined ? { programId: body.programId } : {}),
       ...(body.moduleId !== undefined ? { moduleId: body.moduleId } : {}),
+      ...(body.hoursPerWeek !== undefined ? { hoursPerWeek: body.hoursPerWeek } : {}),
+      ...(body.type !== undefined ? { type: body.type } : {}),
+      ...(body.coefficient !== undefined ? { coefficient: body.coefficient } : {}),
     });
     if (!res.ok) {
       const msg = res.error?.message ?? 'update failed';

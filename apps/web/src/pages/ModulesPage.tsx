@@ -1,24 +1,23 @@
-import { useEffect, useState, FormEvent } from 'react';
-import { Boxes, Plus, Loader2, Pencil, Trash2, Search, X, BookMarked } from 'lucide-react';
-import {
-  apiListModules,
-  apiCreateModule,
-  apiUpdateModule,
-  apiDeleteModule,
-  apiListPrograms,
-  Module,
-  ModuleInput,
-  Program,
-} from '../api';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Boxes, Plus, Loader2, Pencil, Trash2, Search, BookMarked } from 'lucide-react';
+import { apiListModules, apiDeleteModule, apiListPrograms, Module, Program } from '../api';
 import { useAcademicYear } from '../academic-year';
+import { ModuleModal } from '../components/ModuleModal';
 
 /**
  * Modules (Unités d'Enseignement): groups of courses within a program. Lists
- * program/name/code/semester/credits + the course count (resolved server-side
- * over the bus). Filter by program and semester; create/edit modal + delete.
- * Per-tenant code uniqueness and program existence are enforced server-side.
+ * program/name/code/semester/coefficient/regime + the course count (resolved
+ * server-side over the bus). Filter by program and semester; rows navigate to
+ * the module detail page. Per-tenant code uniqueness and program existence are
+ * enforced server-side.
+ *
+ * Arriving at /dashboard/modules?program=<id> (the "Add module" button on a
+ * program detail page) auto-opens the create modal pre-filled with that program.
  */
 export function ModulesPage() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   // Modules are scoped to the header's selected year.
   const { selected } = useAcademicYear();
   const academicYearId = selected ? String(selected.id) : undefined;
@@ -31,6 +30,10 @@ export function ModulesPage() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ module: Module | null } | null>(null);
   const [deleting, setDeleting] = useState<Module | null>(null);
+
+  // Consume the ?program= prefill exactly once (used by the program detail
+  // "Add module" button) — then the URL is cleaned up.
+  const [prefillProgram] = useState<string | null>(() => searchParams.get('program'));
 
   async function reload() {
     setLoading(true);
@@ -62,6 +65,14 @@ export function ModulesPage() {
     return () => clearTimeout(t);
   }, [search, programFilter, semesterFilter, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Auto-open the pre-filled "Add module" modal once, then drop the query params.
+  useEffect(() => {
+    if (prefillProgram) {
+      setEditing({ module: null });
+      setSearchParams({}, { replace: true });
+    }
+  }, [prefillProgram]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function onDeleteConfirmed() {
     if (!deleting) return;
     try {
@@ -73,6 +84,8 @@ export function ModulesPage() {
       setDeleting(null);
     }
   }
+
+  const openModule = (m: Module) => navigate(`/dashboard/modules/${m.id}`);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -93,7 +106,7 @@ export function ModulesPage() {
       )}
 
       <div className="flex flex-wrap items-center gap-3">
-        <div className="card flex flex-1 items-center gap-2">
+        <div className="card flex min-w-[14rem] flex-1 items-center gap-2">
           <Search size={16} className="text-surface-400" />
           <input
             className="field border-0 bg-transparent p-0 focus:ring-0"
@@ -144,14 +157,26 @@ export function ModulesPage() {
                 <th className="px-4 py-3 font-medium">Name</th>
                 <th className="px-4 py-3 font-medium">Program</th>
                 <th className="px-4 py-3 font-medium">Semester</th>
-                <th className="px-4 py-3 font-medium">Credits</th>
+                <th className="px-4 py-3 font-medium">Coef</th>
+                <th className="px-4 py-3 font-medium">Regime</th>
                 <th className="px-4 py-3 font-medium">Courses</th>
                 <th className="px-4 py-3 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
               {modules.map((m) => (
-                <tr key={m.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                <tr
+                  key={m.id}
+                  tabIndex={0}
+                  onClick={() => openModule(m)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openModule(m);
+                    }
+                  }}
+                  className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
+                >
                   <td className="px-4 py-3 font-mono text-xs text-surface-500">{m.code}</td>
                   <td className="px-4 py-3">
                     <div className="font-medium">{m.name}</div>
@@ -161,13 +186,22 @@ export function ModulesPage() {
                     {m.programName ?? <span className="text-surface-400">—</span>}
                   </td>
                   <td className="px-4 py-3 text-surface-600 dark:text-surface-300">S{m.semester}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{m.credits}</td>
+                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{m.coefficient ?? '—'}</td>
+                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                    {m.regime ? (
+                      <span className="inline-flex rounded bg-surface-100 px-1.5 py-0.5 text-xs font-medium capitalize text-surface-600 dark:bg-surface-800 dark:text-surface-300">
+                        {m.regime}
+                      </span>
+                    ) : (
+                      <span className="text-surface-400">—</span>
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     <span className="inline-flex items-center gap-1 text-surface-600 dark:text-surface-300">
                       <BookMarked size={13} className="text-surface-400" /> {m.courseCount}
                     </span>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center justify-end gap-1">
                       <button
                         className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
@@ -197,6 +231,7 @@ export function ModulesPage() {
           module={editing.module}
           programs={programs}
           academicYearId={academicYearId}
+          defaultProgramId={prefillProgram ?? undefined}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -205,124 +240,20 @@ export function ModulesPage() {
         />
       )}
 
-      {deleting && <ConfirmDelete module={deleting} onCancel={() => setDeleting(null)} onConfirm={onDeleteConfirmed} />}
+      {deleting && <ModuleDeleteConfirm module={deleting} onCancel={() => setDeleting(null)} onConfirm={onDeleteConfirmed} />}
     </div>
   );
 }
 
-function ModuleModal({
-  module,
-  programs,
-  academicYearId,
-  onClose,
-  onSaved,
-}: {
-  module: Module | null;
-  programs: Program[];
-  academicYearId?: string;
-  onClose: () => void;
-  onSaved: () => void | Promise<void>;
-}) {
-  const [programId, setProgramId] = useState(module?.programId ?? programs[0]?.id ?? '');
-  const [name, setName] = useState(module?.name ?? '');
-  const [code, setCode] = useState(module?.code ?? '');
-  const [semester, setSemester] = useState(String(module?.semester ?? 1));
-  const [credits, setCredits] = useState(String(module?.credits ?? 0));
-  const [description, setDescription] = useState(module?.description ?? '');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      const payload: ModuleInput = {
-        programId,
-        name: name.trim(),
-        code: code.trim(),
-        semester: Number(semester) || 1,
-        credits: Number(credits) || 0,
-        description: description.trim() || null,
-        academicYearId,
-      };
-      if (module) await apiUpdateModule(module.id, payload);
-      else await apiCreateModule({ ...payload, description: payload.description ?? undefined });
-      await onSaved();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Overlay onClose={onClose}>
-      <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{module ? 'Edit module' : 'Add module'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600">
-            <X size={18} />
-          </button>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Program</label>
-            <select className="field" value={programId} onChange={(e) => setProgramId(e.target.value)} required>
-              {programs.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.code} — {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
-            <input className="field" value={name} onChange={(e) => setName(e.target.value)} required />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Code</label>
-            <input className="field" value={code} onChange={(e) => setCode(e.target.value)} required />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Semester</label>
-            <input className="field" type="number" min={1} value={semester} onChange={(e) => setSemester(e.target.value)} required />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Credits</label>
-            <input className="field" type="number" min={0} step="0.5" value={credits} onChange={(e) => setCredits(e.target.value)} required />
-          </div>
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Description <span className="text-surface-400">(optional)</span>
-          </label>
-          <textarea className="field min-h-[64px]" value={description} onChange={(e) => setDescription(e.target.value)} />
-        </div>
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <div className="flex justify-end gap-2 pt-2">
-          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="btn-primary" disabled={saving}>
-            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
-            {saving ? 'Saving…' : module ? 'Save changes' : 'Create module'}
-          </button>
-        </div>
-      </form>
-    </Overlay>
-  );
-}
-
-function ConfirmDelete({ module, onCancel, onConfirm }: { module: Module; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
+function ModuleDeleteConfirm({ module, onCancel, onConfirm }: { module: Module; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
   const [busy, setBusy] = useState(false);
   return (
     <Overlay onClose={onCancel}>
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <h2 className="text-lg font-semibold">Delete module?</h2>
         <p className="text-sm text-surface-600 dark:text-surface-300">
-          This permanently removes <span className="font-medium">{module.name}</span> ({module.code}). Linked courses
-          are not deleted. This cannot be undone.
+          This removes <span className="font-medium">{module.name}</span> ({module.code}). Its courses are kept but
+          detached. This cannot be undone.
         </p>
         <div className="flex justify-end gap-2 pt-2">
           <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel} disabled={busy}>

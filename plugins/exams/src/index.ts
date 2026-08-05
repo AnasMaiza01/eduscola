@@ -4,10 +4,16 @@ import {
   PluginExecutionContext,
   PluginTransaction,
   ExamResponse,
+  ExamAbsenceResponse,
   CreateExamSchema,
   UpdateExamSchema,
+  GetExamsSchema,
   GetExamsByClassSchema,
   GetExamsByDateSchema,
+  AssignRoomsSchema,
+  AssignInvigilatorsSchema,
+  MarkExamAbsenceSchema,
+  RemoveExamAbsenceSchema,
 } from '@eduscola/contracts';
 
 /**
@@ -18,11 +24,18 @@ import {
  * exams for the same class may share a time window on the same date (→ 409). It
  * imports no other plugin and holds no cross-plugin DB FK. Isolation is by
  * SCHEMA: rows live in t_<tenant>.exams__exam.
+ *
+ * Since migration 0004 an exam also carries its COURSE (resolved from the class
+ * at create time so course-scoped lists need no join), a semester (S1/S2), a
+ * SESSION ('normal' | 'retake' — retakes drive grade recalculation) and a
+ * STATUS lifecycle ('scheduled' → 'in_progress' → 'completed' | 'cancelled').
+ * Deleting is a SOFT delete (deleted_at); absences live in exams__absence.
  */
 
 interface ExamRow {
   id: string;
   class_id: string;
+  course_id: string | null;
   name: string;
   date: string;
   start_time: string;
@@ -33,20 +46,30 @@ interface ExamRow {
   coefficient: number;
   description: string | null;
   academic_year_id: string | null;
+  semester: string | null;
+  session: string;
+  status: string;
   created_at: string;
   updated_at: string;
 }
 
-const COLUMNS = `id, class_id, name, date::text AS date,
+const COLUMNS = `id, class_id, course_id, name, date::text AS date,
   to_char(start_time, 'HH24:MI') AS start_time, to_char(end_time, 'HH24:MI') AS end_time,
   room, room_id, invigilators, coefficient::float8 AS coefficient, description,
-  academic_year_id::text AS academic_year_id, created_at, updated_at`;
+  academic_year_id::text AS academic_year_id, semester, session, status, created_at, updated_at`;
 
 /** The tenant's active academic year, best-effort over the bus (see students). */
 async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
   const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
   const year = res.ok ? (res.payload as { year?: { id?: unknown } }).year : null;
   return year?.id != null ? String(year.id) : null;
+}
+
+/** Resolve the class's course id (used to denormalize course_id at create time). */
+async function resolveCourseId(ctx: PluginExecutionContext, classId: string): Promise<string | null> {
+  const res = await ctx.request('classes', 'getById', 1, { id: classId });
+  const cls = res.ok ? (res.payload as { class?: { course_id?: string } }).class : null;
+  return cls?.course_id ?? null;
 }
 
 /** Resolve class/course/teacher/invigilator/room names for a set of exams (deduped). */
@@ -76,6 +99,7 @@ async function resolveExams(ctx: PluginExecutionContext, rows: ExamRow[]): Promi
       id: r.id,
       classId: r.class_id,
       className: info?.className ?? null,
+      courseId: r.course_id ?? null,
       courseName: info?.courseName ?? null,
       teacherName: info?.teacherName ?? null,
       name: r.name,
@@ -90,17 +114,40 @@ async function resolveExams(ctx: PluginExecutionContext, rows: ExamRow[]): Promi
       coefficient: r.coefficient,
       description: r.description,
       academicYearId: r.academic_year_id ?? null,
+      semester: r.semester ?? null,
+      session: r.session ?? 'normal',
+      status: r.status ?? 'scheduled',
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     };
   });
 }
 
+/** Resolve student names for a set of absence rows (students.list once). */
+async function resolveAbsences(ctx: PluginExecutionContext, rows: Array<{ exam_id: string; student_id: string; reason: string | null; marked_at: string }>): Promise<ExamAbsenceResponse[]> {
+  const names = new Map<string, string>();
+  if (rows.length) {
+    const sres = await ctx.request('students', 'list', 1, {});
+    if (sres.ok) {
+      for (const s of ((sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? [])) {
+        names.set(String(s.id), s.name);
+      }
+    }
+  }
+  return rows.map((r) => ({
+    examId: r.exam_id,
+    studentId: r.student_id,
+    studentName: names.get(String(r.student_id)) ?? null,
+    reason: r.reason,
+    markedAt: r.marked_at,
+  }));
+}
+
 const exams: PluginModule = {
   manifest: {
     id: 'exams',
     name: 'Exams',
-    version: '0.1.0',
+    version: '0.2.0',
     dependencies: [],
     data: { namespace: 'exams' },
     publishes: [
@@ -108,6 +155,7 @@ const exams: PluginModule = {
       { type: 'exams.exam.updated', version: 1 },
       { type: 'exams.exam.deleted', version: 1 },
       { type: 'exams.seating.generated', version: 1 },
+      { type: 'exams.absence.marked', version: 1 },
     ],
     subscribes: ['exams.exam.created.v1'],
     rpc: [
@@ -120,6 +168,11 @@ const exams: PluginModule = {
       { operation: 'getByDate', version: 1 },
       { operation: 'generateSeating', version: 1 },
       { operation: 'getSeating', version: 1 },
+      { operation: 'assignRooms', version: 1 },
+      { operation: 'assignInvigilators', version: 1 },
+      { operation: 'markAbsence', version: 1 },
+      { operation: 'listAbsences', version: 1 },
+      { operation: 'removeAbsence', version: 1 },
     ],
     entitlement: 'exams',
     migrations: [
@@ -167,12 +220,41 @@ const exams: PluginModule = {
           CREATE INDEX IF NOT EXISTS idx_exams__exam_academic_year ON exams__exam (academic_year_id);`,
         down: `ALTER TABLE exams__exam DROP COLUMN IF EXISTS academic_year_id;`,
       },
+      {
+        // iteam fidelity: course link (denormalized from the class), semester,
+        // session ('normal'|'retake'), a status lifecycle, soft delete, and the
+        // per-exam ABSENCE ledger. All idempotent (runtime provisioner friendly).
+        id: '0004_exam_details',
+        up: `
+          ALTER TABLE exams__exam ADD COLUMN IF NOT EXISTS course_id TEXT;
+          ALTER TABLE exams__exam ADD COLUMN IF NOT EXISTS semester TEXT;
+          ALTER TABLE exams__exam ADD COLUMN IF NOT EXISTS session TEXT NOT NULL DEFAULT 'normal';
+          ALTER TABLE exams__exam ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'scheduled';
+          ALTER TABLE exams__exam ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+          CREATE INDEX IF NOT EXISTS idx_exams__exam_course ON exams__exam (course_id);
+          CREATE INDEX IF NOT EXISTS idx_exams__exam_status ON exams__exam (status);
+          CREATE TABLE IF NOT EXISTS exams__absence (
+            exam_id    BIGINT NOT NULL REFERENCES exams__exam(id) ON DELETE CASCADE,
+            student_id TEXT NOT NULL,
+            reason     TEXT,
+            marked_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (exam_id, student_id)
+          );`,
+        down: `DROP TABLE IF EXISTS exams__absence;
+               ALTER TABLE exams__exam DROP COLUMN IF EXISTS course_id;
+               ALTER TABLE exams__exam DROP COLUMN IF EXISTS semester;
+               ALTER TABLE exams__exam DROP COLUMN IF EXISTS session;
+               ALTER TABLE exams__exam DROP COLUMN IF EXISTS status;
+               ALTER TABLE exams__exam DROP COLUMN IF EXISTS deleted_at;`,
+      },
     ],
   },
 
   register(reg: PluginRegistration): void {
     const fetchRow = (ctx: PluginExecutionContext, id: string) =>
-      ctx.db.query<ExamRow>(`SELECT ${COLUMNS} FROM exams__exam WHERE id = $1`, [id]).then((r) => r[0] ?? null);
+      ctx.db
+        .query<ExamRow>(`SELECT ${COLUMNS} FROM exams__exam WHERE id = $1 AND deleted_at IS NULL`, [id])
+        .then((r) => r[0] ?? null);
 
     // Two exams for the same class + date overlap iff existing.start < new.end AND existing.end > new.start.
     const overlaps = async (
@@ -186,6 +268,7 @@ const exams: PluginModule = {
       const rows = await t.query(
         `SELECT 1 FROM exams__exam
           WHERE class_id = $1 AND date = $2::date AND start_time < $4::time AND end_time > $3::time
+            AND deleted_at IS NULL
             ${excludeId ? 'AND id <> $5' : ''}`,
         excludeId ? [classId, date, startTime, endTime, excludeId] : [classId, date, startTime, endTime],
       );
@@ -197,14 +280,32 @@ const exams: PluginModule = {
       if (!parsed.success) throw new Error('classId, name, date, startTime and endTime are required (endTime after startTime)');
       const e = parsed.data;
       const academicYearId = e.academicYearId != null ? String(e.academicYearId).trim() || null : await resolveActiveYearId(ctx);
+      // Denormalize the class's course id so course-scoped lists need no join.
+      const courseId = e.courseId != null ? String(e.courseId).trim() || null : await resolveCourseId(ctx, e.classId);
       const id = await ctx.tx(async (t) => {
         if (await overlaps(t, e.classId, e.date, e.startTime, e.endTime)) {
           throw new Error('exam overlaps an existing exam for this class on this date');
         }
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO exams__exam (class_id, name, date, start_time, end_time, room, room_id, invigilators, coefficient, description, academic_year_id)
-           VALUES ($1,$2,$3::date,$4::time,$5::time,$6,$7,$8::jsonb,$9,$10,$11) RETURNING id`,
-          [e.classId, e.name.trim(), e.date, e.startTime, e.endTime, e.room?.trim() ?? null, e.roomId ?? null, JSON.stringify(e.invigilators ?? []), e.coefficient, e.description?.trim() ?? null, academicYearId],
+          `INSERT INTO exams__exam (class_id, course_id, name, date, start_time, end_time, room, room_id, invigilators, coefficient, description, academic_year_id, semester, session, status)
+           VALUES ($1,$2,$3,$4::date,$5::time,$6::time,$7,$8,$9::jsonb,$10,$11,$12,$13,$14,$15) RETURNING id`,
+          [
+            e.classId,
+            courseId,
+            e.name.trim(),
+            e.date,
+            e.startTime,
+            e.endTime,
+            e.room?.trim() ?? null,
+            e.roomId ?? null,
+            JSON.stringify(e.invigilators ?? []),
+            e.coefficient,
+            e.description?.trim() ?? null,
+            academicYearId,
+            e.semester ?? null,
+            e.session ?? 'normal',
+            e.status ?? 'scheduled',
+          ],
         );
         t.emit('exams.exam.created', 1, { id: rows[0].id, classId: e.classId, name: e.name });
         return rows[0].id;
@@ -246,6 +347,9 @@ const exams: PluginModule = {
                   description = CASE WHEN $10::boolean THEN $11 ELSE description END,
                   room_id     = CASE WHEN $12::boolean THEN $13 ELSE room_id END,
                   invigilators = COALESCE($14::jsonb, invigilators),
+                  semester    = CASE WHEN $15::boolean THEN $16 ELSE semester END,
+                  session     = COALESCE($17, session),
+                  status      = COALESCE($18, status),
                   updated_at  = now()
             WHERE id = $1
           RETURNING id`,
@@ -264,6 +368,10 @@ const exams: PluginModule = {
             p.roomId !== undefined,
             p.roomId ?? null,
             p.invigilators !== undefined ? JSON.stringify(p.invigilators) : null,
+            p.semester !== undefined,
+            p.semester ?? null,
+            p.session ?? null,
+            p.status ?? null,
           ],
         );
         if (!rows[0]) throw new Error('exam not found');
@@ -277,8 +385,12 @@ const exams: PluginModule = {
     reg.onRequest('delete', 1, async (payload, ctx) => {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
+      // SOFT delete: the row survives for audit, but no read path returns it.
       const deletedId = await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>('DELETE FROM exams__exam WHERE id = $1 RETURNING id', [id]);
+        const rows = await t.query<{ id: string }>(
+          `UPDATE exams__exam SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING id`,
+          [id],
+        );
         if (!rows[0]) throw new Error('exam not found');
         t.emit('exams.exam.deleted', 1, { id: rows[0].id });
         return rows[0].id;
@@ -287,15 +399,20 @@ const exams: PluginModule = {
       return { id: deletedId, deleted: true };
     });
 
-    // list (optionally filtered by classId / date range / academic year).
+    // list (optionally filtered by class/course/date range/status/semester/
+    // session/academic year — all AND-ed).
     reg.onRequest('list', 1, async (payload, ctx) => {
-      const f = GetExamsByClassSchema.partial().safeParse(payload ?? {});
+      const f = GetExamsSchema.safeParse(payload ?? {});
       const filters = f.success ? f.data : {};
-      const where: string[] = [];
+      const where: string[] = ['deleted_at IS NULL'];
       const params: unknown[] = [];
       if (filters.classId) { params.push(filters.classId); where.push(`class_id = $${params.length}`); }
+      if (filters.courseId) { params.push(filters.courseId); where.push(`course_id = $${params.length}`); }
       if (filters.from) { params.push(filters.from); where.push(`date >= $${params.length}::date`); }
       if (filters.to) { params.push(filters.to); where.push(`date <= $${params.length}::date`); }
+      if (filters.status) { params.push(filters.status); where.push(`status = $${params.length}`); }
+      if (filters.semester) { params.push(filters.semester); where.push(`semester = $${params.length}`); }
+      if (filters.session) { params.push(filters.session); where.push(`session = $${params.length}`); }
       if (filters.academicYearId) { params.push(filters.academicYearId); where.push(`academic_year_id = $${params.length}`); }
       const sql = `SELECT ${COLUMNS} FROM exams__exam ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY date DESC, start_time DESC, id DESC`;
       return { exams: await resolveExams(ctx, await ctx.db.query<ExamRow>(sql, params)) };
@@ -314,7 +431,7 @@ const exams: PluginModule = {
       if (!parsed.success) throw new Error('classId is required');
       const { classId, from, to, academicYearId } = parsed.data;
       const params: unknown[] = [classId];
-      const extra: string[] = [];
+      const extra: string[] = ['AND deleted_at IS NULL'];
       if (from) { params.push(from); extra.push(`AND date >= $${params.length}::date`); }
       if (to) { params.push(to); extra.push(`AND date <= $${params.length}::date`); }
       if (academicYearId) { params.push(academicYearId); extra.push(`AND academic_year_id = $${params.length}`); }
@@ -329,10 +446,104 @@ const exams: PluginModule = {
       const parsed = GetExamsByDateSchema.safeParse(payload);
       if (!parsed.success) throw new Error('date is required');
       const rows = await ctx.db.query<ExamRow>(
-        `SELECT ${COLUMNS} FROM exams__exam WHERE date = $1::date ORDER BY start_time ASC, id ASC`,
+        `SELECT ${COLUMNS} FROM exams__exam WHERE date = $1::date AND deleted_at IS NULL ORDER BY start_time ASC, id ASC`,
         [parsed.data.date],
       );
       return { exams: await resolveExams(ctx, rows) };
+    });
+
+    // ------------------------------------------------------------------ absences
+
+    reg.onRequest('markAbsence', 1, async (payload, ctx) => {
+      const parsed = MarkExamAbsenceSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('examId and studentId are required');
+      const { examId, studentId, reason } = parsed.data;
+      const exam = await fetchRow(ctx, examId);
+      if (!exam) throw new Error('exam not found');
+      await ctx.tx(async (t) => {
+        await t.query(
+          `INSERT INTO exams__absence (exam_id, student_id, reason, marked_at)
+           VALUES ($1,$2,$3, now())
+           ON CONFLICT (exam_id, student_id) DO UPDATE SET reason = EXCLUDED.reason, marked_at = now()`,
+          [examId, studentId, reason ?? null],
+        );
+        t.emit('exams.absence.marked', 1, { examId, studentId });
+      });
+      ctx.logger.info('exam absence marked', { examId, studentId });
+      return { absence: (await this_listAbsences(ctx, examId)).absences.find((a) => a.studentId === studentId) ?? null };
+    });
+
+    reg.onRequest('listAbsences', 1, async (payload, ctx) => {
+      const examId = String((payload as { examId?: unknown }).examId ?? '').trim();
+      if (!examId) throw new Error('examId is required');
+      return this_listAbsences(ctx, examId);
+    });
+
+    reg.onRequest('removeAbsence', 1, async (payload, ctx) => {
+      const parsed = RemoveExamAbsenceSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('examId and studentId are required');
+      const { examId, studentId } = parsed.data;
+      await ctx.tx(async (t) => {
+        await t.query('DELETE FROM exams__absence WHERE exam_id = $1 AND student_id = $2', [examId, studentId]);
+      });
+      ctx.logger.info('exam absence removed', { examId, studentId });
+      return { removed: true };
+    });
+
+    async function this_listAbsences(ctx: PluginExecutionContext, examId: string): Promise<{ absences: ExamAbsenceResponse[] }> {
+      const rows = await ctx.db.query<{ exam_id: string; student_id: string; reason: string | null; marked_at: string }>(
+        `SELECT exam_id::text AS exam_id, student_id, reason, marked_at::text AS marked_at
+           FROM exams__absence WHERE exam_id = $1 ORDER BY marked_at DESC`,
+        [examId],
+      );
+      return { absences: await resolveAbsences(ctx, rows) };
+    }
+
+    // ---------------------------------------------------- room / invigilator ops
+
+    /** Batch room assignment: each exam gets its scheduling-room link (and/or free-text). */
+    reg.onRequest('assignRooms', 1, async (payload, ctx) => {
+      const parsed = AssignRoomsSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('assignments must be a non-empty array of { examId, roomId?, room? }');
+      const ids = new Set<string>();
+      for (const a of parsed.data.assignments) {
+        if (ids.has(a.examId)) continue;
+        ids.add(a.examId);
+        const exam = await fetchRow(ctx, a.examId);
+        if (!exam) throw new Error('exam not found');
+        await ctx.tx(async (t) => {
+          await t.query(
+            `UPDATE exams__exam
+                SET room_id = CASE WHEN $2::boolean THEN $3 ELSE room_id END,
+                    room    = CASE WHEN $4::boolean THEN $5 ELSE room END,
+                    updated_at = now()
+              WHERE id = $1`,
+            [a.examId, a.roomId !== undefined, a.roomId ?? null, a.room !== undefined, a.room ?? null],
+          );
+          t.emit('exams.exam.updated', 1, { id: a.examId });
+        });
+      }
+      ctx.logger.info('exam rooms assigned', { exams: ids.size });
+      const rows = (await Promise.all([...ids].map((id) => fetchRow(ctx, id)))).filter((r): r is ExamRow => !!r);
+      return { exams: await resolveExams(ctx, rows) };
+    });
+
+    /** Set an exam's invigilators (replaces the current list). */
+    reg.onRequest('assignInvigilators', 1, async (payload, ctx) => {
+      const parsed = AssignInvigilatorsSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('examId and invigilators are required');
+      const { examId, invigilators } = parsed.data;
+      if (!(await fetchRow(ctx, examId))) throw new Error('exam not found');
+      await ctx.tx(async (t) => {
+        await t.query('UPDATE exams__exam SET invigilators = $2::jsonb, updated_at = now() WHERE id = $1', [
+          examId,
+          JSON.stringify(invigilators),
+        ]);
+        t.emit('exams.exam.updated', 1, { id: examId });
+      });
+      ctx.logger.info('exam invigilators assigned', { examId, invigilators: invigilators.length });
+      const row = await fetchRow(ctx, examId);
+      return { exam: (await resolveExams(ctx, [row]))[0] };
     });
 
     // Deterministic seating plan: the class roster (over the bus) shuffled with

@@ -115,6 +115,72 @@ export class PdfService {
     return done;
   }
 
+  /**
+   * Per-student grade report: one row per class with the component averages
+   * (CC / TP / Exam / Rattrapage) and the weighted FINAL average. Unlike the
+   * transcript (which re-prints a stored snapshot) this is computed live from
+   * the grades plugin's averages endpoint, so it always reflects the current
+   * weights and retakes.
+   */
+  async gradeReport(
+    header: PdfSchoolHeader,
+    data: {
+      student: { name?: string | null; id?: string };
+      perClass: Array<{
+        className?: string | null;
+        courseName?: string | null;
+        semester?: string | null;
+        ccAverage?: number | null;
+        tpAverage?: number | null;
+        examAverage?: number | null;
+        rattrapageAverage?: number | null;
+        finalAverage?: number | null;
+        formula?: string;
+      }>;
+      semesterAverage: number | null;
+      overallAverage: number | null;
+      semester?: string | null;
+    },
+  ): Promise<Buffer> {
+    const { doc, done } = this.start(header, "BULLETIN DE NOTES / GRADE REPORT");
+    doc.text(`Étudiant(e) : ${data.student?.name ?? '—'}`);
+    if (data.semester) doc.text(`Semestre : ${data.semester}`);
+    doc.moveDown(0.8);
+
+    const rows: string[][] = (data.perClass ?? []).map((c) => [
+      [c.className, c.courseName].filter(Boolean).join(' — ') || '—',
+      c.semester ?? '—',
+      PdfService.fmt(c.ccAverage),
+      PdfService.fmt(c.tpAverage),
+      PdfService.fmt(c.examAverage),
+      PdfService.fmt(c.rattrapageAverage),
+      PdfService.fmt(c.finalAverage),
+    ]);
+    doc.font('Helvetica-Bold').fontSize(11).text('Résultats par matière');
+    doc.moveDown(0.3);
+    this.table(
+      doc,
+      [
+        { label: 'Matière', width: 0.34 },
+        { label: 'Sem.', width: 0.1, align: 'center' },
+        { label: 'CC', width: 0.12, align: 'center' },
+        { label: 'TP', width: 0.12, align: 'center' },
+        { label: 'Examen', width: 0.12, align: 'center' },
+        { label: 'Rattrapage', width: 0.1, align: 'center' },
+        { label: 'Moy.', width: 0.1, align: 'center' },
+      ],
+      rows,
+      { minRowsBeforeBreak: 3 },
+    );
+    doc.moveDown(0.6);
+    doc.font('Helvetica-Bold').fontSize(11);
+    doc.text(`Moyenne du semestre : ${PdfService.fmt(data.semesterAverage)}/20`);
+    doc.text(`Moyenne générale : ${PdfService.fmt(data.overallAverage)}/20`);
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
   async paymentReceipt(
     header: PdfSchoolHeader,
     payment: { id: string; amount: number; status: string; paymentDate?: string | null; dueDate?: string; description?: string | null },
@@ -412,6 +478,46 @@ export class PdfService {
       doc.fontSize(10).font('Helvetica-Bold').text(`Total convoqués au rattrapage : ${resit.length}`);
     }
     this.jurySignatures(doc);
+    doc.end();
+    return done;
+  }
+
+  /** Printable weekly timetable — one row per slot, grouped by day. */
+  async timetableGrid(
+    header: PdfSchoolHeader,
+    title: string,
+    days: string[],
+    slots: Array<{
+      dayOfWeek: number;
+      startTime: string;
+      endTime: string;
+      className?: string | null;
+      courseName?: string | null;
+      teacherName?: string | null;
+      roomName?: string | null;
+      scheduleType?: string | null;
+    }>,
+  ): Promise<Buffer> {
+    const { doc, done } = this.start(header, title);
+    const sorted = [...slots].sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startTime.localeCompare(b.startTime));
+    if (!sorted.length) {
+      doc.fontSize(11).text('Aucun cours planifié.');
+    } else {
+      let lastDay = -1;
+      for (const s of sorted) {
+        if (s.dayOfWeek !== lastDay) {
+          lastDay = s.dayOfWeek;
+          doc.moveDown(0.6);
+          doc.fontSize(12).font('Helvetica-Bold').text(days[s.dayOfWeek] ?? `Jour ${s.dayOfWeek}`);
+          doc.moveDown(0.2);
+          doc.font('Helvetica').fontSize(10);
+        }
+        const kind = s.scheduleType && s.scheduleType !== 'regular' ? ` [${s.scheduleType}]` : '';
+        const line = `${s.startTime}–${s.endTime}  ${s.className ?? ''}${s.courseName ? `  ·  ${s.courseName}` : ''}${s.teacherName ? `  ·  ${s.teacherName}` : ''}${s.roomName ? `  (${s.roomName})` : ''}${kind}`;
+        doc.text(line);
+      }
+    }
+    this.footer(doc);
     doc.end();
     return done;
   }

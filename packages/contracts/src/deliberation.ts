@@ -58,16 +58,6 @@ export interface ModuleDebt {
   average: number;
 }
 
-/** Parse 'CC_40_EX_60' → weights; falls back to 40/60 on anything malformed. */
-export function parseGradeFormula(formula: string | null | undefined): { cc: number; exam: number } {
-  const m = /^CC_(\d{1,2})_EX_(\d{1,2})$/.exec(formula ?? '');
-  if (!m) return { cc: 40, exam: 60 };
-  const cc = Number(m[1]);
-  const exam = Number(m[2]);
-  if (cc + exam !== 100) return { cc: 40, exam: 60 };
-  return { cc, exam };
-}
-
 /** Decision from a final /20 average: >=10 admis, >=8 rattrapage, else ajourné. */
 export function deliberationDecision(avg: number): DeliberationDecision {
   if (avg >= 10) return 'admis';

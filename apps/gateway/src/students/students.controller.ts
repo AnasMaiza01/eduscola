@@ -4,6 +4,7 @@ import {
   ConflictException,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   InternalServerErrorException,
   NotFoundException,
@@ -11,14 +12,18 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import { randomInt } from 'node:crypto';
+import { v4 as uuid } from 'uuid';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import { AuthService, UserClaims } from '../auth/auth.service';
 import { CoreClient } from '../core-client.service';
 import { ScopeService } from '../scope/scope.service';
 
@@ -29,7 +34,35 @@ import { ScopeService } from '../scope/scope.service';
  *
  * Identity-scoped roles (Teacher/Student/Parent) see only their own students
  * (their class rosters / themselves / their children) — see ScopeService.
+ *
+ * Beyond CRUD this controller also fronts the student REQUEST queue (a student
+ * asks for a leave/document/change, an Admin answers) and RE-ENROLMENT (copy a
+ * student into the next academic year).
  */
+
+/** Student request types/statuses — mirror of the plugin + packages/contracts. */
+const REQUEST_TYPES = ['leave', 'document', 'change', 'other'] as const;
+const REQUEST_STATUSES = ['pending', 'approved', 'rejected'] as const;
+
+/** A temporary password that always satisfies the password policy (16 chars,
+ *  all four character classes, ambiguity-free alphabet). */
+function generateTemporaryPassword(): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I, O
+  const lower = 'abcdefghijkmnopqrstuvwxyz'.replace('l', ''); // no l
+  const digit = '23456789'; // no 0, 1
+  const special = '!@#$%^&*-_=+?';
+  const pick = (set: string): string => set[randomInt(set.length)];
+  const all = upper + lower + digit + special;
+  // Guarantee one of each class, then fill up to 16 and shuffle.
+  const chars = [pick(upper), pick(lower), pick(digit), pick(special)];
+  while (chars.length < 16) chars.push(pick(all));
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+}
+
 @Controller('students')
 @UseGuards(AuthGuard, FeatureGuard)
 @Feature('students')
@@ -39,11 +72,38 @@ export class StudentsController {
     private readonly context: RequestContextService,
     private readonly core: CoreClient,
     private readonly scope: ScopeService,
+    private readonly auth: AuthService,
   ) {}
 
+  private async call(targetPlugin: string, operation: string, payload: Record<string, unknown>) {
+    const ctx = this.context.get();
+    const res = await this.bus.request({
+      targetPlugin,
+      operation,
+      version: 1,
+      tenantId: ctx.tenantId,
+      source: 'gateway',
+      correlationId: ctx.correlationId,
+      payload,
+    });
+    if (!res.ok) {
+      const message = res.error?.message ?? `${operation} failed`;
+      if (/not found/i.test(message)) throw new NotFoundException(message);
+      if (/already/i.test(message)) throw new ConflictException(message);
+      if (/required|must be|invalid/i.test(message)) throw new BadRequestException(message);
+      throw new InternalServerErrorException(message);
+    }
+    return res.payload as any;
+  }
+
   @Get()
-  async list(@Query('academicYearId') academicYearId?: string) {
-    const ctx = this.context.get(); // tenant resolved by the middleware
+  async list(
+    @Query('academicYearId') academicYearId?: string,
+    @Query('classId') classId?: string,
+    @Query('nationality') nationality?: string,
+    @Query('search') search?: string,
+  ) {
+    const ctx = this.context.get();
     const res = await this.bus.request({
       targetPlugin: 'students',
       operation: 'list',
@@ -51,7 +111,12 @@ export class StudentsController {
       tenantId: ctx.tenantId,
       source: 'gateway',
       correlationId: ctx.correlationId,
-      payload: { ...(academicYearId ? { academicYearId } : {}) },
+      payload: {
+        ...(academicYearId ? { academicYearId } : {}),
+        ...(classId ? { classId } : {}),
+        ...(nationality ? { nationality } : {}),
+        ...(search ? { search } : {}),
+      },
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     const scope = await this.scope.resolve();
@@ -59,8 +124,17 @@ export class StudentsController {
     return { students }; // scoped roles see only their own students
   }
 
+  /**
+   * Create a student with the full enrolment record, and — optionally — its
+   * portal login. When `credentials.sendEmail` is set the gateway generates a
+   * strong temporary password (or uses the one supplied), creates the Student
+   * login over the control plane, and emails the credentials to the address on
+   * the record (the welcome email). The student row is created FIRST: if the
+   * login or mail fails the record still exists and the admin can use the
+   * row's "Set password" action.
+   */
   @Post()
-  async create(@Body() body: { name?: string; email?: string; programId?: string; academicYearId?: string }) {
+  async create(@Body() body: Record<string, unknown>, @Req() req: { user?: UserClaims }) {
     // A scoped role (Teacher/Parent/Student) may not create tenant-wide students.
     this.scope.assertNotScoped(await this.scope.resolve());
     const ctx = this.context.get();
@@ -69,22 +143,73 @@ export class StudentsController {
     if (limits.maxStudents !== null && limits.studentCount >= limits.maxStudents) {
       throw new ConflictException('Upgrade your subscription to add more students');
     }
-    const res = await this.bus.request({
-      targetPlugin: 'students',
-      operation: 'create',
-      version: 1,
-      tenantId: ctx.tenantId,
-      source: 'gateway',
-      correlationId: ctx.correlationId,
-      payload: {
-        name: body.name,
-        email: body.email,
-        ...(body.programId !== undefined ? { programId: body.programId } : {}),
-        ...(body.academicYearId !== undefined ? { academicYearId: body.academicYearId } : {}),
-      },
-    });
-    if (!res.ok) throw new BadRequestException(res.error?.message ?? 'create failed');
-    return res.payload; // { student }
+
+    const { credentials, ...fields } = body ?? {};
+    // The plugin accepts both casings; pass the raw field set straight through.
+    const student = await this.call('students', 'create', fields);
+
+    let credentialResult: { created: boolean; emailed: boolean } | null = null;
+    const cred = (credentials ?? {}) as { sendEmail?: boolean; password?: string };
+    if (cred.sendEmail) {
+      const caller = req.user as UserClaims | undefined;
+      if (caller?.role !== 'Admin') {
+        throw new ForbiddenException('Only an Admin may create a student login');
+      }
+      const email = String(fields.email ?? '').trim().toLowerCase();
+      const newPassword = typeof cred.password === 'string' && cred.password.trim() ? cred.password.trim() : generateTemporaryPassword();
+      credentialResult = await this.provisionStudentCredentials(ctx.tenantId, email, newPassword, String(fields.name ?? ''));
+    }
+    return { ...student, credentials: credentialResult };
+  }
+
+  /**
+   * Create-or-reset the Student login for an email and mail the credentials.
+   * Mirrors the admin set-password flow but is internal to student creation —
+   * the plaintext password never crosses the bus (Argon2-hashed gateway-side).
+   */
+  private async provisionStudentCredentials(tenantId: string, email: string, newPassword: string, fullName: string): Promise<{ created: boolean; emailed: boolean }> {
+    const existing = await this.core.getUserByEmail(email);
+    const hash = await this.auth.hashPassword(newPassword);
+    let created = false;
+    if (existing) {
+      if (existing.tenant_id !== tenantId) {
+        throw new ConflictException('That email belongs to an account in another school');
+      }
+      await this.core.updateUserPassword(existing.id, hash);
+    } else {
+      const id = uuid();
+      await this.core.insertUser(id, email, hash, tenantId, fullName || null);
+      const role = await this.core.getRoleByName(tenantId, 'Student');
+      if (!role) await this.core.createRole(tenantId, 'Student', 'Student portal access');
+      await this.core.assignRoleByName(tenantId, id, 'Student');
+      created = true;
+    }
+    const emailed = await this.sendWelcomeEmail(email, newPassword, tenantId, fullName).catch(() => false);
+    return { created, emailed };
+  }
+
+  /** Compose + dispatch the welcome email via core (Brevo/SMTP/log-only). */
+  private async sendWelcomeEmail(email: string, password: string, tenantId: string, name: string): Promise<boolean> {
+    const tenant = await this.core.getTenant(tenantId).catch(() => null);
+    const school = tenant?.name ?? 'your school';
+    const appUrl = process.env.PUBLIC_APP_URL ?? 'http://localhost:5180';
+    const subject = `Your ${school} student account`;
+    const text =
+      `Welcome to ${school}!\n\n` +
+      `A student account has been created for you.\n\n` +
+      `Email: ${email}\nTemporary password: ${password}\n\n` +
+      `Sign in at ${appUrl} and change your password right away.`;
+    const html =
+      `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:520px;margin:auto;color:#1f2937">` +
+      `<h2 style="margin:0 0 12px">Welcome to ${school}</h2>` +
+      `<p>Hello${name ? ` <strong>${name}</strong>` : ''}, a student account has been created for you.</p>` +
+      `<table style="border-collapse:collapse;margin:16px 0"><tr><td style="padding:4px 12px 4px 0;color:#6b7280">Email</td>` +
+      `<td style="padding:4px 0"><strong>${email}</strong></td></tr>` +
+      `<tr><td style="padding:4px 12px 4px 0;color:#6b7280">Temporary password</td>` +
+      `<td style="padding:4px 0"><code style="background:#f3f4f6;padding:2px 6px;border-radius:4px">${password}</code></td></tr></table>` +
+      `<p><a href="${appUrl}" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Sign in</a></p>` +
+      `<p style="color:#6b7280;font-size:13px">For your security, change this password right after signing in.</p></div>`;
+    return this.core.sendMail({ to: email, subject, text, html });
   }
 
   /**
@@ -99,18 +224,73 @@ export class StudentsController {
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   async exportAll(@Query('academicYearId') academicYearId?: string) {
-    const ctx = this.context.get();
-    const res = await this.bus.request({
-      targetPlugin: 'students',
-      operation: 'listFull',
-      version: 1,
-      tenantId: ctx.tenantId,
-      source: 'gateway',
-      correlationId: ctx.correlationId,
-      payload: { ...(academicYearId ? { academicYearId } : {}) },
+    return this.call('students', 'listFull', { ...(academicYearId ? { academicYearId } : {}) });
+  }
+
+  // ------------------------------------------------------- requests ---------
+  // Declared BEFORE @Get(':id') (Nest matches in declaration order).
+  // GET /students/requests is the admin queue; GET /students/:id/requests is
+  // one student's history. Both are gated in the section below.
+
+  /** Admin queue: every request, filtered by status / student / type. */
+  @Get('requests')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async listRequests(@Query('status') status?: string, @Query('studentId') studentId?: string, @Query('type') type?: string) {
+    return this.call('students', 'listRequests', {
+      ...(status ? { status } : {}),
+      ...(studentId ? { studentId } : {}),
+      ...(type ? { type } : {}),
     });
-    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'export failed');
-    return res.payload; // { students }
+  }
+
+  /** Admin answers a request: new status + free-text response. */
+  @Patch('requests/:id')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async updateRequest(@Param('id') id: string, @Body() body: { status?: string; adminResponse?: string }) {
+    const status = body?.status;
+    if (status && !(REQUEST_STATUSES as readonly string[]).includes(status)) {
+      throw new BadRequestException(`status must be one of: ${REQUEST_STATUSES.join(', ')}`);
+    }
+    return this.call('students', 'updateRequest', { id, ...(status ? { status } : {}), ...(body?.adminResponse !== undefined ? { adminResponse: body.adminResponse } : {}) });
+  }
+
+  /** A student submits a request (leave / document / change / other). */
+  @Post(':id/requests')
+  async createRequest(@Param('id') id: string, @Body() body: { type?: string; message?: string }) {
+    const type = body?.type;
+    if (!type || !(REQUEST_TYPES as readonly string[]).includes(type)) {
+      throw new BadRequestException(`type must be one of: ${REQUEST_TYPES.join(', ')}`);
+    }
+    this.scope.assertStudent(await this.scope.resolve(), id);
+    return this.call('students', 'createRequest', { studentId: id, type, message: body?.message });
+  }
+
+  /** One student's request history (self-service for the owner, staff for anyone). */
+  @Get(':id/requests')
+  async requestsByStudent(@Param('id') id: string) {
+    this.scope.assertStudent(await this.scope.resolve(), id);
+    return this.call('students', 'listRequests', { studentId: id });
+  }
+
+  // --------------------------------------------------------- re-enrol ------
+  /** Re-enrol a student into another academic year (copies the personal record). */
+  @Post(':id/enroll')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async enroll(@Param('id') id: string, @Body() body: { academicYearId?: string; year?: string }) {
+    this.scope.assertNotScoped(await this.scope.resolve());
+    if (!body?.academicYearId) throw new BadRequestException('academicYearId is required');
+    return this.call('students', 'enrollStudent', { id, academicYearId: body.academicYearId, ...(body.year ? { year: body.year } : {}) });
+  }
+
+  /** The whole re-enrolment chain (this row + all years before/after it). */
+  @Get(':id/enrollments')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async enrollments(@Param('id') id: string) {
+    return this.call('students', 'getEnrollments', { id });
   }
 
   /**
@@ -126,22 +306,7 @@ export class StudentsController {
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
   async get(@Param('id') id: string) {
-    const ctx = this.context.get();
-    const res = await this.bus.request({
-      targetPlugin: 'students',
-      operation: 'get',
-      version: 1,
-      tenantId: ctx.tenantId,
-      source: 'gateway',
-      correlationId: ctx.correlationId,
-      payload: { id },
-    });
-    if (!res.ok) {
-      const message = res.error?.message ?? 'get failed';
-      if (/not found/i.test(message)) throw new NotFoundException('Student not found');
-      throw new InternalServerErrorException(message);
-    }
-    return res.payload; // { student }
+    return this.call('students', 'get', { id });
   }
 
   /** Patch a student. Admin/Manager only, same reasoning as the detail read. */
@@ -180,21 +345,6 @@ export class StudentsController {
   async remove(@Param('id') id: string) {
     // A scoped role (Teacher/Parent/Student) may not delete tenant-wide students.
     this.scope.assertNotScoped(await this.scope.resolve());
-    const ctx = this.context.get();
-    const res = await this.bus.request({
-      targetPlugin: 'students',
-      operation: 'delete',
-      version: 1,
-      tenantId: ctx.tenantId,
-      source: 'gateway',
-      correlationId: ctx.correlationId,
-      payload: { id },
-    });
-    if (!res.ok) {
-      const message = res.error?.message ?? 'delete failed';
-      if (/not found/i.test(message)) throw new NotFoundException('Student not found');
-      throw new BadRequestException(message);
-    }
-    return res.payload; // { id, deleted: true }
+    return this.call('students', 'delete', { id });
   }
 }

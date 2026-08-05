@@ -14,6 +14,8 @@ import {
 import { eventSubscriptionSubject, EventEnvelope } from '@eduscola/contracts';
 import teachers from '@eduscola/plugin-teachers';
 import courses from '@eduscola/plugin-courses';
+import programsPlugin from '@eduscola/plugin-programs';
+import modulesPlugin from '@eduscola/plugin-modules';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 
@@ -68,15 +70,17 @@ async function main(): Promise<void> {
   ] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  // Courses needs Teachers enabled in the same tenant to resolve names over the bus.
-  for (const p of [teachers, courses]) await runtime.register(p);
+  // Courses needs Teachers (and Programs/Modules for the hierarchy fields) enabled in the same tenant to resolve names over the bus.
+  const plugins = [teachers, courses, programsPlugin, modulesPlugin];
+  for (const p of plugins) await runtime.register(p);
   for (const t of ['acme', 'globex']) {
-    for (const p of [teachers, courses]) {
+    for (const p of plugins) {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    await db.tenantQuery(t, 'DELETE FROM courses__course');
-    await db.tenantQuery(t, 'DELETE FROM teachers__teacher');
+    for (const tbl of ['modules__module', 'programs__program', 'courses__course', 'teachers__teacher']) {
+      await db.tenantQuery(t, `DELETE FROM ${tbl}`);
+    }
   }
 
   const events: EventEnvelope[] = [];
@@ -110,6 +114,10 @@ async function main(): Promise<void> {
   const ada = (await json(await req('POST', '/teachers', acme, { name: 'Ada Lovelace', email: 'ada@acme.test' }))).teacher as { id: string };
   const grace = (await json(await req('POST', '/teachers', acme, { name: 'Grace Hopper', email: 'grace@acme.test' }))).teacher as { id: string };
 
+  // A program + module to hang the hierarchy fields off of.
+  const prog = (await json(await req('POST', '/programs', acme, { name: 'E2E Program', code: 'E2EP' }))).program as { id: string };
+  const mod = (await json(await req('POST', '/modules', acme, { programId: prog.id, name: 'E2E Module', code: 'E2EM', semester: 1 }))).module as { id: string; programName: string };
+
   // ==========================================================================
   banner('1. CRUD + cross-module teacher resolution (acme)');
   const createRes = await req('POST', '/courses', acme, {
@@ -118,28 +126,48 @@ async function main(): Promise<void> {
     description: 'Intro to algorithms',
     credits: 3,
     teacherId: ada.id,
+    programId: prog.id,
+    moduleId: mod.id,
+    type: 'TD',
+    hoursPerWeek: 4,
+    coefficient: 2,
   });
   const created = (await json(createRes)).course as {
     id: string;
     credits: number;
     teacher_id: string | null;
     teacher_name: string | null;
+    type: string | null;
+    hours_per_week: number | null;
+    coefficient: number | null;
+    module_name: string | null;
+    program_name: string | null;
   };
   const id = created.id;
   check('create → 2xx + course, credits is a number', createRes.ok && !!id && created.credits === 3 && typeof created.credits === 'number');
   check('create resolved teacher NAME over the bus', created.teacher_id === ada.id && created.teacher_name === 'Ada Lovelace');
+  check('create stored session metadata (type/hours/coefficient)', created.type === 'TD' && created.hours_per_week === 4 && created.coefficient === 2);
+  check('create resolved module_name + program_name over the bus', created.module_name === 'E2E Module' && created.program_name === 'E2E Program');
 
-  const listed = (await json(await req('GET', '/courses', acme))).courses as Array<{ id: string; teacher_name: string | null }>;
+  const listed = (await json(await req('GET', '/courses', acme))).courses as Array<{ id: string; teacher_name: string | null; module_name: string | null }>;
   check('list includes the course with resolved teacher name', listed.some((c) => c.id === id && c.teacher_name === 'Ada Lovelace'));
+  check('list resolves module_name too', listed.some((c) => c.id === id && c.module_name === 'E2E Module'));
 
-  const got = (await json(await req('GET', `/courses/${id}`, acme))).course as { teacher_name: string | null };
-  check('getById resolves teacher name over the bus', got.teacher_name === 'Ada Lovelace');
+  const got = (await json(await req('GET', `/courses/${id}`, acme))).course as { teacher_name: string | null; module_name: string | null; program_name: string | null };
+  check('getById resolves teacher + module + program name over the bus', got.teacher_name === 'Ada Lovelace' && got.module_name === 'E2E Module' && got.program_name === 'E2E Program');
 
   const reassigned = (await json(await req('PATCH', `/courses/${id}`, acme, { teacherId: grace.id, credits: 4 }))).course as {
     credits: number;
     teacher_name: string | null;
   };
   check('update reassigns teacher → new name resolved + credits changed', reassigned.teacher_name === 'Grace Hopper' && reassigned.credits === 4);
+
+  const retyped = (await json(await req('PATCH', `/courses/${id}`, acme, { type: 'CM', hoursPerWeek: 6, coefficient: 3 }))).course as {
+    type: string | null;
+    hours_per_week: number | null;
+    coefficient: number | null;
+  };
+  check('update patches type/hours/coefficient', retyped.type === 'CM' && retyped.hours_per_week === 6 && retyped.coefficient === 3);
 
   const unassigned = (await json(await req('PATCH', `/courses/${id}`, acme, { teacherId: null }))).course as {
     teacher_id: string | null;
@@ -160,9 +188,13 @@ async function main(): Promise<void> {
     'each tenant sees only its own courses',
     acmeCodes.includes('A1') && !acmeCodes.includes('G1') && globexCodes.includes('G1') && !globexCodes.includes('A1'),
   );
-  const acmeCount = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM courses__course'))[0]?.c);
-  const globexCount = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM courses__course'))[0]?.c);
-  check('row counts isolated per schema (t_acme=1, t_globex=1)', acmeCount === 1 && globexCount === 1);
+  const acmeCount = Number(
+    (await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM courses__course WHERE deleted_at IS NULL'))[0]?.c,
+  );
+  const globexCount = Number(
+    (await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM courses__course WHERE deleted_at IS NULL'))[0]?.c,
+  );
+  check('row counts isolated per schema (t_acme=1, t_globex=1, tombstones excluded)', acmeCount === 1 && globexCount === 1);
 
   // ==========================================================================
   banner('3. Authentication (AuthGuard on every /courses route)');
@@ -179,6 +211,37 @@ async function main(): Promise<void> {
       events.some((e) => e.type === 'courses.course.updated') &&
       events.some((e) => e.type === 'courses.course.deleted'),
   );
+
+  // ==========================================================================
+  banner('5. Server-side filters (name/type/module/teacher, combined AND)');
+  await req('POST', '/courses', acme, { name: 'Linear Algebra', code: 'LA101', credits: 3, type: 'CM', moduleId: mod.id, teacherId: ada.id });
+  await req('POST', '/courses', acme, { name: 'Database Design', code: 'DB101', credits: 3, type: 'TP', teacherId: grace.id });
+  const byName = (await json(await req('GET', '/courses?name=Linear', acme))).courses as Array<{ code: string }>;
+  check('name filter matches', byName.length === 1 && byName[0].code === 'LA101');
+  const byType = (await json(await req('GET', '/courses?type=TP', acme))).courses as Array<{ type: string | null }>;
+  check('type filter returns only that type', byType.length === 1 && byType[0].type === 'TP');
+  const byModule = (await json(await req('GET', `/courses?moduleId=${mod.id}`, acme))).courses as Array<{ code: string }>;
+  check('module filter returns only that module', byModule.length === 1 && byModule[0].code === 'LA101');
+  const byTeacher = (await json(await req('GET', `/courses?teacherId=${grace.id}`, acme))).courses as Array<{ teacher_name: string | null }>;
+  check('teacher filter returns only that teacher', byTeacher.length === 1 && byTeacher[0].teacher_name === 'Grace Hopper');
+  const combined = (await json(await req('GET', `/courses?type=CM&moduleId=${mod.id}`, acme))).courses as Array<{ code: string }>;
+  check('filters combine (AND)', combined.length === 1 && combined[0].code === 'LA101');
+  const noMatch = (await json(await req('GET', '/courses?name=zzzznomatch', acme))).courses as unknown[];
+  check('no match → empty', noMatch.length === 0);
+
+  // ==========================================================================
+  banner('6. Soft delete (tombstone, counts exclude it)');
+  const softCourse = (await json(await req('POST', '/courses', acme, { name: 'Soft Course', code: 'SOFTC', credits: 3, moduleId: mod.id }))).course as { id: string };
+  const modBefore = (await json(await req('GET', `/modules/${mod.id}`, acme))).module as { courseCount: number };
+  check('module courseCount includes the soft course', modBefore.courseCount === 2);
+  await req('DELETE', `/courses/${softCourse.id}`, acme);
+  const modAfter = (await json(await req('GET', `/modules/${mod.id}`, acme))).module as { courseCount: number };
+  check('courseCount excludes soft-deleted course', modAfter.courseCount === 1);
+  check('getById after soft delete → 404', (await req('GET', `/courses/${softCourse.id}`, acme)).status === 404);
+  const allCodes = ((await json(await req('GET', '/courses', acme))).courses as Array<{ code: string }>).map((c) => c.code);
+  check('list excludes soft-deleted course', !allCodes.includes('SOFTC'));
+  const softRow = await db.tenantQuery<{ d: string | null }>('acme', 'SELECT deleted_at::text AS d FROM courses__course WHERE code = $1', ['SOFTC']);
+  check('DB row kept with deleted_at set (soft, not hard)', softRow[0]?.d != null);
 
   // ==========================================================================
   banner('Courses plugin — Phase 4 E2E');

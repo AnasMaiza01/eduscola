@@ -15,6 +15,7 @@ import { eventSubscriptionSubject, EventEnvelope } from '@eduscola/contracts';
 import students from '@eduscola/plugin-students';
 import coursesPlugin from '@eduscola/plugin-courses';
 import programsPlugin from '@eduscola/plugin-programs';
+import modulesPlugin from '@eduscola/plugin-modules';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 
@@ -66,7 +67,7 @@ async function main(): Promise<void> {
   ] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  const plugins = [students, coursesPlugin, programsPlugin];
+  const plugins = [students, coursesPlugin, programsPlugin, modulesPlugin];
   for (const p of plugins) await runtime.register(p);
   // Subscription: these suites exercise Professional/Enterprise features — upgrade the tenants.
   for (const t of ['acme', 'globex']) await repo.updateSubscription(t, 'enterprise');
@@ -75,7 +76,7 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    for (const tbl of ['programs__program', 'students__student', 'courses__course']) {
+    for (const tbl of ['modules__module', 'programs__program', 'students__student', 'courses__course']) {
       await db.tenantQuery(t, `DELETE FROM ${tbl}`);
     }
   }
@@ -106,14 +107,25 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('1. CRUD (acme)');
-  const created = await send('POST', '/programs', acme, { name: 'Bachelor CS', code: 'BCS', description: 'CS track', durationYears: 4 });
+  const created = await send('POST', '/programs', acme, {
+    name: 'Bachelor CS',
+    code: 'BCS',
+    description: 'CS track',
+    durationYears: 4,
+    level: 'Licence',
+    tuition: 2500000,
+  });
   const program = created.body.program;
   const pid = program?.id ?? '';
   check('create → 2xx + program, durationYears + zero counts', created.ok && !!pid && program.durationYears === 4 && program.studentCount === 0 && program.courseCount === 0);
+  check('create stores level + tuition', program.level === 'Licence' && program.tuition === 2500000);
   check('list includes the program', ((await send('GET', '/programs', acme)).body.programs as any[]).some((p) => p.id === pid));
-  check('getById → 200 + program', (await send('GET', `/programs/${pid}`, acme)).body.program?.id === pid);
-  const upd = await send('PATCH', `/programs/${pid}`, acme, { name: 'Bachelor Computer Science', durationYears: 3 });
-  check('update patches name + durationYears', upd.ok && upd.body.program.name === 'Bachelor Computer Science' && upd.body.program.durationYears === 3);
+  const gotRes = await send('GET', `/programs/${pid}`, acme);
+  check('getById → 200 + program (nested modules: [] on first read)', gotRes.body.program?.id === pid && Array.isArray(gotRes.body.modules) && gotRes.body.modules.length === 0);
+  const upd = await send('PATCH', `/programs/${pid}`, acme, { name: 'Bachelor Computer Science', durationYears: 3, level: 'Master', tuition: 3000000 });
+  check('update patches name + durationYears + level + tuition', upd.ok && upd.body.program.name === 'Bachelor Computer Science' && upd.body.program.durationYears === 3 && upd.body.program.level === 'Master' && upd.body.program.tuition === 3000000);
+  const cleared = await send('PATCH', `/programs/${pid}`, acme, { tuition: null });
+  check('update can clear tuition (null)', cleared.ok && cleared.body.program.tuition === null);
   check('delete → 2xx', (await send('DELETE', `/programs/${pid}`, acme)).ok);
   check('getById after delete → 404', (await send('GET', `/programs/${pid}`, acme)).status === 404);
 
@@ -162,6 +174,43 @@ async function main(): Promise<void> {
   banner('6. Events emitted on the backbone');
   const gotCreated = await waitFor(() => events.some((e) => e.type === 'programs.program.created' && e.tenantId === 'acme'));
   check('program.created + updated + deleted all published', gotCreated && events.some((e) => e.type === 'programs.program.updated') && events.some((e) => e.type === 'programs.program.deleted'));
+
+  // ==========================================================================
+  banner('7. Level filter (server-side)');
+  await send('POST', '/programs', acme, { name: 'MSc Data', code: 'MSC', level: 'Master' });
+  await send('POST', '/programs', acme, { name: 'Eng Telecom', code: 'TEL', level: 'Ingénieur' });
+  const masters = (await send('GET', '/programs?level=Master', acme)).body.programs as any[];
+  check('level filter returns only that level', masters.length >= 1 && masters.every((p) => p.level === 'Master') && !masters.some((p) => p.code === 'TEL'));
+  const unleveled = (await send('GET', '/programs?level=Licence', acme)).body.programs as any[];
+  check('no program at a level → empty list', unleveled.every((p) => p.level === 'Licence') && !unleveled.some((p) => p.code === 'MSC'));
+
+  // ==========================================================================
+  banner('8. Nested modules (getById merges over the bus)');
+  const nestProg = (await send('POST', '/programs', acme, { name: 'Nest Program', code: 'NST' })).body.program;
+  const nestMod1 = (await send('POST', '/modules', acme, { programId: nestProg.id, name: 'Nest Module 1', code: 'NST-1', semester: 1 })).body.module;
+  const nestMod2 = (await send('POST', '/modules', acme, { programId: nestProg.id, name: 'Nest Module 2', code: 'NST-2', semester: 2 })).body.module;
+  check('module resolves its programName over the bus', nestMod1.programName === 'Nest Program');
+  const nestDetail = await send('GET', `/programs/${nestProg.id}`, acme);
+  const nestedIds = ((nestDetail.body.modules ?? []) as any[]).map((m: any) => m.id);
+  check('getById returns its modules nested', Array.isArray(nestDetail.body.modules) && nestedIds.includes(nestMod1.id) && nestedIds.includes(nestMod2.id));
+
+  // ==========================================================================
+  banner('9. Soft delete (tombstone, counts exclude it)');
+  const sdProg = (await send('POST', '/programs', acme, { name: 'SoftDel Prog', code: 'SOFT' })).body.program;
+  await send('POST', '/courses', acme, { name: 'Soft C1', code: 'SOFTC1', credits: 3, programId: sdProg.id });
+  await send('POST', '/courses', acme, { name: 'Soft C2', code: 'SOFTC2', credits: 3, programId: sdProg.id });
+  const before = (await send('GET', `/programs/${sdProg.id}`, acme)).body.program;
+  check('courseCount counts both linked courses', before.courseCount === 2);
+  const softC1 = ((await send('GET', '/courses', acme)).body.courses as any[]).find((c) => c.code === 'SOFTC1');
+  await send('DELETE', `/courses/${softC1.id}`, acme);
+  const after = (await send('GET', `/programs/${sdProg.id}`, acme)).body.program;
+  check('courseCount excludes soft-deleted courses', after.courseCount === 1);
+  await send('DELETE', `/programs/${sdProg.id}`, acme);
+  check('getById after soft delete → 404', (await send('GET', `/programs/${sdProg.id}`, acme)).status === 404);
+  const listCodes = ((await send('GET', '/programs', acme)).body.programs as any[]).map((p) => p.code);
+  check('list excludes soft-deleted program', !listCodes.includes('SOFT'));
+  const dbRow = await db.tenantQuery<{ d: string | null }>('acme', 'SELECT deleted_at::text AS d FROM programs__program WHERE code = $1', ['SOFT']);
+  check('DB row kept with deleted_at set (soft, not hard)', dbRow[0]?.d != null);
 
   // ==========================================================================
   banner('Programs plugin — Phase 5 E2E');

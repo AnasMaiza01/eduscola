@@ -55,16 +55,20 @@ const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const StudentsPage = lazy(() => import('./pages/StudentsPage').then((m) => ({ default: m.StudentsPage })));
 const StudentDetailPage = lazy(() => import('./pages/StudentDetailPage').then((m) => ({ default: m.StudentDetailPage })));
+const StudentRequestsPage = lazy(() => import('./pages/StudentRequestsPage').then((m) => ({ default: m.StudentRequestsPage })));
 const TeachersPage = lazy(() => import('./pages/TeachersPage').then((m) => ({ default: m.TeachersPage })));
 const TeacherDetailPage = lazy(() => import('./pages/TeacherDetailPage').then((m) => ({ default: m.TeacherDetailPage })));
 const CoursesPage = lazy(() => import('./pages/CoursesPage').then((m) => ({ default: m.CoursesPage })));
+const CourseDetailPage = lazy(() => import('./pages/CourseDetailPage').then((m) => ({ default: m.CourseDetailPage })));
 const ClassesPage = lazy(() => import('./pages/ClassesPage').then((m) => ({ default: m.ClassesPage })));
 const GradesPage = lazy(() => import('./pages/GradesPage').then((m) => ({ default: m.GradesPage })));
 const TranscriptsPage = lazy(() => import('./pages/TranscriptsPage').then((m) => ({ default: m.TranscriptsPage })));
 const AttendancePage = lazy(() => import('./pages/AttendancePage').then((m) => ({ default: m.AttendancePage })));
 const ExamsPage = lazy(() => import('./pages/ExamsPage').then((m) => ({ default: m.ExamsPage })));
 const ProgramsPage = lazy(() => import('./pages/ProgramsPage').then((m) => ({ default: m.ProgramsPage })));
+const DashboardProgramDetailPage = lazy(() => import('./pages/ProgramDetailPage').then((m) => ({ default: m.ProgramDetailPage })));
 const ModulesPage = lazy(() => import('./pages/ModulesPage').then((m) => ({ default: m.ModulesPage })));
+const ModuleDetailPage = lazy(() => import('./pages/ModuleDetailPage').then((m) => ({ default: m.ModuleDetailPage })));
 const RolesPage = lazy(() => import('./pages/RolesPage').then((m) => ({ default: m.RolesPage })));
 const UsersPage = lazy(() => import('./pages/UsersPage').then((m) => ({ default: m.UsersPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
@@ -237,6 +241,9 @@ export default function App() {
               <Route path="/dashboard" element={<SubscriptionProvider><AcademicYearProvider><ChildProvider><AppShell /></ChildProvider></AcademicYearProvider></SubscriptionProvider>}>
                 <Route index element={<DashboardPage />} />
                 <Route path="students" element={<ModuleGuard module="students"><StudentsPage /></ModuleGuard>} />
+                {/* The requests queue is Admin/Manager only (GET /students/requests
+                    is role-gated on the gateway). */}
+                <Route path="students/requests" element={<StaffOnly><StudentRequestsPage /></StaffOnly>} />
                 {/* Full record incl. ID documents, address, parent contacts and
                     fees — staff only, mirroring GET /students/:id. */}
                 <Route path="students/:id" element={<StaffOnly><StudentDetailPage /></StaffOnly>} />
@@ -246,6 +253,12 @@ export default function App() {
                     record here and this doubles as their profile page. */}
                 <Route path="teachers/:id" element={<ModuleGuard module="teachers"><TeacherDetailPage /></ModuleGuard>} />
                 <Route path="courses" element={<ModuleGuard module="courses"><CoursesPage /></ModuleGuard>} />
+                {/* Course detail (teacher-assignment surface). Like teachers/:id,
+                    NOT StaffOnly — GET /courses/:id is scoped with assertCourse, so
+                    a Teacher opens only the courses they teach and a Student/Parent
+                    only their enrolled ones; the assignment control is gated on
+                    canWrite('courses') in the page. */}
+                <Route path="courses/:id" element={<ModuleGuard module="courses"><CourseDetailPage /></ModuleGuard>} />
                 <Route path="classes" element={<ModuleGuard module="classes"><ClassesPage /></ModuleGuard>} />
                 <Route path="grades" element={<FeatureGate feature={withClasses('grades')} title="Grades"><GradesPage /></FeatureGate>} />
                 <Route path="transcripts" element={<FeatureGate feature={['transcripts', 'students']} title="Transcripts"><TranscriptsPage /></FeatureGate>} />
@@ -261,7 +274,9 @@ export default function App() {
                 <Route path="timetable" element={<FeatureGate feature={withClasses('timetabling')} title="Timetable"><TimetablePage /></FeatureGate>} />
                 <Route path="daily-planning" element={<StaffOnly><FeatureGate feature={withClasses('timetabling')} title="Daily Planning"><DailyPlanningPage /></FeatureGate></StaffOnly>} />
                 <Route path="programs" element={<FeatureGate feature="programs" title="Programs"><ProgramsPage /></FeatureGate>} />
+                <Route path="programs/:id" element={<FeatureGate feature="programs" title="Programs"><DashboardProgramDetailPage /></FeatureGate>} />
                 <Route path="modules" element={<FeatureGate feature="modules" title="Modules"><ModulesPage /></FeatureGate>} />
+                <Route path="modules/:id" element={<FeatureGate feature="modules" title="Modules"><ModuleDetailPage /></FeatureGate>} />
                 {/*
                   The portals are gone from the UI. There is no "Teacher Portal"
                   page any more — a teacher uses the Courses/Classes/Grades

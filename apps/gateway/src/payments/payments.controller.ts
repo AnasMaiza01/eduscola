@@ -16,6 +16,8 @@ import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { ScopeService } from '../scope/scope.service';
 
 /**
@@ -72,6 +74,25 @@ export class PaymentsController {
     const res = await this.call('getOverdue', {});
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getOverdue failed');
     return { payments: this.scope.filterPayments(await this.scope.resolve(), ((res.payload as any)?.payments ?? []) as any[]) };
+  }
+
+  /**
+   * Cash report — collected fees per day over a range (defaults to the current
+   * month) plus a per-fee-type breakdown. Tenant-wide financial data, so it is
+   * Admin/Manager-only and explicitly outside Teacher authority (money is never
+   * part of class authority, same rule as getSummary).
+   */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Get('report')
+  async report(@Query('from') from?: string, @Query('to') to?: string, @Query('academicYearId') academicYearId?: string) {
+    const res = await this.call('getReport', {
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+      ...(academicYearId ? { academicYearId } : {}),
+    });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getReport failed');
+    return res.payload; // { report }
   }
 
   @Get('summary')

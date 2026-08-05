@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { json } from 'express';
 import {
   PlatformModule,
   loadDotenv,
@@ -53,7 +54,12 @@ async function main(): Promise<void> {
   const secret = process.env.AUTH_SECRET;
   if (!secret) throw new Error('AUTH_SECRET must be set to run the documents e2e');
 
-  const app = await NestFactory.create(TestBackendModule, { logger: false });
+  const app = await NestFactory.create(TestBackendModule, { logger: false, bodyParser: false });
+  // The production gateway raises the JSON limit to 5 MB (main.ts); in-process
+  // the default 100 kB parser would reject the base64 upload probes below. Raise
+  // it further (10 MB) so the CONTROLLER's own 5 MB cap is what answers, which is
+  // the behaviour the gateway would show with a decoded-bytes-over-limit body.
+  app.use(json({ limit: '10mb' }));
   const migrations = app.get(MigrationRunner);
   const repo = app.get(ControlPlaneRepo);
   const provisioning = app.get(ProvisioningService);
@@ -187,19 +193,67 @@ async function main(): Promise<void> {
   check('transcript pdf without transcript → 404', (await send('GET', `/documents/pdf/transcript?studentId=${ada.id}`, acme)).status === 404);
 
   // ==========================================================================
-  banner('6. Tenant isolation');
+  banner('6. Student file uploads (BYTEA round-trip)');
+  const bytes = 'eduscola-file-upload-probe';
+  const dataBase64 = Buffer.from(bytes).toString('base64');
+  const up = await send('POST', `/documents/student/${ada.id}/files`, acme, {
+    category: 'cin',
+    originalName: 'ada-cin.pdf',
+    mimeType: 'application/pdf',
+    dataBase64,
+  });
+  const file = up.body.document;
+  check(
+    'upload → 2xx + metadata (bytes stored, no data echoed back)',
+    up.ok && file?.category === 'cin' && file?.originalName === 'ada-cin.pdf' && file?.sizeBytes === bytes.length && file?.dataBase64 === undefined,
+  );
+  check('upload without category → 400', (await send('POST', `/documents/student/${ada.id}/files`, acme, { originalName: 'x.pdf', dataBase64 })).status === 400);
+  const tooBig = Buffer.alloc(5 * 1024 * 1024 + 1).toString('base64');
+  check('upload over 5MB → 400', (await send('POST', `/documents/student/${ada.id}/files`, acme, { category: 'other', originalName: 'big.bin', dataBase64: tooBig })).status === 400);
+  const badCategory = await send('POST', `/documents/student/${ada.id}/files`, acme, { category: 'nonsense', originalName: 'x.pdf', dataBase64 });
+  check('upload with an unknown category → 400', badCategory.status === 400);
+
+  const listed = await send('GET', `/documents/student/${ada.id}/files`, acme);
+  check('list returns the uploaded file', listed.ok && (listed.body.documents as any[]).some((d) => d.id === file.id));
+
+  const dl = await fetch(`${B}/documents/student/files/${file.id}`, { headers: { Authorization: `Bearer ${acme}` } });
+  const dlBytes = Buffer.from(await dl.arrayBuffer());
+  check(
+    'download round-trips the exact bytes with a content-type header',
+    dl.status === 200 && String(dl.headers.get('content-type')).includes('application/pdf') && dlBytes.toString() === bytes,
+  );
+
+  // The owner (student) may read her own file; a DIFFERENT student may not.
+  // Both tokens carry role=Student so the scope actually resolves to a student
+  // (the gate is scope-driven, not name-driven).
+  const adaToken2 = token('acme', 'ada@acme.test', 'Student');
+  const own = await fetch(`${B}/documents/student/files/${file.id}`, { headers: { Authorization: `Bearer ${adaToken2}` } });
+  check('the student can download her own file', own.status === 200);
+  const otherKidToken = token('acme', 'unrelated@acme.test', 'Student');
+  const other = await fetch(`${B}/documents/student/files/${file.id}`, { headers: { Authorization: `Bearer ${otherKidToken}` } });
+  check('a different student downloading → 404 (owner-only; denials report as missing)', other.status === 404);
+
+  const del = await send('DELETE', `/documents/student/files/${file.id}`, acme);
+  check('staff delete → 2xx', del.ok);
+  const afterDel = await send('GET', `/documents/student/${ada.id}/files`, acme);
+  check('deleted file is gone from the list', afterDel.ok && !(afterDel.body.documents as any[]).some((d) => d.id === file.id));
+  const dlGone = await send('GET', `/documents/student/files/${file.id}`, acme);
+  check('download after delete → 404', dlGone.status === 404);
+
+  // ==========================================================================
+  banner('7. Tenant isolation');
   await send('POST', '/documents/types', globex, { name: 'Globex Doc' });
   const acmeTypes = (await send('GET', '/documents/types', acme)).body.types as any[];
   const globexTypes = (await send('GET', '/documents/types', globex)).body.types as any[];
   check('each tenant sees only its own types', globexTypes.length === 1 && !acmeTypes.some((t) => t.name === 'Globex Doc'));
 
   // ==========================================================================
-  banner('7. Authentication');
+  banner('8. Authentication');
   check('GET /documents/types without token → 401', (await send('GET', '/documents/types')).status === 401);
   check('PDF without token → 401', (await send('GET', `/documents/pdf/enrollment-certificate?studentId=${ada.id}`)).status === 401);
 
   // ==========================================================================
-  banner('8. Events emitted on the backbone');
+  banner('9. Events emitted on the backbone');
   const gotCreated = await waitFor(() => events.some((e) => e.type === 'documents.request.created' && e.tenantId === 'acme'));
   check(
     'request.created + status-changed + signed all published',

@@ -8,10 +8,25 @@ import { PluginExecutionContext, PluginModule, PluginRegistration } from '@edusc
  *   event students.student.created : emitted on create (and self-consumed here to
  *                 prove the event backbone really carries it)
  *
- * It owns only its namespaced table (students__student) inside each tenant's
- * schema, and depends only on @eduscola/contracts — no core internals, no other
- * plugin. Tenant isolation is automatic: ctx.db runs inside the caller's schema.
+ * It owns only its namespaced tables (students__student, students__student_request)
+ * inside each tenant's schema, and depends only on @eduscola/contracts — no core
+ * internals, no other plugin. Tenant isolation is automatic: ctx.db runs inside
+ * the caller's schema.
+ *
+ * Beyond the core CRUD this plugin now also owns:
+ *   - the full enrolment record (migration 0004 — every column the iTeam import
+ *     uses, and the fields the task brief adds: international-student extras)
+ *   - student requests (leave / document / change / other) with an admin
+ *     response loop — students__student_request
+ *   - re-enrolment: enrollStudent copies a student's personal record into a NEW
+ *     row for the target academic year, linked back via previous_student_id, so
+ *     grades/attendance stay attached to the year they were earned in.
  */
+
+/** Student request types and statuses (see packages/contracts for mirrors). */
+export const STUDENT_REQUEST_TYPES = ['leave', 'document', 'change', 'other'] as const;
+export const STUDENT_REQUEST_STATUSES = ['pending', 'approved', 'rejected'] as const;
+
 /**
  * Every column of students__student, in a stable order. Used by `get`/`update`
  * so the API surface is explicit rather than a `SELECT *` that silently changes
@@ -34,17 +49,21 @@ const FULL_COLUMNS = [
   'bac_type', 'bac_year', 'bac_mention',
   'total_due', 'total_paid', 'academic_year_id',
   'previous_school', 'previous_program', 'previous_level',
+  // International-student extras (migration 0006) + re-enrolment link.
+  'visa_type', 'visa_expiry::text AS visa_expiry', 'equivalence_assessment', 'language_proficiency',
+  'previous_student_id',
 ].join(', ');
 
 /**
- * Columns an admin may patch. `id`, `created_at`, `applicant_id` and `photo`
- * are deliberately absent: identity, provenance and the upload path are not
- * free-text fields. Anything not listed here is dropped by `update`.
+ * Columns an admin may patch. `id`, `created_at`, `applicant_id` and
+ * `previous_student_id` are deliberately absent: identity, provenance and the
+ * re-enrolment chain are not free-text fields. Anything not listed here is
+ * dropped by `update`.
  */
 const EDITABLE_COLUMNS = [
   'name', 'email', 'program_id', 'class_id',
   'first_name', 'last_name', 'gender', 'nationality', 'date_of_birth', 'place_of_birth',
-  'cin', 'passport', 'year',
+  'cin', 'passport', 'photo', 'year',
   'is_definitive', 'is_scholarship', 'is_redoublant', 'has_professional_activity',
   'is_complete', 'is_cancelled',
   'phone1', 'phone2', 'address', 'email_pro',
@@ -53,10 +72,27 @@ const EDITABLE_COLUMNS = [
   'bac_type', 'bac_year', 'bac_mention',
   'total_due', 'total_paid', 'academic_year_id',
   'previous_school', 'previous_program', 'previous_level',
+  'visa_type', 'visa_expiry', 'equivalence_assessment', 'language_proficiency',
 ] as const;
 
 /** NOT NULL in the schema — an empty string must not be written as NULL. */
 const REQUIRED_COLUMNS = new Set<string>(['name', 'email']);
+
+/**
+ * Personal columns a re-enrolment COPIES forward (everything except identity,
+ * provenance and money). Enrolment state resets per year; totals re-open.
+ */
+const REENROLL_COLUMNS = [
+  'name', 'email', 'program_id', 'class_id',
+  'first_name', 'last_name', 'gender', 'nationality', 'date_of_birth', 'place_of_birth',
+  'cin', 'passport', 'photo',
+  'phone1', 'phone2', 'address', 'email_pro',
+  'parent_phone', 'parent_email', 'mother_name', 'father_name',
+  'arrival_date', 'pre_registration_date',
+  'bac_type', 'bac_year', 'bac_mention',
+  'previous_school', 'previous_program', 'previous_level',
+  'visa_type', 'visa_expiry', 'equivalence_assessment', 'language_proficiency',
+] as const;
 
 /** The tenant's active academic year, best-effort over the bus. Used as the
  * default year when a create payload omits academicYearId. A missing scheduling
@@ -69,6 +105,16 @@ async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string 
   return year?.id != null ? String(year.id) : null;
 }
 
+/** Read a camelCase OR snake_case key (create payloads were historically camel). */
+function pick(payload: Record<string, unknown>, camel: string, snake: string): unknown {
+  return payload[camel] !== undefined ? payload[camel] : payload[snake];
+}
+
+/** Empty string and null become NULL; dates/numbers pass through as-is. */
+function toNullable(v: unknown): unknown {
+  return v === '' || v == null ? null : v;
+}
+
 const students: PluginModule = {
   manifest: {
     id: 'students',
@@ -79,6 +125,9 @@ const students: PluginModule = {
     publishes: [
       { type: 'students.student.created', version: 1 },
       { type: 'students.student.deleted', version: 1 },
+      { type: 'students.student.enrolled', version: 1 },
+      { type: 'students.request.created', version: 1 },
+      { type: 'students.request.updated', version: 1 },
     ],
     subscribes: ['students.student.created.v1'],
     rpc: [
@@ -91,6 +140,11 @@ const students: PluginModule = {
       { operation: 'getCountByProgram', version: 1 },
       { operation: 'getCountsByClass', version: 1 },
       { operation: 'createFromApplicant', version: 1 },
+      { operation: 'enrollStudent', version: 1 },
+      { operation: 'getEnrollments', version: 1 },
+      { operation: 'createRequest', version: 1 },
+      { operation: 'listRequests', version: 1 },
+      { operation: 'updateRequest', version: 1 },
     ],
     entitlement: 'students',
     migrations: [
@@ -174,44 +228,146 @@ const students: PluginModule = {
         id: '0005_student_academic_year_index',
         up: `CREATE INDEX IF NOT EXISTS idx_students__student_academic_year ON students__student (academic_year_id);`,
       },
+      {
+        /**
+         * International-student extras + the re-enrolment chain. Additive and
+         * idempotent (IF NOT EXISTS) so it coexists with Prisma-migrated tenants.
+         * `previous_student_id` links an enrollment to the row it was copied from
+         * in the prior academic year.
+         */
+        id: '0006_student_extras',
+        up: `
+          ALTER TABLE students__student
+            ADD COLUMN IF NOT EXISTS visa_type                 TEXT,
+            ADD COLUMN IF NOT EXISTS visa_expiry               DATE,
+            ADD COLUMN IF NOT EXISTS equivalence_assessment    TEXT,
+            ADD COLUMN IF NOT EXISTS language_proficiency      TEXT,
+            ADD COLUMN IF NOT EXISTS previous_student_id       TEXT;
+          CREATE INDEX IF NOT EXISTS idx_students__student_previous
+            ON students__student (previous_student_id);`,
+        down: `
+          ALTER TABLE students__student
+            DROP COLUMN IF EXISTS previous_student_id,
+            DROP COLUMN IF EXISTS language_proficiency,
+            DROP COLUMN IF EXISTS equivalence_assessment,
+            DROP COLUMN IF EXISTS visa_expiry,
+            DROP COLUMN IF EXISTS visa_type;`,
+      },
+      {
+        /**
+         * Student requests — a per-student channel to ask for leaves, documents,
+         * administrative changes or anything else, answered by an Admin/Manager
+         * with a free-text response. In-plugin (students) schema, so the student
+         * name is resolved by a self-join, not over the bus.
+         */
+        id: '0007_student_request',
+        up: `
+          CREATE TABLE IF NOT EXISTS students__student_request (
+            id             BIGSERIAL PRIMARY KEY,
+            student_id     TEXT NOT NULL,
+            type           TEXT NOT NULL,
+            status         TEXT NOT NULL DEFAULT 'pending',
+            message        TEXT,
+            admin_response TEXT,
+            created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_students__student_request_student ON students__student_request (student_id);
+          CREATE INDEX IF NOT EXISTS idx_students__student_request_status ON students__student_request (status);`,
+        down: `DROP TABLE IF EXISTS students__student_request;`,
+      },
     ],
   },
 
   register(reg: PluginRegistration): void {
-    // Create a student in the current tenant's schema, then announce it.
+    // Create a student in the current tenant's schema, then announce it. Accepts
+    // the full enrolment record: every optional personal column is bound only
+    // when present in the payload.
     reg.onRequest('create', 1, async (payload, ctx) => {
-      const name = String(payload.name ?? '').trim();
-      const email = String(payload.email ?? '').trim();
+      const body = (payload ?? {}) as Record<string, unknown>;
+      const name = String(pick(body, 'name', 'name') ?? '').trim();
+      const email = String(pick(body, 'email', 'email') ?? '').trim();
       if (!name || !email) throw new Error('name and email are required');
-      const programId = payload.programId != null ? String(payload.programId).trim() || null : null;
-      const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
+      const programId = toNullable(String(pick(body, 'programId', 'program_id') ?? '').trim() || null);
+      const academicYearId = body.academicYearId != null && String(body.academicYearId).trim()
+        ? String(body.academicYearId).trim()
+        : await resolveActiveYearId(ctx);
+
+      const columns: string[] = ['name', 'email', 'program_id', 'academic_year_id'];
+      const values: unknown[] = [name, email, programId, academicYearId];
+      const bind = (col: string, raw: unknown) => {
+        const v = toNullable(raw);
+        if (v !== null) { columns.push(col); values.push(v); }
+      };
+      bind('first_name', pick(body, 'firstName', 'first_name'));
+      bind('last_name', pick(body, 'lastName', 'last_name'));
+      bind('gender', pick(body, 'gender', 'gender'));
+      bind('nationality', pick(body, 'nationality', 'nationality'));
+      bind('date_of_birth', pick(body, 'dateOfBirth', 'date_of_birth'));
+      bind('place_of_birth', pick(body, 'placeOfBirth', 'place_of_birth'));
+      bind('cin', pick(body, 'cin', 'cin'));
+      bind('passport', pick(body, 'passport', 'passport'));
+      bind('photo', pick(body, 'photoUrl', 'photo'));
+      bind('phone1', pick(body, 'phone1', 'phone1'));
+      bind('phone2', pick(body, 'phone2', 'phone2'));
+      bind('address', pick(body, 'address', 'address'));
+      bind('email_pro', pick(body, 'emailPro', 'email_pro'));
+      bind('parent_phone', pick(body, 'parentPhone', 'parent_phone'));
+      bind('parent_email', pick(body, 'parentEmail', 'parent_email'));
+      bind('mother_name', pick(body, 'motherName', 'mother_name'));
+      bind('father_name', pick(body, 'fatherName', 'father_name'));
+      bind('arrival_date', pick(body, 'arrivalDate', 'arrival_date'));
+      bind('pre_registration_date', pick(body, 'preRegistrationDate', 'pre_registration_date'));
+      bind('bac_type', pick(body, 'bacType', 'bac_type'));
+      bind('bac_year', pick(body, 'bacYear', 'bac_year'));
+      bind('bac_mention', pick(body, 'bacMention', 'bac_mention'));
+      bind('year', pick(body, 'year', 'year'));
+      bind('previous_school', pick(body, 'previousSchool', 'previous_school'));
+      bind('previous_program', pick(body, 'previousProgram', 'previous_program'));
+      bind('previous_level', pick(body, 'previousLevel', 'previous_level'));
+      bind('visa_type', pick(body, 'visaType', 'visa_type'));
+      bind('visa_expiry', pick(body, 'visaExpiry', 'visa_expiry'));
+      bind('equivalence_assessment', pick(body, 'equivalenceAssessment', 'equivalence_assessment'));
+      bind('language_proficiency', pick(body, 'languageProficiency', 'language_proficiency'));
 
       // Insert + event emit in ONE tenant transaction: if the row commits, the
       // student.created event is written to the outbox in the same commit and
       // delivered at least once (no lost events on a crash after the insert).
-      const student = await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string; name: string; email: string; program_id: string | null; created_at: string }>(
-          'INSERT INTO students__student (name, email, program_id, academic_year_id) VALUES ($1, $2, $3, $4) RETURNING id, name, email, program_id, created_at',
-          [name, email, programId, academicYearId],
+      const insertedId = await ctx.tx(async (t) => {
+        const placeholders = values.map((_, i) => `$${i + 1}`).join(', ');
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO students__student (${columns.join(', ')}) VALUES (${placeholders}) RETURNING id`,
+          values,
         );
         const created = rows[0];
         t.emit('students.student.created', 1, { id: created.id, name, email });
-        return created;
+        return created.id;
       });
-      ctx.logger.info('student created', { id: student.id });
-      return { student };
+      ctx.logger.info('student created', { id: insertedId });
+      // Return the FULL record (visa/equivalence/language fields included), the
+      // same shape `get`/`update` return — not just the RETURNING subset.
+      const row = (await ctx.db.query(`SELECT ${FULL_COLUMNS} FROM students__student WHERE id = $1`, [insertedId]))[0];
+      return { student: row };
     });
 
-    // List this tenant's students (newest first), optionally filtered by program.
+    // List this tenant's students (newest first), optionally filtered by
+    // program / academic year / class / nationality / free-text search.
     //
     // The list stays deliberately NARROW. It is the one op scoped roles reach
     // (a Teacher gets their class roster through it), so it carries only what a
     // roster table renders — never CIN, passport, address, parent contacts or
     // money. Those live on `get`, which the gateway restricts to Admin/Manager.
+    // Status-ish booleans are included so the UI can badge cancelled/repeating
+    // rows without a second round-trip.
     reg.onRequest('list', 1, async (payload, ctx) => {
-      const programId = (payload as { programId?: unknown }).programId;
-      const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
-      const cols = 'id, name, email, program_id, created_at, first_name, last_name, class_id, year, academic_year_id';
+      const p = (payload ?? {}) as Record<string, unknown>;
+      const programId = p.programId;
+      const academicYearId = p.academicYearId;
+      const classId = p.classId;
+      const nationality = p.nationality;
+      const search = typeof p.search === 'string' ? p.search.trim() : '';
+      const cols = 'id, name, email, program_id, created_at, first_name, last_name, class_id, year, academic_year_id, ' +
+        'nationality, is_cancelled, is_definitive, is_scholarship, is_redoublant, gender';
       const where: string[] = [];
       const params: unknown[] = [];
       if (programId != null && String(programId).trim()) {
@@ -221,6 +377,18 @@ const students: PluginModule = {
       if (academicYearId != null && String(academicYearId).trim()) {
         params.push(String(academicYearId));
         where.push(`academic_year_id = $${params.length}`);
+      }
+      if (classId != null && String(classId).trim()) {
+        params.push(String(classId));
+        where.push(`class_id = $${params.length}`);
+      }
+      if (nationality != null && String(nationality).trim()) {
+        params.push(String(nationality));
+        where.push(`nationality ILIKE $${params.length}`);
+      }
+      if (search) {
+        params.push(`%${search}%`);
+        where.push(`(name ILIKE $${params.length} OR email ILIKE $${params.length} OR first_name ILIKE $${params.length} OR last_name ILIKE $${params.length})`);
       }
       const students = await ctx.db.query(
         `SELECT ${cols} FROM students__student ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC`,
@@ -318,17 +486,38 @@ const students: PluginModule = {
     // applicant_id. Called by the Admissions plugin over the bus (convertToStudent).
     // Emits the same students.student.created event as a normal create.
     reg.onRequest('createFromApplicant', 1, async (payload, ctx) => {
-      const name = String((payload as { name?: unknown }).name ?? '').trim();
-      const email = String((payload as { email?: unknown }).email ?? '').trim();
+      const body = (payload ?? {}) as Record<string, unknown>;
+      const name = String(pick(body, 'name', 'name') ?? '').trim();
+      const email = String(pick(body, 'email', 'email') ?? '').trim();
       if (!name || !email) throw new Error('name and email are required');
-      const programId = payload.programId != null ? String(payload.programId).trim() || null : null;
-      const applicantId = payload.applicantId != null ? String(payload.applicantId).trim() || null : null;
-      const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
+      const programId = toNullable(String(pick(body, 'programId', 'program_id') ?? '').trim() || null);
+      const applicantId = toNullable(String(pick(body, 'applicantId', 'applicant_id') ?? '').trim() || null);
+      const academicYearId = body.academicYearId != null && String(body.academicYearId).trim()
+        ? String(body.academicYearId).trim()
+        : await resolveActiveYearId(ctx);
+
+      const columns: string[] = ['name', 'email', 'program_id', 'applicant_id', 'academic_year_id'];
+      const values: unknown[] = [name, email, programId, applicantId, academicYearId];
+      const bind = (col: string, raw: unknown) => {
+        const v = toNullable(raw);
+        if (v !== null) { columns.push(col); values.push(v); }
+      };
+      bind('first_name', pick(body, 'firstName', 'first_name'));
+      bind('last_name', pick(body, 'lastName', 'last_name'));
+      bind('gender', pick(body, 'gender', 'gender'));
+      bind('nationality', pick(body, 'nationality', 'nationality'));
+      bind('date_of_birth', pick(body, 'dateOfBirth', 'date_of_birth'));
+      bind('place_of_birth', pick(body, 'placeOfBirth', 'place_of_birth'));
+      bind('cin', pick(body, 'cin', 'cin'));
+      bind('phone1', pick(body, 'phone1', 'phone1'));
+      bind('phone2', pick(body, 'phone2', 'phone2'));
+      bind('address', pick(body, 'address', 'address'));
 
       const student = await ctx.tx(async (t) => {
+        const placeholders = values.map((_, i) => `$${i + 1}`).join(', ');
         const rows = await t.query<{ id: string; name: string; email: string; program_id: string | null; applicant_id: string | null; created_at: string }>(
-          'INSERT INTO students__student (name, email, program_id, applicant_id, academic_year_id) VALUES ($1, $2, $3, $4, $5) RETURNING id, name, email, program_id, applicant_id, created_at',
-          [name, email, programId, applicantId, academicYearId],
+          `INSERT INTO students__student (${columns.join(', ')}) VALUES (${placeholders}) RETURNING id, name, email, program_id, applicant_id, created_at`,
+          values,
         );
         const created = rows[0];
         t.emit('students.student.created', 1, { id: created.id, name, email });
@@ -379,6 +568,192 @@ const students: PluginModule = {
       const counts: Record<string, number> = {};
       for (const r of rows) counts[String(r.class_id)] = r.count;
       return { counts };
+    });
+
+    /**
+     * Re-enrol a student for a NEW academic year.
+     *
+     * Copies the personal record (identity, contact, prior education,
+     * international-student fields, program + class) into a fresh row scoped to
+     * the target year, linked back via previous_student_id. Year-scoped state
+     * resets (definitive/complete/cancelled → false; fees re-open at 0) and
+     * `is_redoublant` is set true so the new year's roster marks it as a
+     * re-enrolment. Grades, attendance and payments stay attached to the year
+     * they were recorded in — nothing is moved or deleted.
+     *
+     * Refuses when the student already has an enrollment in the target year
+     * (either the same row, or a prior re-enrolment), so a double click cannot
+     * fork the record.
+     */
+    reg.onRequest('enrollStudent', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      const academicYearId = String((payload as { academicYearId?: unknown }).academicYearId ?? '').trim();
+      const yearLabel = String((payload as { year?: unknown }).year ?? '').trim() || null;
+      if (!id) throw new Error('id is required');
+      if (!academicYearId) throw new Error('academicYearId is required');
+
+      const src = (await ctx.db.query(`SELECT ${FULL_COLUMNS} FROM students__student WHERE id = $1`, [id]))[0];
+      if (!src) throw new Error('student not found');
+      if (String(src.academic_year_id ?? '') === academicYearId) {
+        throw new Error(`this student is already enrolled in academic year #${academicYearId}`);
+      }
+      const dup = await ctx.db.query<{ id: string }>(
+        `SELECT id FROM students__student
+          WHERE academic_year_id = $1 AND (previous_student_id = $2 OR (email = $3 AND previous_student_id IS NOT NULL)) LIMIT 1`,
+        [academicYearId, id, src.email],
+      );
+      if (dup[0]) throw new Error(`this student already has an enrollment in academic year #${academicYearId}`);
+
+      const student = await ctx.tx(async (t) => {
+        const cols: string[] = [...REENROLL_COLUMNS, 'year', 'academic_year_id', 'previous_student_id', 'is_redoublant'];
+        const vals: unknown[] = [
+          src.name, src.email, src.program_id, src.class_id,
+          src.first_name, src.last_name, src.gender, src.nationality, src.date_of_birth, src.place_of_birth,
+          src.cin, src.passport, src.photo,
+          src.phone1, src.phone2, src.address, src.email_pro,
+          src.parent_phone, src.parent_email, src.mother_name, src.father_name,
+          src.arrival_date, src.pre_registration_date,
+          src.bac_type, src.bac_year, src.bac_mention,
+          src.previous_school, src.previous_program, src.previous_level,
+          src.visa_type, src.visa_expiry, src.equivalence_assessment, src.language_proficiency,
+          yearLabel, academicYearId, id, true,
+        ];
+        const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO students__student (${cols.join(', ')}) VALUES (${placeholders}) RETURNING id`,
+          vals,
+        );
+        t.emit('students.student.enrolled', 1, { id: rows[0].id, fromId: id, academicYearId });
+        return rows[0].id;
+      });
+      ctx.logger.info('student re-enrolled', { from: id, to: academicYearId, newId: student });
+      const row = (await ctx.db.query(`SELECT ${FULL_COLUMNS} FROM students__student WHERE id = $1`, [student]))[0];
+      return { student: row, previous: src, reenrolled: true };
+    });
+
+    /**
+     * The whole re-enrolment chain for one student row: every enrollment that
+     * IS this row, came before it (previous_student_id walk) or came after it
+     * (rows whose previous_student_id reaches it). Returned oldest-first so the
+     * UI can render "Year 1 → Year 2 → Year 3".
+     */
+    reg.onRequest('getEnrollments', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query(
+        `WITH RECURSIVE older AS (
+           SELECT * FROM students__student WHERE id::text = $1
+           UNION ALL
+           SELECT s.* FROM students__student s
+             JOIN older c ON s.previous_student_id::text = c.id::text
+         ), newer AS (
+           SELECT * FROM students__student WHERE id::text = $1
+           UNION ALL
+           SELECT s.* FROM students__student s
+             JOIN newer c ON s.id::text = c.previous_student_id::text
+         )
+         SELECT ${FULL_COLUMNS} FROM older
+         UNION
+         SELECT ${FULL_COLUMNS} FROM newer
+         ORDER BY academic_year_id NULLS LAST, id`,
+        [id],
+      );
+      return { enrollments: rows };
+    });
+
+    // ------------------------------------------------------- requests --------
+    const REQUEST_COLUMNS = `r.id, r.student_id, r.type, r.status, r.message, r.admin_response,
+      r.created_at, r.updated_at, s.name AS student_name, s.email AS student_email`;
+    const REQUEST_FROM = `FROM students__student_request r
+      LEFT JOIN students__student s ON s.id::text = r.student_id`;
+
+    const resolveRequests = (rows: Array<Record<string, unknown>>) =>
+      rows.map((r) => ({
+        id: r.id,
+        studentId: r.student_id,
+        studentName: r.student_name ?? null,
+        studentEmail: r.student_email ?? null,
+        type: r.type,
+        status: r.status,
+        message: r.message ?? null,
+        adminResponse: r.admin_response ?? null,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      }));
+
+    // A student submits a request (leave / document / change / other). The row
+    // is validated against the SAME schema (self-join), so no bus round-trip.
+    reg.onRequest('createRequest', 1, async (payload, ctx) => {
+      const studentId = String((payload as { studentId?: unknown }).studentId ?? '').trim();
+      const type = String((payload as { type?: unknown }).type ?? '').trim();
+      const message = String((payload as { message?: unknown }).message ?? '').trim();
+      if (!studentId) throw new Error('studentId is required');
+      if (!STUDENT_REQUEST_TYPES.includes(type as never)) {
+        throw new Error(`type must be one of: ${STUDENT_REQUEST_TYPES.join(', ')}`);
+      }
+      if (!message) throw new Error('message is required');
+      const found = await ctx.db.query('SELECT 1 FROM students__student WHERE id = $1', [studentId]);
+      if (!found[0]) throw new Error('student not found');
+
+      const id = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO students__student_request (student_id, type, message) VALUES ($1, $2, $3) RETURNING id`,
+          [studentId, type, message],
+        );
+        t.emit('students.request.created', 1, { id: rows[0].id, studentId, type });
+        return rows[0].id;
+      });
+      ctx.logger.info('student request created', { id, studentId, type });
+      const row = (await ctx.db.query(`SELECT ${REQUEST_COLUMNS} ${REQUEST_FROM} WHERE r.id = $1`, [id]))[0];
+      return { request: resolveRequests([row])[0] };
+    });
+
+    // List requests, filterable by status / student / type (admin queue + the
+    // per-student tab both come through here).
+    reg.onRequest('listRequests', 1, async (payload, ctx) => {
+      const p = (payload ?? {}) as Record<string, unknown>;
+      const params: unknown[] = [];
+      const conds: string[] = [];
+      for (const [col, key] of [['r.status', 'status'], ['r.student_id', 'studentId'], ['r.type', 'type']] as const) {
+        const v = p[key];
+        if (typeof v === 'string' && v.trim()) {
+          params.push(v.trim());
+          conds.push(`${col} = $${params.length}`);
+        }
+      }
+      const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+      const rows = await ctx.db.query<Record<string, unknown>>(
+        `SELECT ${REQUEST_COLUMNS} ${REQUEST_FROM} ${where} ORDER BY r.id DESC`,
+        params,
+      );
+      return { requests: resolveRequests(rows) };
+    });
+
+    // Admin answers a request: new status (pending|approved|rejected) + response.
+    reg.onRequest('updateRequest', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      const status = String((payload as { status?: unknown }).status ?? '').trim();
+      const adminResponse = String((payload as { adminResponse?: unknown }).adminResponse ?? '').trim() || null;
+      if (!id) throw new Error('id is required');
+      if (status && !STUDENT_REQUEST_STATUSES.includes(status as never)) {
+        throw new Error(`status must be one of: ${STUDENT_REQUEST_STATUSES.join(', ')}`);
+      }
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE students__student_request
+              SET status = COALESCE(NULLIF($2, ''), status),
+                  admin_response = CASE WHEN $3::boolean THEN $4 ELSE admin_response END,
+                  updated_at = now()
+            WHERE id = $1
+          RETURNING id`,
+          [id, status || null, adminResponse !== null, adminResponse],
+        );
+        if (!rows[0]) throw new Error('request not found');
+        t.emit('students.request.updated', 1, { id, status: status || null });
+      });
+      ctx.logger.info('student request updated', { id, status: status || null });
+      const row = (await ctx.db.query(`SELECT ${REQUEST_COLUMNS} ${REQUEST_FROM} WHERE r.id = $1`, [id]))[0];
+      return { request: resolveRequests([row])[0] };
     });
 
     // Delete a student, then announce it. Hard delete, matching every other

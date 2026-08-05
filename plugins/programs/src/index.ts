@@ -26,12 +26,15 @@ interface ProgramRow {
   description: string | null;
   duration_years: number;
   grade_formula: string;
+  level: string | null;
+  tuition: number | null;
   academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
 
-const COLUMNS = 'id, name, code, description, duration_years::int AS duration_years, grade_formula, academic_year_id::text AS academic_year_id, created_at, updated_at';
+const COLUMNS =
+  'id, name, code, description, duration_years::int AS duration_years, grade_formula, level, tuition::float8 AS tuition, academic_year_id::text AS academic_year_id, created_at, updated_at';
 
 /** The tenant's active academic year, best-effort over the bus (see students). */
 async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
@@ -59,6 +62,8 @@ async function toResponse(ctx: PluginExecutionContext, row: ProgramRow): Promise
     description: row.description,
     durationYears: row.duration_years,
     gradeFormula: row.grade_formula,
+    level: row.level,
+    tuition: row.tuition,
     academicYearId: row.academic_year_id ?? null,
     studentCount,
     courseCount,
@@ -117,12 +122,25 @@ const programs: PluginModule = {
           CREATE INDEX IF NOT EXISTS idx_programs__program_academic_year ON programs__program (academic_year_id);`,
         down: `ALTER TABLE programs__program DROP COLUMN IF EXISTS academic_year_id;`,
       },
+      {
+        // Academic hierarchy management (Phase 3): level, tuition + soft-delete.
+        // deleted_at is the soft-delete tombstone — list/getById exclude rows
+        // with a non-null value.
+        id: '0004_program_management',
+        up: `
+          ALTER TABLE programs__program ADD COLUMN IF NOT EXISTS level TEXT;
+          ALTER TABLE programs__program ADD COLUMN IF NOT EXISTS tuition NUMERIC;
+          ALTER TABLE programs__program ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;`,
+        down: `ALTER TABLE programs__program DROP COLUMN IF EXISTS level, DROP COLUMN IF EXISTS tuition, DROP COLUMN IF EXISTS deleted_at;`,
+      },
     ],
   },
 
   register(reg: PluginRegistration): void {
     const fetchRow = (ctx: PluginExecutionContext, id: string) =>
-      ctx.db.query<ProgramRow>(`SELECT ${COLUMNS} FROM programs__program WHERE id = $1`, [id]).then((r) => r[0] ?? null);
+      ctx.db
+        .query<ProgramRow>(`SELECT ${COLUMNS} FROM programs__program WHERE id = $1 AND deleted_at IS NULL`, [id])
+        .then((r) => r[0] ?? null);
 
     const codeTaken = async (t: PluginTransaction, code: string, excludeId?: string): Promise<boolean> => {
       const rows = await t.query(
@@ -140,9 +158,9 @@ const programs: PluginModule = {
       const id = await ctx.tx(async (t) => {
         if (await codeTaken(t, p.code.trim())) throw new Error(`a program with code "${p.code}" already exists`);
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO programs__program (name, code, description, duration_years, grade_formula, academic_year_id)
-           VALUES ($1,$2,$3,$4,COALESCE($5,'CC_40_EX_60'),$6) RETURNING id`,
-          [p.name.trim(), p.code.trim(), p.description?.trim() ?? null, p.durationYears, p.gradeFormula ?? null, academicYearId],
+          `INSERT INTO programs__program (name, code, description, duration_years, grade_formula, level, tuition, academic_year_id)
+           VALUES ($1,$2,$3,$4,COALESCE($5,'CC_40_EX_60'),$6,$7,$8) RETURNING id`,
+          [p.name.trim(), p.code.trim(), p.description?.trim() ?? null, p.durationYears, p.gradeFormula ?? null, p.level ?? null, p.tuition ?? null, academicYearId],
         );
         t.emit('programs.program.created', 1, { id: rows[0].id, code: p.code });
         return rows[0].id;
@@ -160,10 +178,15 @@ const programs: PluginModule = {
         params.push(`%${f.search}%`);
         where.push(`(name ILIKE $${params.length} OR code ILIKE $${params.length})`);
       }
+      if (f.level) {
+        params.push(f.level);
+        where.push(`level = $${params.length}`);
+      }
       if (f.academicYearId) {
         params.push(f.academicYearId);
         where.push(`academic_year_id = $${params.length}`);
       }
+      where.push('deleted_at IS NULL');
       let sql = `SELECT ${COLUMNS} FROM programs__program ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC`;
       if (f.limit !== undefined) { params.push(f.limit); sql += ` LIMIT $${params.length}`; }
       if (f.offset !== undefined) { params.push(f.offset); sql += ` OFFSET $${params.length}`; }
@@ -184,7 +207,7 @@ const programs: PluginModule = {
       const code = String((payload as { code?: unknown }).code ?? '').trim();
       if (!code) throw new Error('code is required');
       const row = await ctx.db
-        .query<ProgramRow>(`SELECT ${COLUMNS} FROM programs__program WHERE code = $1`, [code])
+        .query<ProgramRow>(`SELECT ${COLUMNS} FROM programs__program WHERE code = $1 AND deleted_at IS NULL`, [code])
         .then((r) => r[0] ?? null);
       if (!row) return { program: null };
       return { program: await toResponse(ctx, row) };
@@ -207,10 +230,24 @@ const programs: PluginModule = {
                   description    = CASE WHEN $4::boolean THEN $5 ELSE description END,
                   duration_years = COALESCE($6, duration_years),
                   grade_formula  = COALESCE($7, grade_formula),
+                  level          = CASE WHEN $8::boolean THEN $9 ELSE level END,
+                  tuition        = CASE WHEN $10::boolean THEN $11 ELSE tuition END,
                   updated_at     = now()
             WHERE id = $1
           RETURNING id`,
-          [id, p.name ?? null, p.code?.trim() ?? null, p.description !== undefined, p.description ?? null, p.durationYears ?? null, p.gradeFormula ?? null],
+          [
+            id,
+            p.name ?? null,
+            p.code?.trim() ?? null,
+            p.description !== undefined,
+            p.description ?? null,
+            p.durationYears ?? null,
+            p.gradeFormula ?? null,
+            p.level !== undefined,
+            p.level ?? null,
+            p.tuition !== undefined,
+            p.tuition ?? null,
+          ],
         );
         if (!rows[0]) throw new Error('program not found');
         t.emit('programs.program.updated', 1, { id });
@@ -223,12 +260,15 @@ const programs: PluginModule = {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
       const deletedId = await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>('DELETE FROM programs__program WHERE id = $1 RETURNING id', [id]);
+        const rows = await t.query<{ id: string }>(
+          'UPDATE programs__program SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING id',
+          [id],
+        );
         if (!rows[0]) throw new Error('program not found');
         t.emit('programs.program.deleted', 1, { id: rows[0].id });
         return rows[0].id;
       });
-      ctx.logger.info('program deleted', { id: deletedId });
+      ctx.logger.info('program deleted (soft)', { id: deletedId });
       return { id: deletedId, deleted: true };
     });
 

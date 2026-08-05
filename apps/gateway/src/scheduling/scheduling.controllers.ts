@@ -11,16 +11,19 @@ import {
   Patch,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
-import { ResponseEnvelope } from '@eduscola/contracts';
+import { ResponseEnvelope, TIMETABLE_DAYS } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { ScopeService } from '../scope/scope.service';
+import { CoreClient } from '../core-client.service';
+import { PdfService } from '../documents/pdf.service';
 
 /**
  * Scheduling HTTP surface — three thin controllers (Rooms, Calendar events,
@@ -89,6 +92,31 @@ export class RoomsController extends SchedulingBase {
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
     if (!(res.payload as { room?: unknown }).room) throw new NotFoundException('room not found');
     return res.payload; // { room }
+  }
+
+  /** Is the room free for a proposed weekly (or one-off) slot? Used by the
+   *  timetable editor + generation previews. */
+  @Get(':id/availability')
+  async availability(
+    @Param('id') id: string,
+    @Query('dayOfWeek') dayOfWeek?: string,
+    @Query('startTime') startTime?: string,
+    @Query('endTime') endTime?: string,
+    @Query('weekParity') weekParity?: string,
+    @Query('specificDate') specificDate?: string,
+    @Query('excludeSlotId') excludeSlotId?: string,
+  ) {
+    const res = await this.call('getRoomAvailability', {
+      roomId: id,
+      ...(dayOfWeek !== undefined ? { dayOfWeek: Number(dayOfWeek) } : {}),
+      ...(startTime ? { startTime } : {}),
+      ...(endTime ? { endTime } : {}),
+      ...(weekParity ? { weekParity } : {}),
+      ...(specificDate ? { specificDate } : {}),
+      ...(excludeSlotId ? { excludeSlotId } : {}),
+    });
+    if (!res.ok) return this.fail(res.error?.message ?? 'availability check failed');
+    return res.payload; // { roomId, available, conflicts }
   }
 
   @UseGuards(RolesGuard)
@@ -247,6 +275,19 @@ export class AcademicYearsController extends SchedulingBase {
 }
 
 // -------------------------------------------------------------- timetable ----
+interface ExportedSlot {
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  className?: string | null;
+  courseName?: string | null;
+  teacherName?: string | null;
+  roomName?: string | null;
+  scheduleType?: string | null;
+  specificDate?: string | null;
+  weekParity?: string | null;
+}
+
 @Controller('timetable')
 @UseGuards(AuthGuard, FeatureGuard)
 @Feature('timetabling')
@@ -255,13 +296,37 @@ export class TimetableController extends SchedulingBase {
     bus: EventBus,
     context: RequestContextService,
     private readonly scope: ScopeService,
+    private readonly core: CoreClient,
+    private readonly pdf: PdfService,
   ) {
     super(bus, context);
   }
 
   @Get()
-  async list(@Query('academicYearId') academicYearId?: string) {
-    const res = await this.call('listSlots', { ...(academicYearId ? { academicYearId } : {}) });
+  async list(
+    @Query('classId') classId?: string,
+    @Query('teacherId') teacherId?: string,
+    @Query('roomId') roomId?: string,
+    @Query('courseId') courseId?: string,
+    @Query('dayOfWeek') dayOfWeek?: string,
+    @Query('scheduleType') scheduleType?: string,
+    @Query('term') term?: string,
+    @Query('academicYearId') academicYearId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    const res = await this.call('listSlots', {
+      ...(classId ? { classId } : {}),
+      ...(teacherId ? { teacherId } : {}),
+      ...(roomId ? { roomId } : {}),
+      ...(courseId ? { courseId } : {}),
+      ...(dayOfWeek !== undefined ? { dayOfWeek: Number(dayOfWeek) } : {}),
+      ...(scheduleType ? { scheduleType } : {}),
+      ...(term ? { term } : {}),
+      ...(academicYearId ? { academicYearId } : {}),
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+    });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     const scope = await this.scope.resolve();
     // A teacher sees the slots of the classes they teach; a student/parent the
@@ -309,6 +374,93 @@ export class TimetableController extends SchedulingBase {
     return res.payload; // { hasConflict, conflicts }
   }
 
+  /**
+   * Automatic generation (Admin/Manager only — it writes slots). Reads each
+   * class's course/teacher + weekly hours over the bus and places 2h sessions
+   * where the teacher is free; TP courses prefer tp_lab rooms. Skipped classes
+   * are reported, never force-overridden.
+   */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post('generate')
+  async generate(@Body() body: Record<string, unknown>) {
+    const res = await this.call('generateTimetable', { ...body });
+    if (!res.ok) return this.fail(res.error?.message ?? 'generation failed');
+    return res.payload; // { created, classes, skipped, conflicts }
+  }
+
+  /**
+   * Weekly timetable export (iCal or CSV) for a class / teacher / room.
+   * Two-week window so both even and odd parities are represented; one-off
+   * (specificDate) slots are included when their date falls inside the window.
+   */
+  @Get('export/:scope/:id')
+  async export(
+    @Param('scope') scope: string,
+    @Param('id') id: string,
+    @Res() res: any,
+    @Query('format') format?: string,
+    @Query('from') from?: string,
+  ) {
+    const fmt = format === 'csv' ? 'csv' : 'ical';
+    const scoped = await this.scope.resolve();
+    let slots: ExportedSlot[];
+    let days: string[] = [...TIMETABLE_DAYS];
+    if (scope === 'class') {
+      this.scope.assertEnrolledClass(scoped, id);
+      const r = await this.call('slotsByClass', { classId: id });
+      if (!r.ok) return this.fail(r.error?.message ?? 'export failed');
+      slots = (r.payload as { slots: ExportedSlot[] }).slots;
+    } else if (scope === 'teacher') {
+      this.scope.assertTeacher(scoped, id);
+      const r = await this.call('slotsByTeacher', { teacherId: id });
+      if (!r.ok) return this.fail(r.error?.message ?? 'export failed');
+      slots = (r.payload as { slots: ExportedSlot[] }).slots;
+    } else if (scope === 'room') {
+      const r = await this.call('slotsByRoom', { roomId: id });
+      if (!r.ok) return this.fail(r.error?.message ?? 'export failed');
+      slots = (r.payload as { slots: ExportedSlot[] }).slots;
+    } else {
+      throw new BadRequestException('scope must be one of: class, teacher, room');
+    }
+    const body = fmt === 'csv' ? this.toCsv(slots, days) : this.toIcal(slots, from);
+    res.setHeader('Content-Type', fmt === 'csv' ? 'text/csv; charset=utf-8' : 'text/calendar; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="timetable-${scope}-${id}.${fmt}"`);
+    res.end(body);
+  }
+
+  /** Printable weekly timetable as PDF (same scopes as the iCal/CSV export). */
+  @Get('export/:scope/:id/pdf')
+  async exportPdf(@Param('scope') scope: string, @Param('id') id: string, @Res() res: any) {
+    const scoped = await this.scope.resolve();
+    let slots: ExportedSlot[];
+    let days: string[] = [...TIMETABLE_DAYS];
+    if (scope === 'class') {
+      this.scope.assertEnrolledClass(scoped, id);
+      const r = await this.call('slotsByClass', { classId: id });
+      if (!r.ok) return this.fail(r.error?.message ?? 'export failed');
+      slots = (r.payload as { slots: ExportedSlot[] }).slots;
+    } else if (scope === 'teacher') {
+      this.scope.assertTeacher(scoped, id);
+      const r = await this.call('slotsByTeacher', { teacherId: id });
+      if (!r.ok) return this.fail(r.error?.message ?? 'export failed');
+      slots = (r.payload as { slots: ExportedSlot[] }).slots;
+    } else if (scope === 'room') {
+      const r = await this.call('slotsByRoom', { roomId: id });
+      if (!r.ok) return this.fail(r.error?.message ?? 'export failed');
+      slots = (r.payload as { slots: ExportedSlot[] }).slots;
+    } else {
+      throw new BadRequestException('scope must be one of: class, teacher, room');
+    }
+    const ctx = this.context.get();
+    const tenant = await this.core.getTenantBranding(ctx.tenantId).catch(() => null);
+    const header = { schoolName: (tenant as any)?.name ?? ctx.tenantId, tenantId: ctx.tenantId };
+    const buffer = await this.pdf.timetableGrid(header, `EMPLOI DU TEMPS — ${scope.toUpperCase()} ${id}`, days, slots);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="timetable-${scope}-${id}.pdf"`);
+    res.end(buffer);
+  }
+
   @Get(':id')
   async getById(@Param('id') id: string) {
     const res = await this.call('getSlot', { id });
@@ -352,5 +504,103 @@ export class TimetableController extends SchedulingBase {
     const res = await this.call('deleteSlot', { id });
     if (!res.ok) return this.fail(res.error?.message ?? 'delete failed');
     return res.payload; // { id, deleted: true }
+  }
+
+  // ----------------------------------------------------- export helpers -----
+  /** ISO 8601 week parity ("semaine paire / impaire") of a YYYY-MM-DD date. */
+  private static isoWeekParity(date: Date): 'even' | 'odd' {
+    const target = new Date(date);
+    target.setUTCDate(target.getUTCDate() + 3 - ((target.getUTCDay() + 6) % 7));
+    const firstThursday = new Date(Date.UTC(target.getUTCFullYear(), 0, 4));
+    firstThursday.setUTCDate(firstThursday.getUTCDate() + 3 - ((firstThursday.getUTCDay() + 6) % 7));
+    const isoWeek = 1 + Math.round((target.getTime() - firstThursday.getTime()) / (7 * 24 * 3600 * 1000));
+    return isoWeek % 2 === 0 ? 'even' : 'odd';
+  }
+
+  private static icalStamp(date: Date, time: string): string {
+    const [h, m] = time.split(':').map(Number);
+    const d = new Date(date);
+    d.setUTCHours(h, m, 0, 0);
+    return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  }
+
+  private toIcal(slots: ExportedSlot[], from?: string): string {
+    // Anchor at the most recent Monday, then emit each slot across the next two
+    // weeks — a 'all' parity slot appears every week, 'even'/'odd' only in the
+    // matching week, and a one-off slot only on its own date.
+    const today = new Date();
+    const anchor = from && !Number.isNaN(new Date(from).getTime()) ? new Date(from) : today;
+    anchor.setUTCHours(0, 0, 0, 0);
+    anchor.setUTCDate(anchor.getUTCDate() - ((anchor.getUTCDay() + 6) % 7));
+    const anchorParity = TimetableController.isoWeekParity(anchor);
+
+    const lines: string[] = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//EduScola//Timetable//EN',
+      'CALSCALE:GREGORIAN',
+      'X-WR-CALNAME:EduScola Timetable',
+    ];
+    for (const s of slots) {
+      if (s.specificDate) {
+        // One-off session: emit its single date when it falls inside the window.
+        const oneOff = new Date(`${s.specificDate}T00:00:00Z`);
+        const windowEnd = new Date(anchor);
+        windowEnd.setUTCDate(anchor.getUTCDate() + 14);
+        if (oneOff >= anchor && oneOff < windowEnd) {
+          lines.push('BEGIN:VEVENT');
+          lines.push(`UID:eduscola-slot-oneoff-${s.specificDate}-${String(s.className ?? '').replace(/\s+/g, '-')}@eduscola`);
+          lines.push(`DTSTART:${TimetableController.icalStamp(oneOff, s.startTime)}`);
+          lines.push(`DTEND:${TimetableController.icalStamp(oneOff, s.endTime)}`);
+          lines.push(`SUMMARY:${this.escapeIcal(`${s.courseName ?? ''}${s.className ? ` — ${s.className}` : ''}`)}`);
+          lines.push(`LOCATION:${this.escapeIcal(s.roomName ?? '')}`);
+          lines.push(`DESCRIPTION:${this.escapeIcal(s.teacherName ?? '')}`);
+          lines.push('END:VEVENT');
+        }
+        continue;
+      }
+      for (let week = 0; week < 2; week++) {
+        const weekParity: 'even' | 'odd' = (week + (anchorParity === 'even' ? 0 : 1)) % 2 === 0 ? 'even' : 'odd';
+        if (s.weekParity && s.weekParity !== 'all' && s.weekParity !== weekParity) continue;
+        const day = new Date(anchor);
+        day.setUTCDate(anchor.getUTCDate() + s.dayOfWeek + week * 7);
+        lines.push('BEGIN:VEVENT');
+        lines.push(`UID:eduscola-slot-${s.dayOfWeek}-${week}-${String(s.className ?? '').replace(/\s+/g, '-')}@eduscola`);
+        lines.push(`DTSTART:${TimetableController.icalStamp(day, s.startTime)}`);
+        lines.push(`DTEND:${TimetableController.icalStamp(day, s.endTime)}`);
+        lines.push(`SUMMARY:${this.escapeIcal(`${s.courseName ?? ''}${s.className ? ` — ${s.className}` : ''}`)}`);
+        lines.push(`LOCATION:${this.escapeIcal(s.roomName ?? '')}`);
+        lines.push(`DESCRIPTION:${this.escapeIcal(s.teacherName ?? '')}`);
+        lines.push(`STATUS:CONFIRMED`);
+        lines.push('END:VEVENT');
+      }
+    }
+    lines.push('END:VCALENDAR');
+    return lines.join('\r\n');
+  }
+
+  private escapeIcal(value: string): string {
+    return value.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  }
+
+  private toCsv(slots: ExportedSlot[], days: string[]): string {
+    const esc = (v: string | null | undefined): string => {
+      const s = v == null ? '' : String(v);
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const header = 'Day,Start,End,Class,Course,Teacher,Room,Type';
+    const rows = slots.map((s) =>
+      [
+        days[s.dayOfWeek] ?? String(s.dayOfWeek),
+        s.startTime,
+        s.endTime,
+        esc(s.className),
+        esc(s.courseName),
+        esc(s.teacherName),
+        esc(s.roomName),
+        s.scheduleType ?? 'regular',
+      ].join(','),
+    );
+    return [header, ...rows].join('\n');
   }
 }

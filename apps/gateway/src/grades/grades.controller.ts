@@ -54,8 +54,26 @@ export class GradesController {
   }
 
   @Get()
-  async list(@Query('academicYearId') academicYearId?: string) {
-    const res = await this.call('list', { ...(academicYearId ? { academicYearId } : {}) });
+  async list(
+    @Query('studentId') studentId?: string,
+    @Query('courseId') courseId?: string,
+    @Query('classId') classId?: string,
+    @Query('type') type?: string,
+    @Query('category') category?: string,
+    @Query('semester') semester?: string,
+    @Query('academicYearId') academicYearId?: string,
+  ) {
+    if (classId) this.scope.assertEnrolledClass(await this.scope.resolve(), classId);
+    if (studentId) this.scope.assertStudent(await this.scope.resolve(), studentId);
+    const res = await this.call('list', {
+      ...(studentId ? { studentId } : {}),
+      ...(courseId ? { courseId } : {}),
+      ...(classId ? { classId } : {}),
+      ...(type ? { type } : {}),
+      ...(category ? { category } : {}),
+      ...(semester ? { semester } : {}),
+      ...(academicYearId ? { academicYearId } : {}),
+    });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     const scope = await this.scope.resolve();
     // NOTE: the grades plugin returns snake_case fields (class_id/student_id),
@@ -81,11 +99,53 @@ export class GradesController {
   }
 
   @Get('student/:studentId')
-  async byStudent(@Param('studentId') studentId: string, @Query('academicYearId') academicYearId?: string) {
+  async byStudent(@Param('studentId') studentId: string, @Query('academicYearId') academicYearId?: string, @Query('publishedOnly') publishedOnly?: string) {
     this.scope.assertStudent(await this.scope.resolve(), studentId);
-    const res = await this.call('getByStudent', { studentId, ...(academicYearId ? { academicYearId } : {}) });
+    const res = await this.call('getByStudent', {
+      studentId,
+      ...(academicYearId ? { academicYearId } : {}),
+      ...(publishedOnly === 'true' ? { publishedOnly: true } : {}),
+    });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getByStudent failed');
     return res.payload; // { grades: [...] }
+  }
+
+  /** Compute a student's averages across their classes (optional year/semester). */
+  @Post('averages/student')
+  async studentAverages(@Body() body: { studentId?: string; academicYearId?: string; semester?: string }) {
+    if (!body?.studentId) throw new BadRequestException('studentId is required');
+    this.scope.assertStudent(await this.scope.resolve(), body.studentId);
+    const res = await this.call('calculateAverages', { ...body });
+    if (!res.ok) throw new BadRequestException(res.error?.message ?? 'average calculation failed');
+    return res.payload; // { averages }
+  }
+
+  /** Per-student finals + the class average for one class. */
+  @Post('class/:classId/averages')
+  async classAverage(@Param('classId') classId: string, @Body() body: { academicYearId?: string }) {
+    this.scope.assertClass(await this.scope.resolve(), classId);
+    const res = await this.call('calculateClassAverage', { classId, ...(body?.academicYearId ? { academicYearId: body.academicYearId } : {}) });
+    if (!res.ok) throw new BadRequestException(res.error?.message ?? 'class average calculation failed');
+    return res.payload; // { classAverage }
+  }
+
+  /** Publish / unpublish a class's results (student-facing visibility). */
+  @Post('publish')
+  async publish(@Body() body: { classId?: string; published?: boolean }) {
+    if (!body?.classId) throw new BadRequestException('classId is required');
+    this.scope.assertClass(await this.scope.resolve(), body.classId);
+    const res = await this.call('publishResults', { classId: body.classId, published: !!body.published });
+    if (!res.ok) throw new BadRequestException(res.error?.message ?? 'publish failed');
+    return res.payload; // { publication }
+  }
+
+  /** Publication state for one class (or all classes when classId is omitted). */
+  @Get('publication')
+  async publication(@Query('classId') classId?: string) {
+    if (classId) this.scope.assertClass(await this.scope.resolve(), classId);
+    const res = await this.call('getPublication', { ...(classId ? { classId } : {}) });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'publication lookup failed');
+    return res.payload; // { publications }
   }
 
   @Get(':id')

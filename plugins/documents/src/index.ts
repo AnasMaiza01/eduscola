@@ -10,6 +10,7 @@ import {
   UpdateDocumentTypeSchema,
   RequestDocumentSchema,
   UpdateDocumentRequestStatusSchema,
+  UploadStudentDocumentSchema,
 } from '@eduscola/contracts';
 
 /**
@@ -83,6 +84,8 @@ const documents: PluginModule = {
       { type: 'documents.request.created', version: 1 },
       { type: 'documents.request.status-changed', version: 1 },
       { type: 'documents.request.signed', version: 1 },
+      { type: 'documents.student-document.uploaded', version: 1 },
+      { type: 'documents.student-document.deleted', version: 1 },
     ],
     subscribes: [],
     rpc: [
@@ -96,6 +99,10 @@ const documents: PluginModule = {
       { operation: 'updateStatus', version: 1 },
       { operation: 'sign', version: 1 },
       { operation: 'getByStudent', version: 1 },
+      { operation: 'uploadStudentDocument', version: 1 },
+      { operation: 'listStudentDocuments', version: 1 },
+      { operation: 'getStudentDocumentFile', version: 1 },
+      { operation: 'deleteStudentDocument', version: 1 },
     ],
     entitlement: 'documents',
     migrations: [
@@ -124,6 +131,23 @@ const documents: PluginModule = {
             updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
           );`,
         down: 'DROP TABLE IF EXISTS documents__document_request; DROP TABLE IF EXISTS documents__document_type;',
+      },
+      {
+        id: '0002_student_documents',
+        up: `
+          CREATE TABLE IF NOT EXISTS documents__student_document (
+            id            BIGSERIAL PRIMARY KEY,
+            student_id    TEXT NOT NULL,
+            category      TEXT NOT NULL DEFAULT 'other',
+            original_name TEXT NOT NULL,
+            mime_type     TEXT,
+            size_bytes    INTEGER NOT NULL DEFAULT 0,
+            data          BYTEA NOT NULL,
+            created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_documents__student_document_student
+            ON documents__student_document (student_id);`,
+        down: 'DROP TABLE IF EXISTS documents__student_document;',
       },
     ],
   },
@@ -332,6 +356,89 @@ const documents: PluginModule = {
         [studentId],
       );
       return { requests: await resolve(ctx, rows) };
+    });
+
+    // ------------------------------------------- student document storage ----
+    // Per-student file uploads (photo, CIN/passport scan, BAC certificate, ...).
+    // Bytes travel base64 over the bus (the outbox is JSONB) and land as BYTEA
+    // in the tenant schema. The gateway enforces the size cap; we double-check
+    // it here so the plugin is safe even when driven by another caller.
+    const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+    interface StudentDocRow {
+      id: string;
+      student_id: string;
+      category: string;
+      original_name: string;
+      mime_type: string | null;
+      size_bytes: number;
+      created_at: string;
+    }
+    const DOC_COLUMNS = `id, student_id, category, original_name, mime_type, size_bytes, created_at`;
+    const toStudentDoc = (r: StudentDocRow, dataBase64?: string) => ({
+      id: r.id,
+      studentId: r.student_id,
+      category: r.category,
+      originalName: r.original_name,
+      mimeType: r.mime_type,
+      sizeBytes: r.size_bytes,
+      createdAt: r.created_at,
+      ...(dataBase64 !== undefined ? { dataBase64 } : {}),
+    });
+
+    reg.onRequest('uploadStudentDocument', 1, async (payload, ctx) => {
+      const parsed = UploadStudentDocumentSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('studentId, category, originalName and data are required');
+      const p = parsed.data;
+      await assertStudent(ctx, p.studentId);
+      const base64 = p.data.replace(/\s+/g, '');
+      const buf = Buffer.from(base64, 'base64');
+      if (!buf.length) throw new Error('data does not contain any file bytes');
+      if (buf.length > MAX_UPLOAD_BYTES) throw new Error('file is larger than 5MB');
+      const id = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO documents__student_document (student_id, category, original_name, mime_type, size_bytes, data)
+           VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+          [p.studentId, p.category, p.originalName.slice(0, 255), p.mimeType ?? null, buf.length, buf],
+        );
+        t.emit('documents.student-document.uploaded', 1, { id: rows[0].id, studentId: p.studentId, category: p.category });
+        return rows[0].id;
+      });
+      ctx.logger.info('student document uploaded', { id, studentId: p.studentId, bytes: buf.length });
+      const row = (await ctx.db.query<StudentDocRow>(`SELECT ${DOC_COLUMNS} FROM documents__student_document WHERE id = $1`, [id]))[0];
+      return { document: toStudentDoc(row) };
+    });
+
+    reg.onRequest('listStudentDocuments', 1, async (payload, ctx) => {
+      const studentId = String((payload as { studentId?: unknown }).studentId ?? '').trim();
+      if (!studentId) throw new Error('studentId is required');
+      const rows = await ctx.db.query<StudentDocRow>(
+        `SELECT ${DOC_COLUMNS} FROM documents__student_document WHERE student_id = $1 ORDER BY id DESC`,
+        [studentId],
+      );
+      return { documents: rows.map((r) => toStudentDoc(r)) };
+    });
+
+    reg.onRequest('getStudentDocumentFile', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const row = (await ctx.db.query<StudentDocRow & { data: Buffer }>(
+        `SELECT ${DOC_COLUMNS}, data FROM documents__student_document WHERE id = $1`,
+        [id],
+      ))[0];
+      if (!row) throw new Error('student document not found');
+      return { document: toStudentDoc(row, row.data.toString('base64')) };
+    });
+
+    reg.onRequest('deleteStudentDocument', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>('DELETE FROM documents__student_document WHERE id = $1 RETURNING id', [id]);
+        if (!rows[0]) throw new Error('student document not found');
+        t.emit('documents.student-document.deleted', 1, { id });
+      });
+      return { id, deleted: true };
     });
   },
 };

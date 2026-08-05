@@ -5,6 +5,7 @@ import {
   CourseResponse,
   CreateCourseSchema,
   UpdateCourseSchema,
+  GetCoursesSchema,
 } from '@eduscola/contracts';
 
 /**
@@ -30,9 +31,19 @@ interface CourseRow {
   teacher_id: string | null;
   program_id: string | null;
   module_id: string | null;
+  hours_per_week: number | null;
+  type: string | null;
+  coefficient: number | null;
   academic_year_id: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Cross-module names resolved over the bus at read time (teacher + module). */
+interface ResolvedNames {
+  teacherName: string | null;
+  moduleName: string | null;
+  programName: string | null;
 }
 
 /** The tenant's active academic year, best-effort over the bus (see programs). */
@@ -54,23 +65,58 @@ async function resolveTeacherName(
   return teacher?.name ?? null;
 }
 
-const toResponse = (row: CourseRow, teacherName: string | null): CourseResponse => ({
+/**
+ * Resolve a module's name + its program's name over the bus. One call to
+ * modules.getById returns both (ModuleResponse carries programName). This is a
+ * leaf call — the modules plugin does NOT resolve courses back, so there is no
+ * bus cycle (unlike programs.getById → modules.getByProgram → programs.getById).
+ */
+async function resolveModuleNames(ctx: PluginExecutionContext, moduleId: string | null): Promise<{ moduleName: string | null; programName: string | null }> {
+  if (!moduleId) return { moduleName: null, programName: null };
+  const res = await ctx.request('modules', 'getById', 1, { id: moduleId });
+  if (!res.ok) return { moduleName: null, programName: null };
+  const mod = (res.payload as { module?: { name?: string; programName?: string | null } | null } | undefined)?.module;
+  return { moduleName: mod?.name ?? null, programName: mod?.programName ?? null };
+}
+
+const toResponse = (row: CourseRow, resolved: ResolvedNames): CourseResponse => ({
   id: row.id,
   name: row.name,
   code: row.code,
   description: row.description,
   credits: row.credits,
   teacher_id: row.teacher_id,
-  teacher_name: teacherName,
+  teacher_name: resolved.teacherName,
   program_id: row.program_id,
   module_id: row.module_id,
+  module_name: resolved.moduleName,
+  program_name: resolved.programName,
+  hours_per_week: row.hours_per_week,
+  type: row.type,
+  coefficient: row.coefficient,
   academic_year_id: row.academic_year_id ?? null,
   created_at: row.created_at,
   updated_at: row.updated_at,
 });
 
 const COLUMNS =
-  'id, name, code, description, credits::float8 AS credits, teacher_id, program_id, module_id, academic_year_id::text AS academic_year_id, created_at, updated_at';
+  'id, name, code, description, credits::float8 AS credits, teacher_id, program_id, module_id, hours_per_week::float8 AS hours_per_week, type, coefficient::float8 AS coefficient, academic_year_id::text AS academic_year_id, created_at, updated_at';
+
+/** Resolve teacher + module names for a set of rows (unique ids batched). */
+async function resolveNames(
+  ctx: PluginExecutionContext,
+  rows: CourseRow[],
+): Promise<Map<string, ResolvedNames>> {
+  const out = new Map<string, ResolvedNames>();
+  for (const id of new Set(rows.map((r) => r.teacher_id).filter((x): x is string => !!x))) {
+    out.set(`t:${id}`, { teacherName: await resolveTeacherName(ctx, id), moduleName: null, programName: null });
+  }
+  for (const id of new Set(rows.map((r) => r.module_id).filter((x): x is string => !!x))) {
+    const { moduleName, programName } = await resolveModuleNames(ctx, id);
+    out.set(`m:${id}`, { teacherName: null, moduleName, programName });
+  }
+  return out;
+}
 
 const courses: PluginModule = {
   manifest: {
@@ -129,6 +175,18 @@ const courses: PluginModule = {
           CREATE INDEX IF NOT EXISTS idx_courses__course_academic_year ON courses__course (academic_year_id);`,
         down: `ALTER TABLE courses__course DROP COLUMN IF EXISTS academic_year_id;`,
       },
+      {
+        // Academic hierarchy management (Phase 3): session metadata (hours per
+        // week, type, coefficient — heures_cours/heures_tp/heures_projet already
+        // exist on Prisma-migrated tenants) + soft-delete tombstone.
+        id: '0005_course_management',
+        up: `
+          ALTER TABLE courses__course ADD COLUMN IF NOT EXISTS hours_per_week NUMERIC;
+          ALTER TABLE courses__course ADD COLUMN IF NOT EXISTS type TEXT;
+          ALTER TABLE courses__course ADD COLUMN IF NOT EXISTS coefficient NUMERIC;
+          ALTER TABLE courses__course ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;`,
+        down: `ALTER TABLE courses__course DROP COLUMN IF EXISTS hours_per_week, DROP COLUMN IF EXISTS type, DROP COLUMN IF EXISTS coefficient, DROP COLUMN IF EXISTS deleted_at;`,
+      },
     ],
   },
 
@@ -138,42 +196,68 @@ const courses: PluginModule = {
     reg.onRequest('create', 1, async (payload, ctx) => {
       const parsed = CreateCourseSchema.safeParse(payload);
       if (!parsed.success) throw new Error('name, code and credits are required');
-      const { name, code, description, credits, teacherId, programId, moduleId } = parsed.data;
+      const { name, code, description, credits, teacherId, programId, moduleId, hoursPerWeek, type, coefficient } = parsed.data;
       const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
 
       const row = await ctx.tx(async (t) => {
         const rows = await t.query<CourseRow>(
-          `INSERT INTO courses__course (name, code, description, credits, teacher_id, program_id, module_id, academic_year_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${COLUMNS}`,
-          [name.trim(), code.trim(), description?.trim() ?? null, credits, teacherId ?? null, programId ?? null, moduleId ?? null, academicYearId],
+          `INSERT INTO courses__course (name, code, description, credits, teacher_id, program_id, module_id, hours_per_week, type, coefficient, academic_year_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING ${COLUMNS}`,
+          [name.trim(), code.trim(), description?.trim() ?? null, credits, teacherId ?? null, programId ?? null, moduleId ?? null, hoursPerWeek ?? null, type ?? null, coefficient ?? null, academicYearId],
         );
         const created = rows[0];
         t.emit('courses.course.created', 1, { id: created.id, name: created.name, code: created.code });
         return created;
       });
-      const teacherName = await resolveTeacherName(ctx, row.teacher_id);
+      const [teacherName, { moduleName, programName }] = await Promise.all([
+        resolveTeacherName(ctx, row.teacher_id),
+        resolveModuleNames(ctx, row.module_id),
+      ]);
       ctx.logger.info('course created', { id: row.id, teacher_id: row.teacher_id });
-      return { course: toResponse(row, teacherName) };
+      return { course: toResponse(row, { teacherName, moduleName, programName }) };
     });
 
-    // List this tenant's courses (newest first), optionally year-scoped, resolving each unique teacher once.
+    // List this tenant's courses, optionally filtered (name/type/module/teacher/
+    // year), resolving each unique teacher + module once. Soft-deleted rows are
+    // excluded.
     reg.onRequest('list', 1, async (payload, ctx) => {
-      const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
+      const parsed = GetCoursesSchema.safeParse(payload ?? {});
+      const f = parsed.success ? parsed.data : {};
       const params: unknown[] = [];
       const where: string[] = [];
-      if (academicYearId != null && String(academicYearId).trim()) {
-        params.push(String(academicYearId));
+      if (f.name) {
+        params.push(`%${f.name}%`);
+        where.push(`(name ILIKE $${params.length} OR code ILIKE $${params.length})`);
+      }
+      if (f.type) {
+        params.push(f.type);
+        where.push(`type = $${params.length}`);
+      }
+      if (f.moduleId) {
+        params.push(f.moduleId);
+        where.push(`module_id = $${params.length}`);
+      }
+      if (f.teacherId) {
+        params.push(f.teacherId);
+        where.push(`teacher_id = $${params.length}`);
+      }
+      if (f.academicYearId != null && String(f.academicYearId).trim()) {
+        params.push(String(f.academicYearId));
         where.push(`academic_year_id = $${params.length}`);
       }
-      const rows = await ctx.db.query<CourseRow>(
-        `SELECT ${COLUMNS} FROM courses__course ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC`,
-        params,
+      where.push('deleted_at IS NULL');
+      let sql = `SELECT ${COLUMNS} FROM courses__course ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC`;
+      if (f.limit !== undefined) { params.push(f.limit); sql += ` LIMIT $${params.length}`; }
+      if (f.offset !== undefined) { params.push(f.offset); sql += ` OFFSET $${params.length}`; }
+      const rows = await ctx.db.query<CourseRow>(sql, params);
+      const names = await resolveNames(ctx, rows);
+      const courses = rows.map((r) =>
+        toResponse(r, {
+          teacherName: r.teacher_id ? names.get(`t:${r.teacher_id}`)?.teacherName ?? null : null,
+          moduleName: r.module_id ? names.get(`m:${r.module_id}`)?.moduleName ?? null : null,
+          programName: r.module_id ? names.get(`m:${r.module_id}`)?.programName ?? null : null,
+        }),
       );
-      const names = new Map<string, string | null>();
-      for (const id of new Set(rows.map((r) => r.teacher_id).filter((x): x is string => !!x))) {
-        names.set(id, await resolveTeacherName(ctx, id));
-      }
-      const courses = rows.map((r) => toResponse(r, r.teacher_id ? names.get(r.teacher_id) ?? null : null));
       return { courses };
     });
 
@@ -181,12 +265,16 @@ const courses: PluginModule = {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
       const rows = await ctx.db.query<CourseRow>(
-        `SELECT ${COLUMNS} FROM courses__course WHERE id = $1`,
+        `SELECT ${COLUMNS} FROM courses__course WHERE id = $1 AND deleted_at IS NULL`,
         [id],
       );
       const row = rows[0];
       if (!row) return { course: null };
-      return { course: toResponse(row, await resolveTeacherName(ctx, row.teacher_id)) };
+      const [teacherName, { moduleName, programName }] = await Promise.all([
+        resolveTeacherName(ctx, row.teacher_id),
+        resolveModuleNames(ctx, row.module_id),
+      ]);
+      return { course: toResponse(row, { teacherName, moduleName, programName }) };
     });
 
     // Patch a course (only provided fields), then announce it.
@@ -207,6 +295,9 @@ const courses: PluginModule = {
                   teacher_id  = CASE WHEN $7::boolean THEN $8 ELSE teacher_id END,
                   program_id  = CASE WHEN $9::boolean THEN $10 ELSE program_id END,
                   module_id   = CASE WHEN $11::boolean THEN $12 ELSE module_id END,
+                  hours_per_week = CASE WHEN $13::boolean THEN $14 ELSE hours_per_week END,
+                  type        = CASE WHEN $15::boolean THEN $16 ELSE type END,
+                  coefficient = CASE WHEN $17::boolean THEN $18 ELSE coefficient END,
                   updated_at  = now()
             WHERE id = $1
           RETURNING ${COLUMNS}`,
@@ -223,6 +314,12 @@ const courses: PluginModule = {
             p.programId ?? null,
             p.moduleId !== undefined,
             p.moduleId ?? null,
+            p.hoursPerWeek !== undefined,
+            p.hoursPerWeek ?? null,
+            p.type !== undefined,
+            p.type ?? null,
+            p.coefficient !== undefined,
+            p.coefficient ?? null,
           ],
         );
         const updated = rows[0];
@@ -230,9 +327,12 @@ const courses: PluginModule = {
         t.emit('courses.course.updated', 1, { id: updated.id, name: updated.name, code: updated.code });
         return updated;
       });
-      const teacherName = await resolveTeacherName(ctx, row.teacher_id);
+      const [teacherName, { moduleName, programName }] = await Promise.all([
+        resolveTeacherName(ctx, row.teacher_id),
+        resolveModuleNames(ctx, row.module_id),
+      ]);
       ctx.logger.info('course updated', { id: row.id });
-      return { course: toResponse(row, teacherName) };
+      return { course: toResponse(row, { teacherName, moduleName, programName }) };
     });
 
     reg.onRequest('delete', 1, async (payload, ctx) => {
@@ -240,7 +340,7 @@ const courses: PluginModule = {
       if (!id) throw new Error('id is required');
       const deletedId = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          'DELETE FROM courses__course WHERE id = $1 RETURNING id',
+          'UPDATE courses__course SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING id',
           [id],
         );
         const rowDel = rows[0];
@@ -248,7 +348,7 @@ const courses: PluginModule = {
         t.emit('courses.course.deleted', 1, { id: rowDel.id });
         return rowDel.id;
       });
-      ctx.logger.info('course deleted', { id: deletedId });
+      ctx.logger.info('course deleted (soft)', { id: deletedId });
       return { id: deletedId, deleted: true };
     });
 
@@ -257,7 +357,7 @@ const courses: PluginModule = {
       const programId = String((payload as { programId?: unknown }).programId ?? '').trim();
       if (!programId) return { count: 0 };
       const rows = await ctx.db.query<{ count: number }>(
-        'SELECT count(*)::int AS count FROM courses__course WHERE program_id = $1',
+        'SELECT count(*)::int AS count FROM courses__course WHERE program_id = $1 AND deleted_at IS NULL',
         [programId],
       );
       return { count: rows[0]?.count ?? 0 };
@@ -268,7 +368,7 @@ const courses: PluginModule = {
       const moduleId = String((payload as { moduleId?: unknown }).moduleId ?? '').trim();
       if (!moduleId) return { count: 0 };
       const rows = await ctx.db.query<{ count: number }>(
-        'SELECT count(*)::int AS count FROM courses__course WHERE module_id = $1',
+        'SELECT count(*)::int AS count FROM courses__course WHERE module_id = $1 AND deleted_at IS NULL',
         [moduleId],
       );
       return { count: rows[0]?.count ?? 0 };

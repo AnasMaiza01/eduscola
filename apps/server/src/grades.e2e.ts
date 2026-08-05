@@ -197,7 +197,7 @@ async function main(): Promise<void> {
   );
   const acmeDb = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM grades__grade'))[0]?.c);
   const globexDb = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM grades__grade'))[0]?.c);
-  check('row counts isolated per schema (t_acme=5, t_globex=1)', acmeDb === 5 && globexDb === 1);
+  check('row counts isolated per schema (t_acme=6 incl. soft-deleted, t_globex=1)', acmeDb === 6 && globexDb === 1);
 
   // ==========================================================================
   banner('5. Authentication (AuthGuard on every /grades route)');
@@ -212,6 +212,80 @@ async function main(): Promise<void> {
     'grade.created (×6: 1 single + 5 bulk), updated, deleted all published',
     gotCreated && events.some((e) => e.type === 'grades.grade.updated') && events.some((e) => e.type === 'grades.grade.deleted'),
   );
+
+  // ==========================================================================
+  banner('7. iteam fidelity — new grade fields + list filters');
+  const rich = await send('POST', '/grades', acme, {
+    classId: klass.id,
+    studentId: stu[2].id,
+    value: 13,
+    category: 'cc',
+    semester: 'S1',
+    ccDetails: { ds1: 12, ds2: 14 },
+    teacherId: teacher.id,
+  });
+  check(
+    'create with category/semester/ccDetails → fields echoed back (course_id denormalized)',
+    rich.ok && rich.body.grade.category === 'cc' && rich.body.grade.semester === 'S1' && rich.body.grade.course_id === course.id && rich.body.grade.cc_details?.ds1 === 12,
+  );
+  const byCategory = (await send('GET', '/grades?category=cc&classId=' + klass.id, acme)).body.grades as any[];
+  check('list filter category=cc + classId → only cc grades of that class', byCategory.every((g) => g.category === 'cc' && String(g.class_id) === String(klass.id)));
+  const bySemester = (await send('GET', '/grades?semester=S1', acme)).body.grades as any[];
+  check('list filter semester=S1 → only S1 grades', bySemester.length > 0 && bySemester.every((g) => g.semester === 'S1'));
+  const updRich = await send('PATCH', `/grades/${rich.body.grade.id}`, acme, { validated: true, examAbsent: true, examAbsenceReason: 'sick' });
+  check('update validated + exam absence flags', updRich.ok && updRich.body.grade.validated === true && updRich.body.grade.exam_absent === true && updRich.body.grade.exam_absence_reason === 'sick');
+
+  // ==========================================================================
+  banner('8. Averages — weighted formula + rattrapage replacement');
+  const mathTeacher = (await send('POST', '/teachers', acme, { name: 'Évariste Galois', email: 'galois@acme.test' })).body.teacher;
+  const analysis = (await send('POST', '/courses', acme, { name: 'Analysis', code: 'MA101', credits: 6 })).body.course;
+  const mathClass = (await send('POST', '/classes', acme, {
+    courseId: analysis.id,
+    teacherId: mathTeacher.id,
+    name: 'MA101 Analysis',
+    startDate: '2026-09-01',
+    endDate: '2026-12-15',
+    room: 'A-201',
+    capacity: 40,
+  })).body.class;
+  // Enrollment is separate from grading — the class-average roster comes from
+  // the classes plugin, so both students must be ENROLLED to appear.
+  await send('POST', `/classes/${mathClass.id}/students`, acme, { studentId: stu[1].id });
+  await send('POST', `/classes/${mathClass.id}/students`, acme, { studentId: stu[2].id });
+  // stu[1]: CC 12 + 16 (mean 14), exam 8 → final (CC_40_EX_60) = 0.4·14 + 0.6·8 = 10.4.
+  await send('POST', '/grades', acme, { classId: mathClass.id, studentId: stu[1].id, value: 12, category: 'cc', semester: 'S1' });
+  await send('POST', '/grades', acme, { classId: mathClass.id, studentId: stu[1].id, value: 16, category: 'cc', semester: 'S1' });
+  await send('POST', '/grades', acme, { classId: mathClass.id, studentId: stu[1].id, value: 8, category: 'exam', coefficient: 2, semester: 'S1' });
+  const av1 = (await send('POST', '/grades/averages/student', acme, { studentId: stu[1].id, semester: 'S1' })).body.averages;
+  const mathRow = (av1?.perClass ?? []).find((r: any) => String(r.classId) === String(mathClass.id));
+  check('averages: cc=14, exam=8, final=10.4 (CC_40_EX_60)', mathRow && mathRow.ccAverage === 14 && mathRow.examAverage === 8 && mathRow.finalAverage === 10.4 && mathRow.formula === 'CC_40_EX_60');
+  check('averages: semester filter returns a semesterAverage', av1?.semesterAverage === 10.4);
+  // Rattrapage 14 (> exam 8) replaces the exam component → final 14.
+  await send('POST', '/grades', acme, { classId: mathClass.id, studentId: stu[1].id, value: 14, category: 'rattrapage', semester: 'S2' });
+  const av2 = (await send('POST', '/grades/averages/student', acme, { studentId: stu[1].id })).body.averages;
+  const mathRow2 = (av2?.perClass ?? []).find((r: any) => String(r.classId) === String(mathClass.id));
+  check('rattrapage 14 replaces exam 8 when better → final 14', mathRow2 && mathRow2.rattrapageAverage === 14 && mathRow2.examAverage === 8 && mathRow2.finalAverage === 14);
+  const clsAvg = (await send('POST', `/grades/class/${mathClass.id}/averages`, acme, {})).body.classAverage;
+  check(
+    'class average: roster-driven, ungraded student null, mean of non-null finals = 14',
+    clsAvg?.students?.length === 2 &&
+      clsAvg?.students?.some((s: any) => String(s.studentId) === String(stu[2].id) && s.finalAverage === null) &&
+      clsAvg?.classAverage === 14,
+  );
+
+  // ==========================================================================
+  banner('9. Publication — student-facing visibility gate');
+  const pubBefore = (await send('GET', `/grades/publication?classId=${mathClass.id}`, acme)).body.publications as any[];
+  check('publication before publish → published false', pubBefore?.[0]?.published === false);
+  const pub = await send('POST', '/grades/publish', acme, { classId: mathClass.id, published: true });
+  check('publish → published true + publishedAt set', pub.ok && pub.body.publication.published === true && !!pub.body.publication.publishedAt);
+  // klass is NOT published, mathClass IS — publishedOnly must drop the former.
+  const pubGrades = (await send('GET', `/grades/student/${stu[1].id}?publishedOnly=true`, acme)).body.grades as any[];
+  check('getByStudent publishedOnly → only published class grades', pubGrades.length > 0 && pubGrades.every((g: any) => String(g.class_id) === String(mathClass.id)));
+  const unpub = await send('POST', '/grades/publish', acme, { classId: mathClass.id, published: false });
+  check('unpublish → published false + publishedAt cleared', unpub.ok && unpub.body.publication.published === false && unpub.body.publication.publishedAt === null);
+  const pubGradesAfter = (await send('GET', `/grades/student/${stu[1].id}?publishedOnly=true`, acme)).body.grades as any[];
+  check('publishedOnly after unpublish → empty for that student', pubGradesAfter.every((g: any) => String(g.class_id) !== String(mathClass.id)));
 
   // ==========================================================================
   banner('Grades plugin — Phase 5 E2E');

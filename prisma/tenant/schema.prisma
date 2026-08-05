@@ -282,6 +282,23 @@ model DocumentsDocumentRequest {
   @@map("documents__document_request")
 }
 
+/// Per-student file uploads (photo, CIN/passport scan, BAC certificate, ...)
+/// stored by the documents plugin. Bytes live here as BYTEA; they travel base64
+/// over the bus (the outbox is JSONB).
+model DocumentsStudentDocument {
+  id            BigInt    @id @default(autoincrement())
+  student_id    String
+  category      String    @default("other")
+  original_name String
+  mime_type     String?
+  size_bytes    Int       @default(0)
+  data          Bytes
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([student_id], map: "idx_documents__student_document_student")
+  @@map("documents__student_document")
+}
+
 model ExamsExam {
   id          BigInt   @id @default(autoincrement())
   class_id    String
@@ -298,6 +315,7 @@ model ExamsExam {
   updated_at  DateTime @default(now()) @db.Timestamptz(6)
 
   seating     ExamsSeating[]
+  absences    ExamsAbsence[]
   // iteam fidelity
   course_id        String?
   session          String?
@@ -321,6 +339,17 @@ model ExamsSeating {
 
   @@id([exam_id, student_id])
   @@map("exams__seating")
+}
+
+model ExamsAbsence {
+  exam_id    BigInt
+  student_id String
+  reason     String?
+  marked_at  DateTime  @default(now()) @db.Timestamptz(6)
+  exam       ExamsExam @relation(fields: [exam_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([exam_id, student_id])
+  @@map("exams__absence")
 }
 
 model FeedbackFeedback {
@@ -376,6 +405,15 @@ model GradesGrade {
 
   @@index([academic_year_id], map: "idx_grades__grade_academic_year")
   @@map("grades__grade")
+}
+
+model GradesPublication {
+  class_id     String   @id
+  published    Boolean  @default(false)
+  published_at DateTime? @db.Timestamptz(6)
+  updated_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("grades__publication")
 }
 
 model InternshipsInternship {
@@ -521,9 +559,11 @@ model ModulesModule {
   coefficient              Decimal? @db.Decimal
   heures_cours             Decimal? @db.Decimal
   heures_tp                Decimal? @db.Decimal
+  heures_td                Decimal? @db.Decimal
   heures_projet            Decimal? @db.Decimal
   heures_travail_personnel Decimal? @db.Decimal
   regime                   String?
+  prerequisites            String?
   module_group_id          String?
   code_raw                 String?
   semester_label           String?
@@ -564,6 +604,7 @@ model PaymentsPayment {
   status       String    @default("unpaid")
   payment_date DateTime? @db.Date
   description  String?
+  fee_type     String    @default("tuition")
   academic_year_id String?
   created_at   DateTime  @default(now()) @db.Timestamptz(6)
   updated_at   DateTime  @default(now()) @db.Timestamptz(6)
@@ -642,6 +683,7 @@ model SchedulingRoom {
   building   String?
   floor      Int?
   deleted_at DateTime? @db.Timestamptz(6)
+  is_active  Boolean  @default(true)
 
   @@map("scheduling__room")
 }
@@ -723,9 +765,32 @@ model StudentsStudent {
   is_cancelled              Boolean?
   updated_at                DateTime? @default(now()) @db.Timestamptz(6)
   deleted_at                DateTime? @db.Timestamptz(6)
+  // international students + re-enrolment
+  visa_type                 String?
+  visa_expiry               DateTime? @db.Date
+  equivalence_assessment    String?
+  language_proficiency      String?
+  previous_student_id       BigInt?
 
   @@index([academic_year_id], map: "idx_students__student_academic_year")
   @@map("students__student")
+}
+
+/// A student's administrative request (leave / document / change / other),
+/// answered by an Admin. The admin's response is free text; the request id is
+/// shown to the student so a reply can be referenced.
+model StudentsStudentRequest {
+  id            BigInt    @id @default(autoincrement())
+  student_id    String
+  type          String
+  message       String?
+  status        String    @default("pending")
+  admin_response String?
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([student_id], map: "idx_students__student_request_student")
+  @@map("students__student_request")
 }
 
 model TeacherPaymentsPayment {

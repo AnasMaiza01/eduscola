@@ -1,31 +1,27 @@
-import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { BookMarked, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X } from 'lucide-react';
-import {
-  apiListCourses,
-  apiCreateCourse,
-  apiUpdateCourse,
-  apiDeleteCourse,
-  apiListTeachers,
-  apiListPrograms,
-  apiListModules,
-  Course,
-  Teacher,
-  Program,
-  Module,
-} from '../api';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { BookMarked, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { apiListCourses, apiListTeachers, apiListModules, apiDeleteCourse, Course, Teacher, Module } from '../api';
+import { CourseModal, CourseDeleteConfirm } from '../components/CourseModal';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
 
-const PAGE_SIZE = 5;
+const PAGE_SIZE = 6;
 
 /**
- * Courses management: paginated list (name, code, credits, teacher) + a
- * create/edit modal (with a teacher dropdown populated from the Teachers API) +
- * a delete confirmation. Talks ONLY to the gateway (/courses, /teachers); the
- * teacher name shown per course is resolved server-side over the bus.
+ * Courses management: paginated + filterable list (code, name, module, type,
+ * weekly hours, teacher) + a shared create/edit modal + delete confirmation.
+ * Talks ONLY to the gateway (/courses, /teachers, /modules); the teacher and
+ * module names shown are resolved server-side over the bus.
+ *
+ * Arriving at /dashboard/courses?module=<id>&program=<id> (the "Add course"
+ * button on a module detail page) auto-opens the create modal pre-filled with
+ * that module/program.
  */
 export function CoursesPage() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
   // student, "My Children's Courses" for a parent — one route, one page.
   const moduleTitle = useModuleLabel('courses');
@@ -35,7 +31,22 @@ export function CoursesPage() {
   // Courses are scoped to the header's selected year.
   const { selected } = useAcademicYear();
   const academicYearId = selected ? String(selected.id) : undefined;
+
+  // Consume the ?module=/?program= prefill exactly once (used by the module
+  // detail "Add course" button) — then the URL is cleaned up.
+  const [prefill] = useState<{ program: string | null; module: string | null } | null>(() => {
+    const program = searchParams.get('program');
+    const module = searchParams.get('module');
+    return program || module ? { program, module } : null;
+  });
+
   const [courses, setCourses] = useState<Course[]>([]);
+  const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [modules, setModules] = useState<Module[]>([]);
+  const [nameFilter, setNameFilter] = useState('');
+  const [moduleFilter, setModuleFilter] = useState('');
+  const [teacherFilter, setTeacherFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
@@ -47,7 +58,15 @@ export function CoursesPage() {
     setLoading(true);
     setError(null);
     try {
-      setCourses(await apiListCourses({ academicYearId }));
+      setCourses(
+        await apiListCourses({
+          academicYearId,
+          name: nameFilter.trim() || undefined,
+          type: typeFilter || undefined,
+          moduleId: moduleFilter || undefined,
+          teacherId: teacherFilter || undefined,
+        }),
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -55,9 +74,25 @@ export function CoursesPage() {
     }
   }
 
+  // Reference data for the filters + the modal's dropdowns.
   useEffect(() => {
-    reload();
-  }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
+    apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
+    apiListModules().then(setModules).catch(() => setModules([]));
+  }, []);
+
+  // Debounce the text filter; the selects refetch immediately.
+  useEffect(() => {
+    const t = setTimeout(reload, 200);
+    return () => clearTimeout(t);
+  }, [nameFilter, moduleFilter, teacherFilter, typeFilter, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Auto-open the pre-filled "Add course" modal once, then drop the query params.
+  useEffect(() => {
+    if (prefill) {
+      setEditing({ course: null });
+      setSearchParams({}, { replace: true });
+    }
+  }, [prefill]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pageCount = Math.max(1, Math.ceil(courses.length / PAGE_SIZE));
   const current = useMemo(() => courses.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [courses, page]);
@@ -78,7 +113,7 @@ export function CoursesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
@@ -89,6 +124,43 @@ export function CoursesPage() {
             <Plus size={16} className="mr-1.5" /> Add Course
           </button>
         )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="card flex flex-1 min-w-[14rem] items-center gap-2">
+          <Search size={16} className="text-surface-400" />
+          <input
+            className="field border-0 bg-transparent p-0 focus:ring-0"
+            placeholder="Search by name or code…"
+            value={nameFilter}
+            onChange={(e) => {
+              setNameFilter(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
+        <select className="field max-w-[15rem]" value={moduleFilter} onChange={(e) => { setModuleFilter(e.target.value); setPage(1); }}>
+          <option value="">All modules</option>
+          {modules.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.code} — {m.name}
+            </option>
+          ))}
+        </select>
+        <select className="field max-w-[13rem]" value={teacherFilter} onChange={(e) => { setTeacherFilter(e.target.value); setPage(1); }}>
+          <option value="">All teachers</option>
+          {teachers.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+        <select className="field max-w-[9rem]" value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}>
+          <option value="">All types</option>
+          <option value="CM">CM</option>
+          <option value="TD">TD</option>
+          <option value="TP">TP</option>
+        </select>
       </div>
 
       {error && (
@@ -105,7 +177,11 @@ export function CoursesPage() {
         ) : courses.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <BookMarked size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">No courses yet. Click “Add Course”.</p>
+            <p className="text-sm text-surface-500">
+              {nameFilter || moduleFilter || teacherFilter || typeFilter
+                ? 'No courses match your filters.'
+                : 'No courses yet. Click “Add Course”.'}
+            </p>
           </div>
         ) : (
           <>
@@ -114,21 +190,46 @@ export function CoursesPage() {
                 <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
                   <th className="px-4 py-3 font-medium">Code</th>
                   <th className="px-4 py-3 font-medium">Name</th>
-                  <th className="px-4 py-3 font-medium">Credits</th>
+                  <th className="px-4 py-3 font-medium">Module</th>
+                  <th className="px-4 py-3 font-medium">Type</th>
+                  <th className="px-4 py-3 font-medium">Hours</th>
                   <th className="px-4 py-3 font-medium">Teacher</th>
                   <th className="px-4 py-3 font-medium text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {current.map((c) => (
-                  <tr key={c.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                  <tr
+                    key={c.id}
+                    tabIndex={0}
+                    onClick={() => navigate(`/dashboard/courses/${c.id}`)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        navigate(`/dashboard/courses/${c.id}`);
+                      }
+                    }}
+                    className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
+                  >
                     <td className="px-4 py-3 font-mono text-xs text-surface-500">{c.code}</td>
                     <td className="px-4 py-3 font-medium">{c.name}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.credits}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                      {c.module_name ?? <span className="text-surface-400">—</span>}
+                    </td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                      {c.type ? (
+                        <span className="inline-flex rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
+                          {c.type}
+                        </span>
+                      ) : (
+                        <span className="text-surface-400">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.hours_per_week ?? '—'}</td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
                       {c.teacher_name ?? <span className="text-surface-400">Unassigned</span>}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1">
                         {mayWrite && (
                           <>
@@ -184,6 +285,8 @@ export function CoursesPage() {
         <CourseModal
           course={editing.course}
           academicYearId={academicYearId}
+          defaultProgramId={prefill?.program ?? undefined}
+          defaultModuleId={prefill?.module ?? undefined}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -192,246 +295,7 @@ export function CoursesPage() {
         />
       )}
 
-      {deleting && (
-        <ConfirmDelete course={deleting} onCancel={() => setDeleting(null)} onConfirm={onDeleteConfirmed} />
-      )}
-    </div>
-  );
-}
-
-function CourseModal({
-  course,
-  academicYearId,
-  onClose,
-  onSaved,
-}: {
-  course: Course | null;
-  academicYearId?: string;
-  onClose: () => void;
-  onSaved: () => void | Promise<void>;
-}) {
-  const [name, setName] = useState(course?.name ?? '');
-  const [code, setCode] = useState(course?.code ?? '');
-  const [description, setDescription] = useState(course?.description ?? '');
-  const [credits, setCredits] = useState(String(course?.credits ?? 0));
-  const [teacherId, setTeacherId] = useState(course?.teacher_id ?? '');
-  const [programId, setProgramId] = useState(course?.program_id ?? '');
-  const [moduleId, setModuleId] = useState(course?.module_id ?? '');
-  const [teachers, setTeachers] = useState<Teacher[]>([]);
-  const [programs, setPrograms] = useState<Program[]>([]);
-  const [modules, setModules] = useState<Module[]>([]);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Populate the teacher + program dropdowns (via the gateway).
-  useEffect(() => {
-    apiListTeachers()
-      .then(setTeachers)
-      .catch(() => setTeachers([]));
-    apiListPrograms()
-      .then(setPrograms)
-      .catch(() => setPrograms([]));
-  }, []);
-
-  // The module dropdown is scoped to the selected program (a module belongs to one).
-  useEffect(() => {
-    if (!programId) {
-      setModules([]);
-      setModuleId('');
-      return;
-    }
-    apiListModules({ programId, academicYearId })
-      .then((ms) => {
-        setModules(ms);
-        // Drop a stale module selection that isn't in the chosen program.
-        setModuleId((cur) => (ms.some((m) => m.id === cur) ? cur : ''));
-      })
-      .catch(() => setModules([]));
-  }, [programId]);
-
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      const payload = {
-        name: name.trim(),
-        code: code.trim(),
-        description: description.trim() || null,
-        credits: Number(credits) || 0,
-        teacherId: teacherId || null,
-        programId: programId || null,
-        moduleId: moduleId || null,
-        academicYearId,
-      };
-      if (course) await apiUpdateCourse(course.id, payload);
-      else
-        await apiCreateCourse({
-          ...payload,
-          description: payload.description ?? undefined,
-          teacherId: payload.teacherId ?? undefined,
-          programId: payload.programId ?? undefined,
-          moduleId: payload.moduleId ?? undefined,
-        });
-      await onSaved();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Overlay onClose={onClose}>
-      <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{course ? 'Edit course' : 'Add course'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600">
-            <X size={18} />
-          </button>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
-            <input className="field" value={name} onChange={(e) => setName(e.target.value)} required />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Code</label>
-            <input className="field" value={code} onChange={(e) => setCode(e.target.value)} required />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Credits</label>
-            <input
-              className="field"
-              type="number"
-              min={0}
-              step="0.5"
-              value={credits}
-              onChange={(e) => setCredits(e.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Teacher</label>
-            <select className="field" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
-              <option value="">Unassigned</option>
-              {teachers.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Program</label>
-            <select className="field" value={programId} onChange={(e) => setProgramId(e.target.value)}>
-              <option value="">None</option>
-              {programs.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.code} — {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Module</label>
-            <select
-              className="field"
-              value={moduleId}
-              onChange={(e) => setModuleId(e.target.value)}
-              disabled={!programId}
-              title={!programId ? 'Select a program first' : undefined}
-            >
-              <option value="">None</option>
-              {modules.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.code} — {m.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Description <span className="text-surface-400">(optional)</span>
-          </label>
-          <textarea
-            className="field min-h-[72px]"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </div>
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <div className="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
-            onClick={onClose}
-          >
-            Cancel
-          </button>
-          <button type="submit" className="btn-primary" disabled={saving}>
-            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
-            {saving ? 'Saving…' : course ? 'Save changes' : 'Create course'}
-          </button>
-        </div>
-      </form>
-    </Overlay>
-  );
-}
-
-function ConfirmDelete({
-  course,
-  onCancel,
-  onConfirm,
-}: {
-  course: Course;
-  onCancel: () => void;
-  onConfirm: () => void | Promise<void>;
-}) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <Overlay onClose={onCancel}>
-      <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <h2 className="text-lg font-semibold">Delete course?</h2>
-        <p className="text-sm text-surface-600 dark:text-surface-300">
-          This permanently removes <span className="font-medium">{course.name}</span> ({course.code}). This cannot
-          be undone.
-        </p>
-        <div className="flex justify-end gap-2 pt-2">
-          <button
-            className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
-            onClick={onCancel}
-            disabled={busy}
-          >
-            Cancel
-          </button>
-          <button
-            className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
-            onClick={async () => {
-              setBusy(true);
-              await onConfirm();
-            }}
-            disabled={busy}
-          >
-            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />}
-            Delete
-          </button>
-        </div>
-      </div>
-    </Overlay>
-  );
-}
-
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      {children}
+      {deleting && <CourseDeleteConfirm course={deleting} onCancel={() => setDeleting(null)} onConfirm={onDeleteConfirmed} />}
     </div>
   );
 }
