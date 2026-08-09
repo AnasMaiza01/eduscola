@@ -1,0 +1,103 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  InternalServerErrorException,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { EventBus, RequestContextService } from '@eduscola/bus';
+import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
+import { ScopeService } from '../scope/scope.service';
+import { UploadMaterialSchema } from '@eduscola/contracts';
+
+/**
+ * Course materials routes (teacher-uploaded files per course).
+ *
+ * Forwarding controller like the module controllers — no business logic here.
+ * Access control:
+ *  - @Feature('course-materials') gates the whole controller by role permission
+ *    (view = read, write = upload/delete); Admin bypasses.
+ *  - ScopeService rows: `assertCourse` lets a teacher manage THEIR classes'
+ *    courses (and a student/parent view the courses they are enrolled in);
+ *    `assertMayWrite` blocks a scoped Student/Parent from uploading/deleting.
+ *  - The uploader's email is stamped from the JWT (the materials plugin stores
+ *    it as `uploaded_by`, no user↔profile FK).
+ */
+@Controller('materials')
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('course-materials')
+export class MaterialsController {
+  constructor(
+    private readonly bus: EventBus,
+    private readonly context: RequestContextService,
+    private readonly scope: ScopeService,
+  ) {}
+
+  private call(operation: string, payload: Record<string, unknown>) {
+    const ctx = this.context.get();
+    return this.bus.request({
+      targetPlugin: 'materials',
+      operation,
+      version: 1,
+      tenantId: ctx.tenantId,
+      source: 'gateway',
+      correlationId: ctx.correlationId,
+      payload,
+    });
+  }
+
+  @Get()
+  async list(@Query('courseId') courseId?: string) {
+    if (!courseId) throw new BadRequestException('courseId is required');
+    this.scope.assertCourse(await this.scope.resolve(), courseId);
+    const res = await this.call('list', { courseId });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
+    return res.payload; // { materials }
+  }
+
+  @Get(':id/file')
+  async file(@Param('id') id: string) {
+    const res = await this.call('getFile', { id });
+    if (!res.ok) throw new NotFoundException(res.error?.message ?? 'material not found');
+    const material = (res.payload as { material?: { courseId?: string; dataBase64?: string; originalName?: string } }).material;
+    if (!material) throw new NotFoundException('material not found');
+    this.scope.assertCourse(await this.scope.resolve(), material.courseId ?? '');
+    return res.payload; // { material } with dataBase64
+  }
+
+  @Post()
+  async upload(@Req() req: any, @Body() body: unknown) {
+    const parsed = UploadMaterialSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('courseId, title, originalName and data are required');
+    const scope = await this.scope.resolve();
+    this.scope.assertMayWrite(scope); // a scoped Student/Parent may never upload
+    this.scope.assertCourse(scope, parsed.data.courseId); // a teacher only for their own courses
+    const email = req?.user?.email ? String(req.user.email).toLowerCase() : null;
+    const res = await this.call('upload', { ...parsed.data, ...(email ? { uploadedBy: email } : {}) });
+    if (!res.ok) throw new BadRequestException(res.error?.message ?? 'upload failed');
+    return res.payload; // { material }
+  }
+
+  @Delete(':id')
+  async delete(@Param('id') id: string) {
+    const res = await this.call('getFile', { id });
+    if (!res.ok) throw new NotFoundException(res.error?.message ?? 'material not found');
+    const material = (res.payload as { material?: { courseId?: string } }).material;
+    if (!material) throw new NotFoundException('material not found');
+    const scope = await this.scope.resolve();
+    this.scope.assertMayWrite(scope);
+    this.scope.assertCourse(scope, material.courseId ?? '');
+    const del = await this.call('delete', { id });
+    if (!del.ok) throw new BadRequestException(del.error?.message ?? 'delete failed');
+    return del.payload; // { id, deleted }
+  }
+}

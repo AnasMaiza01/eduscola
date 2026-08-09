@@ -21,6 +21,10 @@ import { z } from 'zod';
 export const TEACHER_PAYMENT_STATUSES = ['unpaid', 'paid'] as const;
 export type TeacherPaymentStatus = (typeof TEACHER_PAYMENT_STATUSES)[number];
 
+/** How a teacher honorarium is paid out. */
+export const TEACHER_PAYMENT_METHODS = ['cash', 'cheque', 'bank_transfer'] as const;
+export type TeacherPaymentMethod = (typeof TEACHER_PAYMENT_METHODS)[number];
+
 // --- rates ------------------------------------------------------------------
 
 export const CreateTeacherRateSchema = z.object({
@@ -83,6 +87,11 @@ export const CreateTeacherPaymentSchema = z
     totalHours: z.number().nonnegative(),
     description: z.string().min(1).optional(),
     status: z.enum(TEACHER_PAYMENT_STATUSES).default('unpaid'),
+    paymentMethod: z.enum(TEACHER_PAYMENT_METHODS).default('cash'),
+    /** The hourly rate SNAPSHOT this payslip was built on (kept for the record). */
+    ratePerHour: z.number().positive().optional(),
+    /** Optional explicit invoice number; when omitted one is generated server-side. */
+    invoiceNumber: z.string().min(1).optional(),
     academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
   })
   .refine((v) => v.periodStart < v.periodEnd, { message: 'periodStart must be before periodEnd', path: ['periodEnd'] });
@@ -97,6 +106,9 @@ export const UpdateTeacherPaymentSchema = z
     totalHours: z.number().nonnegative().optional(),
     description: z.string().min(1).nullable().optional(),
     status: z.enum(TEACHER_PAYMENT_STATUSES).optional(),
+    paymentMethod: z.enum(TEACHER_PAYMENT_METHODS).optional(),
+    ratePerHour: z.number().positive().optional(),
+    invoiceNumber: z.string().min(1).optional(),
     paymentDate: z.string().min(1).nullable().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' })
@@ -123,7 +135,14 @@ export interface TeacherPaymentResponse {
   totalHours: number;
   description: string | null;
   status: TeacherPaymentStatus;
+  paymentMethod: TeacherPaymentMethod;
+  /** The hourly rate this payslip was computed from (snapshot, may be null for legacy rows). */
+  ratePerHour: number | null;
+  /** Unique payslip/invoice number (auto-generated `TP-YYYY-######` unless provided). */
+  invoiceNumber: string | null;
   paymentDate: string | null;
+  /** Null while live; set on soft-delete. Soft-deleted rows are hidden everywhere. */
+  deletedAt: string | null;
   academicYearId: string | null;
   createdAt: string;
   updatedAt: string;

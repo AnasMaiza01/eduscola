@@ -1,0 +1,152 @@
+import {
+  PluginModule,
+  PluginRegistration,
+  MaterialResponse,
+  UploadMaterialSchema,
+  MAX_MATERIAL_BYTES,
+} from '@eduscola/contracts';
+
+/**
+ * Course materials — teacher-uploaded files attached to a course (iteam/Audexy
+ * "Documents de cours" parity).
+ *
+ * One table, one row per material. The file itself is BYTEA exactly like the
+ * documents plugin's `documents__student_document` (base64 across the bus — the
+ * outbox is JSONB, no binary). `uploaded_by` is the uploading teacher's login
+ * EMAIL. Isolation is by SCHEMA: rows live in t_<tenant>.materials__material.
+ *
+ * The plugin validates the course exists over the bus (courses.getById) but
+ * stores no course join: `course_id` is a plain text reference. Read/write
+ * authority (teacher teaches the course, student is a member) is enforced by
+ * the gateway's ScopeService, not here.
+ */
+
+interface MaterialRow {
+  id: string;
+  course_id: string;
+  title: string;
+  description: string | null;
+  original_name: string;
+  mime_type: string | null;
+  size_bytes: number;
+  uploaded_by: string | null;
+  created_at: string;
+}
+
+const COLUMNS = `id, course_id, title, description, original_name, mime_type, size_bytes, uploaded_by, created_at`;
+
+const toMaterial = (r: MaterialRow): MaterialResponse => ({
+  id: r.id,
+  courseId: r.course_id,
+  title: r.title,
+  description: r.description,
+  originalName: r.original_name,
+  mimeType: r.mime_type,
+  sizeBytes: r.size_bytes,
+  uploadedBy: r.uploaded_by,
+  createdAt: r.created_at,
+});
+
+const materials: PluginModule = {
+  manifest: {
+    id: 'materials',
+    name: 'Course Materials',
+    version: '0.1.0',
+    dependencies: [],
+    data: { namespace: 'materials' },
+    publishes: [
+      { type: 'materials.material.uploaded', version: 1 },
+      { type: 'materials.material.deleted', version: 1 },
+    ],
+    subscribes: [],
+    rpc: [
+      { operation: 'upload', version: 1 },
+      { operation: 'list', version: 1 },
+      { operation: 'getFile', version: 1 },
+      { operation: 'delete', version: 1 },
+    ],
+    entitlement: 'course-materials',
+    migrations: [
+      {
+        id: '0001_material',
+        up: `
+          CREATE TABLE IF NOT EXISTS materials__material (
+            id            BIGSERIAL PRIMARY KEY,
+            course_id     TEXT NOT NULL,
+            title         TEXT NOT NULL,
+            description   TEXT,
+            original_name TEXT NOT NULL,
+            mime_type     TEXT,
+            size_bytes    INTEGER NOT NULL DEFAULT 0,
+            uploaded_by   TEXT,
+            data          BYTEA NOT NULL,
+            created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS materials__material_course_idx ON materials__material (course_id, created_at DESC);`,
+        down: 'DROP TABLE IF EXISTS materials__material;',
+      },
+    ],
+  },
+
+  register(reg: PluginRegistration): void {
+    reg.onRequest('upload', 1, async (payload, ctx) => {
+      const parsed = UploadMaterialSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('courseId, title, originalName and data are required');
+      const p = parsed.data;
+      const course = await ctx.request('courses', 'getById', 1, { id: p.courseId });
+      if (!course.ok || !(course.payload as { course?: unknown } | undefined)?.course) throw new Error('course not found');
+      const uploadedBy = String((payload as { uploadedBy?: unknown }).uploadedBy ?? '').trim() || null;
+      const base64 = p.data.replace(/\s+/g, '');
+      const buf = Buffer.from(base64, 'base64');
+      if (!buf.length) throw new Error('data does not contain any file bytes');
+      if (buf.length > MAX_MATERIAL_BYTES) throw new Error('file is larger than 5MB');
+      const id = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO materials__material (course_id, title, description, original_name, mime_type, size_bytes, uploaded_by, data)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+          [p.courseId, p.title.trim().slice(0, 200), p.description?.trim()?.slice(0, 2000) ?? null, p.originalName.slice(0, 255), p.mimeType ?? null, buf.length, uploadedBy, buf],
+        );
+        t.emit('materials.material.uploaded', 1, { id: rows[0].id, courseId: p.courseId });
+        return rows[0].id;
+      });
+      ctx.logger.info('material uploaded', { id, courseId: p.courseId, bytes: buf.length });
+      const row = (await ctx.db.query<MaterialRow>(`SELECT ${COLUMNS} FROM materials__material WHERE id = $1`, [id]))[0];
+      return { material: toMaterial(row) };
+    });
+
+    // Metadata only — the file bytes are fetched on demand via getFile.
+    reg.onRequest('list', 1, async (payload, ctx) => {
+      const courseId = String((payload as { courseId?: unknown }).courseId ?? '').trim();
+      if (!courseId) throw new Error('courseId is required');
+      const rows = await ctx.db.query<MaterialRow>(
+        `SELECT ${COLUMNS} FROM materials__material WHERE course_id = $1 ORDER BY id DESC`,
+        [courseId],
+      );
+      return { materials: rows.map(toMaterial) };
+    });
+
+    reg.onRequest('getFile', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const row = (await ctx.db.query<MaterialRow & { data: Buffer }>(
+        `SELECT ${COLUMNS}, data FROM materials__material WHERE id = $1`,
+        [id],
+      ))[0];
+      if (!row) throw new Error('material not found');
+      return { material: { ...toMaterial(row), dataBase64: row.data.toString('base64') } };
+    });
+
+    reg.onRequest('delete', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>('DELETE FROM materials__material WHERE id = $1 RETURNING id', [id]);
+        if (!rows[0]) throw new Error('material not found');
+        t.emit('materials.material.deleted', 1, { id });
+      });
+      return { id, deleted: true };
+    });
+  },
+};
+
+export default materials;

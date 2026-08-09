@@ -9,7 +9,8 @@ import {
   apiStudentRequests, apiCreateStudentRequest, apiUpdateStudentRequest,
   StudentRequest, StudentRequestType,
   apiPaymentsByStudent, apiPaymentSummary, apiCreatePayment, apiMarkPaymentPaid, apiDeletePayment,
-  Payment, PaymentSummary, PaymentFeeType, PAYMENT_FEE_TYPES,
+  apiStudentBalance, apiGetScholarship, apiSetScholarship, apiDeleteScholarship,
+  Payment, PaymentSummary, StudentBalance, Scholarship, PaymentFeeType, PAYMENT_FEE_TYPES,
   apiListStudentDocuments, apiUploadStudentDocument, apiDownloadStudentDocument, apiDeleteStudentDocument,
   StudentDocument, StudentDocumentCategory, STUDENT_DOCUMENT_CATEGORIES,
   apiListDocumentRequests, apiListDocumentTypes, apiRequestDocument, apiUpdateDocumentRequestStatus,
@@ -715,6 +716,8 @@ function RequestsTab({ studentId, staff }: { studentId: string; staff: boolean }
 function PaymentsTab({ studentId, staff, studentName }: { studentId: string; staff: boolean; studentName: string }) {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [summary, setSummary] = useState<PaymentSummary | null>(null);
+  const [balance, setBalance] = useState<StudentBalance | null>(null);
+  const [scholarship, setScholarship] = useState<Scholarship | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
@@ -723,16 +726,59 @@ function PaymentsTab({ studentId, staff, studentName }: { studentId: string; sta
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [acting, setActing] = useState<string | null>(null);
+  const [scholarshipAmount, setScholarshipAmount] = useState('');
+  const [scholarshipDescription, setScholarshipDescription] = useState('');
+  const [scholarshipBusy, setScholarshipBusy] = useState(false);
 
   const reload = () => {
     setLoading(true);
     setError(null);
-    Promise.all([apiPaymentsByStudent(studentId), apiPaymentSummary(studentId)])
-      .then(([p, s]) => { setPayments(p); setSummary(s); })
+    Promise.all([apiPaymentsByStudent(studentId), apiPaymentSummary(studentId), apiStudentBalance(studentId), apiGetScholarship(studentId)])
+      .then(([p, s, b, sch]) => {
+        setPayments(p);
+        setSummary(s);
+        setBalance(b);
+        setScholarship(sch);
+        setScholarshipAmount(sch ? String(sch.amount) : '');
+        setScholarshipDescription(sch?.description ?? '');
+      })
       .catch((e) => setError((e as Error).message))
       .finally(() => setLoading(false));
   };
   useEffect(() => { reload(); }, [studentId]);
+
+  async function saveScholarship(e: FormEvent) {
+    e.preventDefault();
+    setScholarshipBusy(true);
+    setError(null);
+    try {
+      const value = Number(scholarshipAmount);
+      if (!(value >= 0)) throw new Error('Scholarship amount must be 0 or more');
+      await apiSetScholarship({
+        studentId,
+        amount: value,
+        description: scholarshipDescription.trim() || null,
+      });
+      await reload();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setScholarshipBusy(false);
+    }
+  }
+
+  async function clearScholarship() {
+    setScholarshipBusy(true);
+    setError(null);
+    try {
+      await apiDeleteScholarship(studentId);
+      await reload();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setScholarshipBusy(false);
+    }
+  }
 
   async function add(e: FormEvent) {
     e.preventDefault();
@@ -793,6 +839,54 @@ function PaymentsTab({ studentId, staff, studentName }: { studentId: string; sta
           <div className="card"><p className="text-xs font-medium uppercase tracking-wide text-surface-400">Total paid</p><p className="mt-1 text-xl font-semibold text-emerald-600 dark:text-emerald-400">{money(summary.totalPaid)}</p></div>
           <div className="card"><p className="text-xs font-medium uppercase tracking-wide text-surface-400">Overdue</p><p className="mt-1 text-xl font-semibold text-red-600 dark:text-red-400">{summary.overdueCount}</p></div>
         </div>
+      )}
+
+      {balance && (
+        <div className="card">
+          <p className="text-xs font-medium uppercase tracking-wide text-surface-400">Balance due (net of scholarship)</p>
+          <p className="mt-1 text-xl font-semibold">
+            {money(balance.balance)}
+            {balance.scholarship > 0 && (
+              <span className="ml-2 align-middle text-xs font-normal text-surface-400">
+                scholarship −{money(balance.scholarship)}
+              </span>
+            )}
+          </p>
+        </div>
+      )}
+
+      {staff && (
+        <form onSubmit={saveScholarship} className="card space-y-3">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">
+            Scholarship {scholarship ? <span className="normal-case text-emerald-600 dark:text-emerald-400">(active)</span> : null}
+          </h2>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Amount (DT)</label>
+              <input className="field" type="number" min="0" step="any" value={scholarshipAmount} onChange={(e) => setScholarshipAmount(e.target.value)} required />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Description</label>
+              <input className="field" value={scholarshipDescription} onChange={(e) => setScholarshipDescription(e.target.value)} placeholder="e.g. Merit scholarship, term 1" />
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="submit" className="btn-primary" disabled={scholarshipBusy}>
+              {scholarshipBusy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Plus size={16} className="mr-1.5" />} Save scholarship
+            </button>
+            {scholarship && (
+              <button
+                type="button"
+                className="rounded-lg px-3 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50"
+                onClick={clearScholarship}
+                disabled={scholarshipBusy}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+          <p className="text-xs text-surface-400">An amount of 0 clears the scholarship. The balance is total due minus scholarship, never below 0.</p>
+        </form>
       )}
 
       {staff && (

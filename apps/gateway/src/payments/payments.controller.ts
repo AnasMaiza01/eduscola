@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -56,11 +57,21 @@ export class PaymentsController {
   }
 
   @Get()
-  async list(@Query('status') status?: string, @Query('studentId') studentId?: string, @Query('academicYearId') academicYearId?: string) {
+  async list(
+    @Query('status') status?: string,
+    @Query('studentId') studentId?: string,
+    @Query('academicYearId') academicYearId?: string,
+    @Query('feeType') feeType?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
     const res = await this.call('list', {
       ...(status ? { status } : {}),
       ...(studentId ? { studentId } : {}),
       ...(academicYearId ? { academicYearId } : {}),
+      ...(feeType ? { feeType } : {}),
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     // A student sees their own payments, a parent their children's. A TEACHER
@@ -129,6 +140,62 @@ export class PaymentsController {
     const res = await this.call('getByStudent', { studentId, ...(academicYearId ? { academicYearId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getByStudent failed');
     return res.payload; // { payments: [...] }
+  }
+
+  /** What a student still owes for a year: totalDue − scholarship (floored at 0). */
+  @Get('balance/:studentId')
+  async balance(@Param('studentId') studentId: string, @Query('academicYearId') academicYearId?: string) {
+    const scope = await this.scope.resolve();
+    this.scope.assertNoTeacherMoney(scope);
+    this.scope.assertStudent(scope, studentId);
+    const res = await this.call('getBalance', { studentId, ...(academicYearId ? { academicYearId } : {}) });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getBalance failed');
+    return res.payload; // { balance }
+  }
+
+  /** List scholarships for one student (all years, newest first). */
+  @Get('scholarship')
+  async listScholarships(@Query('studentId') studentId: string | undefined) {
+    const scope = await this.scope.resolve();
+    this.scope.assertNoTeacherMoney(scope);
+    if (studentId) this.scope.assertStudent(scope, studentId);
+    if (!studentId && scope.scoped) {
+      const out: any[] = [];
+      for (const id of scope.studentIds) {
+        const res = await this.call('listScholarships', { studentId: id });
+        if (res.ok) out.push(...((res.payload as any)?.scholarships ?? []));
+      }
+      return { scholarships: out };
+    }
+    const res = await this.call('listScholarships', studentId ? { studentId } : {});
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'listScholarships failed');
+    return res.payload; // { scholarships }
+  }
+
+  /** Get one student's scholarship for a year (defaults to the active year). */
+  @Get('scholarship/:studentId')
+  async getScholarship(@Param('studentId') studentId: string, @Query('academicYearId') academicYearId?: string) {
+    const scope = await this.scope.resolve();
+    this.scope.assertNoTeacherMoney(scope);
+    this.scope.assertStudent(scope, studentId);
+    const res = await this.call('getScholarship', { studentId, ...(academicYearId ? { academicYearId } : {}) });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getScholarship failed');
+    return res.payload; // { scholarship }
+  }
+
+  /** Upsert a scholarship: amount 0 clears it. The year defaults to the active one. */
+  @Put('scholarship')
+  async setScholarship(@Body() body: Record<string, unknown>) {
+    const res = await this.call('setScholarship', { ...body });
+    if (!res.ok) throw new BadRequestException(res.error?.message ?? 'setScholarship failed');
+    return res.payload; // { scholarship }
+  }
+
+  @Delete('scholarship/:studentId')
+  async deleteScholarship(@Param('studentId') studentId: string) {
+    const res = await this.call('deleteScholarship', { studentId });
+    if (!res.ok) throw new BadRequestException(res.error?.message ?? 'deleteScholarship failed');
+    return res.payload; // { scholarship }
   }
 
   @Get(':id')

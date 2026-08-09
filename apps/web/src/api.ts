@@ -2138,9 +2138,11 @@ export async function apiSyncAllTeams(): Promise<TeamsSyncSummary> {
 
 // --- Payments (Student Payments) --------------------------------------------
 
-export type PaymentStatus = 'unpaid' | 'paid' | 'partial';
+export type PaymentStatus = 'unpaid' | 'paid' | 'partial' | 'overdue';
 export const PAYMENT_FEE_TYPES = ['tuition', 'registration', 'examination', 'transport', 'other'] as const;
 export type PaymentFeeType = (typeof PAYMENT_FEE_TYPES)[number];
+export const PAYMENT_METHODS = ['cash', 'check', 'transfer', 'card', 'bank_transfer'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export interface Payment {
   id: string;
@@ -2152,6 +2154,10 @@ export interface Payment {
   paymentDate: string | null;
   description: string | null;
   feeType: PaymentFeeType;
+  paymentMethod: PaymentMethod;
+  invoiceNumber: string | null;
+  reference: string | null;
+  deletedAt: string | null;
   academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -2164,6 +2170,9 @@ export interface PaymentInput {
   description?: string | null;
   status?: PaymentStatus;
   feeType?: PaymentFeeType;
+  paymentMethod?: PaymentMethod;
+  invoiceNumber?: string;
+  reference?: string | null;
   academicYearId?: string | null;
 }
 
@@ -2171,6 +2180,24 @@ export interface PaymentSummary {
   totalDue: number;
   totalPaid: number;
   overdueCount: number;
+}
+
+/** A student's live balance for a year: totalDue − scholarship (floored at 0). */
+export interface StudentBalance {
+  studentId: string;
+  academicYearId: string | null;
+  totalDue: number;
+  scholarship: number;
+  balance: number;
+}
+
+/** A scholarship row — a discount on what a student owes for a year. */
+export interface Scholarship {
+  id: string;
+  studentId: string;
+  amount: number;
+  academicYearId: string | null;
+  description: string | null;
 }
 
 async function paymentError(res: Response, fallback: string): Promise<never> {
@@ -2256,6 +2283,53 @@ export async function apiMarkPaymentPaid(id: string, status: 'paid' | 'partial' 
 export async function apiDeletePayment(id: string): Promise<void> {
   const res = await fetch(`${BASE}/payments/${id}`, { method: 'DELETE', headers: authHeader() });
   if (!res.ok) await paymentError(res, 'Failed to delete payment');
+}
+
+/** GET /payments/balance/:studentId — what a student still owes for a year. */
+export async function apiStudentBalance(studentId: string, academicYearId?: string): Promise<StudentBalance> {
+  const qs = new URLSearchParams();
+  if (academicYearId) qs.set('academicYearId', academicYearId);
+  const q = qs.toString();
+  const res = await fetch(`${BASE}/payments/balance/${studentId}${q ? `?${q}` : ''}`, { headers: authHeader() });
+  if (!res.ok) return paymentError(res, 'Failed to load balance');
+  return (await res.json()).balance as StudentBalance;
+}
+
+/** GET /payments/scholarship/:studentId — one student's scholarship for a year (defaults to the active year). */
+export async function apiGetScholarship(studentId: string, academicYearId?: string): Promise<Scholarship | null> {
+  const qs = new URLSearchParams();
+  if (academicYearId) qs.set('academicYearId', academicYearId);
+  const q = qs.toString();
+  const res = await fetch(`${BASE}/payments/scholarship/${studentId}${q ? `?${q}` : ''}`, { headers: authHeader() });
+  if (!res.ok) return paymentError(res, 'Failed to load scholarship');
+  return (await res.json()).scholarship as Scholarship | null;
+}
+
+/** GET /payments/scholarship?studentId= — list scholarships (scoped to one student or the caller's own). */
+export async function apiListScholarships(studentId?: string): Promise<Scholarship[]> {
+  const qs = new URLSearchParams();
+  if (studentId) qs.set('studentId', studentId);
+  const suffix = qs.toString() ? `?${qs}` : '';
+  const res = await fetch(`${BASE}/payments/scholarship${suffix}`, { headers: authHeader() });
+  if (!res.ok) return paymentError(res, 'Failed to load scholarships');
+  return (await res.json()).scholarships as Scholarship[];
+}
+
+/** PUT /payments/scholarship — upsert a scholarship (amount 0 clears it). */
+export async function apiSetScholarship(input: { studentId: string; amount: number; description?: string | null; academicYearId?: string }): Promise<Scholarship | null> {
+  const res = await fetch(`${BASE}/payments/scholarship`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return paymentError(res, 'Failed to set scholarship');
+  return (await res.json()).scholarship as Scholarship | null;
+}
+
+/** DELETE /payments/scholarship/:studentId — clear a student's scholarship. */
+export async function apiDeleteScholarship(studentId: string): Promise<void> {
+  const res = await fetch(`${BASE}/payments/scholarship/${studentId}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) await paymentError(res, 'Failed to delete scholarship');
 }
 
 /** Cash report — collected fees per day over a range (defaults to the current month). Admin/Manager only. */
@@ -2474,7 +2548,11 @@ export interface TeacherPayment {
   totalHours: number;
   description: string | null;
   status: TeacherPaymentStatus;
+  paymentMethod: PaymentMethod;
+  invoiceNumber: string | null;
+  ratePerHour: number | null;
   paymentDate: string | null;
+  deletedAt: string | null;
   academicYearId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -2488,6 +2566,9 @@ export interface TeacherPaymentInput {
   totalHours: number;
   description?: string | null;
   status?: TeacherPaymentStatus;
+  paymentMethod?: PaymentMethod;
+  invoiceNumber?: string;
+  ratePerHour?: number | null;
   academicYearId?: string | null;
 }
 
@@ -3286,6 +3367,16 @@ async function portalGet<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+async function portalPost<T>(path: string): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, { method: 'POST', headers: { ...authHeader() } });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? `Failed to ${path}`);
+  }
+  return (await res.json()) as T;
+}
+
 // Teacher portal
 export const apiTeacherMe = () => portalGet<{ teacher: Teacher }>('/portal/teacher/me');
 export const apiTeacherClasses = () => portalGet<{ classes: ClassItem[] }>('/portal/teacher/classes');
@@ -3317,6 +3408,119 @@ export const apiParentChildAttendance = (studentId: string, academicYearId?: str
   portalGet<{ sessions: AttendanceSession[] }>(`/portal/parent/child/${studentId}/attendance${academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : ''}`);
 export const apiParentChildPayments = (studentId: string, academicYearId?: string) =>
   portalGet<{ payments: Payment[] }>(`/portal/parent/child/${studentId}/payments${academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : ''}`);
+
+// Notifications + dashboards (the gateway aggregates these over the bus)
+export interface PortalNotification {
+  id: string;
+  userEmail: string;
+  kind: string;
+  title: string;
+  message: string;
+  link: string | null;
+  read: boolean;
+  createdAt: string;
+}
+export interface TeacherDashboardData {
+  teacher: Teacher;
+  classesCount: number;
+  studentsCount: number;
+  todaySessions: AttendanceSession[];
+  upcomingSlots: TimetableSlot[];
+  honoraires: { totalUnpaid: number; totalPaid: number; pendingCount: number };
+  notifications: PortalNotification[];
+  unreadNotifications: number;
+}
+export interface UpcomingEvent { kind: 'exam' | 'slot'; id: string; title: string; date: string; time: string | null; className: string | null }
+export interface StudentDashboardData {
+  student: Student;
+  classesCount: number;
+  upcomingEvents: UpcomingEvent[];
+  gradesCount: number;
+  attendanceRate: number | null;
+  pendingPaymentsCount: number;
+  balance: number | null;
+  notifications: PortalNotification[];
+  unreadNotifications: number;
+}
+export interface ChildProgress {
+  id: string;
+  name: string;
+  gradesCount: number;
+  attendanceRate: number | null;
+  pendingPaymentsCount: number;
+  balance: number | null;
+}
+export interface ParentDashboardData {
+  parent: Parent;
+  unreadNotifications: number;
+  notifications: PortalNotification[];
+  children: ChildProgress[];
+}
+export type PortalRole = 'teacher' | 'student' | 'parent';
+
+export const apiTeacherDashboard = () => portalGet<TeacherDashboardData>('/portal/teacher/dashboard');
+export const apiStudentDashboard = () => portalGet<StudentDashboardData>('/portal/student/dashboard');
+export const apiParentDashboard = () => portalGet<ParentDashboardData>('/portal/parent/dashboard');
+export const apiPortalNotifications = (portal: PortalRole) => portalGet<{ notifications: PortalNotification[]; unread: number }>(`/portal/${portal}/notifications`);
+export const apiPortalUnreadNotifications = (portal: PortalRole) => portalGet<{ count: number }>(`/portal/${portal}/notifications/unread-count`);
+export const apiMarkNotificationRead = (portal: PortalRole, id: string) => portalPost<{ id: string; read: boolean }>(`/portal/${portal}/notifications/${encodeURIComponent(id)}/read`);
+export const apiMarkAllNotificationsRead = (portal: PortalRole) => portalPost<{ count: number }>(`/portal/${portal}/notifications/read-all`);
+
+// Course materials (teacher uploads per course)
+export interface CourseMaterial {
+  id: string;
+  courseId: string;
+  title: string;
+  description: string | null;
+  originalName: string;
+  mimeType: string | null;
+  sizeBytes: number;
+  uploadedBy: string | null;
+  createdAt: string;
+}
+export const apiListCourseMaterials = (courseId: string) =>
+  portalGet<{ materials: CourseMaterial[] }>(`/materials?courseId=${encodeURIComponent(courseId)}`).catch(() => ({ materials: [] as CourseMaterial[] }));
+export async function apiUploadCourseMaterial(payload: {
+  courseId: string; title: string; description?: string; originalName: string; mimeType?: string; data: string;
+}): Promise<{ material: CourseMaterial }> {
+  const res = await fetch(`${BASE}/materials`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Upload failed');
+  }
+  return (await res.json()) as { material: CourseMaterial };
+}
+export async function apiOpenMaterialFile(id: string, originalName: string): Promise<void> {
+  const res = await fetch(`${BASE}/materials/${encodeURIComponent(id)}/file`, { headers: authHeader() });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error('Failed to load the file');
+  }
+  const { material } = (await res.json()) as { material: CourseMaterial & { dataBase64: string } };
+  const bytes = Uint8Array.from(atob(material.dataBase64), (c) => c.charCodeAt(0));
+  const blob = new Blob([bytes], { type: material.mimeType ?? 'application/octet-stream' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = originalName || material.originalName || 'material';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+export async function apiDeleteCourseMaterial(id: string): Promise<{ id: string; deleted: boolean }> {
+  const res = await fetch(`${BASE}/materials/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error('Failed to delete the material');
+  }
+  return (await res.json()) as { id: string; deleted: boolean };
+}
 
 // --- Global Search ----------------------------------------------------------
 
@@ -4295,9 +4499,16 @@ export async function apiDeleteStudentDocument(id: string): Promise<void> {
   const res = await fetch(`${BASE}/documents/student/files/${id}`, { method: 'DELETE', headers: authHeader() });
   if (!res.ok) await documentError(res, 'Failed to delete the file');
 }
-/** Open a server-rendered PDF in a new tab (fetches with auth, then object-URL). */
+/**
+ * Open a server-rendered PDF in a new tab (fetches with auth, then object-URL).
+ * Accepts the document-catalogue kinds, the jury printables, and the finance
+ * printables (student invoice + teacher payslip) — the latter two are NOT in
+ * `DocumentPdfKind` on purpose: an invoice is not a catalogue document a student
+ * self-requests.
+ */
+export type FinancePdfKind = 'invoice' | 'teacher-payslip';
 export async function apiOpenDocumentPdf(
-  kind: DocumentPdfKind | DeliberationPdfKind,
+  kind: DocumentPdfKind | DeliberationPdfKind | FinancePdfKind,
   params: { studentId?: string; paymentId?: string; transcriptId?: string; classId?: string; examId?: string },
 ): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);

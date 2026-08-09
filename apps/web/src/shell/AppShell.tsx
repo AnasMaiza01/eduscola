@@ -8,6 +8,7 @@ import { GlobalSearch } from '../components/GlobalSearch';
 import { AiAssistant } from '../components/AiAssistant';
 import { FeedbackWidget } from '../components/FeedbackWidget';
 import { NotificationsMenu } from '../components/NotificationsMenu';
+import { NotificationBell } from '../components/NotificationBell';
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
 import { LogoutConfirmModal } from '../components/LogoutConfirmModal';
 import { PageSkeleton } from '../components/Skeleton';
@@ -67,6 +68,10 @@ export function AppShell() {
 
   const role = me?.role ?? user?.role;
   const isAdmin = role === 'Admin';
+  // The in-app notification bell only makes sense for the portal roles — the
+  // notifications plugin addresses users by their teacher/student/parent
+  // profile, and Admin/Manager accounts have no such identity.
+  const portal = role === 'Teacher' ? 'teacher' : role === 'Student' ? 'student' : role === 'Parent' ? 'parent' : null;
   // A Manager is an INSTITUTIONAL admin: same modules as an Admin minus the
   // system-level ones (users/roles, subscription, tenant settings) — mirrors the
   // gateway's @Roles('Admin', 'Manager') split, which is what actually enforces it.
@@ -331,6 +336,9 @@ export function AppShell() {
             <div className="hidden lg:block"><AcademicYearSelector /></div>
             <div className="hidden lg:block"><LanguageSwitcher /></div>
             {hasFeature('ai') && <div className="hidden xl:block"><GlobalSearch /></div>}
+            {/* In-app notifications bell (portal roles only) — distinct from the
+                internal-messages menu below, which every authenticated account has. */}
+            {portal && <div className="hidden md:block"><NotificationBell portal={portal} /></div>}
             {/* Notification bell — unread internal messages. */}
             <NotificationsMenu
               unreadCount={unreadMessages}

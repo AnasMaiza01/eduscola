@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-notifications",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Notifications business plugin. In-app per-user notifications with event hooks: a new exam, published results, a recorded payment or an attendance warning each notify the affected teacher/student/parent. Users identified by login email. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

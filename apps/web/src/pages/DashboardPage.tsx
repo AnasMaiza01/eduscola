@@ -9,6 +9,7 @@ import {
   apiAuthMe, apiUnreadCount, AuthMeResponse,
   apiTeacherClasses, apiTeacherStudents, apiStudentClasses, apiStudentGrades, apiStudentAttendance,
   apiParentPortalChildren, weightedAverage,
+  apiTeacherDashboard, apiStudentDashboard, apiParentDashboard,
 } from '../api';
 import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
@@ -279,9 +280,11 @@ function AdminDashboard() {
 /** Shared shell: greeting, a row of stat tiles, shortcuts and the calendar. */
 function RoleDashboardShell({
   tiles,
+  strip,
   actions,
 }: {
   tiles: React.ReactNode;
+  strip?: React.ReactNode;
   actions: Array<{ label: string; icon: React.ReactNode; to: string }>;
 }) {
   const { user } = useAuth();
@@ -299,6 +302,7 @@ function RoleDashboardShell({
     <div className="mx-auto max-w-6xl space-y-6">
       <GreetingClock name={displayName} school={user?.school} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{tiles}</div>
+      {strip && <div className="grid gap-4 lg:grid-cols-2">{strip}</div>}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <div className="card">
@@ -330,13 +334,72 @@ function useScopedValue<T>(load: () => Promise<T>, deps: unknown[] = []): T | nu
   return value;
 }
 
+/**
+ * "Upcoming" strip fed by the per-role portal dashboard summaries: today's
+ * sessions / upcoming timetable slots (teacher), upcoming exams+slots (student),
+ * per-child progress (parent). Empty content renders a quiet placeholder — the
+ * summary endpoints degrade to empty arrays rather than 500ing when a plugin is
+ * absent.
+ */
+function UpcomingStrip({ title, items }: { title: string; items: Array<{ icon: React.ReactNode; text: string; meta: string; to?: string }> }) {
+  const navigate = useNavigate();
+  return (
+    <div className="card">
+      <p className="mb-3 text-sm font-medium text-surface-700 dark:text-surface-300">{title}</p>
+      {items.length === 0 ? (
+        <p className="text-sm text-surface-400">Nothing upcoming.</p>
+      ) : (
+        <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+          {items.map((it, i) => (
+            <li key={i}>
+              <button
+                onClick={() => it.to && navigate(it.to)}
+                disabled={!it.to}
+                className={`flex w-full items-center gap-3 py-2.5 text-left ${it.to ? 'cursor-pointer' : 'cursor-default'}`}
+              >
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-surface-100 text-surface-500 dark:bg-surface-800">{it.icon}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-surface-700 dark:text-surface-300">{it.text}</span>
+                  <span className="block text-xs text-surface-400">{it.meta}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
 function TeacherDashboard() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const classes = useScopedValue(() => apiTeacherClasses().then((r) => r.classes));
   const students = useScopedValue(() => apiTeacherStudents().then((r) => r.students));
+  // Aggregated summary: today's sessions, upcoming slots, honoraires.
+  const summary = useScopedValue(() => apiTeacherDashboard());
   const [unread, setUnread] = useState<number | null>(null);
   useEffect(() => { apiUnreadCount().then(setUnread).catch(() => undefined); }, []);
+
+  const strip = useMemo(() => {
+    const today = (summary?.todaySessions ?? []).map((s) => ({
+      icon: <CalendarCheck size={16} />,
+      text: s.courseName ?? s.className ?? `Session #${s.id}`,
+      meta: `${formatDay(s.date)} · ${s.presentCount}/${s.presentCount + s.absentCount} present`,
+      to: '/dashboard/attendance' as string | undefined,
+    }));
+    const slots = (summary?.upcomingSlots ?? []).map((s) => ({
+      icon: <CalendarClock size={16} />,
+      text: s.courseName ?? s.className ?? `Slot #${s.id}`,
+      meta: `${s.specificDate ? formatDay(s.specificDate) : `Day ${s.dayOfWeek}`} · ${s.startTime}–${s.endTime}`,
+      to: '/dashboard/timetable' as string | undefined,
+    }));
+    return [...today, ...slots];
+  }, [summary]);
 
   return (
     <RoleDashboardShell
@@ -348,6 +411,7 @@ function TeacherDashboard() {
           <StatTile icon={<Mail size={22} />} label={t('Unread messages')} value={unread ?? '—'} loading={unread === null} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" onClick={() => navigate('/dashboard/messages')} />
         </>
       }
+      strip={<UpcomingStrip title={t('Today & coming up')} items={strip} />}
       actions={[
         { label: 'My Classes', icon: <GraduationCap size={18} />, to: '/dashboard/classes' },
         { label: 'Grades', icon: <ClipboardList size={18} />, to: '/dashboard/grades' },
@@ -368,6 +432,8 @@ function StudentDashboard() {
   const classes = useScopedValue(() => apiStudentClasses().then((r) => r.classes));
   const grades = useScopedValue(() => apiStudentGrades(academicYearId).then((r) => r.grades), [academicYearId]);
   const sessions = useScopedValue(() => apiStudentAttendance(academicYearId).then((r) => r.sessions), [academicYearId]);
+  // Aggregated summary: upcoming exams + slots, attendance rate, fees.
+  const summary = useScopedValue(() => apiStudentDashboard());
   const [unread, setUnread] = useState<number | null>(null);
   useEffect(() => { apiUnreadCount().then(setUnread).catch(() => undefined); }, []);
 
@@ -380,6 +446,17 @@ function StudentDashboard() {
     return Math.round((records.filter((r) => r.status === 'present').length / records.length) * 100);
   }, [sessions]);
 
+  const strip = useMemo(
+    () =>
+      (summary?.upcomingEvents ?? []).map((ev) => ({
+        icon: ev.kind === 'exam' ? <FileSpreadsheet size={16} /> : <CalendarClock size={16} />,
+        text: ev.title,
+        meta: `${formatDay(ev.date)}${ev.time ? ` · ${ev.time}` : ''}${ev.className ? ` · ${ev.className}` : ''}`,
+        to: (ev.kind === 'exam' ? '/dashboard/exams' : '/dashboard/timetable') as string | undefined,
+      })),
+    [summary],
+  );
+
   return (
     <RoleDashboardShell
       tiles={
@@ -390,6 +467,7 @@ function StudentDashboard() {
           <StatTile icon={<Mail size={22} />} label={t('Unread messages')} value={unread ?? '—'} loading={unread === null} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" onClick={() => navigate('/dashboard/messages')} />
         </>
       }
+      strip={<UpcomingStrip title={t('Upcoming')} items={strip} />}
       actions={[
         { label: 'My Grades', icon: <BookOpen size={18} />, to: '/dashboard/grades' },
         { label: 'My Documents', icon: <FileSignature size={18} />, to: '/dashboard/documents' },
@@ -405,8 +483,34 @@ function ParentDashboard() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const children = useScopedValue(() => apiParentPortalChildren().then((r) => r.children));
+  // Aggregated summary: per-child progress (grades count, attendance, fees).
+  const summary = useScopedValue(() => apiParentDashboard());
   const [unread, setUnread] = useState<number | null>(null);
   useEffect(() => { apiUnreadCount().then(setUnread).catch(() => undefined); }, []);
+
+  const strip = useMemo(() => {
+    // Prefer the summary endpoint's progress rows; fall back to the plain
+    // child list (name only) when the aggregation isn't available.
+    const progress = summary?.children;
+    if (progress) {
+      return progress.map((c) => ({
+        icon: <Heart size={16} />,
+        text: c.name,
+        meta: [
+          c.gradesCount ? `${c.gradesCount} grade(s)` : null,
+          c.attendanceRate != null ? `${c.attendanceRate}% attendance` : null,
+          c.pendingPaymentsCount ? `${c.pendingPaymentsCount} pending payment(s)` : null,
+        ].filter((x): x is string => Boolean(x)).join(' · ') || 'No records yet',
+        to: '/dashboard/grades' as string | undefined,
+      }));
+    }
+    return (children ?? []).map((c) => ({
+      icon: <Heart size={16} />,
+      text: c.name ?? 'Child',
+      meta: 'No records yet',
+      to: '/dashboard/grades' as string | undefined,
+    }));
+  }, [summary, children]);
 
   return (
     <RoleDashboardShell
@@ -418,6 +522,7 @@ function ParentDashboard() {
           <StatTile icon={<Mail size={22} />} label={t('Unread messages')} value={unread ?? '—'} loading={unread === null} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" onClick={() => navigate('/dashboard/messages')} />
         </>
       }
+      strip={<UpcomingStrip title={t('My children')} items={strip} />}
       actions={[
         { label: "My Children's Grades", icon: <Heart size={18} />, to: '/dashboard/grades' },
         { label: "My Children's Documents", icon: <FileSignature size={18} />, to: '/dashboard/documents' },

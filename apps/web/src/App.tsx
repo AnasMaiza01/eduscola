@@ -92,6 +92,7 @@ const BlogAdminPage = lazy(() => import('./pages/BlogAdminPage').then((m) => ({ 
 const ContactInboxPage = lazy(() => import('./pages/ContactInboxPage').then((m) => ({ default: m.ContactInboxPage })));
 const FeedbackAdminPage = lazy(() => import('./pages/FeedbackAdminPage').then((m) => ({ default: m.FeedbackAdminPage })));
 const MessagesPage = lazy(() => import('./pages/MessagesPage').then((m) => ({ default: m.MessagesPage })));
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
 const InternshipsPage = lazy(() => import('./pages/InternshipsPage').then((m) => ({ default: m.InternshipsPage })));
 const DocumentsPage = lazy(() => import('./pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })));
 const TeacherSessionsPage = lazy(() => import('./pages/TeacherSessionsPage').then((m) => ({ default: m.TeacherSessionsPage })));
@@ -302,6 +303,7 @@ export default function App() {
                 <Route path="profile" element={<ProfilePage />} />
                 <Route path="applicants" element={<AdminOnly><FeatureGate feature="admissions" title="Admissions"><ApplicantsPage /></FeatureGate></AdminOnly>} />
                 <Route path="messages" element={<MessagesPage />} />
+                <Route path="notifications" element={<NotificationsPage />} />
                 <Route path="internships" element={<FeatureGate feature="internships" title="Internships"><InternshipsPage /></FeatureGate>} />
                 <Route path="documents" element={<FeatureGate feature="documents" title="Documents"><DocumentsPage /></FeatureGate>} />
                 <Route path="teacher-sessions" element={<FeatureGate feature="teacher-portal" title="Teacher Sessions"><TeacherSessionsPage /></FeatureGate>} />

@@ -145,11 +145,14 @@ async function main(): Promise<void> {
   banner('3. Payment CRUD + cross-module resolution');
   const created = await send('POST', '/teacher-payments', acme, {
     teacherId: ada.id, amount: calc.amount, periodStart: '2026-01-01', periodEnd: '2026-01-29', totalHours: calc.totalHours, description: 'January honorarium',
+    paymentMethod: 'bank_transfer', ratePerHour: calc.ratePerHour,
   });
   const payment = created.body.payment;
   const pid = payment?.id ?? '';
   check('create → 2xx + payment, amount/hours are numbers', created.ok && !!pid && payment.amount === 2000 && typeof payment.amount === 'number' && payment.totalHours === 40);
   check('create defaults status unpaid, resolves teacherName', payment.status === 'unpaid' && payment.paymentDate === null && payment.teacherName === 'Ada Lovelace');
+  check('create stores paymentMethod + rate snapshot', payment.paymentMethod === 'bank_transfer' && payment.ratePerHour === 50);
+  check('payslip number auto-generated when omitted (TP-YYYY-######)', !!payment.invoiceNumber && /^TP-\d{4}-\d{6}$/.test(payment.invoiceNumber));
   const listed = (await send('GET', '/teacher-payments', acme)).body.payments as any[];
   check('list includes the payment', listed.some((p) => p.id === pid));
   check('getById → 200', (await send('GET', `/teacher-payments/${pid}`, acme)).status === 200);
@@ -158,6 +161,24 @@ async function main(): Promise<void> {
   check('reject periodStart >= periodEnd on create → 400', (await send('POST', '/teacher-payments', acme, { teacherId: ada.id, amount: 10, periodStart: '2026-02-10', periodEnd: '2026-02-01', totalHours: 1 })).status === 400);
   check('delete → 2xx', (await send('DELETE', `/teacher-payments/${pid}`, acme)).ok);
   check('getById after delete → 404', (await send('GET', `/teacher-payments/${pid}`, acme)).status === 404);
+
+  // ==========================================================================
+  banner('3b. New payslip fields: method defaults, invoice uniqueness, rate snapshot fallback, soft delete');
+  const unpaid2 = (await send('POST', '/teacher-payments', acme, { teacherId: ada.id, amount: 600, periodStart: '2026-05-01', periodEnd: '2026-05-31', totalHours: 12 })).body.payment;
+  check('create without method defaults to cash', unpaid2?.paymentMethod === 'cash');
+  check('create without rate still returns a snapshot (current rate)', unpaid2?.ratePerHour === 50);
+  const customInv = (await send('POST', '/teacher-payments', acme, { teacherId: alan.id, amount: 100, periodStart: '2026-06-01', periodEnd: '2026-06-30', totalHours: 3, invoiceNumber: 'TP-2026-CUSTOM' })).body.payment;
+  check('client-supplied payslip number is kept verbatim', customInv?.invoiceNumber === 'TP-2026-CUSTOM');
+  check('duplicate payslip number → 400 (unique index)', (await send('POST', '/teacher-payments', acme, { teacherId: alan.id, amount: 200, periodStart: '2026-07-01', periodEnd: '2026-07-31', totalHours: 4, invoiceNumber: 'TP-2026-CUSTOM' })).status === 400);
+  const rateSnap = (await send('POST', '/teacher-payments', acme, { teacherId: alan.id, amount: 150, periodStart: '2026-08-01', periodEnd: '2026-08-31', totalHours: 5, ratePerHour: 42.5 })).body.payment;
+  check('client-supplied rate snapshot is stored', rateSnap?.ratePerHour === 42.5);
+  check('unknown paymentMethod → 400', (await send('POST', '/teacher-payments', acme, { teacherId: ada.id, amount: 10, periodStart: '2026-09-01', periodEnd: '2026-09-30', totalHours: 1, paymentMethod: 'monopoly-money' })).status === 400);
+  await send('DELETE', `/teacher-payments/${unpaid2.id}`, acme);
+  const listAfterDel = (await send('GET', '/teacher-payments', acme)).body.payments as any[];
+  check('soft-deleted payslip is hidden from list', !listAfterDel.some((p) => p.id === unpaid2.id));
+  check('getById on a soft-deleted payslip → 404', (await send('GET', `/teacher-payments/${unpaid2.id}`, acme)).status === 404);
+  const deletedRow = (await db.tenantQuery<{ deleted_at: string | null }>('acme', `SELECT deleted_at FROM teacher_payments__payment WHERE id = ${unpaid2.id}`))[0];
+  check('delete is a soft delete (deleted_at set, row retained)', !!deletedRow?.deleted_at);
 
   // ==========================================================================
   banner('4. markPaid (status + paymentDate)');
@@ -196,6 +217,14 @@ async function main(): Promise<void> {
   check('rate table isolated per schema (acme=50, globex=99 for same id)', acmeRate?.ratePerHour === 50 && globexRate?.ratePerHour === 99);
   const acmeUnknown = (await send('GET', `/teacher-payments/rates/99999/current`, acme)).body.rate;
   check('unknown teacher → current rate null', acmeUnknown === null);
+
+  // ==========================================================================
+  banner('6b. Payslip PDF (server-rendered, /documents/pdf/teacher-payslip)');
+  const psRes = await fetch(`${B}/documents/pdf/teacher-payslip?paymentId=${rateSnap.id}`, { headers: { Authorization: `Bearer ${acme}` } });
+  const psBytes = Buffer.from(await psRes.arrayBuffer());
+  check('payslip PDF → 200 application/pdf', psRes.status === 200 && String(psRes.headers.get('content-type')).includes('application/pdf'));
+  check('payslip PDF starts with %PDF + has content', psBytes.subarray(0, 4).toString() === '%PDF' && psBytes.length > 1024);
+  check('payslip PDF without paymentId → 400', (await send('GET', '/documents/pdf/teacher-payslip', acme)).status === 400);
 
   // ==========================================================================
   banner('7. Authentication (AuthGuard on every route)');

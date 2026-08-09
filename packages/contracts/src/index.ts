@@ -42,5 +42,7 @@ export * from './deliberation';
 export * from './audit';
 export * from './lms';
 export * from './cash';
+export * from './notification';
+export * from './material';
 export * from './security/field-cipher';
 export * from './security/password-policy';

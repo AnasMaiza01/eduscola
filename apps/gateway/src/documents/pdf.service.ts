@@ -202,6 +202,83 @@ export class PdfService {
     return done;
   }
 
+  /**
+   * Student fee INVOICE — the bill the school hands the family (distinct from
+   * the receipt, which proves a payment was received). Carries the unique
+   * invoice number, payment method and optional bank-transfer reference.
+   */
+  async paymentInvoice(
+    header: PdfSchoolHeader,
+    payment: {
+      id: string;
+      invoiceNumber?: string | null;
+      amount: number;
+      status: string;
+      paymentMethod?: string;
+      reference?: string | null;
+      paymentDate?: string | null;
+      dueDate?: string;
+      description?: string | null;
+    },
+    studentName: string | null,
+  ): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'FACTURE / INVOICE');
+    doc.text(`Facture n° : ${payment.invoiceNumber ?? payment.id}`);
+    doc.text(`Étudiant(e) : ${studentName ?? '—'}`);
+    if (payment.description) doc.text(`Objet : ${payment.description}`);
+    doc.moveDown(0.6);
+    doc.font('Helvetica-Bold').fontSize(13).text(`Montant : ${Number(payment.amount).toFixed(2)} DT`);
+    doc.font('Helvetica').fontSize(11);
+    doc.moveDown(0.4);
+    doc.text(`Moyen de paiement : ${PdfService.methodLabel(payment.paymentMethod)}`);
+    if (payment.reference) doc.text(`Référence : ${payment.reference}`);
+    doc.text(`Statut : ${payment.status}`);
+    if (payment.paymentDate) doc.text(`Date de paiement : ${payment.paymentDate}`);
+    if (payment.dueDate) doc.text(`Échéance : ${payment.dueDate}`);
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
+  /**
+   * Teacher payslip — honorarium invoice with the period, hours and the hourly
+   * rate SNAPSHOT the amount was computed from.
+   */
+  async teacherPaymentInvoice(
+    header: PdfSchoolHeader,
+    payment: {
+      id: string;
+      invoiceNumber?: string | null;
+      amount: number;
+      periodStart?: string;
+      periodEnd?: string;
+      totalHours?: number;
+      ratePerHour?: number | null;
+      status: string;
+      paymentMethod?: string;
+      description?: string | null;
+    },
+    teacherName: string | null,
+  ): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'FICHE DE PAIE / TEACHER PAYSLIP');
+    doc.text(`N° : ${payment.invoiceNumber ?? payment.id}`);
+    doc.text(`Enseignant(e) : ${teacherName ?? '—'}`);
+    if (payment.description) doc.text(`Objet : ${payment.description}`);
+    if (payment.periodStart && payment.periodEnd) doc.text(`Période : ${payment.periodStart} → ${payment.periodEnd}`);
+    doc.moveDown(0.5);
+    doc.text(`Heures : ${Number(payment.totalHours ?? 0).toFixed(2)}`);
+    if (payment.ratePerHour != null) doc.text(`Taux horaire : ${Number(payment.ratePerHour).toFixed(2)} DT/h`);
+    doc.moveDown(0.3);
+    doc.font('Helvetica-Bold').fontSize(13).text(`Montant : ${Number(payment.amount).toFixed(2)} DT`);
+    doc.font('Helvetica').fontSize(11);
+    doc.moveDown(0.4);
+    doc.text(`Moyen de paiement : ${PdfService.methodLabel(payment.paymentMethod)}`);
+    doc.text(`Statut : ${payment.status}`);
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
   async attendanceReport(
     header: PdfSchoolHeader,
     studentName: string | null,
@@ -323,6 +400,18 @@ export class PdfService {
 
   private static fmt(n: number | null | undefined): string {
     return n === null || n === undefined ? '—' : `${Number(n).toFixed(2)}`;
+  }
+
+  private static methodLabel(method?: string): string {
+    if (!method) return '—';
+    const labels: Record<string, string> = {
+      cash: 'Espèces',
+      check: 'Chèque',
+      transfer: 'Virement',
+      card: 'Carte',
+      bank_transfer: 'Virement bancaire',
+    };
+    return labels[method] ?? method;
   }
 
   private static readonly DECISION_LABEL: Record<string, string> = {

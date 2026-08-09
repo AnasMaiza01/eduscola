@@ -543,6 +543,38 @@ model MessagesMessage {
   @@map("messages__message")
 }
 
+model NotificationsNotification {
+  id         BigInt   @id @default(autoincrement())
+  user_email String
+  kind       String   @default("announcement")
+  title      String
+  message    String   @default("")
+  link       String?
+  read_at    DateTime? @db.Timestamptz(6)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([user_email, created_at], map: "notifications__notification_user_idx")
+  @@index([user_email], map: "notifications__notification_unread_idx")
+  @@map("notifications__notification")
+}
+
+model MaterialsMaterial {
+  id            BigInt   @id @default(autoincrement())
+  course_id     String
+  title         String
+  description   String?
+  original_name String
+  mime_type     String?
+  size_bytes    Int      @default(0)
+  uploaded_by   String?
+  data          Bytes
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([course_id, created_at], map: "materials__material_course_idx")
+  @@map("materials__material")
+}
+
+
 model ModulesModule {
   id          BigInt   @id @default(autoincrement())
   program_id  String
@@ -597,20 +629,41 @@ model ParentsStudentParent {
 }
 
 model PaymentsPayment {
-  id           BigInt    @id @default(autoincrement())
-  student_id   String
-  amount       Decimal   @db.Decimal
-  due_date     DateTime  @db.Date
-  status       String    @default("unpaid")
-  payment_date DateTime? @db.Date
-  description  String?
-  fee_type     String    @default("tuition")
+  id             BigInt    @id @default(autoincrement())
+  student_id     String
+  amount         Decimal   @db.Decimal
+  due_date       DateTime  @db.Date
+  status         String    @default("unpaid")
+  payment_date   DateTime? @db.Date
+  description    String?
+  fee_type       String    @default("tuition")
+  payment_method String    @default("cash")
+  invoice_number String?
+  reference      String?
+  deleted_at     DateTime? @db.Timestamptz(6)
   academic_year_id String?
-  created_at   DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at   DateTime  @default(now()) @db.Timestamptz(6)
+  created_at     DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime  @default(now()) @db.Timestamptz(6)
 
   @@index([academic_year_id], map: "idx_payments__payment_academic_year")
+  @@index([invoice_number], map: "uniq_payments__payment_invoice_number")
   @@map("payments__payment")
+}
+
+/// A scholarship = a discount on what a student owes for an academic year.
+/// Owned by the payments plugin (never a column on the students plugin's row).
+model PaymentsScholarship {
+  id              BigInt    @id @default(autoincrement())
+  student_id      String
+  amount          Decimal   @db.Decimal
+  academic_year_id String?
+  description     String?
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@unique([student_id, academic_year_id], map: "payments__scholarship_student_year_key")
+  @@index([student_id], map: "payments__scholarship_student_null_year_key")
+  @@map("payments__scholarship")
 }
 
 model ProgramsProgram {
@@ -794,20 +847,25 @@ model StudentsStudentRequest {
 }
 
 model TeacherPaymentsPayment {
-  id           BigInt    @id @default(autoincrement())
-  teacher_id   String
-  amount       Decimal   @db.Decimal
-  period_start DateTime  @db.Date
-  period_end   DateTime  @db.Date
-  total_hours  Decimal   @default(0) @db.Decimal
-  description  String?
-  status       String    @default("unpaid")
-  payment_date DateTime? @db.Date
+  id             BigInt    @id @default(autoincrement())
+  teacher_id     String
+  amount         Decimal   @db.Decimal
+  period_start   DateTime  @db.Date
+  period_end     DateTime  @db.Date
+  total_hours    Decimal   @default(0) @db.Decimal
+  description    String?
+  status         String    @default("unpaid")
+  payment_method String    @default("cash")
+  invoice_number String?
+  rate_per_hour  Decimal?  @db.Decimal
+  payment_date   DateTime? @db.Date
+  deleted_at     DateTime? @db.Timestamptz(6)
   academic_year_id BigInt?
-  created_at   DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at   DateTime  @default(now()) @db.Timestamptz(6)
+  created_at     DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime  @default(now()) @db.Timestamptz(6)
 
   @@index([academic_year_id], map: "idx_teacher_payments__payment_academic_year")
+  @@index([invoice_number], map: "uniq_teacher_payments__payment_invoice_number")
   @@map("teacher_payments__payment")
 }
 

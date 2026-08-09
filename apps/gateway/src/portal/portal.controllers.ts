@@ -63,6 +63,13 @@ abstract class PortalBase {
     const { parent } = await this.ask('parents', 'getByEmail', { email });
     return parent ?? null;
   }
+
+  /** The caller's OWN notifications (the plugin scopes rows by userEmail). */
+  protected async notifyList(email: string, limit = 20): Promise<{ notifications: any[]; unread: number }> {
+    const r = await this.ask('notifications', 'list', { userEmail: email, limit });
+    const uc = await this.ask('notifications', 'unreadCount', { userEmail: email });
+    return { notifications: (r.notifications as any[]) ?? [], unread: Number(uc.count ?? 0) };
+  }
 }
 
 // ------------------------------------------------------------ teacher --------
@@ -188,6 +195,52 @@ export class TeacherPortalController extends PortalBase {
     await this.assertOwnSession(req, id);
     return this.ask('teacher-sessions', 'endSession', { id });
   }
+
+  /** Aggregated teacher dashboard — today, upcoming, honoraires, notifications. */
+  @Get('dashboard')
+  async dashboard(@Req() req: any) {
+    const t = await this.me(req);
+    const classes = await this.myClasses(t.id);
+    const roster = new Set<string>();
+    for (const c of classes) {
+      const { students } = await this.ask('classes', 'getStudents', { id: c.id });
+      for (const s of (students as any[]) ?? []) roster.add(String(s.id));
+    }
+    const today = await this.ask('attendance', 'getToday', { teacherId: t.id });
+    const schedule = await this.ask('scheduling', 'slotsByTeacher', { teacherId: t.id });
+    const { summary } = await this.ask('teacher-payments', 'getSummary', { teacherId: t.id });
+    const { notifications, unread } = await this.notifyList(this.emailFrom(req), 5);
+    return {
+      teacher: t,
+      classesCount: classes.length,
+      studentsCount: roster.size,
+      todaySessions: (today.sessions as any[]) ?? [],
+      upcomingSlots: ((schedule.slots as any[]) ?? []).slice(0, 5),
+      honoraires: summary ?? { totalUnpaid: 0, totalPaid: 0, pendingCount: 0 },
+      notifications,
+      unreadNotifications: unread,
+    };
+  }
+
+  @Get('notifications')
+  async notifications(@Req() req: any) {
+    return this.notifyList(this.emailFrom(req));
+  }
+
+  @Get('notifications/unread-count')
+  async notificationsUnread(@Req() req: any) {
+    return this.ask('notifications', 'unreadCount', { userEmail: this.emailFrom(req) });
+  }
+
+  @Post('notifications/:id/read')
+  async markNotificationRead(@Req() req: any, @Param('id') id: string) {
+    return this.ask('notifications', 'markRead', { id, userEmail: this.emailFrom(req) });
+  }
+
+  @Post('notifications/read-all')
+  async markAllNotificationsRead(@Req() req: any) {
+    return this.ask('notifications', 'markAllRead', { userEmail: this.emailFrom(req) });
+  }
 }
 
 // ------------------------------------------------------------ student --------
@@ -296,6 +349,70 @@ export class StudentPortalController extends PortalBase {
     const s = await this.me(req);
     return this.ask('documents', 'request', { studentId: s.id, typeId: body?.typeId, notes: body?.notes });
   }
+
+  /** Aggregated student dashboard — upcoming events, attendance rate, fees, notifications. */
+  @Get('dashboard')
+  async dashboard(@Req() req: any) {
+    const s = await this.me(req);
+    const classes = await this.myClasses(s.id);
+    const today = new Date().toISOString().slice(0, 10);
+    const events: any[] = [];
+    for (const c of classes) {
+      const { exams } = await this.ask('exams', 'getByClass', { classId: c.id });
+      for (const e of (exams as any[]) ?? []) {
+        if (String(e.date) >= today) {
+          events.push({ kind: 'exam', id: e.id, title: e.name, date: e.date, time: e.startTime ?? null, className: e.className ?? c.name });
+        }
+      }
+    }
+    events.sort((a, b) => String(a.date + (a.time ?? '')).localeCompare(String(b.date + (b.time ?? ''))));
+    const { grades } = await this.ask('grades', 'getByStudent', { studentId: s.id, publishedOnly: true });
+    const { sessions } = await this.ask('attendance', 'getByStudent', { studentId: s.id });
+    let present = 0;
+    let total = 0;
+    for (const sess of (sessions as any[]) ?? []) {
+      for (const rec of (sess.records as any[]) ?? []) {
+        if (String(rec.studentId) === String(s.id)) {
+          total++;
+          if (rec.status === 'present') present++;
+        }
+      }
+    }
+    const { payments } = await this.ask('payments', 'getByStudent', { studentId: s.id });
+    const { balance } = await this.ask('payments', 'getBalance', { studentId: s.id });
+    const { notifications, unread } = await this.notifyList(this.emailFrom(req), 5);
+    return {
+      student: s,
+      classesCount: classes.length,
+      upcomingEvents: events.slice(0, 5),
+      gradesCount: ((grades as any[]) ?? []).length,
+      attendanceRate: total ? Math.round((present / total) * 100) : null,
+      pendingPaymentsCount: ((payments as any[]) ?? []).filter((p) => p.status !== 'paid').length,
+      balance: balance?.balance ?? null,
+      notifications,
+      unreadNotifications: unread,
+    };
+  }
+
+  @Get('notifications')
+  async notifications(@Req() req: any) {
+    return this.notifyList(this.emailFrom(req));
+  }
+
+  @Get('notifications/unread-count')
+  async notificationsUnread(@Req() req: any) {
+    return this.ask('notifications', 'unreadCount', { userEmail: this.emailFrom(req) });
+  }
+
+  @Post('notifications/:id/read')
+  async markNotificationRead(@Req() req: any, @Param('id') id: string) {
+    return this.ask('notifications', 'markRead', { id, userEmail: this.emailFrom(req) });
+  }
+
+  @Post('notifications/read-all')
+  async markAllNotificationsRead(@Req() req: any) {
+    return this.ask('notifications', 'markAllRead', { userEmail: this.emailFrom(req) });
+  }
 }
 
 // ------------------------------------------------------------- parent --------
@@ -376,5 +493,59 @@ export class ParentPortalController extends PortalBase {
     await this.assertChild(req, String((request as any).studentId));
     const p = await this.me(req);
     return this.ask('documents', 'sign', { id, signerEmail: this.emailFrom(req), signerName: (p as any).name ?? null });
+  }
+
+  /** Aggregated parent dashboard — one progress card per child + notifications. */
+  @Get('dashboard')
+  async dashboard(@Req() req: any) {
+    const p = await this.me(req);
+    const { children } = await this.ask('parents', 'getStudentsForParent', { parentId: p.id });
+    const childrenSummary: any[] = [];
+    for (const c of ((children as any[]) ?? [])) {
+      let present = 0;
+      let total = 0;
+      const { sessions } = await this.ask('attendance', 'getByStudent', { studentId: c.id });
+      for (const sess of (sessions as any[]) ?? []) {
+        for (const rec of (sess.records as any[]) ?? []) {
+          if (String(rec.studentId) === String(c.id)) {
+            total++;
+            if (rec.status === 'present') present++;
+          }
+        }
+      }
+      const { grades } = await this.ask('grades', 'getByStudent', { studentId: c.id, publishedOnly: true });
+      const { payments } = await this.ask('payments', 'getByStudent', { studentId: c.id });
+      const { balance } = await this.ask('payments', 'getBalance', { studentId: c.id });
+      childrenSummary.push({
+        id: c.id,
+        name: c.name,
+        gradesCount: ((grades as any[]) ?? []).length,
+        attendanceRate: total ? Math.round((present / total) * 100) : null,
+        pendingPaymentsCount: ((payments as any[]) ?? []).filter((x) => x.status !== 'paid').length,
+        balance: balance?.balance ?? null,
+      });
+    }
+    const { notifications, unread } = await this.notifyList(this.emailFrom(req), 5);
+    return { parent: p, unreadNotifications: unread, notifications, children: childrenSummary };
+  }
+
+  @Get('notifications')
+  async notifications(@Req() req: any) {
+    return this.notifyList(this.emailFrom(req));
+  }
+
+  @Get('notifications/unread-count')
+  async notificationsUnread(@Req() req: any) {
+    return this.ask('notifications', 'unreadCount', { userEmail: this.emailFrom(req) });
+  }
+
+  @Post('notifications/:id/read')
+  async markNotificationRead(@Req() req: any, @Param('id') id: string) {
+    return this.ask('notifications', 'markRead', { id, userEmail: this.emailFrom(req) });
+  }
+
+  @Post('notifications/read-all')
+  async markAllNotificationsRead(@Req() req: any) {
+    return this.ask('notifications', 'markAllRead', { userEmail: this.emailFrom(req) });
   }
 }

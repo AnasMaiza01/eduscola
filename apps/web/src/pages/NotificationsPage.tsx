@@ -1,0 +1,139 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Bell, CheckCheck, FileSpreadsheet, GraduationCap, Loader2, Megaphone, TrendingUp, Wallet } from 'lucide-react';
+import {
+  apiMarkAllNotificationsRead,
+  apiMarkNotificationRead,
+  apiPortalNotifications,
+  PortalNotification,
+  PortalRole,
+} from '../api';
+import { useAuth } from '../auth';
+import { useI18n } from '../i18n';
+
+/**
+ * In-app notifications (/dashboard/notifications) — the full list for the
+ * caller's portal role (teacher / student / parent). Notifications come from the
+ * notifications plugin (exam scheduled, results published, recorded payment,
+ * attendance warning) and from Admin/Manager broadcasts. Rows navigate to their
+ * linked module when clicked; read/unread + mark-all-read are self-service.
+ * Admins/Managers have no portal identity — the page tells them so and fetches
+ * nothing (the gateway would 404 their email against a teacher/student/parent
+ * profile).
+ */
+
+const kindIcon = (kind: string) => {
+  if (kind === 'exam.scheduled') return { icon: <FileSpreadsheet size={18} />, cls: 'bg-violet-50 text-violet-600 dark:bg-violet-500/10' };
+  if (kind === 'results.published') return { icon: <TrendingUp size={18} />, cls: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10' };
+  if (kind === 'payment.due' || kind === 'teacher-payment.due') return { icon: <Wallet size={18} />, cls: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10' };
+  if (kind === 'attendance.warning') return { icon: <GraduationCap size={18} />, cls: 'bg-red-50 text-red-600 dark:bg-red-500/10' };
+  return { icon: <Megaphone size={18} />, cls: 'bg-brand-50 text-brand-600 dark:bg-brand-500/10' };
+};
+
+const portalForRole = (role: string | null | undefined): PortalRole | null =>
+  role === 'Teacher' ? 'teacher' : role === 'Student' ? 'student' : role === 'Parent' ? 'parent' : null;
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+export function NotificationsPage() {
+  const { user } = useAuth();
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const portal = portalForRole(user?.role);
+  const [items, setItems] = useState<PortalNotification[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    if (!portal) {
+      setItems([]);
+      return;
+    }
+    apiPortalNotifications(portal)
+      .then((r) => setItems(r.notifications))
+      .catch((e) => {
+        setError((e as Error).message);
+        setItems([]);
+      });
+  }, [portal]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const open = async (n: PortalNotification) => {
+    if (!n.read && portal) {
+      await apiMarkNotificationRead(portal, n.id).catch(() => undefined);
+      window.dispatchEvent(new Event('notifications:changed'));
+      setItems((prev) => (prev ?? []).map((x) => (x.id === n.id ? { ...x, read: true } : x)));
+    }
+    if (n.link) navigate(n.link);
+  };
+  const markAll = async () => {
+    if (!portal) return;
+    await apiMarkAllNotificationsRead(portal).catch(() => undefined);
+    window.dispatchEvent(new Event('notifications:changed'));
+    setItems((prev) => (prev ?? []).map((x) => ({ ...x, read: true })));
+  };
+
+  if (!portal) {
+    return (
+      <div className="mx-auto max-w-3xl">
+        <h1 className="mb-4 text-2xl font-bold tracking-tight">{t('Notifications')}</h1>
+        <div className="card flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-surface-400">
+          <Bell size={22} />
+          <p>{t('Notifications are available to Teacher, Student and Parent accounts.')}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const unread = (items ?? []).filter((n) => !n.read).length;
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <div className="mb-4 flex items-center justify-between">
+        <h1 className="text-2xl font-bold tracking-tight">{t('Notifications')}</h1>
+        {unread > 0 && (
+          <button
+            onClick={markAll}
+            className="flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-sm font-medium text-surface-600 hover:border-brand-300 hover:text-brand-700 dark:border-surface-700 dark:text-surface-300 dark:hover:border-brand-500/40 dark:hover:text-brand-300"
+          >
+            <CheckCheck size={15} /> {t('Mark all read')}
+          </button>
+        )}
+      </div>
+
+      {items === null ? (
+        <div className="card grid place-items-center py-16 text-surface-400"><Loader2 size={22} className="animate-spin" /></div>
+      ) : error ? (
+        <div className="card px-4 py-8 text-center text-sm text-red-600">{error}</div>
+      ) : items.length === 0 ? (
+        <div className="card flex flex-col items-center gap-2 px-4 py-12 text-center text-sm text-surface-400">
+          <Bell size={22} />
+          <p>{t('No notifications yet.')}</p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {items.map((n) => {
+            const { icon, cls } = kindIcon(n.kind);
+            return (
+              <button
+                key={n.id}
+                onClick={() => open(n)}
+                className={`card flex w-full items-center gap-4 px-4 py-3 text-left transition hover:border-brand-300 ${n.read ? '' : 'border-brand-300 dark:border-brand-500/40'}`}
+              >
+                <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${cls}`}>{icon}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-surface-700 dark:text-surface-300">{n.title}</span>
+                  {n.message && <span className="mt-0.5 block text-sm text-surface-500">{n.message}</span>}
+                  <span className="mt-1 block text-xs text-surface-400">{formatDate(n.createdAt)}</span>
+                </span>
+                {!n.read && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-brand-600" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

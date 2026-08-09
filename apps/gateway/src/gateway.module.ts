@@ -46,6 +46,8 @@ import { RoomsController, CalendarController, AcademicYearsController, Timetable
 import { SubscriptionController } from './subscription/subscription.controller';
 import { ParentsController } from './parents/parents.controller';
 import { TeacherPortalController, StudentPortalController, ParentPortalController } from './portal/portal.controllers';
+import { MaterialsController } from './materials/materials.controller';
+import { NotificationsController } from './notifications/notifications.controller';
 import { SearchController } from './search/search.controller';
 import { AnalyticsController } from './analytics/analytics.controller';
 import { AiController } from './ai/ai.controller';
@@ -157,6 +159,8 @@ import { TenancyModule } from './tenancy/tenancy.module';
     AdminAnalyticsController,
     CmsController,
     PublicCmsController,
+    MaterialsController,
+    NotificationsController,
   ],
   providers: [
     AuthService,

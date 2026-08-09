@@ -1,19 +1,28 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import {
-  Banknote, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, CheckCircle2, AlertTriangle, Calculator, History, Wallet,
+  Banknote, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, CheckCircle2, AlertTriangle, Calculator, History, Wallet, Download,
 } from 'lucide-react';
 import {
   apiListTeacherPayments, apiCreateTeacherPayment, apiUpdateTeacherPayment, apiDeleteTeacherPayment,
   apiMarkTeacherPaymentPaid, apiTeacherPaymentSummary, apiCalculateTeacherPayment, apiCalculateTeacherPaymentFromSessions,
   apiSetTeacherRate, apiTeacherCurrentRate, apiTeacherRateHistory,
-  apiListTeachers,
+  apiListTeachers, apiOpenDocumentPdf,
   TeacherPayment, TeacherPaymentInput, TeacherPaymentStatus, TeacherPaymentSummary, TeacherRate, Teacher,
+  PaymentMethod, PAYMENT_METHODS,
 } from '../api';
 import { useAcademicYear } from '../academic-year';
 
 const PAGE_SIZE = 8;
 const money = (n: number) => `${n.toFixed(2)} DT`;
 const today = () => new Date().toISOString().slice(0, 10);
+
+const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
+  cash: 'Cash',
+  check: 'Check',
+  transfer: 'Transfer',
+  card: 'Card',
+  bank_transfer: 'Bank transfer',
+};
 
 /**
  * Teacher Payments — two tabs:
@@ -183,6 +192,7 @@ function PaymentsTab() {
                     <th className="px-4 py-3 font-medium">Period</th>
                     <th className="px-4 py-3 font-medium">Hours</th>
                     <th className="px-4 py-3 font-medium">Amount</th>
+                    <th className="px-4 py-3 font-medium">Method</th>
                     <th className="px-4 py-3 font-medium">Status</th>
                     <th className="px-4 py-3 font-medium text-right">Actions</th>
                   </tr>
@@ -197,9 +207,13 @@ function PaymentsTab() {
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.periodStart} → {p.periodEnd}</td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.totalHours}</td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{money(p.amount)}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{PAYMENT_METHOD_LABEL[p.paymentMethod] ?? p.paymentMethod}</td>
                       <td className="px-4 py-3"><StatusBadge status={p.status} /></td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1">
+                          <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Payslip (PDF)" onClick={() => apiOpenDocumentPdf('teacher-payslip', { paymentId: p.id }).catch((e) => setError((e as Error).message))}>
+                            <Download size={15} />
+                          </button>
                           {p.status !== 'paid' && (
                             <button className="grid h-8 w-8 place-items-center rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10" title="Mark paid" onClick={() => setMarking(p)}>
                               <CheckCircle2 size={16} />
@@ -266,6 +280,9 @@ function PaymentModal({ payment, teachers, academicYearId, onClose, onSaved }: {
     totalHours: payment?.totalHours ?? 0,
     description: payment?.description ?? '',
     status: payment?.status ?? 'unpaid',
+    paymentMethod: payment?.paymentMethod ?? 'cash',
+    invoiceNumber: payment?.invoiceNumber ?? '',
+    ratePerHour: payment?.ratePerHour ?? null,
     academicYearId,
   });
   const [saving, setSaving] = useState(false);
@@ -284,7 +301,7 @@ function PaymentModal({ payment, teachers, academicYearId, onClose, onSaved }: {
       const calc = source === 'sessions'
         ? await apiCalculateTeacherPaymentFromSessions(form.teacherId, form.periodStart, form.periodEnd)
         : await apiCalculateTeacherPayment({ teacherId: form.teacherId, periodStart: form.periodStart, periodEnd: form.periodEnd });
-      setForm((f) => ({ ...f, totalHours: calc.totalHours, amount: calc.amount }));
+      setForm((f) => ({ ...f, totalHours: calc.totalHours, amount: calc.amount, ratePerHour: calc.ratePerHour }));
       setHint(calc.ratePerHour > 0
         ? `${calc.totalHours} h${source === 'sessions' ? ' (clocked)' : ''} × ${money(calc.ratePerHour)}/h = ${money(calc.amount)}`
         : 'No current rate set for this teacher — set one in the Rates tab.');
@@ -312,8 +329,12 @@ function PaymentModal({ payment, teachers, academicYearId, onClose, onSaved }: {
         totalHours: Number(form.totalHours) || 0,
         description: (form.description ?? '').toString().trim() || null,
         status: form.status,
+        paymentMethod: form.paymentMethod,
+        ratePerHour: form.ratePerHour && Number(form.ratePerHour) > 0 ? Number(form.ratePerHour) : null,
         academicYearId,
       };
+      // An empty invoice number lets the server generate one (TP-YYYY-######).
+      if ((form.invoiceNumber ?? '').trim()) payload.invoiceNumber = form.invoiceNumber!.trim();
       if (payment) await apiUpdateTeacherPayment(payment.id, payload);
       else await apiCreateTeacherPayment({ ...payload, description: payload.description ?? undefined, academicYearId });
       await onSaved();
@@ -365,11 +386,29 @@ function PaymentModal({ payment, teachers, academicYearId, onClose, onSaved }: {
             <input className="field" type="number" min={0.01} step="0.01" value={form.amount} onChange={(e) => set('amount', Number(e.target.value))} required />
           </div>
           <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Rate / hour (DT)</label>
+            <input className="field" type="number" min={0} step="0.01" value={form.ratePerHour ?? ''} onChange={(e) => set('ratePerHour', Number(e.target.value))} placeholder="Snapshot (auto-fills from Auto-calculate)" />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Payment method</label>
+            <select className="field" value={form.paymentMethod} onChange={(e) => set('paymentMethod', e.target.value as PaymentMethod)}>
+              {PAYMENT_METHODS.map((m) => (
+                <option key={m} value={m}>{PAYMENT_METHOD_LABEL[m]}</option>
+              ))}
+            </select>
+          </div>
+          <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
             <select className="field" value={form.status} onChange={(e) => set('status', e.target.value as TeacherPaymentStatus)}>
               <option value="unpaid">Unpaid</option>
               <option value="paid">Paid</option>
             </select>
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+              Payslip number <span className="text-surface-400">(blank = auto)</span>
+            </label>
+            <input className="field" value={form.invoiceNumber ?? ''} onChange={(e) => set('invoiceNumber', e.target.value)} placeholder="TP-2026-000045" />
           </div>
           <div className="sm:col-span-2">
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Description <span className="text-surface-400">(optional)</span></label>

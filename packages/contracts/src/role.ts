@@ -75,10 +75,10 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
     view: [
       'students', 'teachers', 'classes', 'courses', 'programs', 'modules',
       'grades', 'exams', 'attendance', 'transcripts', 'timetabling', 'teacher-portal',
-      'competency',
+      'competency', 'course-materials',
       ...allPortalTabs('teacher'),
     ],
-    write: ['grades', 'exams', 'attendance', 'competency', portalTabFeature('teacher', 'sessions')],
+    write: ['grades', 'exams', 'attendance', 'competency', 'course-materials', portalTabFeature('teacher', 'sessions')],
   },
   Parent: {
     // `student-payments` is granted so a parent can see their CHILDREN's fees —
@@ -87,7 +87,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
       'parent-portal', 'students', 'grades', 'attendance', 'transcripts', 'student-payments',
       // Unified navigation: a parent opens the same modules as everyone else.
       // ScopeService narrows every one of these to their own children.
-      'courses', 'classes', 'exams', 'timetabling', 'competency',
+      'courses', 'classes', 'exams', 'timetabling', 'competency', 'course-materials',
       ...allPortalTabs('parent'),
     ],
     write: ['parent-portal', portalTabFeature('parent', 'documents')],
@@ -96,7 +96,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
     view: [
       'student-portal', 'courses', 'grades', 'attendance', 'transcripts', 'timetabling', 'student-payments',
       // Unified navigation: their own classes and exam schedule, membership-scoped.
-      'classes', 'exams', 'competency',
+      'classes', 'exams', 'competency', 'course-materials',
       ...allPortalTabs('student'),
     ],
     write: ['student-portal', portalTabFeature('student', 'documents')],

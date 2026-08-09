@@ -297,6 +297,25 @@ export class DocumentsController {
         filename = `recu-paiement-${payment.id}.pdf`;
         break;
       }
+      case 'invoice': {
+        if (!paymentId) throw new BadRequestException('paymentId is required');
+        const { payment } = await this.call('payments', 'getById', { id: paymentId });
+        buffer = await this.pdf.paymentInvoice(header, payment, payment.studentName ?? null);
+        filename = `facture-${payment.invoiceNumber ?? payment.id}.pdf`;
+        break;
+      }
+      case 'teacher-payslip': {
+        if (!paymentId) throw new BadRequestException('paymentId is required');
+        const { payment } = await this.call('teacher-payments', 'getById', { id: paymentId });
+        let teacherName: string | null = null;
+        if (payment.teacherId) {
+          const { teachers } = await this.call('teachers', 'list', {});
+          teacherName = ((teachers as any[]) ?? []).find((t) => String(t.id) === String(payment.teacherId))?.name ?? null;
+        }
+        buffer = await this.pdf.teacherPaymentInvoice(header, payment, teacherName);
+        filename = `fiche-paie-${payment.invoiceNumber ?? payment.id}.pdf`;
+        break;
+      }
       case 'attendance-report': {
         const s = await findStudent();
         const { sessions } = await this.call('attendance', 'getByStudent', { studentId: s.id });

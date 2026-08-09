@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-materials",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Course materials business plugin. Teacher-uploaded files (BYTEA) attached to a course, listed and downloadable by teachers, students and parents. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

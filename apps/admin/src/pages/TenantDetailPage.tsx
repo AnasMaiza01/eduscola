@@ -46,7 +46,7 @@ export function TenantDetailPage() {
         actions={
           <div className="flex items-center gap-2">
             <TierBadge tier={tenant.subscriptionTier} />
-            <StatusBadge suspended={tenant.isSuspended} />
+            <StatusBadge suspended={tenant.isSuspended} status={tenant.status} daysRemaining={tenant.daysRemaining} />
           </div>
         }
       />

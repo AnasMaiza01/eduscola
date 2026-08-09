@@ -8,9 +8,12 @@ import {
   apiMarkPaymentPaid,
   apiPaymentSummary,
   apiListStudents,
+  apiOpenDocumentPdf,
   Payment,
   PaymentInput,
   PaymentStatus,
+  PaymentMethod,
+  PAYMENT_METHODS,
   PaymentSummary,
   Student,
 } from '../api';
@@ -28,6 +31,14 @@ function money(n: number): string {
 
 const today = () => new Date().toISOString().slice(0, 10);
 const isOverdue = (p: Payment) => p.status !== 'paid' && p.dueDate < today();
+
+const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
+  cash: 'Cash',
+  check: 'Check',
+  transfer: 'Transfer',
+  card: 'Card',
+  bank_transfer: 'Bank transfer',
+};
 
 /**
  * Student Payments: paginated list (student, amount, due date, colour-coded
@@ -97,11 +108,8 @@ export function PaymentsPage() {
     { header: 'Amount', value: (r) => r.amount },
     { header: 'Due date', value: (r) => r.dueDate },
     { header: 'Status', value: (r) => r.status },
-    // Was `r.paidAt`, and there was a `Method` column reading `r.method`.
-    // Neither field exists on Payment, so both columns exported blanks — the
-    // `(r: any)` annotations that used to be here hid it from the compiler.
-    // Payments record no method at all, so that column is gone rather than
-    // permanently empty.
+    { header: 'Method', value: (r) => r.paymentMethod },
+    { header: 'Invoice', value: (r) => r.invoiceNumber },
     { header: 'Paid at', value: (r) => r.paymentDate },
   ]);
 
@@ -176,6 +184,7 @@ export function PaymentsPage() {
           <select className="field" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value as '' | PaymentStatus)}>
             <option value="">All statuses</option>
             <option value="unpaid">Unpaid</option>
+            <option value="overdue">Overdue</option>
             <option value="partial">Partial</option>
             <option value="paid">Paid</option>
           </select>
@@ -215,6 +224,7 @@ export function PaymentsPage() {
                   <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
                     <th className="px-4 py-3 font-medium">Student</th>
                     <th className="px-4 py-3 font-medium">Amount</th>
+                    <th className="px-4 py-3 font-medium">Method</th>
                     <th className="px-4 py-3 font-medium">Due date</th>
                     <th className="px-4 py-3 font-medium">Status</th>
                     <th className="px-4 py-3 font-medium">Paid on</th>
@@ -229,6 +239,7 @@ export function PaymentsPage() {
                         {p.description && <span className="block text-xs font-normal text-surface-400">{p.description}</span>}
                       </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{money(p.amount)}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{PAYMENT_METHOD_LABEL[p.paymentMethod] ?? p.paymentMethod}</td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.dueDate}</td>
                       <td className="px-4 py-3">
                         <StatusBadge payment={p} />
@@ -236,6 +247,15 @@ export function PaymentsPage() {
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.paymentDate ?? '—'}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1">
+                          <button
+                            className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                            title="Invoice (PDF)"
+                            onClick={() =>
+                              apiOpenDocumentPdf('invoice', { paymentId: p.id }).catch((e) => setError((e as Error).message))
+                            }
+                          >
+                            <Download size={15} />
+                          </button>
                           {mayWrite && (
                             <>
                               {p.status !== 'paid' && (
@@ -363,6 +383,9 @@ function PaymentModal({
     dueDate: payment?.dueDate ?? today(),
     description: payment?.description ?? '',
     status: payment?.status ?? 'unpaid',
+    paymentMethod: payment?.paymentMethod ?? 'cash',
+    invoiceNumber: payment?.invoiceNumber ?? '',
+    reference: payment?.reference ?? '',
     academicYearId,
   });
   const [saving, setSaving] = useState(false);
@@ -383,8 +406,12 @@ function PaymentModal({
         dueDate: form.dueDate,
         description: (form.description ?? '').toString().trim() || null,
         status: form.status,
+        paymentMethod: form.paymentMethod,
+        reference: (form.reference ?? '').toString().trim() || null,
         academicYearId,
       };
+      // An empty invoice number lets the server generate one (INV-YYYY-######).
+      if ((form.invoiceNumber ?? '').trim()) payload.invoiceNumber = form.invoiceNumber!.trim();
       if (payment) await apiUpdatePayment(payment.id, payload);
       else await apiCreatePayment({ ...payload, description: payload.description ?? undefined, academicYearId });
       await onSaved();
@@ -423,6 +450,33 @@ function PaymentModal({
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Due date</label>
             <input className="field" type="date" value={form.dueDate} onChange={(e) => set('dueDate', e.target.value)} required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Payment method</label>
+            <select className="field" value={form.paymentMethod} onChange={(e) => set('paymentMethod', e.target.value as PaymentMethod)}>
+              {PAYMENT_METHODS.map((m) => (
+                <option key={m} value={m}>
+                  {PAYMENT_METHOD_LABEL[m]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+              Invoice number <span className="text-surface-400">(blank = auto)</span>
+            </label>
+            <input
+              className="field"
+              value={form.invoiceNumber ?? ''}
+              onChange={(e) => set('invoiceNumber', e.target.value)}
+              placeholder="INV-2026-000123"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+              Reference <span className="text-surface-400">(optional)</span>
+            </label>
+            <input className="field" value={form.reference ?? ''} onChange={(e) => set('reference', e.target.value)} placeholder="e.g. bank transfer receipt id" />
           </div>
           <div className="sm:col-span-2">
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>

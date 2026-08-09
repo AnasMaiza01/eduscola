@@ -25,6 +25,9 @@ import {
  *
  * The amount can be auto-computed: total teaching hours (summed by the Classes
  * plugin over the bus, via getTotalHoursByTeacher) × the teacher's current rate.
+ * Each payslip keeps a rate_per_hour SNAPSHOT (so later rate changes never
+ * rewrite history), a unique invoice number (auto-generated `TP-YYYY-######`
+ * unless supplied), a payment method and a soft-delete timestamp.
  * teacherName is resolved at read time over the bus (teachers.getById, deduped).
  * NO other plugin is imported and there is NO cross-plugin DB FK.
  *
@@ -51,7 +54,11 @@ interface PaymentRow {
   total_hours: number;
   description: string | null;
   status: TeacherPaymentStatus;
+  payment_method: string;
+  invoice_number: string | null;
+  rate_per_hour: number | null;
   payment_date: string | null;
+  deleted_at: string | null;
   academic_year_id: string | null;
   created_at: string;
   updated_at: string;
@@ -61,8 +68,13 @@ const RATE_COLUMNS = `id, teacher_id, rate_per_hour::float8 AS rate_per_hour,
   effective_date::text AS effective_date, created_at, updated_at`;
 const PAYMENT_COLUMNS = `id, teacher_id, amount::float8 AS amount,
   period_start::text AS period_start, period_end::text AS period_end,
-  total_hours::float8 AS total_hours, description, status,
-  payment_date::text AS payment_date, academic_year_id, created_at, updated_at`;
+  total_hours::float8 AS total_hours, description, status, payment_method,
+  invoice_number, rate_per_hour::float8 AS rate_per_hour,
+  payment_date::text AS payment_date, deleted_at::text AS deleted_at,
+  academic_year_id, created_at, updated_at`;
+
+/** Soft-deleted rows are gone as far as every read path is concerned. */
+const LIVE = `deleted_at IS NULL`;
 
 /** Resolve teacher names for a set of ids over the bus (teachers.getById, deduped). */
 async function teacherNameMap(ctx: PluginExecutionContext, ids: string[]): Promise<Map<string, string | null>> {
@@ -99,18 +111,29 @@ async function resolvePayments(ctx: PluginExecutionContext, rows: PaymentRow[]):
     totalHours: r.total_hours,
     description: r.description,
     status: r.status,
+    paymentMethod: r.payment_method as TeacherPaymentResponse['paymentMethod'],
+    ratePerHour: r.rate_per_hour,
+    invoiceNumber: r.invoice_number,
     paymentDate: r.payment_date,
+    deletedAt: r.deleted_at,
     academicYearId: r.academic_year_id,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }));
 }
 
+/** Guard a unique-invoice-number violation into a clean, actionable error. */
+function guardUniqueInvoice(err: unknown): never {
+  const msg = String((err as Error)?.message ?? err);
+  if (msg.includes('invoice_number')) throw new Error('invoiceNumber is already in use');
+  throw err;
+}
+
 const teacherPayments: PluginModule = {
   manifest: {
     id: 'teacher-payments',
     name: 'Teacher Payments',
-    version: '0.1.0',
+    version: '0.2.0',
     dependencies: [],
     data: { namespace: 'teacher_payments' },
     publishes: [
@@ -171,12 +194,32 @@ const teacherPayments: PluginModule = {
           CREATE INDEX IF NOT EXISTS idx_teacher_payments__payment_academic_year
             ON teacher_payments__payment (academic_year_id);`,
       },
+      {
+        // Phase 6 gap-fill: payment method, unique payslip number, hourly-rate
+        // snapshot and a soft-delete timestamp. The unique index is PARTIAL so
+        // legacy rows without a number (and the NULL during backfill) never collide.
+        id: '0003_teacher_payment_fields',
+        up: `
+          ALTER TABLE teacher_payments__payment ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'cash';
+          ALTER TABLE teacher_payments__payment ADD COLUMN IF NOT EXISTS invoice_number TEXT;
+          ALTER TABLE teacher_payments__payment ADD COLUMN IF NOT EXISTS rate_per_hour NUMERIC;
+          ALTER TABLE teacher_payments__payment ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+          CREATE UNIQUE INDEX IF NOT EXISTS uniq_teacher_payments__payment_invoice_number
+            ON teacher_payments__payment (invoice_number) WHERE invoice_number IS NOT NULL;`,
+        down: `
+          ALTER TABLE teacher_payments__payment DROP COLUMN IF EXISTS payment_method;
+          ALTER TABLE teacher_payments__payment DROP COLUMN IF EXISTS invoice_number;
+          ALTER TABLE teacher_payments__payment DROP COLUMN IF EXISTS rate_per_hour;
+          ALTER TABLE teacher_payments__payment DROP COLUMN IF EXISTS deleted_at;`,
+      },
     ],
   },
 
   register(reg: PluginRegistration): void {
     const fetchPayment = (ctx: PluginExecutionContext, id: string) =>
-      ctx.db.query<PaymentRow>(`SELECT ${PAYMENT_COLUMNS} FROM teacher_payments__payment WHERE id = $1`, [id]).then((r) => r[0] ?? null);
+      ctx.db
+        .query<PaymentRow>(`SELECT ${PAYMENT_COLUMNS} FROM teacher_payments__payment WHERE id = $1 AND ${LIVE}`, [id])
+        .then((r) => r[0] ?? null);
 
     // The rate currently in effect for a teacher (latest effective_date <= today).
     const currentRateRow = (ctx: PluginExecutionContext, teacherId: string) =>
@@ -272,15 +315,49 @@ const teacherPayments: PluginModule = {
         const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
         academicYearId = res.ok ? String((res.payload as { year?: { id?: unknown } }).year?.id ?? '') || null : null;
       }
-      const id = await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>(
-          `INSERT INTO teacher_payments__payment (teacher_id, amount, period_start, period_end, total_hours, description, status, academic_year_id)
-           VALUES ($1,$2,$3::date,$4::date,$5,$6,$7,$8) RETURNING id`,
-          [p.teacherId, p.amount, p.periodStart, p.periodEnd, p.totalHours, p.description?.trim() ?? null, p.status, academicYearId],
-        );
-        t.emit('teacher-payments.payment.created', 1, { id: rows[0].id, teacherId: p.teacherId, amount: p.amount });
-        return rows[0].id;
-      });
+      // Snapshot the rate the payslip is built on: the client's, else the
+      // current rate (which the auto-calc endpoints also use).
+      let ratePerHour = p.ratePerHour ?? null;
+      if (ratePerHour == null) {
+        const rate = await currentRateRow(ctx, p.teacherId);
+        ratePerHour = rate?.rate_per_hour ?? null;
+      }
+      let id: string;
+      try {
+        id = await ctx.tx(async (t) => {
+          const rows = await t.query<{ id: string }>(
+            `INSERT INTO teacher_payments__payment
+               (teacher_id, amount, period_start, period_end, total_hours, description, status, payment_method, rate_per_hour, invoice_number, academic_year_id)
+             VALUES ($1,$2,$3::date,$4::date,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+            [
+              p.teacherId,
+              p.amount,
+              p.periodStart,
+              p.periodEnd,
+              p.totalHours,
+              p.description?.trim() ?? null,
+              p.status,
+              p.paymentMethod,
+              ratePerHour,
+              p.invoiceNumber?.trim() ?? null,
+              academicYearId,
+            ],
+          );
+          // Backfill a generated payslip number when none was supplied. Same
+          // transaction: the number is unique by construction (id-derived).
+          await t.query(
+            `UPDATE teacher_payments__payment
+                SET invoice_number = COALESCE(invoice_number, 'TP-' || to_char(now(), 'YYYY') || '-' || LPAD(id::text, 6, '0'))
+              WHERE id = $1`,
+            [rows[0].id],
+          );
+          t.emit('teacher-payments.payment.created', 1, { id: rows[0].id, teacherId: p.teacherId, amount: p.amount });
+          return rows[0].id;
+        });
+      } catch (err) {
+        guardUniqueInvoice(err);
+        throw err;
+      }
       const row = await fetchPayment(ctx, id);
       ctx.logger.info('teacher payment created', { id, teacherId: p.teacherId });
       return { payment: (await resolvePayments(ctx, [row!]))[0] };
@@ -291,12 +368,12 @@ const teacherPayments: PluginModule = {
       const status = (payload as { status?: unknown }).status;
       const teacherId = (payload as { teacherId?: unknown }).teacherId;
       const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
-      const where: string[] = [];
+      const where: string[] = [LIVE];
       const params: unknown[] = [];
       if (typeof status === 'string' && status) { params.push(status); where.push(`status = $${params.length}`); }
       if (typeof teacherId === 'string' && teacherId) { params.push(teacherId); where.push(`teacher_id = $${params.length}`); }
       if (typeof academicYearId === 'string' && academicYearId) { params.push(academicYearId); where.push(`academic_year_id = $${params.length}::bigint`); }
-      const sql = `SELECT ${PAYMENT_COLUMNS} FROM teacher_payments__payment ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY period_end DESC, id DESC`;
+      const sql = `SELECT ${PAYMENT_COLUMNS} FROM teacher_payments__payment WHERE ${where.join(' AND ')} ORDER BY period_end DESC, id DESC`;
       return { payments: await resolvePayments(ctx, await ctx.db.query<PaymentRow>(sql, params)) };
     });
 
@@ -312,7 +389,7 @@ const teacherPayments: PluginModule = {
       const parsed = GetTeacherPaymentsByPeriodSchema.safeParse(payload);
       if (!parsed.success) throw new Error('teacherId, from and to are required');
       const { teacherId, from, to, academicYearId } = parsed.data;
-      const where: string[] = [`teacher_id = $1`, `period_start <= $3::date AND period_end >= $2::date`];
+      const where: string[] = [LIVE, `teacher_id = $1`, `period_start <= $3::date AND period_end >= $2::date`];
       const params: unknown[] = [teacherId, from, to];
       if (academicYearId) { params.push(academicYearId); where.push(`academic_year_id = $${params.length}::bigint`); }
       const rows = await ctx.db.query<PaymentRow>(
@@ -326,7 +403,7 @@ const teacherPayments: PluginModule = {
 
     reg.onRequest('getPending', 1, async (_payload, ctx) => {
       const rows = await ctx.db.query<PaymentRow>(
-        `SELECT ${PAYMENT_COLUMNS} FROM teacher_payments__payment WHERE status = 'unpaid' ORDER BY period_end ASC, id DESC`,
+        `SELECT ${PAYMENT_COLUMNS} FROM teacher_payments__payment WHERE ${LIVE} AND status = 'unpaid' ORDER BY period_end ASC, id DESC`,
       );
       return { payments: await resolvePayments(ctx, rows) };
     });
@@ -336,10 +413,10 @@ const teacherPayments: PluginModule = {
       const teacherId = parsed.success ? parsed.data.teacherId : undefined;
       const academicYearId = parsed.success ? parsed.data.academicYearId : undefined;
       const params: unknown[] = [];
-      const where: string[] = [];
+      const where: string[] = [LIVE];
       if (teacherId) { params.push(teacherId); where.push(`teacher_id = $${params.length}`); }
       if (academicYearId) { params.push(academicYearId); where.push(`academic_year_id = $${params.length}::bigint`); }
-      const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
+      const whereSql = 'WHERE ' + where.join(' AND ');
       const rows = await ctx.db.query<{ total_unpaid: number; total_paid: number; pending_count: number }>(
         `SELECT
            COALESCE(SUM(amount) FILTER (WHERE status = 'unpaid'), 0)::float8 AS total_unpaid,
@@ -358,37 +435,48 @@ const teacherPayments: PluginModule = {
       const parsed = UpdateTeacherPaymentSchema.safeParse(payload);
       if (!parsed.success) throw new Error('at least one field is required (amount > 0, periodStart before periodEnd)');
       const p = parsed.data;
-      await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>(
-          `UPDATE teacher_payments__payment
-              SET teacher_id   = COALESCE($2, teacher_id),
-                  amount       = COALESCE($3, amount),
-                  period_start = COALESCE($4::date, period_start),
-                  period_end   = COALESCE($5::date, period_end),
-                  total_hours  = COALESCE($6, total_hours),
-                  description  = CASE WHEN $7::boolean THEN $8 ELSE description END,
-                  status       = COALESCE($9, status),
-                  payment_date = CASE WHEN $10::boolean THEN $11::date ELSE payment_date END,
-                  updated_at   = now()
-            WHERE id = $1
-          RETURNING id`,
-          [
-            id,
-            p.teacherId ?? null,
-            p.amount ?? null,
-            p.periodStart ?? null,
-            p.periodEnd ?? null,
-            p.totalHours ?? null,
-            p.description !== undefined,
-            p.description ?? null,
-            p.status ?? null,
-            p.paymentDate !== undefined,
-            p.paymentDate ?? null,
-          ],
-        );
-        if (!rows[0]) throw new Error('payment not found');
-        t.emit('teacher-payments.payment.updated', 1, { id });
-      });
+      try {
+        await ctx.tx(async (t) => {
+          const rows = await t.query<{ id: string }>(
+            `UPDATE teacher_payments__payment
+                SET teacher_id     = COALESCE($2, teacher_id),
+                    amount         = COALESCE($3, amount),
+                    period_start   = COALESCE($4::date, period_start),
+                    period_end     = COALESCE($5::date, period_end),
+                    total_hours    = COALESCE($6, total_hours),
+                    description    = CASE WHEN $7::boolean THEN $8 ELSE description END,
+                    status         = COALESCE($9, status),
+                    payment_method = COALESCE($10, payment_method),
+                    rate_per_hour  = COALESCE($11, rate_per_hour),
+                    invoice_number = COALESCE($12, invoice_number),
+                    payment_date   = CASE WHEN $13::boolean THEN $14::date ELSE payment_date END,
+                    updated_at     = now()
+              WHERE id = $1 AND ${LIVE}
+              RETURNING id`,
+            [
+              id,
+              p.teacherId ?? null,
+              p.amount ?? null,
+              p.periodStart ?? null,
+              p.periodEnd ?? null,
+              p.totalHours ?? null,
+              p.description !== undefined,
+              p.description ?? null,
+              p.status ?? null,
+              p.paymentMethod ?? null,
+              p.ratePerHour ?? null,
+              p.invoiceNumber ?? null,
+              p.paymentDate !== undefined,
+              p.paymentDate ?? null,
+            ],
+          );
+          if (!rows[0]) throw new Error('payment not found');
+          t.emit('teacher-payments.payment.updated', 1, { id });
+        });
+      } catch (err) {
+        guardUniqueInvoice(err);
+        throw err;
+      }
       const row = await fetchPayment(ctx, id);
       ctx.logger.info('teacher payment updated', { id });
       return { payment: (await resolvePayments(ctx, [row!]))[0] };
@@ -402,8 +490,8 @@ const teacherPayments: PluginModule = {
         const rows = await t.query<{ id: string }>(
           `UPDATE teacher_payments__payment
               SET status = 'paid', payment_date = COALESCE($2::date, CURRENT_DATE), updated_at = now()
-            WHERE id = $1
-          RETURNING id`,
+            WHERE id = $1 AND ${LIVE}
+            RETURNING id`,
           [paymentId, paymentDate ?? null],
         );
         if (!rows[0]) throw new Error('payment not found');
@@ -414,11 +502,15 @@ const teacherPayments: PluginModule = {
       return { payment: (await resolvePayments(ctx, [row!]))[0] };
     });
 
+    // Soft delete: hide the row from every read path but keep the audit trail.
     reg.onRequest('delete', 1, async (payload, ctx) => {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
       const deletedId = await ctx.tx(async (t) => {
-        const rows = await t.query<{ id: string }>('DELETE FROM teacher_payments__payment WHERE id = $1 RETURNING id', [id]);
+        const rows = await t.query<{ id: string }>(
+          `UPDATE teacher_payments__payment SET deleted_at = now(), updated_at = now() WHERE id = $1 AND ${LIVE} RETURNING id`,
+          [id],
+        );
         if (!rows[0]) throw new Error('payment not found');
         return rows[0].id;
       });
