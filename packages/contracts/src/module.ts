@@ -18,6 +18,8 @@ export const CreateModuleSchema = z.object({
   code: z.string().min(1),
   semester: z.number().int().positive(),
   credits: z.number().nonnegative().default(0),
+  /** The teaching unit (UE) this module belongs to within its semester, e.g. "Sciences Fondamentales I". */
+  unit: z.string().min(1).nullish(),
   description: z.string().min(1).optional(),
   coefficient: z.number().nonnegative().optional(),
   heuresCours: z.number().nonnegative().optional(),
@@ -37,6 +39,8 @@ export const UpdateModuleSchema = z
     code: z.string().min(1).optional(),
     semester: z.number().int().positive().optional(),
     credits: z.number().nonnegative().optional(),
+    /** The teaching unit (UE) this module belongs to within its semester; null clears it. */
+    unit: z.string().min(1).nullable().optional(),
     description: z.string().min(1).nullable().optional(),
     coefficient: z.number().nonnegative().nullable().optional(),
     heuresCours: z.number().nonnegative().nullable().optional(),
@@ -76,6 +80,8 @@ export interface ModuleResponse {
   code: string;
   semester: number;
   credits: number;
+  /** The teaching unit (UE) this module belongs to within its semester (null = unassigned). */
+  unit: string | null;
   description: string | null;
   /** Weight of this module in the program's curriculum (null when unset). */
   coefficient: number | null;

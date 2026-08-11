@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ExpenseCategory } from './cash';
 
 /**
  * Student payment contracts — OFFLINE payment tracking (no gateway integration).
@@ -24,7 +25,7 @@ export const PAYMENT_FEE_TYPES = ['tuition', 'registration', 'examination', 'tra
 export type PaymentFeeType = (typeof PAYMENT_FEE_TYPES)[number];
 
 /** How a payment was (or will be) settled. `reference` holds a bank-transfer ref. */
-export const PAYMENT_METHODS = ['cash', 'cheque', 'bank_transfer', 'western_union', 'card'] as const;
+export const PAYMENT_METHODS = ['cash', 'cheque', 'bank_transfer', 'versement', 'western_union', 'card'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const CreatePaymentSchema = z.object({
@@ -126,18 +127,23 @@ export interface PaymentSummaryResponse {
 }
 
 /**
- * Cash report. Payments plugin tracks student fees only (no expense ledger), so
- * the report is INCOME: cash collected per day over the range, plus a per-fee-
- * type breakdown of what was collected. expenseTotal is always 0 — reserved for
- * a future expense ledger rather than omitted, so the shape does not change.
+ * Cash report — the full picture the GATEWAY assembles for GET /payments/report.
+ * The payments plugin contributes the INCOME half (collected fees per day over
+ * the range + a per-fee-type breakdown); the cash plugin contributes the
+ * DÉCAISSEMENT half (paid expenses per day + per category). The gateway merges
+ * them so one byDate row drives a per-day net cash-flow table.
  */
 export interface PaymentReportResponse {
   from: string | null;
   to: string | null;
   incomeTotal: number;
   expenseTotal: number;
-  byDate: Array<{ date: string; collected: number; count: number }>;
-  byFeeType: Array<{ feeType: PaymentFeeType; collected: number; count: number }>;
+  /** incomeTotal − expenseTotal — what the school keeps over the range. */
+  netTotal: number;
+  /** One row per day (union of collection + payment days), ascending. */
+  byDate: Array<{ date: string; collected: number; count: number; spent: number; expenseCount: number }>;
+  byFeeType: Array<{ fee_type: PaymentFeeType; collected: number; count: number }>;
+  byExpenseCategory: Array<{ category: ExpenseCategory; spent: number; count: number }>;
 }
 
 // --- scholarships & balance ---------------------------------------------------

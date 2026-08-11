@@ -10,6 +10,7 @@ import {
   UpdateDocumentTypeSchema,
   RequestDocumentSchema,
   UpdateDocumentRequestStatusSchema,
+  ArchiveDocumentRequestSchema,
   UploadStudentDocumentSchema,
 } from '@eduscola/contracts';
 
@@ -24,6 +25,11 @@ import {
  * record (who + when), not a cryptographic signature — matching the source
  * system. studentId is validated over the bus BEFORE any tx. Isolation is by
  * SCHEMA: rows live in t_<tenant>.documents__*.
+ *
+ * Archive (migration 0003): an Admin archives delivered/rejected requests so
+ * the active ledger stays clean. Archived rows keep their data (the request is
+ * the school's record) but are hidden from active lists and the student's own
+ * list; `listArchived` and `restore` bring them back.
  */
 
 interface TypeRow {
@@ -45,12 +51,13 @@ interface RequestRow {
   requires_signature: boolean;
   signed_by: string | null;
   signed_at: string | null;
+  archived_at: string | null;
   created_at: string;
   updated_at: string;
 }
 
 const REQUEST_COLUMNS = `r.id, r.student_id, r.type_id, t.name AS type_name, t.pdf_kind,
-  r.status, r.notes, r.requires_signature, r.signed_by, r.signed_at, r.created_at, r.updated_at`;
+  r.status, r.notes, r.requires_signature, r.signed_by, r.signed_at, r.archived_at, r.created_at, r.updated_at`;
 const REQUEST_FROM = `FROM documents__document_request r JOIN documents__document_type t ON t.id = r.type_id`;
 
 const toType = (r: TypeRow): DocumentTypeResponse => ({
@@ -103,6 +110,9 @@ const documents: PluginModule = {
       { operation: 'listStudentDocuments', version: 1 },
       { operation: 'getStudentDocumentFile', version: 1 },
       { operation: 'deleteStudentDocument', version: 1 },
+      { operation: 'archive', version: 1 },
+      { operation: 'restore', version: 1 },
+      { operation: 'listArchived', version: 1 },
     ],
     entitlement: 'documents',
     migrations: [
@@ -149,6 +159,11 @@ const documents: PluginModule = {
             ON documents__student_document (student_id);`,
         down: 'DROP TABLE IF EXISTS documents__student_document;',
       },
+      {
+        id: '0003_archive',
+        up: `ALTER TABLE documents__document_request ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;`,
+        down: `ALTER TABLE documents__document_request DROP COLUMN IF EXISTS archived_at;`,
+      },
     ],
   },
 
@@ -177,6 +192,7 @@ const documents: PluginModule = {
         requiresSignature: r.requires_signature,
         signedBy: r.signed_by,
         signedAt: r.signed_at,
+        archivedAt: r.archived_at ?? null,
         createdAt: r.created_at,
         updatedAt: r.updated_at,
       }));
@@ -282,8 +298,10 @@ const documents: PluginModule = {
     reg.onRequest('listRequests', 1, async (payload, ctx) => {
       const status = (payload as { status?: unknown }).status;
       const studentId = (payload as { studentId?: unknown }).studentId;
+      const includeArchived = (payload as { includeArchived?: unknown }).includeArchived === true;
       const params: unknown[] = [];
       const conds: string[] = [];
+      if (!includeArchived) conds.push('r.archived_at IS NULL');
       if (typeof status === 'string' && status.trim()) {
         params.push(status.trim());
         conds.push(`r.status = $${params.length}`);
@@ -295,6 +313,53 @@ const documents: PluginModule = {
       const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
       const rows = await ctx.db.query<RequestRow>(`SELECT ${REQUEST_COLUMNS} ${REQUEST_FROM} ${where} ORDER BY r.id DESC`, params);
       return { requests: await resolve(ctx, rows) };
+    });
+
+    /** The archive — exactly the rows active lists hide. */
+    reg.onRequest('listArchived', 1, async (_payload, ctx) => {
+      const rows = await ctx.db.query<RequestRow>(
+        `SELECT ${REQUEST_COLUMNS} ${REQUEST_FROM} WHERE r.archived_at IS NOT NULL ORDER BY r.archived_at DESC`,
+      );
+      return { requests: await resolve(ctx, rows) };
+    });
+
+    /** Archive a delivered/rejected request (soft-hide; the row and its data are kept). */
+    reg.onRequest('archive', 1, async (payload, ctx) => {
+      const parsed = ArchiveDocumentRequestSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('id is required');
+      const id = parsed.data.id;
+      await ctx.tx(async (t) => {
+        const cur = await t.query<{ status: DocumentRequestStatus; archived_at: string | null }>(
+          'SELECT status, archived_at FROM documents__document_request WHERE id = $1',
+          [id],
+        );
+        if (!cur[0]) throw new Error('document request not found');
+        if (cur[0].archived_at) throw new Error('document request is already archived');
+        if (cur[0].status !== 'delivered' && cur[0].status !== 'rejected') {
+          throw new Error('only delivered or rejected requests can be archived');
+        }
+        await t.query(`UPDATE documents__document_request SET archived_at = now(), updated_at = now() WHERE id = $1`, [id]);
+      });
+      ctx.logger.info('document request archived', { id });
+      return { request: await resolveOne(ctx, (await fetchRequest(ctx, id))!) };
+    });
+
+    /** Bring an archived request back to the active ledger. */
+    reg.onRequest('restore', 1, async (payload, ctx) => {
+      const parsed = ArchiveDocumentRequestSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('id is required');
+      const id = parsed.data.id;
+      await ctx.tx(async (t) => {
+        const cur = await t.query<{ archived_at: string | null }>(
+          'SELECT archived_at FROM documents__document_request WHERE id = $1',
+          [id],
+        );
+        if (!cur[0]) throw new Error('document request not found');
+        if (!cur[0].archived_at) throw new Error('document request is not archived');
+        await t.query(`UPDATE documents__document_request SET archived_at = NULL, updated_at = now() WHERE id = $1`, [id]);
+      });
+      ctx.logger.info('document request restored', { id });
+      return { request: await resolveOne(ctx, (await fetchRequest(ctx, id))!) };
     });
 
     reg.onRequest('getRequestById', 1, async (payload, ctx) => {
@@ -352,7 +417,7 @@ const documents: PluginModule = {
       const studentId = String((payload as { studentId?: unknown }).studentId ?? '').trim();
       if (!studentId) throw new Error('studentId is required');
       const rows = await ctx.db.query<RequestRow>(
-        `SELECT ${REQUEST_COLUMNS} ${REQUEST_FROM} WHERE r.student_id = $1 ORDER BY r.id DESC`,
+        `SELECT ${REQUEST_COLUMNS} ${REQUEST_FROM} WHERE r.student_id = $1 AND r.archived_at IS NULL ORDER BY r.id DESC`,
         [studentId],
       );
       return { requests: await resolve(ctx, rows) };

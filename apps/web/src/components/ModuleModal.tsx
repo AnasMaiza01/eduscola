@@ -13,6 +13,8 @@ export function ModuleModal({
   programs,
   academicYearId,
   defaultProgramId,
+  defaultUnit,
+  defaultSemester,
   onClose,
   onSaved,
 }: {
@@ -20,13 +22,16 @@ export function ModuleModal({
   programs: Program[];
   academicYearId?: string;
   defaultProgramId?: string;
+  defaultUnit?: string;
+  defaultSemester?: string;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
   const [programId, setProgramId] = useState(module?.programId ?? defaultProgramId ?? programs[0]?.id ?? '');
   const [name, setName] = useState(module?.name ?? '');
   const [code, setCode] = useState(module?.code ?? '');
-  const [semester, setSemester] = useState(String(module?.semester ?? 1));
+  const [semester, setSemester] = useState(String(module?.semester ?? defaultSemester ?? 1));
+  const [unit, setUnit] = useState(module?.unit ?? defaultUnit ?? '');
   const [credits, setCredits] = useState(String(module?.credits ?? 0));
   const [coefficient, setCoefficient] = useState(module?.coefficient != null ? String(module.coefficient) : '');
   const [heuresCours, setHeuresCours] = useState(module?.heuresCours != null ? String(module.heuresCours) : '');
@@ -52,6 +57,7 @@ export function ModuleModal({
         name: name.trim(),
         code: code.trim(),
         semester: Number(semester) || 1,
+        unit: unit.trim() || null,
         credits: Number(credits) || 0,
         description: description.trim() || null,
         coefficient: coefficient === '' ? null : Number(coefficient),
@@ -103,6 +109,17 @@ export function ModuleModal({
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Semester</label>
             <input className="field" type="number" min={1} value={semester} onChange={(e) => setSemester(e.target.value)} required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+              Unit (UE) <span className="text-surface-400">(optional)</span>
+            </label>
+            <input
+              className="field"
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              placeholder="e.g. Sciences Fondamentales I"
+            />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Credits</label>

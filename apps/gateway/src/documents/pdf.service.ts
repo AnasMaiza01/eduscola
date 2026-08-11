@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import PDFDocument from 'pdfkit';
+import { InternshipDocumentKind } from '@eduscola/contracts';
 
 /**
  * Server-side PDF rendering (pdfkit) — enrollment certificates, success
@@ -406,12 +407,377 @@ export class PdfService {
     if (!method) return '—';
     const labels: Record<string, string> = {
       cash: 'Espèces',
-      check: 'Chèque',
-      transfer: 'Virement',
+      cheque: 'Chèque',
       card: 'Carte',
       bank_transfer: 'Virement bancaire',
+      versement: 'Versement',
+      western_union: 'Western Union',
     };
     return labels[method] ?? method;
+  }
+
+  // --------------------------------------------------- internship paperwork --
+  // The nine internship document templates (M2 — iteam/Audexy parity): every
+  // official French stage document an intern needs, rendered with the real
+  // internship + student + school data. Pure presentation: the controller
+  // gathers the data over the bus (internships.getById → students / programs /
+  // classes) and this service turns it into bytes.
+
+  /** Render one of the nine internship documents for a stage. */
+  async internshipDocument(
+    header: PdfSchoolHeader,
+    kind: InternshipDocumentKind,
+    data: InternshipPdfData,
+  ): Promise<Buffer> {
+    switch (kind) {
+      case 'convention': return this.internshipConvention(header, data);
+      case 'demande': return this.internshipDemande(header, data);
+      case 'attestation-assurance': return this.internshipInsurance(header, data);
+      case 'livret': return this.internshipLivret(header, data);
+      case 'journal': return this.internshipJournal(header, data);
+      case 'fiche-evaluation': return this.internshipEvaluationForm(header, data);
+      case 'autorisation-pfe': return this.internshipPfeAuthorization(header, data);
+      case 'charte': return this.internshipCharter(header, data);
+      case 'cahier-charges': return this.internshipSpecifications(header, data);
+      default: throw new Error(`unknown internship document kind: ${kind}`);
+    }
+  }
+
+  /** Shared identification block for every internship document. */
+  private internshipBlock(doc: PDFKit.PDFDocument, d: InternshipPdfData): void {
+    doc.font('Helvetica').fontSize(11);
+    doc.text(`Étudiant(e) : ${d.studentName}`);
+    doc.text(`Programme : ${d.programName ?? '—'}`);
+    if (d.className) doc.text(`Classe / Groupe : ${d.className}`);
+    doc.text(`Entreprise : ${d.company}`);
+    doc.text(`Sujet du stage : ${d.subject}`);
+    if (d.supervisorTeacherName) doc.text(`Maître de stage / Encadrant(e) : ${d.supervisorTeacherName}`);
+    doc.text(`Période : du ${PdfService.frDate(d.startDate)} au ${PdfService.frDate(d.endDate)}`);
+    if (d.compensation !== null && d.compensation !== undefined) {
+      doc.text(`Gratification : ${d.compensation.toLocaleString('fr-FR')} / mois`);
+    }
+    doc.moveDown(0.8);
+  }
+
+  /** Three (or fewer) signature blocks laid out side by side. */
+  private signatureColumns(doc: PDFKit.PDFDocument, cols: Array<{ title: string; role: string }>): void {
+    const left = doc.page.margins.left;
+    const total = doc.page.width - left - doc.page.margins.right;
+    // Keep the block whole: a signature line orphaned onto its own page is not
+    // a valid agreement.
+    if (doc.y + 110 > doc.page.height - doc.page.margins.bottom) doc.addPage();
+    doc.moveDown(1.5);
+    const colW = total / cols.length;
+    const y = doc.y;
+    cols.forEach((c, i) => {
+      const x = left + i * colW;
+      doc.moveTo(x, y + 26).lineTo(x + colW - 18, y + 26).lineWidth(0.6).strokeColor('#333333').stroke();
+      doc.font('Helvetica-Bold').fontSize(10).fillColor('#000000').text(c.title, x, y + 30, { width: colW - 18 });
+      doc.font('Helvetica').fontSize(8.5).fillColor('#444444').text(c.role, x, y + 48, { width: colW - 18 });
+    });
+    doc.fillColor('#000000');
+    doc.y = y + 66;
+  }
+
+  private async internshipConvention(header: PdfSchoolHeader, d: InternshipPdfData): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'CONVENTION DE STAGE / INTERNSHIP AGREEMENT');
+    doc.font('Helvetica').fontSize(11);
+    doc.text('Entre les soussignés :');
+    doc.moveDown(0.4);
+    doc.text(`• L’« Établissement » : ${header.schoolName}, représenté(e) par son/sa responsable.`);
+    doc.text(`• L’« Entreprise » : ${d.company}, organisme d’accueil du stage.`);
+    doc.text(`• Le/la « Stagiaire » : ${d.studentName}, étudiant(e) en ${d.programName ?? '…'}${d.className ? `, classe ${d.className}` : ''}.`);
+    doc.moveDown(0.9);
+    const article = (title: string, body: string) => {
+      doc.font('Helvetica-Bold').fontSize(11).text(title);
+      doc.font('Helvetica').text(body);
+      doc.moveDown(0.5);
+    };
+    article(
+      'Article 1 — Objet du stage',
+      `La présente convention organise un stage portant sur « ${d.subject} » qui se déroulera au sein de l’Entreprise du ${PdfService.frDate(d.startDate)} au ${PdfService.frDate(d.endDate)}.`,
+    );
+    article(
+      'Article 2 — Encadrement',
+      `Le/la Stagiaire est encadré(e) par ${d.supervisorTeacherName ?? 'un(e) maître de stage désigné(e) par l’Entreprise'}, qui assure l’accueil, le suivi et l’évaluation de son travail.`,
+    );
+    article(
+      'Article 3 — Gratification',
+      d.compensation !== null && d.compensation !== undefined
+        ? `Le/la Stagiaire perçoit une gratification mensuelle de ${d.compensation.toLocaleString('fr-FR')} versée par l’Entreprise.`
+        : 'Le présent stage n’est pas rémunéré.',
+    );
+    article(
+      'Article 4 — Assurance',
+      'Pendant toute la durée du stage, le/la Stagiaire bénéficie de la couverture de responsabilité civile souscrite par l’Établissement, ainsi que de la couverture des accidents du travail prévue par la réglementation en vigueur.',
+    );
+    article(
+      'Article 5 — Confidentialité',
+      'Le/la Stagiaire s’engage à respecter la confidentialité des informations dont il/elle aura connaissance dans le cadre du stage et à restituer à l’Entreprise tout document mis à sa disposition à l’issue du stage.',
+    );
+    article(
+      'Article 6 — Évaluation',
+      'À l’issue du stage, le/la Stagiaire remet un rapport de stage ; l’Entreprise renseigne la fiche d’évaluation remise par l’Établissement.',
+    );
+    article(
+      'Article 7 — Durée et modalités',
+      `Le stage s’étend du ${PdfService.frDate(d.startDate)} au ${PdfService.frDate(d.endDate)}. Toute modification fait l’objet d’un avenant écrit à la présente convention.`,
+    );
+    this.signatureColumns(doc, [
+      { title: 'L’Établissement', role: 'Signature et cachet' },
+      { title: 'L’Entreprise', role: 'Organisme d’accueil' },
+      { title: 'Le/la Stagiaire', role: d.studentName },
+    ]);
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
+  private async internshipDemande(header: PdfSchoolHeader, d: InternshipPdfData): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'DEMANDE DE STAGE / INTERNSHIP REQUEST');
+    doc.font('Helvetica').fontSize(11);
+    doc.text(d.studentName, { align: 'right' });
+    doc.text(`${d.programName ?? 'Étudiant(e)'} — ${header.schoolName}`, { align: 'right' });
+    if (d.email) doc.text(d.email, { align: 'right' });
+    doc.moveDown(1.2);
+    doc.text(`À l’attention de : ${d.company}`);
+    doc.moveDown(0.6);
+    doc.text(`Objet : Demande de stage du ${PdfService.frDate(d.startDate)} au ${PdfService.frDate(d.endDate)}`);
+    doc.moveDown(1);
+    doc.text('Madame, Monsieur,');
+    doc.moveDown(0.4);
+    doc.text(`Je soussigné(e) ${d.studentName}, étudiant(e) en ${d.programName ?? '…'}${d.className ? `, classe ${d.className}` : ''}, à ${header.schoolName}, sollicite un stage au sein de votre entreprise dans le cadre de ma formation.`);
+    doc.moveDown(0.4);
+    doc.text(`Je souhaiterais développer des compétences pratiques dans le domaine : « ${d.subject} ».`);
+    doc.moveDown(0.4);
+    doc.text(`La période envisagée s’étend du ${PdfService.frDate(d.startDate)} au ${PdfService.frDate(d.endDate)}.`);
+    doc.moveDown(0.4);
+    doc.text('Je reste à votre disposition pour tout complément d’information et vous prie d’agréer, Madame, Monsieur, l’expression de ma considération distinguée.');
+    doc.moveDown(1.2);
+    doc.text(`Fait le ${PdfService.frDate(new Date().toISOString().slice(0, 10))}`, { align: 'right' });
+    doc.moveDown(1.5);
+    doc.moveTo(doc.page.margins.left, doc.y).lineTo(doc.page.margins.left + 180, doc.y).lineWidth(0.6).strokeColor('#333333').stroke();
+    doc.moveDown(0.4);
+    doc.text('Signature du/de la stagiaire', { align: 'left' });
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
+  private async internshipInsurance(header: PdfSchoolHeader, d: InternshipPdfData): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'ATTESTATION D’ASSURANCE / INSURANCE CERTIFICATE');
+    doc.font('Helvetica').fontSize(11);
+    doc.text(`L’Établissement ${header.schoolName} certifie que :`);
+    doc.moveDown(0.6);
+    doc.font('Helvetica-Bold').text(`${d.studentName}, étudiant(e) en ${d.programName ?? '…'}${d.className ? `, classe ${d.className}` : ''},`);
+    doc.font('Helvetica').text('est couvert(e) par une assurance responsabilité civile pour toute la durée de son stage dans les conditions suivantes :');
+    doc.moveDown(0.6);
+    doc.text(`• Organisme d’accueil : ${d.company}`);
+    doc.text(`• Sujet du stage : ${d.subject}`);
+    doc.text(`• Période : du ${PdfService.frDate(d.startDate)} au ${PdfService.frDate(d.endDate)}`);
+    doc.moveDown(1);
+    doc.text('La présente attestation est délivrée pour servir et valoir ce que de droit.');
+    this.signatureColumns(doc, [{ title: 'L’Établissement', role: 'Signature et cachet' }]);
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
+  private async internshipLivret(header: PdfSchoolHeader, d: InternshipPdfData): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'LIVRET DE STAGE / INTERNSHIP BOOKLET');
+    doc.font('Helvetica').fontSize(11);
+    doc.text('Ce livret rassemble les informations essentielles du stage et sert de support au suivi pédagogique et à l’évaluation. Il accompagne le stagiaire pendant toute la durée de la période en entreprise.');
+    doc.moveDown(0.8);
+    this.internshipBlock(doc, d);
+    const section = (title: string, body: string) => {
+      doc.font('Helvetica-Bold').fontSize(11).text(title);
+      doc.font('Helvetica').text(body);
+      doc.moveDown(0.5);
+    };
+    section('Objectifs du stage', d.description || `Acquérir une expérience professionnelle dans le domaine « ${d.subject} » et découvrir le fonctionnement de ${d.company}.`);
+    section(
+      'Modalités pratiques',
+      [
+        `Durée : du ${PdfService.frDate(d.startDate)} au ${PdfService.frDate(d.endDate)}`,
+        d.compensation !== null && d.compensation !== undefined ? `Gratification : ${d.compensation.toLocaleString('fr-FR')} / mois` : 'Stage non rémunéré',
+        d.supervisorTeacherName ? `Encadrement : ${d.supervisorTeacherName}` : 'Encadrement : assuré par l’entreprise et l’Établissement',
+      ].join('\n'),
+    );
+    section('Appréciation du/de la maître de stage', '');
+    for (let i = 0; i < 6; i++) doc.moveDown(1.2);
+    section('Appréciation de l’Établissement', '');
+    for (let i = 0; i < 4; i++) doc.moveDown(1.2);
+    this.signatureColumns(doc, [
+      { title: 'Le/la Stagiaire', role: d.studentName },
+      { title: 'Le/la maître de stage', role: d.company },
+      { title: 'L’Établissement', role: 'Signature et cachet' },
+    ]);
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
+  private async internshipJournal(header: PdfSchoolHeader, d: InternshipPdfData): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'JOURNAL DE STAGE / INTERNSHIP LOGBOOK');
+    doc.font('Helvetica').fontSize(11);
+    doc.text('Le/la Stagiaire consigne chaque jour les activités réalisées ainsi que ses observations. Ce journal est annexé au rapport de stage.');
+    doc.moveDown(0.6);
+    this.internshipBlock(doc, d);
+    this.table(
+      doc,
+      [
+        { label: 'Date', width: 0.18 },
+        { label: 'Activités réalisées', width: 0.52 },
+        { label: 'Observations', width: 0.3 },
+      ],
+      Array.from({ length: 28 }, () => ['', '', '']),
+      { rowHeight: 22, minRowsBeforeBreak: 4 },
+    );
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
+  private async internshipEvaluationForm(header: PdfSchoolHeader, d: InternshipPdfData): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'FICHE D’ÉVALUATION DE STAGE / INTERNSHIP EVALUATION FORM');
+    doc.font('Helvetica').fontSize(11);
+    this.internshipBlock(doc, d);
+    doc.text('Le/la maître de stage attribue une note sur 20 à chacun des critères suivants :');
+    doc.moveDown(0.4);
+    this.table(
+      doc,
+      [
+        { label: 'Critère', width: 0.72 },
+        { label: 'Note / 20', width: 0.28, align: 'center' },
+      ],
+      [
+        ['Adaptation au poste de travail', ''],
+        ['Compétences techniques', ''],
+        ['Qualité du travail fourni', ''],
+        ['Initiative et autonomie', ''],
+        ['Esprit d’équipe et relationnel', ''],
+        ['Ponctualité et assiduité', ''],
+        ['Communication écrite et orale', ''],
+      ],
+      { rowHeight: 22, minRowsBeforeBreak: 4 },
+    );
+    doc.moveDown(0.8);
+    doc.font('Helvetica-Bold').fontSize(11).text('Appréciation générale');
+    doc.font('Helvetica').fontSize(11).text('');
+    for (let i = 0; i < 5; i++) doc.moveDown(1);
+    if (d.evaluationGrade !== null && d.evaluationGrade !== undefined) {
+      doc.font('Helvetica-Bold').fontSize(12).text(`Note finale : ${PdfService.fmt(d.evaluationGrade)} / 20`);
+      doc.moveDown(0.6);
+    }
+    this.signatureColumns(doc, [
+      { title: 'Le/la maître de stage', role: d.company },
+      { title: 'Le/la Stagiaire', role: d.studentName },
+    ]);
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
+  private async internshipPfeAuthorization(header: PdfSchoolHeader, d: InternshipPdfData): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'AUTORISATION DE PROJET DE FIN D’ÉTUDES / FINAL-PROJECT AUTHORIZATION');
+    doc.font('Helvetica').fontSize(11);
+    doc.text(`Je soussigné(e) ${d.studentName}, étudiant(e) en ${d.programName ?? '…'}${d.className ? `, classe ${d.className}` : ''} à ${header.schoolName}, demande à effectuer mon projet de fin d’études (PFE) dans les conditions suivantes :`);
+    doc.moveDown(0.8);
+    this.internshipBlock(doc, d);
+    const section = (title: string, body: string) => {
+      doc.font('Helvetica-Bold').fontSize(11).text(title);
+      doc.font('Helvetica').text(body);
+      doc.moveDown(0.5);
+    };
+    section('Sujet du projet', d.subject);
+    section('Description', d.description || 'À préciser avec l’entreprise d’accueil.');
+    doc.moveDown(0.5);
+    doc.text('L’Établissement autorise le/la stagiaire à réaliser ce projet dans les conditions définies ci-dessus.');
+    this.signatureColumns(doc, [
+      { title: 'Le/la Stagiaire', role: d.studentName },
+      { title: 'Le représentant légal', role: '(si mineur)' },
+      { title: 'L’Établissement', role: 'Signature et cachet' },
+    ]);
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
+  private async internshipCharter(header: PdfSchoolHeader, d: InternshipPdfData): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'CHARTE DE STAGE / INTERNSHIP CHARTER');
+    doc.font('Helvetica').fontSize(11);
+    doc.text(`Le/la Stagiaire ${d.studentName} s’engage, pendant toute la durée du stage effectué au sein de ${d.company} (du ${PdfService.frDate(d.startDate)} au ${PdfService.frDate(d.endDate)}), à respecter les règles suivantes :`);
+    doc.moveDown(0.7);
+    const rules = [
+      'Respecter le règlement intérieur et les consignes de sécurité de l’entreprise d’accueil.',
+      'Observer une stricte confidentialité sur les informations et documents de l’entreprise.',
+      'Respecter les horaires fixés par l’entreprise et informer le/la maître de stage de toute absence.',
+      'Adopter une tenue et un comportement conformes à l’éthique et aux usages de l’entreprise.',
+      'Utiliser le matériel mis à disposition uniquement dans le cadre du stage.',
+      'Signaler immédiatement à l’Établissement tout incident ou toute difficulté rencontré(e) en entreprise.',
+      'Rendre compte régulièrement de l’avancement de son travail au/à la maître de stage.',
+      'Remettre son rapport de stage dans les délais impartis par l’Établissement.',
+    ];
+    rules.forEach((r, i) => {
+      doc.text(`${i + 1}. ${r}`);
+      doc.moveDown(0.3);
+    });
+    doc.moveDown(0.5);
+    doc.text('Le/la Stagiaire atteste avoir pris connaissance de la présente charte et s’engage à la respecter.');
+    this.signatureColumns(doc, [
+      { title: 'Le/la Stagiaire', role: d.studentName },
+      { title: 'L’Entreprise', role: d.company },
+      { title: 'L’Établissement', role: 'Signature et cachet' },
+    ]);
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
+  private async internshipSpecifications(header: PdfSchoolHeader, d: InternshipPdfData): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'CAHIER DES CHARGES DU STAGE / INTERNSHIP SPECIFICATIONS');
+    doc.font('Helvetica').fontSize(11);
+    this.internshipBlock(doc, d);
+    const section = (title: string, body: string) => {
+      doc.font('Helvetica-Bold').fontSize(11).text(title);
+      doc.font('Helvetica').text(body);
+      doc.moveDown(0.5);
+    };
+    section('Objet', d.subject);
+    section('Contexte', d.description || 'À définir avec l’entreprise d’accueil.');
+    section('Objectifs', [
+      `Découvrir le fonctionnement de l’entreprise ${d.company}.`,
+      `Développer des compétences pratiques dans le domaine « ${d.subject} ».`,
+      'Réaliser les missions confiées par le/la maître de stage.',
+      'Produire un rapport de stage conforme aux attentes de l’Établissement.',
+    ].join('\n'));
+    section('Durée et lieu', `du ${PdfService.frDate(d.startDate)} au ${PdfService.frDate(d.endDate)} — ${d.company}`);
+    section('Encadrement', d.supervisorTeacherName ?? 'désigné(e) par l’Établissement et/ou l’entreprise');
+    section('Livrables', [
+      'Rapport de stage remis à l’Établissement.',
+      'Fiche d’évaluation renseignée par le/la maître de stage.',
+      'Journal de stage (selon les modalités de l’Établissement).',
+    ].join('\n'));
+    doc.moveDown(0.4);
+    doc.text('Le présent cahier des charges est approuvé par les parties.');
+    this.signatureColumns(doc, [
+      { title: 'Le/la Stagiaire', role: d.studentName },
+      { title: 'L’Entreprise', role: d.company },
+      { title: 'L’Établissement', role: 'Signature et cachet' },
+    ]);
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
+  /** '2025-09-01' → '1er septembre 2025'. */
+  private static frDate(d?: string | null): string {
+    if (!d) return '…';
+    const [y, m, day] = d.split('-');
+    if (!y || !m || !day) return d;
+    const months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+    const mon = months[Number(m) - 1] ?? d;
+    return Number(day) === 1 ? `1er ${mon} ${y}` : `${Number(day)} ${mon} ${y}`;
   }
 
   private static readonly DECISION_LABEL: Record<string, string> = {
@@ -571,6 +937,224 @@ export class PdfService {
     return done;
   }
 
+  // ===========================================================================
+  // Additional administrative documents (student card, exam convocation,
+  // per-subject grade sheet, module sheet) — closed after the deliberation
+  // printables so the shared table/jury helpers above are in scope.
+  // ===========================================================================
+
+  /** Carte d'étudiant — a bordered identity card, not a prose letter. */
+  async studentCard(
+    header: PdfSchoolHeader,
+    data: {
+      name: string;
+      id: string;
+      programName?: string | null;
+      className?: string | null;
+      academicYear?: string | null;
+      cin?: string | null;
+      photoBase64?: string | null;
+      dateOfBirth?: string | null;
+      email?: string | null;
+    },
+  ): Promise<Buffer> {
+    const doc = new PDFDocument({ size: 'A4', margin: 56 });
+    const chunks: Buffer[] = [];
+    const done = new Promise<Buffer>((resolve, reject) => {
+      doc.on('data', (c: Buffer) => chunks.push(c));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+    });
+
+    doc.fontSize(16).font('Helvetica-Bold').text(header.schoolName, { align: 'center' });
+    doc.moveDown(0.3);
+    doc.fontSize(10).font('Helvetica').fillColor('#666666').text('CARTE D’ÉTUDIANT / STUDENT ID CARD', { align: 'center' });
+    doc.moveDown(1);
+
+    // Bordered card box
+    const left = doc.page.margins.left;
+    const width = doc.page.width - left - doc.page.margins.right;
+    const boxTop = doc.y;
+    doc.roundedRect(left, boxTop, width, 220, 6).strokeColor('#333333').lineWidth(1).stroke();
+    doc.strokeColor('#000000');
+
+    // Photo block (or a marked blank)
+    if (data.photoBase64) {
+      try {
+        doc.rect(left + 20, boxTop + 18, 80, 100).fill('#eeeeee');
+        doc.image(Buffer.from(data.photoBase64, 'base64'), left + 20, boxTop + 18, { width: 80, height: 100 });
+      } catch {
+        doc.rect(left + 20, boxTop + 18, 80, 100).stroke();
+        doc.fontSize(7).fillColor('#666666').text('photo', left + 20, boxTop + 60, { width: 80, align: 'center' });
+        doc.fillColor('#000000');
+      }
+    } else {
+      doc.rect(left + 20, boxTop + 18, 80, 100).stroke();
+      doc.fontSize(7).fillColor('#666666').text('photo', left + 20, boxTop + 60, { width: 80, align: 'center' });
+      doc.fillColor('#000000');
+    }
+
+    const fieldX = left + 120;
+    doc.fontSize(11).font('Helvetica-Bold');
+    doc.text(data.name, fieldX, boxTop + 22, { width: width - 140 });
+    doc.font('Helvetica').fontSize(10);
+    let y = boxTop + 44;
+    const line = (label: string, value: string | null | undefined) => {
+      if (value) {
+        doc.font('Helvetica-Bold').text(label, fieldX, y);
+        doc.font('Helvetica').text(` : ${value}`, fieldX + doc.widthOfString(label) + 2, y, { width: width - 140 - doc.widthOfString(label) - 6 });
+        y += 20;
+      }
+    };
+    line('N° d’étudiant', data.id);
+    line('CIN / Passeport', data.cin);
+    line('Date de naissance', data.dateOfBirth);
+    line('Filière / Programme', data.programName);
+    line('Classe / Groupe', data.className);
+    line('Année académique', data.academicYear);
+    line('Email', data.email);
+
+    doc.moveDown(2.5);
+    doc.fontSize(10).fillColor('#444444').text('Carte valable pour l’année académique en cours.', left, doc.y);
+    doc.moveDown(1.5);
+    doc.fillColor('#000000').fontSize(11).text('Signature et cachet de l’établissement', { align: 'right' });
+    doc.end();
+    return done;
+  }
+
+  /** Convocation d'accès aux DS/Examens — who, what, when, where, which seat. */
+  async examConvocation(
+    header: PdfSchoolHeader,
+    data: {
+      studentName: string;
+      studentId: string;
+      examName?: string | null;
+      courseName?: string | null;
+      className?: string | null;
+      date?: string | null;
+      startTime?: string | null;
+      endTime?: string | null;
+      room?: string | null;
+      seatNumber?: number | null;
+      invigilatorNames?: string[];
+    },
+  ): Promise<Buffer> {
+    const { doc, done } = this.start(header, "CONVOCATION AUX EXAMENS / EXAM CONVOCATION");
+    doc.text(`Étudiant(e) : ${data.studentName} (n° ${data.studentId})`);
+    if (data.className) doc.text(`Classe / Groupe : ${data.className}`);
+    doc.moveDown(0.8);
+    doc.font('Helvetica-Bold').fontSize(12).text('Épreuve');
+    doc.font('Helvetica').fontSize(11);
+    if (data.examName) doc.text(`  ${data.examName}`);
+    if (data.courseName) doc.text(`  Matière / Module : ${data.courseName}`);
+    doc.moveDown(0.6);
+    doc.font('Helvetica-Bold').fontSize(12).text('Horaire et lieu');
+    doc.font('Helvetica').fontSize(11);
+    if (data.date) doc.text(`  Date : ${data.date}`);
+    if (data.startTime) doc.text(`  Heure : ${data.startTime}${data.endTime ? ` – ${data.endTime}` : ''}`);
+    if (data.room) doc.text(`  Salle : ${data.room}`);
+    if (data.seatNumber) doc.text(`  Place : n° ${data.seatNumber}`);
+    if (data.invigilatorNames?.length) doc.text(`  Surveillance : ${data.invigilatorNames.join(', ')}`);
+    doc.moveDown(1);
+    doc.fontSize(10).fillColor('#444444').text(
+      "L'étudiant(e) est prié(e) de se présenter 15 minutes avant le début de l'épreuve, muni(e) de sa carte d'étudiant et d'une pièce d'identité. Tout retard de plus de 30 minutes entraîne le refus d'accès à l'épreuve.",
+      { align: 'justify', lineGap: 3 },
+    );
+    doc.moveDown(1.5);
+    doc.fillColor('#000000').fontSize(11).text('Signature du responsable :', { continued: false });
+    doc.moveDown(1.8);
+    doc.end();
+    return done;
+  }
+
+  /**
+   * Fiche de notes par matière — the per-subject grade sheet for a whole class.
+   * Class-level (every student's marks), so it is authorised with assertClass.
+   * No decisions/mentions: that belongs to the PV. This sheet is the raw marks
+   * ledger a subject teacher signs off.
+   */
+  async classGradeSheet(
+    header: PdfSchoolHeader,
+    meta: { className?: string | null; courseName?: string | null; teacherName?: string | null; gradeFormula?: string | null },
+    results: Array<{ studentName: string | null; studentId: string; ccAverage: number | null; tpAverage?: number | null; examAverage: number | null; rattrapageAverage?: number | null; finalAverage: number | null }>,
+  ): Promise<Buffer> {
+    const { doc, done } = this.start(header, "FICHE DE NOTES PAR MATIÈRE / GRADE SHEET");
+    this.classBlock(doc, meta);
+    if (meta.gradeFormula) doc.fontSize(10).text(`Formule de calcul : ${meta.gradeFormula}`);
+    doc.moveDown(0.4);
+    const rows = (results ?? []).map((r, i) => [
+      String(i + 1),
+      r.studentName ?? `#${r.studentId}`,
+      PdfService.fmt(r.ccAverage),
+      PdfService.fmt(r.tpAverage),
+      PdfService.fmt(r.examAverage),
+      PdfService.fmt(r.rattrapageAverage),
+      PdfService.fmt(r.finalAverage),
+    ]);
+    this.table(
+      doc,
+      [
+        { label: 'N°', width: 0.06, align: 'right' },
+        { label: 'Étudiant(e)', width: 0.32 },
+        { label: 'CC', width: 0.1, align: 'right' },
+        { label: 'TP', width: 0.1, align: 'right' },
+        { label: 'Examen', width: 0.12, align: 'right' },
+        { label: 'Rattrapage', width: 0.12, align: 'right' },
+        { label: 'Moyenne', width: 0.12, align: 'right' },
+      ],
+      rows,
+    );
+    doc.moveDown(1);
+    doc.fontSize(10).font('Helvetica').text('Cachet et signature de l’enseignant(e) :', { continued: false });
+    doc.moveDown(1.8);
+    doc.end();
+    return done;
+  }
+
+  /** Fiche matière — the pedagogical sheet describing a module. */
+  async moduleSheet(
+    header: PdfSchoolHeader,
+    data: {
+      name?: string | null;
+      code?: string | null;
+      programName?: string | null;
+      semester?: string | null;
+      credits?: number | null;
+      coefficient?: number | null;
+      heuresCours?: number | null;
+      heuresTd?: number | null;
+      heuresTp?: number | null;
+      regime?: string | null;
+      prerequisites?: string;
+      description?: string | null;
+      gradeFormula?: string | null;
+    },
+  ): Promise<Buffer> {
+    const { doc, done } = this.start(header, "FICHE MATIÈRE / MODULE SHEET");
+    doc.text(`Module : ${data.name ?? '—'}${data.code ? ` (${data.code})` : ''}`);
+    if (data.programName) doc.text(`Filière / Programme : ${data.programName}`);
+    if (data.semester) doc.text(`Semestre : ${data.semester}`);
+    if (data.gradeFormula) doc.text(`Formule de calcul : ${data.gradeFormula}`);
+    doc.moveDown(0.8);
+    doc.font('Helvetica-Bold').fontSize(12).text('Caractéristiques');
+    doc.font('Helvetica').fontSize(11);
+    if (data.credits != null) doc.text(`  Crédits : ${data.credits}`);
+    if (data.coefficient != null) doc.text(`  Coefficient : ${data.coefficient}`);
+    if (data.regime) doc.text(`  Régime : ${data.regime}`);
+    const hours = [data.heuresCours != null ? `Cours : ${data.heuresCours}h` : null, data.heuresTd != null ? `TD : ${data.heuresTd}h` : null, data.heuresTp != null ? `TP : ${data.heuresTp}h` : null].filter(Boolean);
+    if (hours.length) doc.text(`  Horaires : ${hours.join('  ·  ')}`);
+    if (data.prerequisites) doc.text(`  Prérequis : ${data.prerequisites}`);
+    doc.moveDown(0.8);
+    if (data.description) {
+      doc.font('Helvetica-Bold').fontSize(12).text('Objectifs / Contenu');
+      doc.font('Helvetica').fontSize(11);
+      doc.text(data.description, { align: 'justify', lineGap: 3 });
+    }
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
   /** Printable weekly timetable — one row per slot, grouped by day. */
   async timetableGrid(
     header: PdfSchoolHeader,
@@ -610,4 +1194,21 @@ export class PdfService {
     doc.end();
     return done;
   }
+}
+
+/** Data needed to render any internship document (gateway assembles it over the bus). */
+export interface InternshipPdfData {
+  studentName: string;
+  studentId: string;
+  programName?: string | null;
+  className?: string | null;
+  email?: string | null;
+  supervisorTeacherName?: string | null;
+  company: string;
+  subject: string;
+  description?: string | null;
+  startDate: string;
+  endDate: string;
+  compensation?: number | null;
+  evaluationGrade?: number | null;
 }

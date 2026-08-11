@@ -3,13 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import {
   Users, BookOpen, CalendarDays, Mail, ClipboardList, CalendarClock, DoorOpen,
   BookMarked, FileSignature, Wallet, CalendarRange, ChevronLeft, ChevronRight,
-  GraduationCap, CalendarCheck, Heart, FileSpreadsheet,
+  GraduationCap, CalendarCheck, Heart, FileSpreadsheet, Briefcase,
 } from 'lucide-react';
 import {
   apiAuthMe, apiUnreadCount, AuthMeResponse,
   apiTeacherClasses, apiTeacherStudents, apiStudentClasses, apiStudentGrades, apiStudentAttendance,
   apiParentPortalChildren, weightedAverage,
   apiTeacherDashboard, apiStudentDashboard, apiParentDashboard,
+  apiMyInternships,
 } from '../api';
 import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
@@ -33,6 +34,14 @@ function greetingKey(hour: number): string {
   if (hour < 18) return 'Good afternoon';
   return 'Good evening';
 }
+
+/** Short label for an internship status — used by the dashboard status tile. */
+const INTERN_STATUS_LABEL: Record<string, string> = {
+  planned: 'Planned',
+  'in-progress': 'In progress',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+};
 
 /** Live greeting + clock — updates every second, purely client-side. */
 function GreetingClock({ name, school }: { name: string | null; school: string | undefined }) {
@@ -191,7 +200,7 @@ function QuickActions() {
   const actions: Array<{ label: string; icon: React.ReactNode; to: string; show?: boolean }> = [
     { label: 'Students', icon: <Users size={18} />, to: '/dashboard/students' },
     { label: 'Teachers', icon: <BookOpen size={18} />, to: '/dashboard/teachers' },
-    { label: 'Courses', icon: <BookMarked size={18} />, to: '/dashboard/courses' },
+    { label: 'Academics', icon: <BookMarked size={18} />, to: '/dashboard/academics' },
     { label: 'Classes', icon: <CalendarDays size={18} />, to: '/dashboard/classes' },
     { label: 'Grades', icon: <ClipboardList size={18} />, to: '/dashboard/grades', show: hasFeature('grades') },
     { label: 'Timetable', icon: <CalendarClock size={18} />, to: '/dashboard/timetable', show: hasFeature('timetabling') },
@@ -382,6 +391,7 @@ function TeacherDashboard() {
   const students = useScopedValue(() => apiTeacherStudents().then((r) => r.students));
   // Aggregated summary: today's sessions, upcoming slots, honoraires.
   const summary = useScopedValue(() => apiTeacherDashboard());
+  const supervised = useScopedValue(() => apiMyInternships('teacher'));
   const [unread, setUnread] = useState<number | null>(null);
   useEffect(() => { apiUnreadCount().then(setUnread).catch(() => undefined); }, []);
 
@@ -408,6 +418,7 @@ function TeacherDashboard() {
           <StatTile icon={<CalendarDays size={22} />} label={t('My classes')} value={classes?.length ?? '—'} loading={classes === null} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/classes')} />
           <StatTile icon={<Users size={22} />} label={t('My students')} value={students?.length ?? '—'} loading={students === null} tone="bg-accent-50 text-accent-600 dark:bg-accent-500/10" onClick={() => navigate('/dashboard/students')} />
           <StatTile icon={<ClipboardList size={22} />} label={t('Grades')} value={t('Enter')} tone="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10" onClick={() => navigate('/dashboard/grades')} />
+          <StatTile icon={<Briefcase size={22} />} label={t('Supervised internships')} value={supervised?.length ?? '—'} loading={supervised === null} tone="bg-violet-50 text-violet-600 dark:bg-violet-500/10" />
           <StatTile icon={<Mail size={22} />} label={t('Unread messages')} value={unread ?? '—'} loading={unread === null} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" onClick={() => navigate('/dashboard/messages')} />
         </>
       }
@@ -434,10 +445,17 @@ function StudentDashboard() {
   const sessions = useScopedValue(() => apiStudentAttendance(academicYearId).then((r) => r.sessions), [academicYearId]);
   // Aggregated summary: upcoming exams + slots, attendance rate, fees.
   const summary = useScopedValue(() => apiStudentDashboard());
+  const internships = useScopedValue(() => apiMyInternships('student'));
   const [unread, setUnread] = useState<number | null>(null);
   useEffect(() => { apiUnreadCount().then(setUnread).catch(() => undefined); }, []);
 
   const average = grades ? weightedAverage(grades) : null;
+  const internshipTile = useMemo(() => {
+    const latest = internships?.[0];
+    if (!latest) return '—';
+    if (latest.validated && latest.evaluationGrade !== null) return `${latest.evaluationGrade}/20 ✓`;
+    return INTERN_STATUS_LABEL[latest.status] ?? latest.status;
+  }, [internships]);
   // Attendance rate across the sessions the portal returns for this student.
   const rate = useMemo(() => {
     if (!sessions || sessions.length === 0) return null;
@@ -464,6 +482,7 @@ function StudentDashboard() {
           <StatTile icon={<BookMarked size={22} />} label={t('My classes')} value={classes?.length ?? '—'} loading={classes === null} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/classes')} />
           <StatTile icon={<ClipboardList size={22} />} label={t('My average')} value={average !== null ? `${average.toFixed(2)}/20` : '—'} loading={grades === null} tone="bg-accent-50 text-accent-600 dark:bg-accent-500/10" onClick={() => navigate('/dashboard/grades')} />
           <StatTile icon={<CalendarCheck size={22} />} label={t('Attendance')} value={rate !== null ? `${rate}%` : '—'} loading={sessions === null} tone="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10" onClick={() => navigate('/dashboard/attendance')} />
+          <StatTile icon={<Briefcase size={22} />} label={t('Internship')} value={internshipTile} loading={internships === null} tone="bg-violet-50 text-violet-600 dark:bg-violet-500/10" />
           <StatTile icon={<Mail size={22} />} label={t('Unread messages')} value={unread ?? '—'} loading={unread === null} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" onClick={() => navigate('/dashboard/messages')} />
         </>
       }

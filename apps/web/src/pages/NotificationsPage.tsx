@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, CheckCheck, FileSpreadsheet, GraduationCap, Loader2, Megaphone, TrendingUp, Wallet } from 'lucide-react';
+import { Bell, CheckCheck, FileSpreadsheet, GraduationCap, Loader2, Megaphone, Send, TrendingUp, Wallet } from 'lucide-react';
 import {
+  apiBroadcastNotification,
   apiMarkAllNotificationsRead,
   apiMarkNotificationRead,
   apiPortalNotifications,
@@ -17,9 +18,8 @@ import { useI18n } from '../i18n';
  * notifications plugin (exam scheduled, results published, recorded payment,
  * attendance warning) and from Admin/Manager broadcasts. Rows navigate to their
  * linked module when clicked; read/unread + mark-all-read are self-service.
- * Admins/Managers have no portal identity — the page tells them so and fetches
- * nothing (the gateway would 404 their email against a teacher/student/parent
- * profile).
+ * Admins/Managers have no portal identity — instead they see the announcement
+ * composer: a broadcast reaches every user of the tenant (all portal roles).
  */
 
 const kindIcon = (kind: string) => {
@@ -37,11 +37,90 @@ function formatDate(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+/** Admin/Manager announcement composer — broadcasts a system announcement to every tenant user. */
+function AnnouncementComposer() {
+  const { t } = useI18n();
+  const [title, setTitle] = useState('');
+  const [message, setMessage] = useState('');
+  const [link, setLink] = useState('');
+  const [sending, setSending] = useState(false);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    setSending(true);
+    setFeedback(null);
+    try {
+      await apiBroadcastNotification({
+        title: title.trim(),
+        message: message.trim() || undefined,
+        link: link.trim() || undefined,
+      });
+      setFeedback({ ok: true, text: t('Announcement sent to all users.') });
+      setTitle('');
+      setMessage('');
+      setLink('');
+    } catch (err) {
+      setFeedback({ ok: false, text: (err as Error).message });
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="card mb-6 px-4 py-4">
+      <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-surface-700 dark:text-surface-300">
+        <Megaphone size={16} className="text-brand-600" /> {t('Send an announcement')}
+      </div>
+      <form onSubmit={send} className="space-y-3">
+        <input
+          className="field w-full"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder={t('Announcement title')}
+          maxLength={200}
+          required
+        />
+        <textarea
+          className="field w-full"
+          rows={3}
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          placeholder={t('Message (optional)')}
+          maxLength={2000}
+        />
+        <input
+          className="field w-full"
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+          placeholder={t('Link (optional route, e.g. /dashboard)')}
+          maxLength={500}
+        />
+        <div className="flex items-center justify-between">
+          <p className="text-xs text-surface-400">{t('Every user of the institution receives it as an in-app notification.')}</p>
+          <button
+            type="submit"
+            disabled={sending || !title.trim()}
+            className="flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-40"
+          >
+            {sending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} {t('Broadcast')}
+          </button>
+        </div>
+        {feedback && (
+          <p className={`text-sm ${feedback.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600'}`}>{feedback.text}</p>
+        )}
+      </form>
+    </div>
+  );
+}
+
 export function NotificationsPage() {
   const { user } = useAuth();
   const { t } = useI18n();
   const navigate = useNavigate();
   const portal = portalForRole(user?.role);
+  const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
   const [items, setItems] = useState<PortalNotification[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -79,6 +158,7 @@ export function NotificationsPage() {
     return (
       <div className="mx-auto max-w-3xl">
         <h1 className="mb-4 text-2xl font-bold tracking-tight">{t('Notifications')}</h1>
+        {isStaff && <AnnouncementComposer />}
         <div className="card flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-surface-400">
           <Bell size={22} />
           <p>{t('Notifications are available to Teacher, Student and Parent accounts.')}</p>
@@ -102,6 +182,7 @@ export function NotificationsPage() {
           </button>
         )}
       </div>
+      {isStaff && <AnnouncementComposer />}
 
       {items === null ? (
         <div className="card grid place-items-center py-16 text-surface-400"><Loader2 size={22} className="animate-spin" /></div>

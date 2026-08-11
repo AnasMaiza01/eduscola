@@ -14,6 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
+import { PaymentReportResponse } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
@@ -88,8 +89,9 @@ export class PaymentsController {
   }
 
   /**
-   * Cash report — collected fees per day over a range (defaults to the current
-   * month) plus a per-fee-type breakdown. Tenant-wide financial data, so it is
+   * Cash report — collected fees (income, from the payments plugin) MINUS paid
+   * expenses (décaissements, from the cash plugin), merged per day over a range
+   * (defaults to the current month). Tenant-wide financial data, so it is
    * Admin/Manager-only and explicitly outside Teacher authority (money is never
    * part of class authority, same rule as getSummary).
    */
@@ -103,7 +105,57 @@ export class PaymentsController {
       ...(academicYearId ? { academicYearId } : {}),
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getReport failed');
-    return res.payload; // { report }
+    const income = (res.payload as { report: PaymentReportResponse }).report;
+
+    // The DÉCAISSEMENT half comes from the cash plugin over the same range. If it
+    // is unavailable (never provisioned / bus hiccup) the report degrades to
+    // income-only rather than failing the whole financial report.
+    let spentByDate: Array<{ date: string; spent: number; count: number }> = [];
+    let byExpenseCategory: Array<{ category: string; spent: number; count: number }> = [];
+    const cash = await this.bus.request({
+      targetPlugin: 'cash',
+      operation: 'getExpenseReport',
+      version: 1,
+      tenantId: this.context.get().tenantId,
+      source: 'gateway',
+      correlationId: this.context.get().correlationId,
+      payload: {
+        ...(from ? { from } : {}),
+        ...(to ? { to } : {}),
+      },
+    });
+    if (cash.ok) {
+      const expenses = (cash.payload as { report: { expenseTotal: number; byDate: Array<{ date: string; spent: number; count: number }>; byCategory: Array<{ category: string; spent: number; count: number }> } }).report;
+      spentByDate = expenses.byDate ?? [];
+      byExpenseCategory = expenses.byCategory ?? [];
+    }
+    const expenseTotal = spentByDate.reduce((sum, r) => sum + r.spent, 0);
+
+    // Merge the two per-day series into one ascending table (union of days).
+    const byDateMap = new Map<string, { date: string; collected: number; count: number; spent: number; expenseCount: number }>();
+    for (const r of income.byDate ?? []) {
+      byDateMap.set(r.date, { date: r.date, collected: r.collected, count: r.count, spent: 0, expenseCount: 0 });
+    }
+    for (const r of spentByDate) {
+      const row = byDateMap.get(r.date) ?? { date: r.date, collected: 0, count: 0, spent: 0, expenseCount: 0 };
+      row.spent = r.spent;
+      row.expenseCount = r.count;
+      byDateMap.set(r.date, row);
+    }
+    const byDate = [...byDateMap.values()].sort((a, b) => a.date.localeCompare(b.date));
+
+    return {
+      report: {
+        from: income.from,
+        to: income.to,
+        incomeTotal: income.incomeTotal,
+        expenseTotal,
+        netTotal: income.incomeTotal - expenseTotal,
+        byDate,
+        byFeeType: income.byFeeType ?? [],
+        byExpenseCategory,
+      },
+    };
   }
 
   @Get('summary')

@@ -1,0 +1,1038 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams, Link } from 'react-router-dom';
+import {
+  BookMarked, ChevronRight, ChevronDown, GraduationCap, Layers, Loader2, Pencil, Plus, Trash2, Boxes, Clock, ListOrdered, Search, X, CalendarDays, UserRound,
+} from 'lucide-react';
+import {
+  apiListPrograms, apiListModules, apiListCourses, apiDeleteProgram, apiDeleteModule, apiDeleteCourse,
+  Program, Module, Course,
+} from '../api';
+import { useAcademicYear } from '../academic-year';
+import { useSubscription } from '../subscription';
+import { useI18n } from '../i18n';
+import { ProgramModal } from '../components/ProgramModal';
+import { ModuleModal } from '../components/ModuleModal';
+import { CourseModal, CourseDeleteConfirm } from '../components/CourseModal';
+
+/**
+ * Academics — the merged Filières / Modules / Courses surface.
+ *
+ * One page shows the whole curriculum hierarchy as a semester-based study plan:
+ *   Program → Semesters → Units (UE) → Modules → Courses.
+ *
+ * Read-only for scoped roles (a Student/Parent whose role lacks the `programs` /
+ * `modules` features falls back to a read-only "My Courses" list); full CRUD at
+ * every level for staff who hold the corresponding `canWrite` permission. The
+ * legacy routes (/programs, /modules, /courses) keep working for bookmarks.
+ */
+export function AcademicsPage() {
+  const { t } = useI18n();
+  const { canWrite } = useSubscription();
+  const canWritePrograms = canWrite('programs');
+  const canWriteModules = canWrite('modules');
+  const canWriteCourses = canWrite('courses');
+  const { selected } = useAcademicYear();
+  const academicYearId = selected ? String(selected.id) : undefined;
+
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const [programs, setPrograms] = useState<Program[]>([]);
+  const [programsError, setProgramsError] = useState<string | null>(null);
+  const [modules, setModules] = useState<Module[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get('program'));
+  // Search across the selected program's modules and courses.
+  const [query, setQuery] = useState('');
+  // Breadcrumb focus: the semester/unit the user last opened.
+  const [crumbSemester, setCrumbSemester] = useState<number | null>(null);
+  const [crumbUnit, setCrumbUnit] = useState<string | null>(null);
+
+  const [expandedSemesters, setExpandedSemesters] = useState<Set<number>>(new Set());
+  const [expandedUnits, setExpandedUnits] = useState<Set<string>>(new Set());
+  const [expandedModules, setExpandedModules] = useState<Set<string>>(new Set());
+
+  const [programModal, setProgramModal] = useState<{ program: Program | null } | null>(null);
+  const [moduleModal, setModuleModal] = useState<{ module: Module | null; defaults?: { programId?: string; semester?: number; unit?: string } } | null>(null);
+  const [courseModal, setCourseModal] = useState<{ course: Course | null; defaults?: { programId?: string; moduleId?: string } } | null>(null);
+  const [deleting, setDeleting] = useState<{ kind: 'program' | 'module' | 'course'; item: Program | Module | Course } | null>(null);
+
+  const toggle =
+    <K extends number | string>(setter: React.Dispatch<React.SetStateAction<Set<K>>>) =>
+    (key: K) =>
+      setter((prev) => {
+        const next = new Set(prev);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+
+  const loadPrograms = useCallback(async () => {
+    try {
+      const ps = await apiListPrograms(undefined, academicYearId);
+      setPrograms(ps);
+      setProgramsError(null);
+    } catch (e) {
+      setPrograms([]);
+      setProgramsError((e as Error).message);
+    }
+  }, [academicYearId]);
+
+  const loadCourses = useCallback(async () => {
+    try {
+      setCourses(await apiListCourses({ academicYearId }));
+    } catch {
+      setCourses([]);
+    }
+  }, [academicYearId]);
+
+  const loadModules = useCallback(async () => {
+    if (!selectedId) {
+      setModules([]);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      setModules(await apiListModules({ programId: selectedId, academicYearId }));
+    } catch (e) {
+      setModules([]);
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedId, academicYearId]);
+
+  useEffect(() => {
+    loadPrograms();
+    loadCourses();
+  }, [loadPrograms, loadCourses]);
+
+  useEffect(() => {
+    loadModules();
+  }, [loadModules]);
+
+  // The ?program= URL param keeps a deep link stable; when the selection leaves
+  // the loaded program list, snap back to the first program.
+  useEffect(() => {
+    if (programs.length === 0) return;
+    if (selectedId && !programs.some((p) => p.id === selectedId)) {
+      setSelectedId(programs[0].id);
+    }
+  }, [programs, selectedId]);
+
+  useEffect(() => {
+    if (selectedId) setSearchParams({ program: selectedId }, { replace: true });
+    else setSearchParams({}, { replace: true });
+  }, [selectedId, setSearchParams]);
+
+  const selectedProgram = programs.find((p) => p.id === selectedId) ?? null;
+  const programModules = useMemo(() => modules.filter((m) => m.programId === selectedId), [modules, selectedId]);
+
+  const semesters = useMemo(() => {
+    // Every module is grouped by semester FIRST (the desired study-plan shape),
+    // then by unit (UE). A module without a unit goes to a per-semester
+    // "Uncategorized" subgroup so the semester structure is never lost.
+    const bySem = new Map<number, Map<string, Module[]>>();
+    for (const m of programModules) {
+      if (!bySem.has(m.semester)) bySem.set(m.semester, new Map());
+      const byUnit = bySem.get(m.semester)!;
+      const unitKey = m.unit ?? '';
+      if (!byUnit.has(unitKey)) byUnit.set(unitKey, []);
+      byUnit.get(unitKey)!.push(m);
+    }
+    return [...bySem.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([semester, byUnit]) => ({
+        semester,
+        units: [...byUnit.entries()]
+          .sort((a, b) => {
+            // The "Uncategorized" subgroup sorts last within its semester.
+            if (a[0] === '') return 1;
+            if (b[0] === '') return -1;
+            return a[0].localeCompare(b[0]);
+          })
+          .map(([unit, mods]) => ({ unit, modules: mods.sort((a, b) => a.code.localeCompare(b.code)) })),
+      }));
+  }, [programModules]);
+
+  const coursesByModule = useMemo(() => {
+    const map = new Map<string, Course[]>();
+    for (const c of courses) {
+      if (!c.module_id) continue;
+      const list = map.get(c.module_id) ?? [];
+      list.push(c);
+      map.set(c.module_id, list);
+    }
+    return map;
+  }, [courses]);
+
+  const totalHours = (m: Module) => [m.heuresCours, m.heuresTd, m.heuresTp].reduce<number>((sum, h) => sum + (h ?? 0), 0);
+  const moduleEcts = (m: Module) => m.credits ?? 0;
+
+  /** Overview figures for the selected program's study plan. */
+  const programStats = useMemo(() => {
+    const moduleCount = programModules.length;
+    const semesterCount = new Set(programModules.map((m) => m.semester)).size;
+    const courseCount = programModules.reduce((n, m) => n + (coursesByModule.get(m.id)?.length ?? 0), 0);
+    const totalEcts = programModules.reduce((sum, m) => sum + moduleEcts(m), 0);
+    const totalHoursSum = programModules.reduce((sum, m) => sum + totalHours(m), 0);
+    const unassigned = programModules.reduce(
+      (n, m) => n + (coursesByModule.get(m.id) ?? []).filter((c) => !c.teacher_id).length,
+      0,
+    );
+    return { moduleCount, semesterCount, courseCount, totalEcts, totalHours: totalHoursSum, unassigned };
+  }, [programModules, coursesByModule]);
+
+  const q = query.trim().toLowerCase();
+  const searching = q.length > 0;
+  const courseMatchesQuery = (c: Course) =>
+    c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q) || (c.teacher_name ?? '').toLowerCase().includes(q);
+
+  /** Which modules/courses survive the search, when one is active. */
+  const matches = useMemo(() => {
+    if (!searching) return null;
+    const namedModules = new Set<string>();
+    const courseMatches = new Map<string, Course[]>();
+    for (const m of programModules) {
+      if (
+        m.name.toLowerCase().includes(q) ||
+        m.code.toLowerCase().includes(q) ||
+        (m.unit ?? '').toLowerCase().includes(q)
+      ) {
+        namedModules.add(m.id);
+      }
+      const matched: Course[] = [];
+      for (const c of coursesByModule.get(m.id) ?? []) {
+        if (courseMatchesQuery(c)) matched.push(c);
+      }
+      if (matched.length > 0) courseMatches.set(m.id, matched);
+    }
+    const anyMatch = new Set<string>([...namedModules, ...courseMatches.keys()]);
+    return { namedModules, courseMatches, anyMatch };
+  }, [searching, q, programModules, coursesByModule]);
+
+  /** Flat result list: a module matched by name shows ALL its courses, a module
+   *  matched only through a course shows just that course. */
+  const searchResults = useMemo(() => {
+    if (!searching || !matches) return [];
+    return programModules
+      .filter((m) => matches.anyMatch.has(m.id))
+      .map((m) => ({
+        module: m,
+        // A name match is a whole-module hit; a course hit is a partial one.
+        courses: matches.namedModules.has(m.id) ? coursesByModule.get(m.id) ?? [] : matches.courseMatches.get(m.id) ?? [],
+      }))
+      .sort((a, b) => a.module.semester - b.module.semester || a.module.code.localeCompare(b.module.code));
+  }, [searching, matches, programModules, coursesByModule]);
+
+  // Scoped roles (Student/Parent) cannot read programs/modules — show their own
+  // courses read-only instead of an empty permissions wall.
+  const canReadCurriculum = programsError === null && programs.length > 0;
+  const myCoursesByModule = useMemo(() => {
+    const map = new Map<string, Course[]>();
+    for (const c of courses) {
+      if (!c.module_id && !c.module_name) continue;
+      const key = c.module_name ?? c.module_id ?? '—';
+      const list = map.get(key) ?? [];
+      list.push(c);
+      map.set(key, list);
+    }
+    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [courses]);
+
+  const myCoursesFiltered = useMemo(() => {
+    if (!searching) return myCoursesByModule;
+    return myCoursesByModule
+      .map(([moduleName, list]) => [moduleName, list.filter(courseMatchesQuery)] as [string, Course[]])
+      .filter(([, list]) => list.length > 0);
+  }, [searching, myCoursesByModule]);
+
+  async function onDeleteConfirmed() {
+    if (!deleting) return;
+    setError(null);
+    try {
+      if (deleting.kind === 'program') await apiDeleteProgram(deleting.item.id);
+      else if (deleting.kind === 'module') await apiDeleteModule(deleting.item.id);
+      else await apiDeleteCourse(deleting.item.id);
+      setDeleting(null);
+      if (deleting.kind === 'program') await loadPrograms();
+      else if (deleting.kind === 'module') await loadModules();
+      else await loadCourses();
+    } catch (e) {
+      setError((e as Error).message);
+      setDeleting(null);
+    }
+  }
+
+  function openModule(semester: number | undefined, unit: string | null) {
+    setCrumbSemester(semester ?? null);
+    setCrumbUnit(unit);
+    setModuleModal({ module: null, defaults: { programId: selectedId ?? undefined, semester, unit: unit ?? undefined } });
+  }
+
+  function openCourse(module: Module, course: Course | null) {
+    setCourseModal({ course, defaults: { programId: selectedId ?? undefined, moduleId: module.id } });
+  }
+
+  const setCrumb = (semester: number | null, unit: string | null) => {
+    setCrumbSemester(semester);
+    setCrumbUnit(unit);
+  };
+
+  if (loading && selectedId) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-16 text-surface-500">
+        <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">{t('Academics')}</h1>
+          <p className="mt-1 text-surface-500">{t('Programs (filières), modules and courses as a semester-based study plan.')}</p>
+        </div>
+        {canWritePrograms && (
+          <button className="btn-primary" onClick={() => setProgramModal({ program: null })}>
+            <Plus size={16} className="mr-1.5" /> {t('Add Program')}
+          </button>
+        )}
+      </div>
+
+      <div className="relative">
+        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t('Search modules, courses or teachers…')}
+          className="field w-full py-2 pl-9 pr-9 sm:max-w-md"
+        />
+        {searching && (
+          <button
+            className="absolute right-2 top-1/2 -translate-y-1/2 grid h-6 w-6 place-items-center rounded text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
+            onClick={() => setQuery('')}
+            title={t('Clear')}
+          >
+            <X size={14} />
+          </button>
+        )}
+      </div>
+
+      <Breadcrumbs
+        program={selectedProgram}
+        crumbSemester={crumbSemester}
+        crumbUnit={crumbUnit}
+        onHome={() => {
+          setSelectedId(null);
+          setCrumb(null, null);
+        }}
+        onProgram={() => setCrumb(null, null)}
+        onSemester={(s) => setCrumb(s, null)}
+        onUnit={(u) => setCrumb(null, u)}
+      />
+
+      {error && (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
+      )}
+      {programsError && !canReadCurriculum && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+          {t('You do not have access to the curriculum catalogue — showing your own courses instead.')}
+        </p>
+      )}
+
+      {!canReadCurriculum ? (
+        <ReadOnlyCourses courses={myCoursesFiltered} searching={searching} query={q} />
+      ) : programs.length === 0 ? (
+        <div className="card flex flex-col items-center gap-2 py-14 text-center">
+          <GraduationCap size={28} className="text-surface-400" />
+          <p className="text-sm text-surface-500">{t('No programs yet. Click “Add Program”.')}</p>
+        </div>
+      ) : (
+        <>
+          <ProgramSelector
+            programs={programs}
+            selectedId={selectedId}
+            onSelect={(id) => {
+              setSelectedId(id);
+              setCrumb(null, null);
+            }}
+          />
+
+          {selectedProgram && (
+            <div className="card space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-100 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
+                    <Layers size={18} />
+                  </span>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-xl font-bold tracking-tight">{selectedProgram.name}</h2>
+                      <span className="rounded bg-surface-100 px-1.5 py-0.5 font-mono text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-300">
+                        {selectedProgram.code}
+                      </span>
+                      {selectedProgram.level && (
+                        <span className="inline-flex rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
+                          {selectedProgram.level}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-sm text-surface-500">
+                      {selectedProgram.durationYears} {t('yr')}
+                      {selectedProgram.tuition != null && ` · ${selectedProgram.tuition.toLocaleString()} FCFA`}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canWritePrograms && (
+                    <>
+                      <button className="btn-secondary" onClick={() => setProgramModal({ program: selectedProgram })}>
+                        <Pencil size={14} className="mr-1.5" /> {t('Edit')}
+                      </button>
+                      <button
+                        className="inline-flex items-center rounded-lg border border-red-200 px-3 py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:hover:bg-red-500/10"
+                        onClick={() => setDeleting({ kind: 'program', item: selectedProgram })}
+                      >
+                        <Trash2 size={15} className="mr-1.5" /> {t('Delete')}
+                      </button>
+                    </>
+                  )}
+                  {canWriteModules && (
+                    <button className="btn-primary" onClick={() => openModule(undefined, null)}>
+                      <Plus size={16} className="mr-1.5" /> {t('Add Module')}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {programModules.length > 0 && (
+                <div className="grid grid-cols-2 gap-3 border-t border-surface-100 pt-4 sm:grid-cols-3 lg:grid-cols-6 dark:border-surface-800">
+                  <Stat icon={<Boxes size={14} />} label={t('Modules')} value={programStats.moduleCount} />
+                  <Stat icon={<BookMarked size={14} />} label={t('Courses')} value={programStats.courseCount} />
+                  <Stat icon={<Clock size={14} />} label={t('Hours')} value={`${programStats.totalHours}h`} />
+                  <Stat icon={<ListOrdered size={14} />} label="ECTS" value={programStats.totalEcts} />
+                  <Stat icon={<CalendarDays size={14} />} label={t('Semesters')} value={programStats.semesterCount} />
+                  <Stat
+                    icon={<UserRound size={14} />}
+                    label={t('Unassigned')}
+                    value={programStats.unassigned}
+                    warn={programStats.unassigned > 0}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {searching ? (
+            searchResults.length === 0 ? (
+              <div className="card flex flex-col items-center gap-2 py-12 text-center">
+                <Search size={26} className="text-surface-400" />
+                <p className="text-sm text-surface-500">
+                  {t('No modules match your search.')} <span className="font-medium">“{query}”</span>
+                </p>
+                <button className="text-sm font-semibold text-brand-600 hover:underline dark:text-brand-300" onClick={() => setQuery('')}>
+                  {t('Clear search')}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm text-surface-500">
+                  {searchResults.length} {searchResults.length === 1 ? t('module') : t('modules')} ·{' '}
+                  {searchResults.reduce((n, r) => n + r.courses.length, 0)}{' '}
+                  {searchResults.reduce((n, r) => n + r.courses.length, 0) === 1 ? t('course') : t('courses')}
+                </p>
+                {searchResults.map(({ module: m, courses: matched }) => (
+                  <section key={m.id} className="card p-0 overflow-hidden">
+                    <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+                      <ModuleRow
+                        module={m}
+                        totalHours={totalHours(m)}
+                        courses={matched}
+                        expanded={expandedModules.size === 0 || expandedModules.has(m.id)}
+                        query={q}
+                        canWriteModules={canWriteModules}
+                        canWriteCourses={canWriteCourses}
+                        onToggle={() => toggle(setExpandedModules)(m.id)}
+                        onEdit={() => setModuleModal({ module: m })}
+                        onDelete={() => setDeleting({ kind: 'module', item: m })}
+                        onAddCourse={() => openCourse(m, null)}
+                        onEditCourse={(c) => openCourse(m, c)}
+                        onDeleteCourse={(c) => setDeleting({ kind: 'course', item: c })}
+                      />
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            )
+          ) : programModules.length === 0 && !loading ? (
+            <div className="card flex flex-col items-center gap-2 py-12 text-center">
+              <Boxes size={26} className="text-surface-400" />
+              <p className="text-sm text-surface-500">{t('No modules yet for this program.')}</p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {semesters.map(({ semester, units }) => {
+                const open = expandedSemesters.has(semester) || expandedSemesters.size === 0;
+                return (
+                  <section key={semester} className="card p-0 overflow-hidden">
+                    <header
+                      className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 select-none hover:bg-surface-50 dark:hover:bg-surface-800/40"
+                      onClick={() => {
+                        toggle(setExpandedSemesters)(semester);
+                        // Clicking a header always focuses the breadcrumb on that
+                        // level — collapse/expand stays orthogonal.
+                        setCrumb(semester, null);
+                      }}
+                    >
+                      <h3 className="flex items-center gap-2 text-base font-bold">
+                        <ChevronDown size={16} className={`text-surface-400 transition-transform ${open ? '' : '-rotate-90'}`} />
+                        {t('Semester')} {semester}
+                      </h3>
+                      <div className="flex items-center gap-2 text-xs text-surface-500">
+                        {canWriteModules && (
+                          <button
+                            className="btn-secondary !py-1.5 !text-xs"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openModule(semester, null);
+                            }}
+                          >
+                            <Plus size={13} className="mr-1" /> {t('Add Module')}
+                          </button>
+                        )}
+                        <span className="rounded bg-surface-100 px-1.5 py-0.5 dark:bg-surface-800">
+                          {units.reduce((n, u) => n + u.modules.length, 0)} {t('modules')}
+                        </span>
+                        <span className="rounded bg-brand-50 px-1.5 py-0.5 font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
+                          {units.reduce((ects, u) => ects + u.modules.reduce((s, m) => s + moduleEcts(m), 0), 0)} ECTS
+                        </span>
+                      </div>
+                    </header>
+                    {open && (
+                      <div className="space-y-2 px-4 pb-4">
+                        {units.map(({ unit, modules: mods }) => {
+                          const unitOpen = expandedUnits.has(unit) || expandedUnits.size === 0;
+                          return (
+                            <div key={unit} className="rounded-lg border border-surface-200 dark:border-surface-700">
+                              <header
+                                className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 select-none hover:bg-surface-50 dark:hover:bg-surface-800/40"
+                                onClick={() => {
+                                  toggle(setExpandedUnits)(unit);
+                                  // Always focus the breadcrumb on the unit.
+                                  setCrumb(semester, unit);
+                                }}
+                              >
+                                <h4 className="flex items-center gap-2 text-sm font-semibold">
+                                  <ChevronDown size={15} className={`text-surface-400 transition-transform ${unitOpen ? '' : '-rotate-90'}`} />
+                                  {unit === '' ? (
+                                    <span className="inline-flex items-center gap-1.5 text-surface-500 dark:text-surface-400">
+                                      <Boxes size={13} /> {t('Uncategorized')}
+                                    </span>
+                                  ) : (
+                                    <Highlight text={unit} query={q} />
+                                  )}
+                                  <span className="rounded bg-surface-100 px-1.5 py-0.5 text-xs font-normal text-surface-500 dark:bg-surface-800">
+                                    {mods.reduce((s, m) => s + moduleEcts(m), 0)} ECTS
+                                  </span>
+                                </h4>
+                                {canWriteModules && (
+                                  <button
+                                    className="btn-secondary !py-1 !text-xs"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openModule(semester, unit);
+                                    }}
+                                  >
+                                    <Plus size={12} className="mr-1" /> {t('Add Module')}
+                                  </button>
+                                )}
+                              </header>
+                              {unitOpen && (
+                                <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+                                  {mods.map((m) => (
+                                    <ModuleRow
+                                      key={m.id}
+                                      module={m}
+                                      totalHours={totalHours(m)}
+                                      courses={coursesByModule.get(m.id) ?? []}
+                                      expanded={expandedModules.has(m.id)}
+                                      query={q}
+                                      canWriteModules={canWriteModules}
+                                      canWriteCourses={canWriteCourses}
+                                      onToggle={() => toggle(setExpandedModules)(m.id)}
+                                      onEdit={() => setModuleModal({ module: m })}
+                                      onDelete={() => setDeleting({ kind: 'module', item: m })}
+                                      onAddCourse={() => openCourse(m, null)}
+                                      onEditCourse={(c) => openCourse(m, c)}
+                                      onDeleteCourse={(c) => setDeleting({ kind: 'course', item: c })}
+                                    />
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {programModal && (
+        <ProgramModal
+          program={programModal.program}
+          academicYearId={academicYearId}
+          onClose={() => setProgramModal(null)}
+          onSaved={async () => {
+            setProgramModal(null);
+            await loadPrograms();
+          }}
+        />
+      )}
+
+      {moduleModal && (
+        <ModuleModal
+          module={moduleModal.module}
+          programs={programs}
+          academicYearId={academicYearId}
+          defaultProgramId={moduleModal.defaults?.programId}
+          defaultUnit={moduleModal.defaults?.unit}
+          defaultSemester={moduleModal.defaults?.semester != null ? String(moduleModal.defaults.semester) : undefined}
+          onClose={() => setModuleModal(null)}
+          onSaved={async () => {
+            setModuleModal(null);
+            await loadModules();
+          }}
+        />
+      )}
+
+      {courseModal && (
+        <CourseModal
+          course={courseModal.course}
+          academicYearId={academicYearId}
+          defaultProgramId={courseModal.defaults?.programId}
+          defaultModuleId={courseModal.defaults?.moduleId}
+          onClose={() => setCourseModal(null)}
+          onSaved={async () => {
+            setCourseModal(null);
+            await loadCourses();
+          }}
+        />
+      )}
+
+      {deleting &&
+        (deleting.kind === 'course' ? (
+          <CourseDeleteConfirm
+            course={deleting.item as Course}
+            onCancel={() => setDeleting(null)}
+            onConfirm={onDeleteConfirmed}
+          />
+        ) : (
+          <DeleteConfirm
+            kind={deleting.kind}
+            label={(deleting.item as Program | Module).name}
+            code={(deleting.item as Program | Module).code}
+            onCancel={() => setDeleting(null)}
+            onConfirm={onDeleteConfirmed}
+          />
+        ))}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+function Breadcrumbs({
+  program,
+  crumbSemester,
+  crumbUnit,
+  onHome,
+  onProgram,
+  onSemester,
+  onUnit,
+}: {
+  program: Program | null;
+  crumbSemester: number | null;
+  crumbUnit: string | null;
+  onHome: () => void;
+  onProgram: () => void;
+  onSemester: (s: number) => void;
+  onUnit: (u: string) => void;
+}) {
+  const { t } = useI18n();
+  const crumb = (label: React.ReactNode, onClick: () => void, active: boolean) => (
+    <button
+      onClick={onClick}
+      className={
+        active
+          ? 'rounded px-1.5 py-0.5 font-medium text-brand-700 dark:text-brand-300'
+          : 'rounded px-1.5 py-0.5 text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
+      }
+    >
+      {label}
+    </button>
+  );
+  return (
+    <nav className="flex flex-wrap items-center gap-1 text-sm">
+      {crumb(t('Academics'), onHome, program === null)}
+      {program && (
+        <>
+          <ChevronRight size={14} className="text-surface-400" />
+          {crumb(program.name, onProgram, crumbSemester === null && crumbUnit === null)}
+        </>
+      )}
+      {program && crumbSemester != null && (
+        <>
+          <ChevronRight size={14} className="text-surface-400" />
+          {crumb(`${t('Semester')} ${crumbSemester}`, () => onSemester(crumbSemester), crumbUnit === null)}
+        </>
+      )}
+      {program && crumbUnit != null && (
+        <>
+          <ChevronRight size={14} className="text-surface-400" />
+          {crumb(crumbUnit === '' ? t('Uncategorized') : crumbUnit, () => onUnit(crumbUnit), true)}
+        </>
+      )}
+    </nav>
+  );
+}
+
+function ProgramSelector({
+  programs,
+  selectedId,
+  onSelect,
+}: {
+  programs: Program[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <label className="text-sm font-medium text-surface-500">{t('Program')}</label>
+      <select
+        className="field max-w-full flex-1 sm:max-w-sm"
+        value={selectedId ?? ''}
+        onChange={(e) => onSelect(e.target.value)}
+      >
+        {programs.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.code} — {p.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function ModuleRow({
+  module: m,
+  totalHours,
+  courses,
+  expanded,
+  query,
+  canWriteModules,
+  canWriteCourses,
+  onToggle,
+  onEdit,
+  onDelete,
+  onAddCourse,
+  onEditCourse,
+  onDeleteCourse,
+}: {
+  module: Module;
+  totalHours: number;
+  courses: Course[];
+  expanded: boolean;
+  query?: string;
+  canWriteModules: boolean;
+  canWriteCourses: boolean;
+  onToggle: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onAddCourse: () => void;
+  onEditCourse: (c: Course) => void;
+  onDeleteCourse: (c: Course) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <li>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2.5">
+        <button
+          className="grid h-6 w-6 place-items-center text-surface-400 hover:text-surface-600 dark:hover:text-surface-200"
+          onClick={onToggle}
+          title={expanded ? t('Collapse') : t('Expand')}
+        >
+          <ChevronDown size={14} className={`transition-transform ${expanded ? '' : '-rotate-90'}`} />
+        </button>
+        <span className="font-mono text-xs text-surface-500"><Highlight text={m.code} query={query} /></span>
+        <span className="font-medium"><Highlight text={m.name} query={query} /></span>
+        <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-surface-500">
+          {totalHours > 0 && (
+            <span className="inline-flex items-center gap-1">
+              <Clock size={12} /> {totalHours}h
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1">
+            <ListOrdered size={12} /> {m.credits} ECTS
+          </span>
+          {m.coefficient != null && <span>{m.coefficient} {t('Coeff')}</span>}
+          {m.regime && (
+            <span className="inline-flex rounded bg-surface-100 px-1.5 py-0.5 text-xs font-medium capitalize text-surface-600 dark:bg-surface-800 dark:text-surface-300">
+              {m.regime}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1">
+          {canWriteModules && (
+            <>
+              <button className="grid h-7 w-7 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title={t('Edit')} onClick={onEdit}>
+                <Pencil size={14} />
+              </button>
+              <button
+                className="grid h-7 w-7 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                title={t('Delete')}
+                onClick={onDelete}
+              >
+                <Trash2 size={14} />
+              </button>
+            </>
+          )}
+          {canWriteCourses && (
+            <button className="grid h-7 w-7 place-items-center rounded-lg text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-500/10" title={t('Add Course')} onClick={onAddCourse}>
+              <Plus size={14} />
+            </button>
+          )}
+        </div>
+      </div>
+      {expanded && (
+        <div className="border-t border-surface-100 bg-surface-50/50 dark:border-surface-800 dark:bg-surface-900/40">
+          <div className="px-4 py-3">
+            {courses.length === 0 ? (
+              <p className="py-2 text-center text-sm text-surface-400">{t('No courses yet for this module.')}</p>
+            ) : (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                    <th className="px-3 py-2 font-medium">{t('Code')}</th>
+                    <th className="px-3 py-2 font-medium">{t('Name')}</th>
+                    <th className="px-3 py-2 font-medium">{t('Type')}</th>
+                    <th className="px-3 py-2 font-medium">{t('Hours')}</th>
+                    <th className="px-3 py-2 font-medium">{t('Teacher')}</th>
+                    <th className="px-3 py-2 font-medium text-right">{t('Actions')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {courses.map((c) => (
+                    <tr key={c.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                      <td className="px-3 py-2 font-mono text-xs text-surface-500"><Highlight text={c.code} query={query} /></td>
+                      <td className="px-3 py-2 font-medium">
+                        <Link to={`/dashboard/courses/${c.id}`} className="text-brand-600 hover:underline dark:text-brand-400">
+                          <Highlight text={c.name} query={query} />
+                        </Link>
+                      </td>
+                      <td className="px-3 py-2 text-surface-600 dark:text-surface-300">
+                        {c.type ? (
+                          <span className="inline-flex rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
+                            {c.type}
+                          </span>
+                        ) : (
+                          <span className="text-surface-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-surface-600 dark:text-surface-300">
+                        {c.hours_per_week != null ? `${c.hours_per_week}h/w` : '—'}
+                      </td>
+                      <td className="px-3 py-2 text-surface-600 dark:text-surface-300">
+                        {c.teacher_name ? <Highlight text={c.teacher_name} query={query} /> : <span className="text-surface-400">{t('Unassigned')}</span>}
+                      </td>
+                      <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-1">
+                          {canWriteCourses && (
+                            <>
+                              <button className="grid h-7 w-7 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title={t('Edit')} onClick={() => onEditCourse(c)}>
+                                <Pencil size={13} />
+                              </button>
+                              <button
+                                className="grid h-7 w-7 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                                title={t('Delete')}
+                                onClick={() => onDeleteCourse(c)}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {canWriteCourses && (
+              <button className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600 hover:underline dark:text-brand-300" onClick={onAddCourse}>
+                <Plus size={14} /> {t('Add Course')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** Read-only fallback for scoped roles: their own courses grouped by module. */
+function ReadOnlyCourses({ courses, searching, query }: { courses: Array<[string, Course[]]>; searching: boolean; query: string }) {
+  const { t } = useI18n();
+  if (courses.length === 0) {
+    return (
+      <div className="card flex flex-col items-center gap-2 py-14 text-center">
+        <BookMarked size={28} className="text-surface-400" />
+        <p className="text-sm text-surface-500">{searching ? t('No courses match your search.') : t('No courses available.')}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <h2 className="text-lg font-semibold">{t('My Courses')}</h2>
+      {courses.map(([moduleName, list]) => (
+        <section key={moduleName} className="card p-0 overflow-hidden">
+          <header className="border-b border-surface-100 px-4 py-3 font-semibold dark:border-surface-800"><Highlight text={moduleName} query={query} /></header>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                <th className="px-4 py-2 font-medium">{t('Code')}</th>
+                <th className="px-4 py-2 font-medium">{t('Name')}</th>
+                <th className="px-4 py-2 font-medium">{t('Type')}</th>
+                <th className="px-4 py-2 font-medium">{t('Hours')}</th>
+                <th className="px-4 py-2 font-medium">{t('Teacher')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((c) => (
+                <tr key={c.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                  <td className="px-4 py-2 font-mono text-xs text-surface-500"><Highlight text={c.code} query={query} /></td>
+                  <td className="px-4 py-2 font-medium"><Highlight text={c.name} query={query} /></td>
+                  <td className="px-4 py-2 text-surface-600 dark:text-surface-300">
+                    {c.type ? (
+                      <span className="inline-flex rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
+                        {c.type}
+                      </span>
+                    ) : (
+                      <span className="text-surface-400">—</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2 text-surface-600 dark:text-surface-300">
+                    {c.hours_per_week != null ? `${c.hours_per_week}h/w` : '—'}
+                  </td>
+                  <td className="px-4 py-2 text-surface-600 dark:text-surface-300">
+                    {c.teacher_name ? <Highlight text={c.teacher_name} query={query} /> : <span className="text-surface-400">{t('Unassigned')}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** Emphasises the part of `text` that matches the search query. */
+function Highlight({ text, query }: { text: string; query?: string }) {
+  const q = (query ?? '').trim().toLowerCase();
+  if (!q) return <>{text}</>;
+  const idx = text.toLowerCase().indexOf(q);
+  if (idx === -1) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark className="rounded bg-amber-200/70 px-0.5 dark:bg-amber-400/30">{text.slice(idx, idx + q.length)}</mark>
+      {text.slice(idx + q.length)}
+    </>
+  );
+}
+
+/** One figure in the program overview strip. */
+function Stat({ icon, label, value, warn }: { icon: React.ReactNode; label: string; value: number | string; warn?: boolean }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${warn ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400' : 'bg-surface-100 text-surface-500 dark:bg-surface-800'}`}>
+        {icon}
+      </span>
+      <div className="min-w-0">
+        <p className="text-lg font-bold leading-tight">{value}</p>
+        <p className={`truncate text-xs ${warn ? 'text-amber-600 dark:text-amber-400' : 'text-surface-500'}`}>{label}</p>
+      </div>
+    </div>
+  );
+}
+
+function DeleteConfirm({
+  kind,
+  label,
+  code,
+  onCancel,
+  onConfirm,
+}: {
+  kind: 'program' | 'module';
+  label: string;
+  code: string;
+  onCancel: () => void;
+  onConfirm: () => void | Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const { t } = useI18n();
+  const message =
+    kind === 'program'
+      ? t('Its modules and courses are kept but detached.')
+      : t('Its courses are kept but detached.');
+  return (
+    <Overlay onClose={onCancel}>
+      <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <h2 className="text-lg font-semibold">{kind === 'program' ? t('Delete program?') : t('Delete module?')}</h2>
+        <p className="text-sm text-surface-600 dark:text-surface-300">
+          {t('This removes')} <span className="font-medium">{label}</span> ({code}). {message} {t('This cannot be undone.')}
+        </p>
+        <div className="flex justify-end gap-2 pt-2">
+          <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel} disabled={busy}>
+            {t('Cancel')}
+          </button>
+          <button
+            className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+            onClick={async () => {
+              setBusy(true);
+              await onConfirm();
+            }}
+            disabled={busy}
+          >
+            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />}
+            {t('Delete')}
+          </button>
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
+function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      {children}
+    </div>
+  );
+}

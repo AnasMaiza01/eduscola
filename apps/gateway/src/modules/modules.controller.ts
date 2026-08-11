@@ -118,6 +118,7 @@ export class ModulesController {
       code?: string;
       semester?: number;
       credits?: number;
+      unit?: string;
       description?: string;
       coefficient?: number;
       heuresCours?: number;

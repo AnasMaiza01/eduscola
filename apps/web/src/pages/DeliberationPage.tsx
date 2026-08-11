@@ -63,7 +63,7 @@ function JuryTab() {
   const [data, setData] = useState<DeliberationData | null>(null);
   const [saved, setSaved] = useState<Deliberation[]>([]);
   const [busy, setBusy] = useState(false);
-  const [printing, setPrinting] = useState<DeliberationPdfKind | null>(null);
+  const [printing, setPrinting] = useState<DeliberationPdfKind | 'class-grade-sheet' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -75,7 +75,7 @@ function JuryTab() {
    * than thrown away: the émargement legitimately refuses when the exam has no
    * seating plan yet, and "nothing happened" would leave the user stuck.
    */
-  async function printDoc(kind: DeliberationPdfKind) {
+  async function printDoc(kind: DeliberationPdfKind | 'class-grade-sheet') {
     if (!selected) return;
     setPrinting(kind);
     setError(null);
@@ -163,6 +163,7 @@ function JuryTab() {
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-surface-200 bg-surface-50 p-3 dark:border-surface-800 dark:bg-surface-900/50">
           <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-surface-400">Documents à imprimer</span>
           {([
+            { kind: 'class-grade-sheet', label: 'Print Grade Sheet' },
             { kind: 'deliberation-pv', label: 'Print PV' },
             { kind: 'deliberation-emargement', label: 'Print Émargement' },
             { kind: 'deliberation-laureat', label: 'Print Lauréat' },

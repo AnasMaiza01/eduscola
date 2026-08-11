@@ -20,6 +20,7 @@ export const DOCUMENT_PDF_KINDS = [
   'transcript',
   'payment-receipt',
   'attendance-report',
+  'student-card',
 ] as const;
 export type DocumentPdfKind = (typeof DOCUMENT_PDF_KINDS)[number];
 
@@ -52,6 +53,10 @@ export const UpdateDocumentRequestStatusSchema = z.object({
   status: z.enum(DOCUMENT_REQUEST_STATUSES),
 });
 export type UpdateDocumentRequestStatusDto = z.infer<typeof UpdateDocumentRequestStatusSchema>;
+
+/** Archive (or restore) a delivered/rejected document request — the archive hides it from active lists. */
+export const ArchiveDocumentRequestSchema = z.object({ id: z.string().min(1) });
+export type ArchiveDocumentRequestDto = z.infer<typeof ArchiveDocumentRequestSchema>;
 
 /** Per-student file uploads stored by the documents plugin (photo, CIN/passport, BAC, ...). */
 export const STUDENT_DOCUMENT_CATEGORIES = ['photo', 'cin', 'bac_certificate', 'transcript', 'certificate', 'other'] as const;
@@ -99,6 +104,8 @@ export interface DocumentRequestResponse {
   requiresSignature: boolean;
   signedBy: string | null;
   signedAt: string | null;
+  /** Set when an Admin archived the request — archived rows are hidden from active lists. */
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

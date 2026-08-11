@@ -29,6 +29,7 @@ interface ModuleRow {
   code: string;
   semester: number;
   credits: number;
+  unit: string | null;
   description: string | null;
   coefficient: number | null;
   heures_cours: number | null;
@@ -42,7 +43,7 @@ interface ModuleRow {
 }
 
 const COLUMNS =
-  'id, program_id, name, code, semester::int AS semester, credits::float8 AS credits, description, coefficient::float8 AS coefficient, heures_cours::float8 AS heures_cours, heures_td::float8 AS heures_td, heures_tp::float8 AS heures_tp, regime, prerequisites, academic_year_id::text AS academic_year_id, created_at, updated_at';
+  'id, program_id, name, code, semester::int AS semester, credits::float8 AS credits, unit, description, coefficient::float8 AS coefficient, heures_cours::float8 AS heures_cours, heures_td::float8 AS heures_td, heures_tp::float8 AS heures_tp, regime, prerequisites, academic_year_id::text AS academic_year_id, created_at, updated_at';
 
 /** '1,2,3' → ['1','2','3']; empty/null → []. */
 function parsePrerequisites(value: string | null): string[] {
@@ -88,6 +89,7 @@ async function toResponse(ctx: PluginExecutionContext, row: ModuleRow): Promise<
     code: row.code,
     semester: row.semester,
     credits: row.credits,
+    unit: row.unit,
     description: row.description,
     coefficient: row.coefficient,
     heuresCours: row.heures_cours,
@@ -117,6 +119,7 @@ async function toResponses(ctx: PluginExecutionContext, rows: ModuleRow[]): Prom
       code: row.code,
       semester: row.semester,
       credits: row.credits,
+      unit: row.unit,
       description: row.description,
       coefficient: row.coefficient,
       heuresCours: row.heures_cours,
@@ -204,6 +207,27 @@ const modules: PluginModule = {
           ALTER TABLE modules__module ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;`,
         down: `ALTER TABLE modules__module DROP COLUMN IF EXISTS coefficient, DROP COLUMN IF EXISTS heures_cours, DROP COLUMN IF EXISTS heures_td, DROP COLUMN IF EXISTS heures_tp, DROP COLUMN IF EXISTS regime, DROP COLUMN IF EXISTS prerequisites, DROP COLUMN IF EXISTS deleted_at;`,
       },
+      {
+        // Unit (UE) grouping for the semester-based study plan (Academics page).
+        // unit is a free-text label; null = unassigned (shown in "Uncategorized").
+        // Backfill: tenants migrated from iTeam link their modules to
+        // modules__module_group (created by the iteam_full_fidelity migration) —
+        // reuse that name so the study plan renders grouped from day one. The
+        // group table does not exist on runtime-provisioned tenants, hence the
+        // guarded UPDATE.
+        id: '0004_module_unit',
+        up: `
+          ALTER TABLE modules__module ADD COLUMN IF NOT EXISTS unit TEXT;
+          DO $$
+          BEGIN
+            IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'modules__module_group') THEN
+              UPDATE modules__module m SET unit = g.name
+                FROM modules__module_group g
+               WHERE m.unit IS NULL AND g.id::text = m.module_group_id;
+            END IF;
+          END $$;`,
+        down: `ALTER TABLE modules__module DROP COLUMN IF EXISTS unit;`,
+      },
     ],
   },
 
@@ -231,14 +255,15 @@ const modules: PluginModule = {
       const id = await ctx.tx(async (t) => {
         if (await codeTaken(t, m.code.trim())) throw new Error(`a module with code "${m.code}" already exists`);
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO modules__module (program_id, name, code, semester, credits, description, coefficient, heures_cours, heures_td, heures_tp, regime, prerequisites, academic_year_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+          `INSERT INTO modules__module (program_id, name, code, semester, credits, unit, description, coefficient, heures_cours, heures_td, heures_tp, regime, prerequisites, academic_year_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
           [
             m.programId,
             m.name.trim(),
             m.code.trim(),
             m.semester,
             m.credits,
+            m.unit?.trim() || null,
             m.description?.trim() ?? null,
             m.coefficient ?? null,
             m.heuresCours ?? null,
@@ -323,13 +348,14 @@ const modules: PluginModule = {
                   code        = COALESCE($4, code),
                   semester    = COALESCE($5, semester),
                   credits     = COALESCE($6, credits),
-                  description = CASE WHEN $7::boolean THEN $8 ELSE description END,
-                  coefficient = CASE WHEN $9::boolean THEN $10 ELSE coefficient END,
-                  heures_cours = CASE WHEN $11::boolean THEN $12 ELSE heures_cours END,
-                  heures_td   = CASE WHEN $13::boolean THEN $14 ELSE heures_td END,
-                  heures_tp   = CASE WHEN $15::boolean THEN $16 ELSE heures_tp END,
-                  regime      = CASE WHEN $17::boolean THEN $18 ELSE regime END,
-                  prerequisites = CASE WHEN $19::boolean THEN $20 ELSE prerequisites END,
+                  unit        = CASE WHEN $7::boolean THEN $8 ELSE unit END,
+                  description = CASE WHEN $9::boolean THEN $10 ELSE description END,
+                  coefficient = CASE WHEN $11::boolean THEN $12 ELSE coefficient END,
+                  heures_cours = CASE WHEN $13::boolean THEN $14 ELSE heures_cours END,
+                  heures_td   = CASE WHEN $15::boolean THEN $16 ELSE heures_td END,
+                  heures_tp   = CASE WHEN $17::boolean THEN $18 ELSE heures_tp END,
+                  regime      = CASE WHEN $19::boolean THEN $20 ELSE regime END,
+                  prerequisites = CASE WHEN $21::boolean THEN $22 ELSE prerequisites END,
                   updated_at  = now()
             WHERE id = $1
           RETURNING id`,
@@ -340,6 +366,8 @@ const modules: PluginModule = {
             m.code?.trim() ?? null,
             m.semester ?? null,
             m.credits ?? null,
+            m.unit !== undefined,
+            m.unit?.trim() || null,
             m.description !== undefined,
             m.description ?? null,
             m.coefficient !== undefined,

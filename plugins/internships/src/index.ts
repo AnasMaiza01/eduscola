@@ -7,6 +7,10 @@ import {
   CreateInternshipSchema,
   UpdateInternshipSchema,
   EvaluateInternshipSchema,
+  AttachInternshipDocumentSchema,
+  SignInternshipDocumentSchema,
+  InternshipDocumentResponse,
+  InternshipDocumentKind,
 } from '@eduscola/contracts';
 
 /**
@@ -32,15 +36,31 @@ interface InternshipRow {
   compensation: number | null;
   status: InternshipStatus;
   report_submitted: boolean;
+  report_filename: string | null;
+  report_file_size: number | null;
+  report_uploaded_at: string | null;
   evaluation_grade: number | null;
   validated: boolean;
   created_at: string;
   updated_at: string;
 }
 
+interface InternshipDocRow {
+  id: string;
+  internship_id: string;
+  kind: string;
+  filename: string;
+  file_size: number;
+  signed_by: string | null;
+  signed_at: string | null;
+  created_at: string;
+}
+
 const COLUMNS = `id, student_id, supervisor_teacher_id, company, subject, description,
   start_date::text AS start_date, end_date::text AS end_date,
   compensation::float8 AS compensation, status, report_submitted,
+  report_filename, report_file_size::int4 AS report_file_size,
+  report_uploaded_at::text AS report_uploaded_at,
   evaluation_grade::float8 AS evaluation_grade, validated, created_at, updated_at`;
 
 const internships: PluginModule = {
@@ -56,6 +76,7 @@ const internships: PluginModule = {
       { type: 'internships.internship.deleted', version: 1 },
       { type: 'internships.internship.evaluated', version: 1 },
       { type: 'internships.report.submitted', version: 1 },
+      { type: 'internships.document.attached', version: 1 },
     ],
     subscribes: [],
     rpc: [
@@ -69,6 +90,14 @@ const internships: PluginModule = {
       { operation: 'submitReport', version: 1 },
       { operation: 'evaluate', version: 1 },
       { operation: 'getStats', version: 1 },
+      { operation: 'attachDocument', version: 1 },
+      { operation: 'listDocuments', version: 1 },
+      { operation: 'getDocumentFile', version: 1 },
+      { operation: 'getDocumentInternship', version: 1 },
+      { operation: 'deleteDocument', version: 1 },
+      { operation: 'signDocument', version: 1 },
+      { operation: 'uploadReport', version: 1 },
+      { operation: 'getReportFile', version: 1 },
     ],
     entitlement: 'internships',
     migrations: [
@@ -94,12 +123,53 @@ const internships: PluginModule = {
           );`,
         down: 'DROP TABLE IF EXISTS internships__internship;',
       },
+      {
+        id: '0002_documents',
+        up: `
+          CREATE TABLE IF NOT EXISTS internships__document (
+            id            BIGSERIAL PRIMARY KEY,
+            internship_id BIGINT NOT NULL,
+            kind          TEXT NOT NULL,
+            filename      TEXT NOT NULL,
+            file_size     INTEGER NOT NULL,
+            payload       BYTEA NOT NULL,
+            signed_by     TEXT,
+            signed_at     TIMESTAMPTZ,
+            created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+          );`,
+        down: 'DROP TABLE IF EXISTS internships__document;',
+      },
+      {
+        id: '0003_report_file',
+        up: `
+          ALTER TABLE internships__internship
+            ADD COLUMN IF NOT EXISTS report_filename    TEXT,
+            ADD COLUMN IF NOT EXISTS report_file_size   INTEGER,
+            ADD COLUMN IF NOT EXISTS report_payload     BYTEA,
+            ADD COLUMN IF NOT EXISTS report_uploaded_at TIMESTAMPTZ;`,
+        down: `
+          ALTER TABLE internships__internship
+            DROP COLUMN IF EXISTS report_filename,
+            DROP COLUMN IF EXISTS report_file_size,
+            DROP COLUMN IF EXISTS report_payload,
+            DROP COLUMN IF EXISTS report_uploaded_at;`,
+      },
     ],
   },
 
   register(reg: PluginRegistration): void {
-    const fetchRow = async (ctx: PluginExecutionContext, id: string): Promise<InternshipRow | null> =>
-      (await ctx.db.query<InternshipRow>(`SELECT ${COLUMNS} FROM internships__internship WHERE id = $1`, [id]))[0] ?? null;
+    /** BIGSERIAL ids are integers — a non-numeric id must not reach a `WHERE id = $1` query (pg errors on the cast). */
+    const parseId = (v: unknown): string | null => {
+      const s = String(v ?? '').trim();
+      return /^\d+$/.test(s) ? s : null;
+    };
+
+    const fetchRow = async (ctx: PluginExecutionContext, id: string): Promise<InternshipRow | null> => {
+      const safe = parseId(id);
+      if (!safe) return null;
+      return (await ctx.db.query<InternshipRow>(`SELECT ${COLUMNS} FROM internships__internship WHERE id = $1`, [safe]))[0] ?? null;
+    };
 
     /** Resolve student + teacher display names over the bus, deduped per unique id. */
     const resolve = async (ctx: PluginExecutionContext, rows: InternshipRow[]): Promise<InternshipResponse[]> => {
@@ -134,6 +204,9 @@ const internships: PluginModule = {
         compensation: r.compensation,
         status: r.status,
         reportSubmitted: r.report_submitted,
+        reportFilename: r.report_filename,
+        reportFileSize: r.report_file_size,
+        reportUploadedAt: r.report_uploaded_at,
         evaluationGrade: r.evaluation_grade,
         validated: r.validated,
         createdAt: r.created_at,
@@ -347,6 +420,137 @@ const internships: PluginModule = {
           },
           validated: r?.validated ?? 0,
         },
+      };
+    });
+
+    // ------------------------------------- internship documents (P3/E2) -- --
+    // Uploaded paperwork per internship (signed convention, insurance, ...) +
+    // parent/student e-signature. Mirrors the documents plugin's student-file
+    // storage, scoped to an internship. Files travel base64 over the bus and
+    // are stored as bytea (max 5 MB).
+
+    const DOC_COLUMNS = `id, internship_id, kind, filename, file_size, signed_by, signed_at::text AS signed_at, created_at`;
+    const fetchDoc = async (ctx: PluginExecutionContext, id: string): Promise<InternshipDocRow | null> => {
+      const safe = parseId(id);
+      if (!safe) return null;
+      return (await ctx.db.query<InternshipDocRow>(`SELECT ${DOC_COLUMNS} FROM internships__document WHERE id = $1`, [safe]))[0] ?? null;
+    };
+    const mapDoc = (r: InternshipDocRow): InternshipDocumentResponse => ({
+      id: r.id,
+      internshipId: r.internship_id,
+      kind: r.kind as InternshipDocumentKind,
+      filename: r.filename,
+      fileSize: r.file_size,
+      signedBy: r.signed_by,
+      signedAt: r.signed_at,
+      createdAt: r.created_at,
+    });
+
+    reg.onRequest('attachDocument', 1, async (payload, ctx) => {
+      const parsed = AttachInternshipDocumentSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('internshipId, kind, filename and a base64 payload are required');
+      const p = parsed.data;
+      if (!(await fetchRow(ctx, p.internshipId))) throw new Error('internship not found');
+      const bytes = Buffer.from(p.base64, 'base64');
+      if (bytes.length > 5 * 1024 * 1024) throw new Error('file is too large (max 5 MB)');
+      const id = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO internships__document (internship_id, kind, filename, file_size, payload) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+          [p.internshipId, p.kind, p.filename, bytes.length, bytes],
+        );
+        t.emit('internships.document.attached', 1, { id: rows[0].id, internshipId: p.internshipId, kind: p.kind });
+        return rows[0].id;
+      });
+      ctx.logger.info('internship document attached', { id, internshipId: p.internshipId, kind: p.kind, size: bytes.length });
+      return { document: mapDoc((await fetchDoc(ctx, id))!) };
+    });
+
+    reg.onRequest('listDocuments', 1, async (payload, ctx) => {
+      const internshipId = parseId((payload ?? {}).internshipId);
+      if (!internshipId) return { documents: [] };
+      const rows = await ctx.db.query<InternshipDocRow>(
+        `SELECT ${DOC_COLUMNS} FROM internships__document WHERE internship_id = $1 ORDER BY created_at ASC`,
+        [internshipId],
+      );
+      return { documents: rows.map(mapDoc) };
+    });
+
+    reg.onRequest('getDocumentFile', 1, async (payload, ctx) => {
+      const id = parseId((payload ?? {}).id);
+      if (!id) return { file: null, mime: 'application/octet-stream' };
+      const row = await ctx.db.query<{ payload: Buffer }>(`SELECT payload FROM internships__document WHERE id = $1`, [id]);
+      return { file: row[0]?.payload ? row[0].payload.toString('base64') : null, mime: 'application/octet-stream' };
+    });
+
+    reg.onRequest('getDocumentInternship', 1, async (payload, ctx) => {
+      const id = parseId((payload ?? {}).id);
+      if (!id) return { internshipId: null };
+      const row = await ctx.db.query<{ internship_id: string }>(`SELECT internship_id FROM internships__document WHERE id = $1`, [id]);
+      return { internshipId: row[0]?.internship_id ?? null };
+    });
+
+    reg.onRequest('deleteDocument', 1, async (payload, ctx) => {
+      const id = parseId((payload ?? {}).id);
+      if (!id) throw new Error('document not found');
+      await ctx.db.query(`DELETE FROM internships__document WHERE id = $1`, [id]);
+      return { ok: true };
+    });
+
+    reg.onRequest('signDocument', 1, async (payload, ctx) => {
+      const parsed = SignInternshipDocumentSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('id and signedBy are required');
+      const p = parsed.data;
+      const doc = await fetchDoc(ctx, p.id);
+      if (!doc) throw new Error('internship document not found');
+      if (doc.signed_by) throw new Error('document already signed');
+      await ctx.db.query(`UPDATE internships__document SET signed_by = $2, signed_at = now(), updated_at = now() WHERE id = $1`, [p.id, p.signedBy]);
+      ctx.logger.info('internship document signed', { id: p.id, signedBy: p.signedBy });
+      return { document: mapDoc((await fetchDoc(ctx, p.id))!) };
+    });
+
+    // ---------------------------------------- internship report upload (P4) --
+    // The written report (mémoire de stage) is a single file per internship,
+    // stored on the internship row and surfaced through the response shape.
+
+    reg.onRequest('uploadReport', 1, async (payload, ctx) => {
+      const id = parseId((payload ?? {}).id);
+      if (!id) throw new Error('id is required');
+      const filename = String((payload as { filename?: unknown }).filename ?? '').trim();
+      const base64 = String((payload as { base64?: unknown }).base64 ?? '').trim();
+      if (!filename || !base64) throw new Error('filename and a base64 payload are required');
+      if (filename.length > 200) throw new Error('filename is too long');
+      const bytes = Buffer.from(base64, 'base64');
+      if (bytes.length > 10 * 1024 * 1024) throw new Error('file is too large (max 10 MB)');
+      const internship = await fetchRow(ctx, id);
+      if (!internship) throw new Error('internship not found');
+      if (internship.status === 'cancelled') throw new Error('cannot upload a report for a cancelled internship');
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE internships__internship
+              SET report_filename = $2, report_file_size = $3, report_payload = $4, report_uploaded_at = now(),
+                  report_submitted = true, updated_at = now()
+            WHERE id = $1
+          RETURNING id`,
+          [id, filename, bytes.length, bytes],
+        );
+        if (!rows[0]) throw new Error('internship not found');
+        t.emit('internships.report.submitted', 1, { id, filename, size: bytes.length });
+      });
+      ctx.logger.info('internship report uploaded', { id, filename, size: bytes.length });
+      return { internship: await resolveOne(ctx, (await fetchRow(ctx, id))!) };
+    });
+
+    reg.onRequest('getReportFile', 1, async (payload, ctx) => {
+      const id = parseId((payload ?? {}).id);
+      if (!id) return { file: null, filename: null, mime: 'application/pdf' };
+      const row = await ctx.db.query<{ payload: Buffer | null; filename: string | null }>(
+        `SELECT report_payload AS payload, report_filename AS filename FROM internships__internship WHERE id = $1`,
+        [id],
+      );
+      return {
+        file: row[0]?.payload ? row[0].payload.toString('base64') : null,
+        filename: row[0]?.filename ?? null,
+        mime: 'application/octet-stream',
       };
     });
   },

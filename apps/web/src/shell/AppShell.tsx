@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, GraduationCap, BookOpen, BookMarked, Briefcase, CalendarDays, ClipboardList, Gavel, FileText, FileUp, CalendarCheck, FileSignature, FileSpreadsheet, Wallet, Banknote, UserPlus, DoorOpen, CalendarRange, CalendarClock, Layers, Boxes, ScrollText, ShieldCheck, Settings, Timer, CreditCard, Heart, BarChart3, BadgeCheck, Target, Newspaper, Inbox, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound } from 'lucide-react';
+import { LayoutDashboard, Users, GraduationCap, BookOpen, Briefcase, CalendarDays, ClipboardList, Gavel, FileText, FileUp, CalendarCheck, FileSignature, FileSpreadsheet, Wallet, Banknote, UserPlus, DoorOpen, CalendarRange, CalendarClock, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, Heart, BarChart3, BadgeCheck, Target, Newspaper, Inbox, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
@@ -125,9 +125,11 @@ export function AppShell() {
     {
       label: 'Academics',
       items: [
-        { to: '/dashboard/programs', icon: Layers, label: 'Programs', show: hasFeature('programs') },
-        { to: '/dashboard/modules', icon: Boxes, label: 'Modules', show: hasFeature('modules') },
-        { to: '/dashboard/courses', icon: BookMarked, label: mLabel('courses'), show: mShow('courses') },
+        // The merged curriculum surface (Program → Semesters → Units → Modules → Courses)
+        // replaces the standalone Programs/Modules/Courses links; the old routes still work.
+        // A Student/Parent without the programs/modules features sees only their own
+        // courses inside it, so the label mirrors their "My Courses" wording.
+        { to: '/dashboard/academics', icon: Layers, label: role === 'Student' || role === 'Parent' ? mLabel('courses') : 'Academics', show: hasFeature('programs') || hasFeature('modules') || mShow('courses') },
         { to: '/dashboard/classes', icon: CalendarDays, label: mLabel('classes'), show: mShow('classes') },
         { to: '/dashboard/grades', icon: ClipboardList, label: mLabel('grades'), show: mShow('grades') },
         { to: '/dashboard/deliberation', icon: Gavel, label: 'Deliberation', show: isStaffAdmin && hasFeature('grades') },

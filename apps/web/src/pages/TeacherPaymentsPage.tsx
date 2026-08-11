@@ -18,10 +18,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
   cash: 'Cash',
-  check: 'Check',
-  transfer: 'Transfer',
-  card: 'Card',
+  cheque: 'Cheque',
   bank_transfer: 'Bank transfer',
+  versement: 'Versement',
+  western_union: 'Western Union',
+  card: 'Card',
 };
 
 /**

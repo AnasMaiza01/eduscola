@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
-  ArrowLeft, Loader2, Pencil, Trash2, Boxes, Plus, BookMarked, Layers, Clock, ListOrdered, CalendarDays,
+  ArrowLeft, Loader2, Pencil, Trash2, Boxes, Plus, BookMarked, Layers, Clock, ListOrdered, CalendarDays, Printer,
 } from 'lucide-react';
-import { apiGetModule, apiDeleteModule, Module, Course } from '../api';
+import { apiGetModule, apiDeleteModule, apiOpenDocumentPdf, Module, Course } from '../api';
 import { useI18n } from '../i18n';
 import { useSubscription } from '../subscription';
 import { ModuleModal } from '../components/ModuleModal';
@@ -110,6 +110,11 @@ export function ModuleDetailPage() {
               <span className="rounded bg-surface-100 px-1.5 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300">
                 S{module.semester}
               </span>
+              {module.unit && (
+                <span className="rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
+                  {module.unit}
+                </span>
+              )}
             </div>
             <p className="mt-1 text-sm text-surface-500">
               {t('Module of')}{' '}
@@ -126,19 +131,27 @@ export function ModuleDetailPage() {
             </p>
           </div>
         </div>
-        {mayWrite && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button className="btn-primary" onClick={() => setEditing(true)}>
-              <Pencil size={15} className="mr-1.5" /> {t('Edit module')}
-            </button>
-            <button
-              className="inline-flex items-center rounded-lg border border-red-200 px-3 py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:hover:bg-red-500/10"
-              onClick={() => setConfirmingDelete(true)}
-            >
-              <Trash2 size={15} className="mr-1.5" /> {t('Delete')}
-            </button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold text-surface-700 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-200 dark:hover:bg-surface-800"
+            onClick={() => apiOpenDocumentPdf('module-sheet', { moduleId: module.id }).catch((e) => setError((e as Error).message))}
+          >
+            <Printer size={15} className="mr-1.5" /> {t('Print')}
+          </button>
+          {mayWrite && (
+            <>
+              <button className="btn-primary" onClick={() => setEditing(true)}>
+                <Pencil size={15} className="mr-1.5" /> {t('Edit module')}
+              </button>
+              <button
+                className="inline-flex items-center rounded-lg border border-red-200 px-3 py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:hover:bg-red-500/10"
+                onClick={() => setConfirmingDelete(true)}
+              >
+                <Trash2 size={15} className="mr-1.5" /> {t('Delete')}
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

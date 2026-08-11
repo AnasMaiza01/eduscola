@@ -34,10 +34,11 @@ const isOverdue = (p: Payment) => p.status !== 'paid' && p.dueDate < today();
 
 const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
   cash: 'Cash',
-  check: 'Check',
-  transfer: 'Transfer',
-  card: 'Card',
+  cheque: 'Cheque',
   bank_transfer: 'Bank transfer',
+  versement: 'Versement',
+  western_union: 'Western Union',
+  card: 'Card',
 };
 
 /**

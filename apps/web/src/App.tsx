@@ -66,6 +66,7 @@ const TranscriptsPage = lazy(() => import('./pages/TranscriptsPage').then((m) =>
 const AttendancePage = lazy(() => import('./pages/AttendancePage').then((m) => ({ default: m.AttendancePage })));
 const ExamsPage = lazy(() => import('./pages/ExamsPage').then((m) => ({ default: m.ExamsPage })));
 const ProgramsPage = lazy(() => import('./pages/ProgramsPage').then((m) => ({ default: m.ProgramsPage })));
+const AcademicsPage = lazy(() => import('./pages/AcademicsPage').then((m) => ({ default: m.AcademicsPage })));
 const DashboardProgramDetailPage = lazy(() => import('./pages/ProgramDetailPage').then((m) => ({ default: m.ProgramDetailPage })));
 const ModulesPage = lazy(() => import('./pages/ModulesPage').then((m) => ({ default: m.ModulesPage })));
 const ModuleDetailPage = lazy(() => import('./pages/ModuleDetailPage').then((m) => ({ default: m.ModuleDetailPage })));
@@ -274,6 +275,11 @@ export default function App() {
                 <Route path="calendar" element={<StaffOnly><CalendarPage /></StaffOnly>} />
                 <Route path="timetable" element={<FeatureGate feature={withClasses('timetabling')} title="Timetable"><TimetablePage /></FeatureGate>} />
                 <Route path="daily-planning" element={<StaffOnly><FeatureGate feature={withClasses('timetabling')} title="Daily Planning"><DailyPlanningPage /></FeatureGate></StaffOnly>} />
+                {/* The merged curriculum surface: Program → Semesters → Units → Modules → Courses.
+                    The page gates its own sections by the caller's view/write permissions, so the
+                    route is reachable by anyone who can read courses (the key every role holds);
+                    the legacy /programs, /modules and /courses routes stay for bookmarks. */}
+                <Route path="academics" element={<FeatureGate feature="courses" title="Academics"><AcademicsPage /></FeatureGate>} />
                 <Route path="programs" element={<FeatureGate feature="programs" title="Programs"><ProgramsPage /></FeatureGate>} />
                 <Route path="programs/:id" element={<FeatureGate feature="programs" title="Programs"><DashboardProgramDetailPage /></FeatureGate>} />
                 <Route path="modules" element={<FeatureGate feature="modules" title="Modules"><ModulesPage /></FeatureGate>} />

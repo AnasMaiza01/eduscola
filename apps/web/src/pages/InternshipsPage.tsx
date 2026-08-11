@@ -1,22 +1,35 @@
 import { useEffect, useState, FormEvent } from 'react';
-import { Award, Briefcase, CheckCircle2, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Award, Briefcase, CheckCircle2, Download, FileText, Loader2, PenLine, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import {
   apiCreateInternship,
   apiDeleteInternship,
+  apiDeleteInternshipDocument,
+  apiDownloadInternshipDocument,
   apiEvaluateInternship,
   apiInternshipStats,
+  apiListInternshipDocuments,
   apiListInternships,
   apiListStudents,
   apiListTeachers,
+  apiOpenInternshipDocument,
+  apiSignInternshipDocument,
   apiSubmitInternshipReport,
   apiUpdateInternship,
+  apiUploadInternshipDocument,
+  apiUploadInternshipReport,
+  apiDownloadInternshipReport,
+  INTERNSHIP_DOCUMENT_KINDS,
+  INTERNSHIP_DOCUMENT_LABELS,
   Internship,
+  InternshipDocument,
+  InternshipDocumentKind,
   InternshipInput,
   InternshipStats,
   InternshipStatus,
   Student,
   Teacher,
 } from '../api';
+import { useSubscription } from '../subscription';
 
 /**
  * Internships administration (/dashboard/internships) — track student
@@ -41,6 +54,8 @@ export function InternshipsPage() {
   const [editing, setEditing] = useState<Internship | null>(null);
   const [creating, setCreating] = useState(false);
   const [evaluating, setEvaluating] = useState<Internship | null>(null);
+  const [documentsFor, setDocumentsFor] = useState<Internship | null>(null);
+  const [reportFor, setReportFor] = useState<Internship | null>(null);
 
   async function reload() {
     setLoading(true);
@@ -184,6 +199,20 @@ export function InternshipsPage() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">
+                      <button
+                        onClick={() => setDocumentsFor(i)}
+                        title="Internship paperwork (PDF)"
+                        className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"
+                      >
+                        <FileText size={14} />
+                      </button>
+                      <button
+                        onClick={() => setReportFor(i)}
+                        title={i.reportFilename ? 'Internship report' : 'Upload internship report'}
+                        className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"
+                      >
+                        {i.reportFilename ? <Download size={14} /> : <Upload size={14} />}
+                      </button>
                       <button onClick={() => setEditing(i)} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><Pencil size={14} /></button>
                       <button onClick={() => onDelete(i)} className="rounded-lg p-1.5 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"><Trash2 size={14} /></button>
                     </div>
@@ -209,8 +238,256 @@ export function InternshipsPage() {
           onSaved={() => { setEvaluating(null); reload(); }}
         />
       )}
+      {documentsFor && (
+        <DocumentsModal
+          internship={documentsFor}
+          onClose={() => setDocumentsFor(null)}
+          onError={setError}
+        />
+      )}
+      {reportFor && (
+        <ReportModal
+          internship={reportFor}
+          onClose={() => setReportFor(null)}
+          onError={setError}
+          onSaved={() => { setReportFor(null); reload(); }}
+        />
+      )}
     </div>
   );
+}
+
+function ReportModal({ internship, onClose, onError, onSaved }: { internship: Internship; onClose: () => void; onError: (m: string) => void; onSaved: () => void }) {
+  const [uploading, setUploading] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+
+  async function onUpload() {
+    if (!file) return;
+    setUploading(true);
+    try {
+      const base64 = await readAsBase64(file);
+      await apiUploadInternshipReport(internship.id, file.name, base64);
+      onSaved();
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} className="flex w-full max-w-md flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold">Internship report</h2>
+          <button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><X size={18} /></button>
+        </div>
+        <p className="text-sm text-surface-500">
+          {internship.studentName ?? internship.studentId} — {internship.company} · {internship.subject}
+        </p>
+        {internship.reportFilename ? (
+          <>
+            <div className="flex items-center justify-between rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700">
+              <span className="flex min-w-0 items-center gap-2 truncate">
+                <FileText size={15} className="shrink-0 text-surface-400" />
+                <span className="truncate" title={internship.reportFilename}>{internship.reportFilename}</span>
+                {internship.reportFileSize !== null && <span className="shrink-0 text-xs text-surface-400">({(internship.reportFileSize / 1024).toFixed(1)} KB)</span>}
+              </span>
+              <CheckCircle2 size={15} className="shrink-0 text-emerald-500" />
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => apiDownloadInternshipReport(internship.id, internship.reportFilename!)}
+                className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
+              >
+                <Download size={14} /> Download report
+              </button>
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
+                {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Replace
+                <input type="file" className="hidden" onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = ''; }} />
+              </label>
+            </div>
+            {file && (
+              <button
+                onClick={onUpload}
+                disabled={uploading}
+                className="flex items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+              >
+                {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Upload {file.name}
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-surface-300 px-3 py-6 text-sm text-surface-500 hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800">
+              <Upload size={20} />
+              {file ? file.name : 'Choose the written report file (PDF)'}
+              <input type="file" className="hidden" onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = ''; }} />
+            </label>
+            {file && (
+              <button
+                onClick={onUpload}
+                disabled={uploading}
+                className="flex items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+              >
+                {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Upload report
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function DocumentsModal({ internship, onClose, onError }: { internship: Internship; onClose: () => void; onError: (m: string) => void }) {
+  const mayWrite = useSubscription().canWrite('internships');
+  const [generating, setGenerating] = useState<InternshipDocumentKind | null>(null);
+  const [docs, setDocs] = useState<InternshipDocument[] | null>(null);
+  const [uploadKind, setUploadKind] = useState<InternshipDocumentKind>('convention');
+  const [uploading, setUploading] = useState(false);
+  const [signingId, setSigningId] = useState<string | null>(null);
+
+  const reloadDocs = () => apiListInternshipDocuments(internship.id).then(setDocs).catch(() => undefined);
+
+  useEffect(() => {
+    reloadDocs();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [internship.id]);
+
+  async function open(kind: InternshipDocumentKind) {
+    setGenerating(kind);
+    try {
+      await apiOpenInternshipDocument(internship.id, kind);
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setGenerating(null);
+    }
+  }
+
+  async function onPickFile(file: File | undefined) {
+    if (!file) return;
+    setUploading(true);
+    try {
+      const base64 = await readAsBase64(file);
+      await apiUploadInternshipDocument(internship.id, uploadKind, file.name, base64);
+      reloadDocs();
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function onSign(doc: InternshipDocument) {
+    setSigningId(doc.id);
+    try {
+      await apiSignInternshipDocument(internship.id, doc.id);
+      reloadDocs();
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setSigningId(null);
+    }
+  }
+
+  async function onDelete(doc: InternshipDocument) {
+    if (!window.confirm(`Delete "${doc.filename}"?`)) return;
+    try {
+      await apiDeleteInternshipDocument(internship.id, doc.id);
+      reloadDocs();
+    } catch (e) {
+      onError((e as Error).message);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} className="flex max-h-[85vh] w-full max-w-xl flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold">Internship paperwork</h2>
+          <button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><X size={18} /></button>
+        </div>
+        <p className="text-sm text-surface-500">
+          {internship.studentName ?? internship.studentId} — {internship.company} · {internship.subject}
+        </p>
+        <div className="flex flex-col gap-1.5 overflow-y-auto">
+          <div className="text-xs font-semibold uppercase tracking-wide text-surface-400">Generate a form</div>
+          {INTERNSHIP_DOCUMENT_KINDS.map((kind) => (
+            <button
+              key={kind}
+              onClick={() => open(kind)}
+              disabled={generating === kind}
+              className="flex items-center justify-between rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:hover:bg-surface-800"
+            >
+              <span className="flex items-center gap-2"><FileText size={15} className="text-surface-400" /> {INTERNSHIP_DOCUMENT_LABELS[kind]}</span>
+              {generating === kind && <Loader2 size={14} className="animate-spin text-surface-400" />}
+            </button>
+          ))}
+          {mayWrite && (
+            <>
+              <div className="mt-2 flex items-center gap-2">
+                <select
+                  value={uploadKind}
+                  onChange={(e) => setUploadKind(e.target.value as InternshipDocumentKind)}
+                  className="flex-1 rounded-lg border border-surface-200 bg-white px-2 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800"
+                >
+                  {INTERNSHIP_DOCUMENT_KINDS.map((kind) => (
+                    <option key={kind} value={kind}>{INTERNSHIP_DOCUMENT_LABELS[kind]}</option>
+                  ))}
+                </select>
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700">
+                  {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                  Upload signed copy
+                  <input type="file" className="hidden" onChange={(e) => { onPickFile(e.target.files?.[0]); e.target.value = ''; }} />
+                </label>
+              </div>
+              <div className="text-xs text-surface-400">A signed copy of the paperwork (convention, insurance, ...) is archived here and e-signed by the parent / student.</div>
+            </>
+          )}
+          <div className="mt-2 text-xs font-semibold uppercase tracking-wide text-surface-400">Uploaded files</div>
+          {docs === null && <div className="flex items-center gap-2 py-2 text-sm text-surface-400"><Loader2 size={14} className="animate-spin" /> Loading…</div>}
+          {docs !== null && docs.length === 0 && <div className="py-2 text-sm text-surface-400">No files uploaded yet.</div>}
+          {docs?.map((doc) => (
+            <div key={doc.id} className="flex items-center justify-between gap-2 rounded-lg border border-surface-200 px-3 py-2 dark:border-surface-700">
+              <div className="flex min-w-0 flex-col">
+                <span className="truncate text-sm font-medium" title={doc.filename}>{INTERNSHIP_DOCUMENT_LABELS[doc.kind]} — {doc.filename}</span>
+                <span className="text-xs text-surface-500">
+                  {doc.signedAt
+                    ? <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><CheckCircle2 size={12} /> Signed by {doc.signedBy}</span>
+                    : 'Awaiting signature'}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button onClick={() => apiDownloadInternshipDocument(doc)} title="Download" className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><Download size={15} /></button>
+                {mayWrite && !doc.signedAt && (
+                  <button onClick={() => onSign(doc)} disabled={signingId === doc.id} title="E-sign" className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-500/10">
+                    {signingId === doc.id ? <Loader2 size={15} className="animate-spin" /> : <PenLine size={15} />}
+                  </button>
+                )}
+                {mayWrite && (
+                  <button onClick={() => onDelete(doc)} title="Delete" className="rounded-lg p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"><Trash2 size={15} /></button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function readAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result ?? '');
+      resolve(result.includes(',') ? result.split(',')[1] : result);
+    };
+    reader.onerror = () => reject(new Error('Failed to read file'));
+    reader.readAsDataURL(file);
+  });
 }
 
 function InternshipModal({ internship, onClose, onSaved }: { internship: Internship | null; onClose: () => void; onSaved: () => void }) {

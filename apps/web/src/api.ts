@@ -1768,6 +1768,8 @@ export interface Module {
   code: string;
   semester: number;
   credits: number;
+  /** Teaching unit (UE) this module belongs to within its semester; null = unassigned. */
+  unit: string | null;
   description: string | null;
   coefficient: number | null;
   heuresCours: number | null;
@@ -1787,6 +1789,7 @@ export interface ModuleInput {
   code: string;
   semester: number;
   credits?: number;
+  unit?: string | null;
   description?: string | null;
   coefficient?: number | null;
   heuresCours?: number | null;
@@ -2141,7 +2144,7 @@ export async function apiSyncAllTeams(): Promise<TeamsSyncSummary> {
 export type PaymentStatus = 'unpaid' | 'paid' | 'partial' | 'overdue';
 export const PAYMENT_FEE_TYPES = ['tuition', 'registration', 'examination', 'transport', 'other'] as const;
 export type PaymentFeeType = (typeof PAYMENT_FEE_TYPES)[number];
-export const PAYMENT_METHODS = ['cash', 'check', 'transfer', 'card', 'bank_transfer'] as const;
+export const PAYMENT_METHODS = ['cash', 'cheque', 'bank_transfer', 'versement', 'western_union', 'card'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export interface Payment {
@@ -2332,14 +2335,16 @@ export async function apiDeleteScholarship(studentId: string): Promise<void> {
   if (!res.ok) await paymentError(res, 'Failed to delete scholarship');
 }
 
-/** Cash report — collected fees per day over a range (defaults to the current month). Admin/Manager only. */
+/** Cash report — income (collected fees) minus décaissements (paid expenses). Admin/Manager only. */
 export interface PaymentReport {
   from: string | null;
   to: string | null;
   incomeTotal: number;
   expenseTotal: number;
-  byDate: Array<{ date: string; collected: number; count: number }>;
-  byFeeType: Array<{ feeType: PaymentFeeType; collected: number; count: number }>;
+  netTotal: number;
+  byDate: Array<{ date: string; collected: number; count: number; spent: number; expenseCount: number }>;
+  byFeeType: Array<{ fee_type: PaymentFeeType; collected: number; count: number }>;
+  byExpenseCategory: Array<{ category: ExpenseCategory; spent: number; count: number }>;
 }
 export async function apiPaymentReport(filters?: { from?: string; to?: string }): Promise<PaymentReport> {
   const qs = new URLSearchParams();
@@ -3466,6 +3471,18 @@ export const apiPortalUnreadNotifications = (portal: PortalRole) => portalGet<{ 
 export const apiMarkNotificationRead = (portal: PortalRole, id: string) => portalPost<{ id: string; read: boolean }>(`/portal/${portal}/notifications/${encodeURIComponent(id)}/read`);
 export const apiMarkAllNotificationsRead = (portal: PortalRole) => portalPost<{ count: number }>(`/portal/${portal}/notifications/read-all`);
 
+/** POST /notifications/broadcast — Admin/Manager system announcement to every tenant user. */
+export async function apiBroadcastNotification(input: { title: string; message?: string; link?: string }): Promise<{ count: number }> {
+  const res = await fetch(`${BASE}/notifications/broadcast`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    credentials: 'include',
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? 'Broadcast failed');
+  return res.json();
+}
+
 // Course materials (teacher uploads per course)
 export interface CourseMaterial {
   id: string;
@@ -4299,6 +4316,9 @@ export interface Internship {
   compensation: number | null;
   status: InternshipStatus;
   reportSubmitted: boolean;
+  reportFilename: string | null;
+  reportFileSize: number | null;
+  reportUploadedAt: string | null;
   evaluationGrade: number | null;
   validated: boolean;
   createdAt: string;
@@ -4367,10 +4387,131 @@ export async function apiMyInternships(portal: 'teacher' | 'student'): Promise<I
   return (await res.json()).internships as Internship[];
 }
 
+/** The nine internship paperwork templates (hand-mirror of contracts, by design). */
+export const INTERNSHIP_DOCUMENT_KINDS = [
+  'convention',
+  'demande',
+  'attestation-assurance',
+  'livret',
+  'journal',
+  'fiche-evaluation',
+  'autorisation-pfe',
+  'charte',
+  'cahier-charges',
+] as const;
+export type InternshipDocumentKind = (typeof INTERNSHIP_DOCUMENT_KINDS)[number];
+/** Human-readable label used by the documents menu. */
+export const INTERNSHIP_DOCUMENT_LABELS: Record<InternshipDocumentKind, string> = {
+  convention: 'Convention de stage',
+  demande: 'Demande de stage',
+  'attestation-assurance': "Attestation d'assurance",
+  livret: 'Livret de stage',
+  journal: 'Journal de stage',
+  'fiche-evaluation': "Fiche d'évaluation",
+  'autorisation-pfe': 'Autorisation PFE',
+  charte: 'Charte de stage',
+  'cahier-charges': 'Cahier des charges',
+};
+
+/** Open an internship paperwork PDF in a new tab (auth-fetch then object-URL). */
+export async function apiOpenInternshipDocument(id: string, kind: InternshipDocumentKind): Promise<void> {
+  const res = await fetch(`${BASE}/internships/${id}/documents/${kind}`, { headers: authHeader() });
+  if (!res.ok) await internshipError(res, 'Failed to generate the PDF');
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Upload the written internship report (mémoire de stage). */
+export async function apiUploadInternshipReport(id: string, filename: string, base64: string): Promise<Internship> {
+  const res = await fetch(`${BASE}/internships/${id}/report`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ filename, base64 }),
+  });
+  if (!res.ok) await internshipError(res, 'Failed to upload the report');
+  return (await res.json()) as Internship;
+}
+
+/** Download the internship report file (auth-fetch → object-URL). */
+export async function apiDownloadInternshipReport(id: string, filename: string): Promise<void> {
+  const res = await fetch(`${BASE}/internships/${id}/report/file`, { headers: authHeader() });
+  if (!res.ok) await internshipError(res, 'Failed to download the report');
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Uploaded internship paperwork (signed convention, insurance, ...). */
+export interface InternshipDocument {
+  id: string;
+  internshipId: string;
+  kind: InternshipDocumentKind;
+  filename: string;
+  fileSize: number;
+  signedBy: string | null;
+  signedAt: string | null;
+  createdAt: string;
+}
+
+export async function apiListInternshipDocuments(id: string): Promise<InternshipDocument[]> {
+  const res = await fetch(`${BASE}/internships/${id}/documents`, { headers: authHeader() });
+  if (!res.ok) await internshipError(res, 'Failed to load internship documents');
+  const body = (await res.json()) as { documents: InternshipDocument[] };
+  return body.documents;
+}
+
+export async function apiUploadInternshipDocument(id: string, kind: InternshipDocumentKind, filename: string, base64: string): Promise<InternshipDocument> {
+  const res = await fetch(`${BASE}/internships/${id}/documents`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ kind, filename, base64 }),
+  });
+  if (!res.ok) await internshipError(res, 'Failed to upload the document');
+  return (await res.json()) as InternshipDocument;
+}
+
+export async function apiSignInternshipDocument(internshipId: string, docId: string, signedBy?: string): Promise<InternshipDocument> {
+  const res = await fetch(`${BASE}/internships/${internshipId}/documents/${docId}/sign`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(signedBy ? { signedBy } : {}),
+  });
+  if (!res.ok) await internshipError(res, 'Failed to sign the document');
+  return (await res.json()) as InternshipDocument;
+}
+
+/** Download an uploaded internship document file (auth-fetch → object-URL). */
+export async function apiDownloadInternshipDocument(doc: InternshipDocument): Promise<void> {
+  const res = await fetch(`${BASE}/internships/documents/${doc.id}/file`, { headers: authHeader() });
+  if (!res.ok) await internshipError(res, 'Failed to download the document');
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = doc.filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export async function apiDeleteInternshipDocument(internshipId: string, docId: string): Promise<void> {
+  const res = await fetch(`${BASE}/internships/documents/${docId}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) await internshipError(res, 'Failed to delete the document');
+}
+
 // --- Documents ------------------------------------------------------------------
 
 export type DocumentRequestStatus = 'requested' | 'ready' | 'delivered' | 'rejected';
-export type DocumentPdfKind = 'enrollment-certificate' | 'success-attestation' | 'transcript' | 'payment-receipt' | 'attendance-report';
+export type DocumentPdfKind = 'enrollment-certificate' | 'success-attestation' | 'transcript' | 'payment-receipt' | 'attendance-report' | 'student-card';
 /**
  * The jury printables. Deliberately NOT part of `DocumentPdfKind`: that union is
  * what an Admin can attach to a student-requestable document TYPE, and these are
@@ -4398,6 +4539,7 @@ export interface DocumentRequest {
   requiresSignature: boolean;
   signedBy: string | null;
   signedAt: string | null;
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
   childName?: string; // parent-portal view only
@@ -4445,6 +4587,24 @@ export async function apiRequestDocument(input: { studentId: string; typeId: str
 export async function apiUpdateDocumentRequestStatus(id: string, status: DocumentRequestStatus): Promise<DocumentRequest> {
   const res = await fetch(`${BASE}/documents/requests/${id}/status`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ status }) });
   if (!res.ok) return documentError(res, 'Failed to update status');
+  return (await res.json()).request as DocumentRequest;
+}
+/** GET /documents/requests/archive — the delivered/rejected requests an Admin archived. */
+export async function apiListArchivedDocumentRequests(): Promise<DocumentRequest[]> {
+  const res = await fetch(`${BASE}/documents/requests/archive`, { headers: authHeader() });
+  if (!res.ok) return documentError(res, 'Failed to load the archive');
+  return (await res.json()).requests as DocumentRequest[];
+}
+/** POST /documents/requests/:id/archive — move a delivered/rejected request to the archive. */
+export async function apiArchiveDocumentRequest(id: string): Promise<DocumentRequest> {
+  const res = await fetch(`${BASE}/documents/requests/${id}/archive`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) return documentError(res, 'Failed to archive the request');
+  return (await res.json()).request as DocumentRequest;
+}
+/** POST /documents/requests/:id/restore — bring an archived request back to the active ledger. */
+export async function apiRestoreDocumentRequest(id: string): Promise<DocumentRequest> {
+  const res = await fetch(`${BASE}/documents/requests/${id}/restore`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) return documentError(res, 'Failed to restore the request');
   return (await res.json()).request as DocumentRequest;
 }
 
@@ -4501,15 +4661,17 @@ export async function apiDeleteStudentDocument(id: string): Promise<void> {
 }
 /**
  * Open a server-rendered PDF in a new tab (fetches with auth, then object-URL).
- * Accepts the document-catalogue kinds, the jury printables, and the finance
- * printables (student invoice + teacher payslip) — the latter two are NOT in
- * `DocumentPdfKind` on purpose: an invoice is not a catalogue document a student
- * self-requests.
+ * Accepts the document-catalogue kinds, the jury printables, the finance
+ * printables (student invoice + teacher payslip), and the additional printables
+ * (exam convocation, class grade sheet, module sheet). The latter three are NOT
+ * in `DocumentPdfKind` on purpose: a convocation needs an exam+student, a class
+ * grade sheet is a class-wide document, and a module sheet is curriculum data.
  */
 export type FinancePdfKind = 'invoice' | 'teacher-payslip';
+export type AdditionalPdfKind = 'exam-convocation' | 'class-grade-sheet' | 'module-sheet';
 export async function apiOpenDocumentPdf(
-  kind: DocumentPdfKind | DeliberationPdfKind | FinancePdfKind,
-  params: { studentId?: string; paymentId?: string; transcriptId?: string; classId?: string; examId?: string },
+  kind: DocumentPdfKind | DeliberationPdfKind | FinancePdfKind | AdditionalPdfKind,
+  params: { studentId?: string; paymentId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string },
 ): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
   const res = await fetch(`${BASE}/documents/pdf/${kind}?${qs}`, { headers: authHeader() });

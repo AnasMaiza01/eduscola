@@ -113,6 +113,14 @@ export class DocumentsController {
     return this.call('documents', 'getByStudent', { studentId }); // { requests }
   }
 
+  /** The archive — delivered/rejected requests an Admin moved out of the active ledger. */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Get('requests/archive')
+  listArchived() {
+    return this.call('documents', 'listArchived', {});
+  }
+
   @Get('requests/:id')
   async getRequest(@Param('id') id: string) {
     const res = await this.call('documents', 'getRequestById', { id });
@@ -125,6 +133,23 @@ export class DocumentsController {
   @Patch('requests/:id/status')
   updateStatus(@Param('id') id: string, @Body() body: { status?: string }) {
     return this.call('documents', 'updateStatus', { id, status: body?.status });
+  }
+
+  // ------------------------------------------------------- request archive --
+  /** Archive a delivered/rejected request (kept as the school's record, hidden from active lists). */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post('requests/:id/archive')
+  archiveRequest(@Param('id') id: string) {
+    return this.call('documents', 'archive', { id });
+  }
+
+  /** Restore an archived request to the active ledger. */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post('requests/:id/restore')
+  restoreRequest(@Param('id') id: string) {
+    return this.call('documents', 'restore', { id });
   }
 
   // ---------------------------------------------- student document storage ---
@@ -222,12 +247,17 @@ export class DocumentsController {
    * Student-level kinds (?studentId=, authorised with assertStudent):
    *   enrollment-certificate, success-attestation, transcript (?transcriptId=),
    *   payment-receipt (?paymentId=), attendance-report, grade-report
-   *   (?semester=, computed live from the grades plugin).
+   *   (?semester=, computed live from the grades plugin),
+   *   student-card (carte d'étudiant), exam-convocation (?examId=).
    *
-   * Class-level jury kinds (?classId=, authorised with assertClass — these list
+   * Class-level kinds (?classId=, authorised with assertClass — these list
    * every student's marks, so they need class AUTHORITY, not membership):
-   *   deliberation-pv, deliberation-laureat, deliberation-rattrapage,
+   *   class-grade-sheet (fiche de notes par matière), deliberation-pv,
+   *   deliberation-laureat, deliberation-rattrapage,
    *   deliberation-emargement (?examId=, defaults to the class's latest exam).
+   *
+   * Module-level kind (?moduleId=, curriculum data — no student PII, any
+   * authenticated caller): module-sheet (fiche matière).
    */
   @Get('pdf/:kind')
   async renderPdf(
@@ -238,6 +268,7 @@ export class DocumentsController {
     @Query('classId') classId: string | undefined,
     @Query('examId') examId: string | undefined,
     @Query('semester') semester: string | undefined,
+    @Query('moduleId') moduleId: string | undefined,
     @Res() res: any,
   ) {
     const ctx = this.context.get();
@@ -250,7 +281,16 @@ export class DocumentsController {
     const pdfScope = await this.scope.resolve();
     if (studentId) this.scope.assertStudent(pdfScope, studentId);
 
-    const findStudent = async (): Promise<{ id: string; name: string; email?: string | null; programName?: string | null }> => {
+    const findStudent = async (): Promise<{
+      id: string;
+      name: string;
+      email?: string | null;
+      programName?: string | null;
+      program_id?: string | null;
+      class_id?: string | null;
+      cin?: string | null;
+      date_of_birth?: string | null;
+    }> => {
       if (!studentId) throw new BadRequestException('studentId is required');
       const { students } = await this.call('students', 'list', {});
       const s = ((students as any[]) ?? []).find((x) => String(x.id) === String(studentId));
@@ -341,6 +381,138 @@ export class DocumentsController {
           semester: semester ?? null,
         });
         filename = `bulletin-notes-${s.id}.pdf`;
+        break;
+      }
+      // ------------------------------------------------- additional printables
+      /**
+       * Carte d'étudiant — identity card for one student. Student-level, so
+       * assertStudent (done above). Class/program names resolved over the bus.
+       */
+      case 'student-card': {
+        // Identity document → use the FULL record (CIN, date of birth), not the
+        // narrow `list` shape. `get` is Admin/Manager-gated; a scoped student
+        // requesting their own card reaches it through this controller, which
+        // has already assertStudent'd ownership. Best-effort on failure.
+        const { student: full } = studentId
+          ? await this.call('students', 'get', { id: studentId }).catch(() => ({ student: null }))
+          : { student: null };
+        const s = full ?? (await findStudent());
+        const { class: cls } = s.class_id
+          ? await this.call('classes', 'getById', { id: String(s.class_id) }).catch(() => ({ class: null }))
+          : { class: null };
+        const { program } = s.program_id
+          ? await this.call('programs', 'getById', { id: String(s.program_id) }).catch(() => ({ program: null }))
+          : { program: null };
+        buffer = await this.pdf.studentCard(header, {
+          name: s.name,
+          id: String(s.id),
+          programName: (program as any)?.name ?? null,
+          className: (cls as any)?.name ?? null,
+          cin: s.cin ?? null,
+          dateOfBirth: s.date_of_birth ?? null,
+          email: s.email ?? null,
+        });
+        filename = `carte-etudiant-${s.id}.pdf`;
+        break;
+      }
+      /**
+       * Convocation d'accès aux DS/Examens. Needs the exam AND the student
+       * (studentId is assertStudent'd above; the exam's own authorisation is
+       * assertOwnsExam, but rendering the convocation for one named student is
+       * a student-level document). The seat comes from the seating plan.
+       */
+      case 'exam-convocation': {
+        if (!studentId) throw new BadRequestException('studentId is required');
+        if (!examId) throw new BadRequestException('examId is required');
+        const s = await findStudent();
+        const { exam } = await this.call('exams', 'getById', { id: examId });
+        if (!exam) throw new NotFoundException('exam not found');
+        // A convocation is for the exam's OWN class: a student must not pull a
+        // convocation (with date/room) for an exam outside their class, nor for
+        // a classmate's seat. Verify class membership over the bus.
+        const { students } = await this.call('students', 'list', { classId: exam.classId });
+        if (!((students as any[]) ?? []).some((x) => String(x.id) === String(s.id))) {
+          throw new BadRequestException('this student does not belong to the exam class');
+        }
+        const { seating } = await this.call('exams', 'getSeating', { examId });
+        const seat = ((seating as any[]) ?? []).find((x) => String(x.studentId) === String(s.id));
+        buffer = await this.pdf.examConvocation(header, {
+          studentName: s.name,
+          studentId: String(s.id),
+          examName: exam.name ?? null,
+          courseName: exam.courseName ?? null,
+          className: exam.className ?? null,
+          date: exam.date ?? null,
+          startTime: exam.startTime ?? null,
+          endTime: exam.endTime ?? null,
+          room: exam.roomName ?? exam.room ?? null,
+          seatNumber: seat?.seatNumber ?? null,
+          invigilatorNames: exam.invigilatorNames ?? [],
+        });
+        filename = `convocation-${s.id}-${exam.id}.pdf`;
+        break;
+      }
+      /**
+       * Fiche de notes par matière — the per-subject grade sheet for a whole
+       * class. CLASS-level (lists every student's marks) → assertClass. Reuses
+       * the live deliberation computation as the data source.
+       */
+      case 'class-grade-sheet': {
+        if (!classId) throw new BadRequestException('classId is required');
+        this.scope.assertClass(pdfScope, classId);
+        const meta = await this.classMeta(classId);
+        const { deliberation } = await this.call('deliberation', 'compute', { classId });
+        const results = ((deliberation as any)?.results ?? []) as any[];
+        buffer = await this.pdf.classGradeSheet(
+          header,
+          {
+            className: meta.className,
+            courseName: meta.courseName,
+            teacherName: meta.teacherName,
+            gradeFormula: ((deliberation as any)?.results?.[0]?.gradeFormula ?? null) as string | null,
+          },
+          results.map((r: any) => ({
+            studentName: r.studentName ?? null,
+            studentId: String(r.studentId),
+            ccAverage: r.ccAverage ?? null,
+            tpAverage: r.tpAverage ?? null,
+            examAverage: r.examAverage ?? null,
+            rattrapageAverage: r.rattrapageAverage ?? null,
+            finalAverage: r.finalAverage ?? null,
+          })),
+        );
+        filename = `fiche-notes-${classId}.pdf`;
+        break;
+      }
+      /**
+       * Fiche matière — the module's pedagogical sheet. Curriculum data, no
+       * student PII, so no scope assertion beyond authentication.
+       */
+      case 'module-sheet': {
+        if (!moduleId) throw new BadRequestException('moduleId is required');
+        const { module: mod } = await this.call('modules', 'getById', { id: moduleId });
+        if (!mod) throw new NotFoundException('module not found');
+        let formula: string | null = null;
+        if (mod.programId) {
+          const { program } = await this.call('programs', 'getById', { id: mod.programId }).catch(() => ({ program: null }));
+          formula = (program as any)?.gradeFormula ?? null;
+        }
+        buffer = await this.pdf.moduleSheet(header, {
+          name: mod.name ?? null,
+          code: mod.code ?? null,
+          programName: mod.programName ?? null,
+          semester: mod.semester != null ? String(mod.semester) : null,
+          credits: mod.credits ?? null,
+          coefficient: mod.coefficient ?? null,
+          heuresCours: mod.heuresCours ?? null,
+          heuresTd: mod.heuresTd ?? null,
+          heuresTp: mod.heuresTp ?? null,
+          regime: mod.regime ?? null,
+          prerequisites: (mod.prerequisites ?? []).join(', ') || undefined,
+          description: mod.description ?? null,
+          gradeFormula: formula,
+        });
+        filename = `fiche-matiere-${mod.id}.pdf`;
         break;
       }
       // ------------------------------------------------ deliberation printables

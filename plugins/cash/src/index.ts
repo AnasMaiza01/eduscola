@@ -3,6 +3,7 @@ import {
   CreateExpenseSchema, UpdateExpenseSchema,
   CreateTransactionSchema, CreateInstallmentPlanSchema,
   ExpenseResponse, TransactionResponse, InstallmentPlanResponse, InstallmentResponse,
+  GetExpenseReportSchema,
 } from '@eduscola/contracts';
 
 interface ExpenseRow { id: string; description: string; amount: number; category: string; status: string; paid_at: string | null; paid_by: string | null; notes: string | null; created_at: string; updated_at: string; }
@@ -61,6 +62,7 @@ const cash: PluginModule = {
       { operation: 'rejectExpense', version: 1 },
       { operation: 'deleteExpense', version: 1 },
       { operation: 'getExpenseSummary', version: 1 },
+      { operation: 'getExpenseReport', version: 1 },
       { operation: 'listTransactions', version: 1 },
       { operation: 'createTransaction', version: 1 },
       { operation: 'getBalance', version: 1 },
@@ -249,6 +251,49 @@ const cash: PluginModule = {
         else if (r.status === 'paid') { summary.paid = r.count; summary.totalPaid = r.total; }
       }
       return { summary };
+    });
+
+    /**
+     * Décaissements — paid expenses per day + per category over a range.
+     * Only expenses whose status is 'paid' have left the register, so only they
+     * count, on the day the money went out (paid_at, not created_at). Defaults
+     * to the current calendar month like the payments side.
+     */
+    reg.onRequest('getExpenseReport', 1, async (payload, ctx) => {
+      const parsed = GetExpenseReportSchema.safeParse(payload ?? {});
+      let from = parsed.success && parsed.data.from ? parsed.data.from : null;
+      let to = parsed.success && parsed.data.to ? parsed.data.to : null;
+      if (!from && !to) {
+        const now = new Date();
+        const pad = (n: number) => String(n).padStart(2, '0');
+        from = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
+        to = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      }
+      const params: unknown[] = [];
+      const conds: string[] = ["status = 'paid'"];
+      if (from) { params.push(from); conds.push(`paid_at >= $${params.length}::date`); }
+      if (to) { params.push(to); conds.push(`paid_at <= $${params.length}::date`); }
+      const where = 'WHERE ' + conds.join(' AND ');
+      const byDate = await ctx.db.query<{ date: string; spent: number; count: number }>(
+        `SELECT paid_at::date::text AS date,
+                COALESCE(SUM(amount), 0)::float8 AS spent,
+                COUNT(*)::int AS count
+           FROM cash__expense ${where}
+          GROUP BY paid_at::date
+          ORDER BY paid_at::date ASC`,
+        params,
+      );
+      const byCategory = await ctx.db.query<{ category: string; spent: number; count: number }>(
+        `SELECT category,
+                COALESCE(SUM(amount), 0)::float8 AS spent,
+                COUNT(*)::int AS count
+           FROM cash__expense ${where}
+          GROUP BY category
+          ORDER BY spent DESC, category ASC`,
+        params,
+      );
+      const expenseTotal = byDate.reduce((sum, r) => sum + r.spent, 0);
+      return { report: { from, to, expenseTotal, byDate, byCategory } };
     });
 
     reg.onRequest('listTransactions', 1, async (payload, ctx) => {

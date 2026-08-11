@@ -108,6 +108,13 @@ async function main(): Promise<void> {
     });
     return { status: r.status, ok: r.ok, body: (await r.json().catch(() => ({}))) as any };
   };
+  const sendPdf = async (path: string, tok: string) => {
+    const r = await fetch(`${B}${path}`, { headers: { Authorization: `Bearer ${tok}` } });
+    const buf = Buffer.from(await r.arrayBuffer());
+    return { status: r.status, type: r.headers.get('content-type'), buf };
+  };
+  const adminToken = jwt.sign({ userId: 'e2e-admin', email: 'admin@acme.test', tenantId: 'acme', role: 'Admin' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
+  const studentToken = jwt.sign({ userId: 'e2e-ada', email: 'ada@acme.test', tenantId: 'acme', role: 'Student' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
 
   const ada = (await send('POST', '/students', acme, { name: 'Ada Lovelace', email: 'ada@acme.test' })).body.student;
   const mentor = (await send('POST', '/teachers', acme, { name: 'Mentor One', email: 'mentor@acme.test' })).body.teacher;
@@ -190,6 +197,54 @@ async function main(): Promise<void> {
     'created + evaluated + report.submitted all published',
     gotCreated && events.some((e) => e.type === 'internships.internship.evaluated') && events.some((e) => e.type === 'internships.report.submitted'),
   );
+
+  // ==========================================================================
+  banner('9. Internship paperwork PDFs (M2)');
+  const kinds = ['convention', 'demande', 'attestation-assurance', 'livret', 'journal', 'fiche-evaluation', 'autorisation-pfe', 'charte', 'cahier-charges'] as const;
+  for (const k of kinds) {
+    const pdf = await sendPdf(`/internships/${stage.id}/documents/${k}`, adminToken);
+    check(
+      `pdf ${k} → 200 application/pdf with %PDF header`,
+      pdf.status === 200 && pdf.type === 'application/pdf' && pdf.buf.length > 1000 && pdf.buf.subarray(0, 4).toString('latin1') === '%PDF',
+    );
+  }
+  check('unknown kind → 400', (await sendPdf(`/internships/${stage.id}/documents/nonsense`, adminToken)).status === 400);
+  check('unknown internship → 404', (await sendPdf(`/internships/999999/documents/convention`, adminToken)).status === 404);
+  check('pdf without token → 401', (await sendPdf(`/internships/${stage.id}/documents/convention`, '')).status === 401);
+  const own = await sendPdf(`/internships/${stage.id}/documents/convention`, studentToken);
+  check('a student can print their own convention', own.status === 200 && own.buf.subarray(0, 4).toString('latin1') === '%PDF');
+
+  // ==========================================================================
+  banner('10. Internship document upload + e-signature (P3)');
+  const payload = 'fake-signed-convention-v1';
+  const up = await send('POST', `/internships/${stage.id}/documents`, adminToken, { kind: 'convention', filename: 'convention-signed.pdf', base64: Buffer.from(payload).toString('base64') });
+  check('upload → 2xx with kind + filename', up.ok && up.body.id && up.body.kind === 'convention' && up.body.filename === 'convention-signed.pdf');
+  const docId = up.body.id as string;
+  const list = await send('GET', `/internships/${stage.id}/documents`, adminToken);
+  check('list documents returns the upload', (list.body.documents as any[]).some((d) => d.id === docId));
+  const f = await fetch(`${B}/internships/documents/${docId}/file`, { headers: { Authorization: `Bearer ${adminToken}` } });
+  check('download returns the raw file', f.status === 200 && Buffer.from(await f.arrayBuffer()).toString() === payload);
+  const signed = await send('POST', `/internships/${stage.id}/documents/${docId}/sign`, adminToken, {});
+  check('sign → signedBy + signedAt set', signed.ok && signed.body.signedAt && typeof signed.body.signedBy === 'string' && signed.body.signedBy.length > 0);
+  check('re-sign an already-signed doc → 400', (await send('POST', `/internships/${stage.id}/documents/${docId}/sign`, adminToken, {})).status === 400);
+  const gone = await send('DELETE', `/internships/documents/${docId}`, adminToken);
+  const after = await send('GET', `/internships/${stage.id}/documents`, adminToken);
+  check('delete removes the upload', gone.ok && !(after.body.documents as any[]).some((d) => d.id === docId));
+  check('upload to unknown internship → 404', (await send('POST', `/internships/999999/documents`, adminToken, { kind: 'convention', filename: 'x.pdf', base64: 'AAA=' })).status === 404);
+  check('upload with bad kind → 400', (await send('POST', `/internships/${stage.id}/documents`, adminToken, { kind: 'nonsense', filename: 'x.pdf', base64: 'AAA=' })).status === 400);
+  check('file for unknown doc → 404', (await fetch(`${B}/internships/documents/nope/file`, { headers: { Authorization: `Bearer ${adminToken}` } })).status === 404);
+
+  // ==========================================================================
+  banner('11. Internship report upload + download (P4)');
+  const repFile = 'fake-memoire-de-stage-v2';
+  const upRep = await send('PUT', `/internships/${stage.id}/report`, adminToken, { filename: 'memoire.pdf', base64: Buffer.from(repFile).toString('base64') });
+  check('upload report → reportSubmitted + filename set', upRep.ok && upRep.body.reportSubmitted === true && upRep.body.reportFilename === 'memoire.pdf');
+  const repFetch = await fetch(`${B}/internships/${stage.id}/report/file`, { headers: { Authorization: `Bearer ${adminToken}` } });
+  check('download report returns the raw file', repFetch.status === 200 && Buffer.from(await repFetch.arrayBuffer()).toString() === repFile);
+  check('report uploadedAt is set', upRep.ok && !!upRep.body.reportUploadedAt);
+  const repBad = await send('PUT', `/internships/${stage.id}/report`, adminToken, { filename: 'x.pdf', base64: '' });
+  check('uploading an empty report file → 400', !repBad.ok && repBad.status === 400);
+  check('report file for unknown internship → 404', (await fetch(`${B}/internships/999999/report/file`, { headers: { Authorization: `Bearer ${adminToken}` } })).status === 404);
 
   // ==========================================================================
   banner('Internships plugin — E2E');

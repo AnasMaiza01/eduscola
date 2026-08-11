@@ -25,6 +25,17 @@ export const UpdateExpenseSchema = z.object({
 });
 export type UpdateExpenseDto = z.infer<typeof UpdateExpenseSchema>;
 
+/**
+ * Cash-flow report of PAID expenses (décaissements) over a date range. Only
+ * expenses whose status is 'paid' leave the cash register, so that is the only
+ * status counted, on the day the money actually left (paid_at).
+ */
+export const GetExpenseReportSchema = z.object({
+  from: z.string().min(1).optional(),
+  to: z.string().min(1).optional(),
+});
+export type GetExpenseReportDto = z.infer<typeof GetExpenseReportSchema>;
+
 export const CreateTransactionSchema = z.object({
   type: z.enum(TRANSACTION_TYPES),
   amount: z.number().positive(),
@@ -65,6 +76,16 @@ export interface ExpenseSummaryResponse {
   totalPending: number;
   totalApproved: number;
   totalPaid: number;
+}
+
+export interface ExpenseReportResponse {
+  from: string | null;
+  to: string | null;
+  expenseTotal: number;
+  /** Paid expenses grouped by the day they were paid. */
+  byDate: Array<{ date: string; spent: number; count: number }>;
+  /** Paid expenses grouped by category (drives the décaissement breakdown). */
+  byCategory: Array<{ category: ExpenseCategory; spent: number; count: number }>;
 }
 
 export interface TransactionResponse {

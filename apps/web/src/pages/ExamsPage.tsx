@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { Armchair, FileSpreadsheet, Plus, Loader2, Pencil, Printer, Trash2, UserX, ChevronLeft, ChevronRight, X , Download } from 'lucide-react';
-import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, apiListTeachers, apiListRooms, apiGenerateExamSeating, apiGetExamSeating, apiGetClassStudents, apiGetExamAbsences, apiMarkExamAbsence, apiRemoveExamAbsence, Exam, ExamInput, ExamSeat, ExamAbsence, ClassItem, Teacher, Room, RosterStudent } from '../api';
+import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, apiListTeachers, apiListRooms, apiGenerateExamSeating, apiGetExamSeating, apiGetClassStudents, apiGetExamAbsences, apiMarkExamAbsence, apiRemoveExamAbsence, apiOpenDocumentPdf, Exam, ExamInput, ExamSeat, ExamAbsence, ClassItem, Teacher, Room, RosterStudent } from '../api';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
@@ -725,6 +725,7 @@ function SeatingModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
                 <tr className="border-b border-surface-200 text-left text-xs uppercase text-surface-400 dark:border-surface-800">
                   <th className="px-4 py-2">Seat</th>
                   <th className="px-4 py-2">Student</th>
+                  <th className="px-4 py-2" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
@@ -732,6 +733,16 @@ function SeatingModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
                   <tr key={s.studentId}>
                     <td className="px-4 py-2 font-bold">{s.seatNumber}</td>
                     <td className="px-4 py-2">{s.studentName ?? s.studentId}</td>
+                    <td className="px-4 py-2 text-right">
+                      <button
+                        type="button"
+                        title="Convocation (PDF)"
+                        onClick={() => apiOpenDocumentPdf('exam-convocation', { examId: exam.id, studentId: s.studentId }).catch((e) => setError((e as Error).message))}
+                        className="flex items-center gap-1 rounded-lg border border-surface-200 px-2 py-1 text-xs font-medium text-surface-600 hover:bg-surface-100 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
+                      >
+                        <FileSpreadsheet size={13} /> Convocation
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

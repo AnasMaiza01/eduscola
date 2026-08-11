@@ -1,17 +1,20 @@
 import { useEffect, useState, FormEvent } from 'react';
-import { FileText, FileSignature, FileDown, Loader2, Pencil, Plus, Trash2, X , Download } from 'lucide-react';
+import { Archive, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, X , Download } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useStaffWrite } from '../hooks/useStaffWrite';
 import { downloadCsv } from '../utils/exportCsv';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import {
+  apiArchiveDocumentRequest,
   apiCreateDocumentType,
   apiDeleteDocumentType,
+  apiListArchivedDocumentRequests,
   apiListDocumentRequests,
   apiListDocumentTypes,
   apiListStudents,
   apiOpenDocumentPdf,
   apiRequestDocument,
+  apiRestoreDocumentRequest,
   apiUpdateDocumentRequestStatus,
   apiUpdateDocumentType,
   DocumentPdfKind,
@@ -29,7 +32,7 @@ import {
  *  - Types: the document-type catalogue (name, signature requirement, PDF template).
  */
 
-const PDF_KINDS: DocumentPdfKind[] = ['enrollment-certificate', 'success-attestation', 'transcript', 'payment-receipt', 'attendance-report'];
+const PDF_KINDS: DocumentPdfKind[] = ['enrollment-certificate', 'success-attestation', 'transcript', 'payment-receipt', 'attendance-report', 'student-card'];
 const STATUS_CLS: Record<DocumentRequestStatus, string> = {
   requested: 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
   ready: 'bg-brand-100 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300',
@@ -79,6 +82,8 @@ function RequestsTab() {
   const mayManage = useStaffWrite('documents');
   const [requests, setRequests] = useState<DocumentRequest[]>([]);
   const [filter, setFilter] = useState<DocumentRequestStatus | 'all'>('all');
+  const [archived, setArchived] = useState<DocumentRequest[]>([]);
+  const [showArchived, setShowArchived] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -97,6 +102,10 @@ function RequestsTab() {
   useEffect(() => {
     reload();
   }, [filter]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (mayManage) apiListArchivedDocumentRequests().then(setArchived).catch(() => setArchived([]));
+  }, [mayManage, showArchived]);
 
   const exportCsv = () => downloadCsv('document-requests', requests, [
     { header: 'ID', value: (r) => r.id },
@@ -119,6 +128,28 @@ function RequestsTab() {
     }
   }
 
+  async function archive(r: DocumentRequest) {
+    if (!window.confirm(`Archive this ${r.typeName} request for ${r.studentName ?? r.studentId}? It stays stored but leaves the active ledger.`)) return;
+    try {
+      await apiArchiveDocumentRequest(r.id);
+      reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function restore(r: DocumentRequest) {
+    try {
+      await apiRestoreDocumentRequest(r.id);
+      const next = await apiListArchivedDocumentRequests().catch(() => [] as DocumentRequest[]);
+      setArchived(next);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  const rows = showArchived ? archived : requests;
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
@@ -126,7 +157,7 @@ function RequestsTab() {
           {(['all', 'requested', 'ready', 'delivered', 'rejected'] as const).map((s) => (
             <button
               key={s}
-              onClick={() => setFilter(s)}
+              onClick={() => { setShowArchived(false); setFilter(s); }}
               className={
                 'rounded-full px-3 py-1 text-xs font-semibold transition ' +
                 (filter === s ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')
@@ -135,10 +166,22 @@ function RequestsTab() {
               {t(s)}
             </button>
           ))}
+          {mayManage && (
+            <button
+              onClick={() => { setShowArchived((v) => !v); setFilter('all'); }}
+              className={
+                'flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition ' +
+                (showArchived ? 'bg-surface-800 text-white dark:bg-surface-100 dark:text-surface-900' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')
+              }
+            >
+              <Archive size={13} /> {t('Archived')}
+              {archived.length > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-[10px] font-bold text-white">{archived.length}</span>}
+            </button>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={exportCsv} disabled={requests.length === 0}
+            onClick={exportCsv} disabled={rows.length === 0}
             className="flex items-center gap-2 rounded-lg border border-surface-200 px-4 py-2 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
             title="Download the current list as a CSV (opens in Excel)"
           >
@@ -153,11 +196,11 @@ function RequestsTab() {
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
-        {loading ? (
+        {loading && !showArchived ? (
           <div className="grid h-32 place-items-center text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
-        ) : requests.length === 0 ? (
+        ) : rows.length === 0 ? (
           <div className="grid h-32 place-items-center text-sm text-surface-400">
-            <span className="flex items-center gap-2"><FileText size={16} /> {t('No document requests')}</span>
+            <span className="flex items-center gap-2"><FileText size={16} /> {showArchived ? t('The archive is empty.') : t('No document requests')}</span>
           </div>
         ) : (
           <table className="w-full text-sm">
@@ -172,8 +215,8 @@ function RequestsTab() {
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {requests.map((r) => (
-                <tr key={r.id}>
+              {rows.map((r) => (
+                <tr key={r.id} className={showArchived ? 'text-surface-400' : ''}>
                   <td className="px-4 py-3 font-medium">{r.studentName ?? r.studentId}</td>
                   <td className="px-4 py-3">
                     <p>{r.typeName}</p>
@@ -203,24 +246,45 @@ function RequestsTab() {
                           <FileDown size={13} /> {t('PDF')}
                         </button>
                       )}
-                      {/* Advancing a request through requested→ready→delivered/
-                          rejected is registrar work: the backend enforces
-                          @Roles('Admin','Manager') on PATCH requests/:id/status,
-                          so these rendered for everyone and 403'd on click. */}
-                      {(mayManage ? NEXT_STATUS[r.status] : []).map((s) => (
+                      {showArchived && mayManage ? (
                         <button
-                          key={s}
-                          onClick={() => setStatus(r, s)}
-                          className={
-                            'rounded-lg px-2.5 py-1 text-xs font-semibold ' +
-                            (s === 'rejected'
-                              ? 'text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10'
-                              : 'bg-brand-600 text-white hover:bg-brand-700')
-                          }
+                          onClick={() => restore(r)}
+                          title={t('Restore to the active ledger')}
+                          className="flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
                         >
-                          {s === 'ready' ? t('Mark ready') : s === 'delivered' ? t('Mark delivered') : t('Reject')}
+                          <RotateCcw size={13} /> {t('Restore')}
                         </button>
-                      ))}
+                      ) : (
+                        <>
+                          {/* Advancing a request through requested→ready→delivered/
+                              rejected is registrar work: the backend enforces
+                              @Roles('Admin','Manager') on PATCH requests/:id/status,
+                              so these rendered for everyone and 403'd on click. */}
+                          {(mayManage ? NEXT_STATUS[r.status] : []).map((s) => (
+                            <button
+                              key={s}
+                              onClick={() => setStatus(r, s)}
+                              className={
+                                'rounded-lg px-2.5 py-1 text-xs font-semibold ' +
+                                (s === 'rejected'
+                                  ? 'text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10'
+                                  : 'bg-brand-600 text-white hover:bg-brand-700')
+                              }
+                            >
+                              {s === 'ready' ? t('Mark ready') : s === 'delivered' ? t('Mark delivered') : t('Reject')}
+                            </button>
+                          ))}
+                          {(r.status === 'delivered' || r.status === 'rejected') && mayManage && (
+                            <button
+                              onClick={() => archive(r)}
+                              title={t('Archive')}
+                              className="flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium text-surface-600 hover:bg-surface-100 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
+                            >
+                              <Archive size={13} /> {t('Archive')}
+                            </button>
+                          )}
+                        </>
+                      )}
                     </div>
                   </td>
                 </tr>
