@@ -33,6 +33,7 @@ import { ContactController } from './contact/contact.controller';
 import { LeadsController } from './leads/leads.controller';
 import { AntiSpamService } from './leads/anti-spam.service';
 import { ModulesController } from './modules/modules.controller';
+import { AcademicsController } from './academics/academics.controller';
 import { RolesController } from './roles/roles.controller';
 import { UsersController } from './users/users.controller';
 import { BrandingController } from './branding/branding.controller';
@@ -112,6 +113,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     ContactController,
     LeadsController,
     ModulesController,
+    AcademicsController,
     RolesController,
     UsersController,
     BrandingController,

@@ -18,6 +18,7 @@ import { useVisibleModules } from '../hooks/useModuleLabel';
 import { ChildSelector } from '../child-context';
 import { useI18n, LanguageSwitcher } from '../i18n';
 import { AcademicYearSelector } from '../academic-year';
+import { SchoolSwitcher } from '../school-switcher';
 import { apiAuthMe, apiPaymentSummary, apiTeacherPaymentSummary, apiUnreadCount, AuthMeResponse } from '../api';
 
 /**
@@ -326,9 +327,9 @@ export function AppShell() {
               <Menu size={20} />
             </button>
             <span className="hidden text-sm text-surface-500 lg:inline">{t('School')}</span>
-            <span className="truncate rounded-md bg-accent-50 px-2 py-0.5 text-sm font-semibold text-accent-700 dark:bg-accent-500/10 dark:text-accent-300">
-              {user?.school ?? '—'}
-            </span>
+            {/* A plain badge for the usual single-school account; a switcher for
+                anyone who belongs to more than one. */}
+            <SchoolSwitcher school={user?.school ?? ''} />
             <span className="hidden rounded-md bg-surface-100 px-2 py-0.5 font-mono text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-400 2xl:inline">
               {me?.tenantId ?? user?.tenantId ?? '—'}
             </span>

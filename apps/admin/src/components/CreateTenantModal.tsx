@@ -107,26 +107,42 @@ export function CreateTenantModal({
             </p>
           </div>
 
-          <div className="rounded-xl border border-amber-300 bg-amber-50 p-3">
-            <p className="mb-2 text-sm font-medium text-amber-800">
-              Temporary password — shown only once. {result.emailed ? 'It was also emailed to the prospect.' : 'The email failed, so share it manually.'}
-            </p>
-            <div className="flex items-center gap-2">
-              <code className="flex-1 break-all rounded bg-white px-2 py-1.5 font-mono text-sm">{result.temporaryPassword}</code>
-              <button
-                className="btn-secondary shrink-0"
-                onClick={() => {
-                  navigator.clipboard.writeText(result.temporaryPassword).catch(() => {});
-                  setCopied(true);
-                }}
-              >
-                {copied ? <Check size={15} /> : <Copy size={15} />} {copied ? 'Copied' : 'Copy'}
-              </button>
+          {/* That address already had an account, so it was ENROLLED as this
+              school's Admin and no password was set. Showing a temporary one
+              here would be showing a credential that does not work. */}
+          {result.attachedExisting || result.temporaryPassword === null ? (
+            <div className="rounded-xl border border-sky-300 bg-sky-50 p-3">
+              <p className="text-sm font-medium text-sky-800">
+                This address already had an EduScola account — it was added to the new school as its Admin.
+              </p>
+              <p className="mt-1 text-sm text-sky-700">
+                No password was set: they sign in with the one they already use, then pick{' '}
+                <span className="font-semibold">{result.name}</span> from the school switcher in the header.
+                {result.emailed ? ' They have been emailed to that effect.' : ' The email failed, so tell them yourself.'}
+              </p>
             </div>
-            <p className="mt-2 text-xs text-amber-700">
-              The prospect signs in at <code>{result.code}.&lt;domain&gt;/login</code> and should change it immediately.
-            </p>
-          </div>
+          ) : (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3">
+              <p className="mb-2 text-sm font-medium text-amber-800">
+                Temporary password — shown only once. {result.emailed ? 'It was also emailed to the prospect.' : 'The email failed, so share it manually.'}
+              </p>
+              <div className="flex items-center gap-2">
+                <code className="flex-1 break-all rounded bg-white px-2 py-1.5 font-mono text-sm">{result.temporaryPassword}</code>
+                <button
+                  className="btn-secondary shrink-0"
+                  onClick={() => {
+                    navigator.clipboard.writeText(result.temporaryPassword ?? '').catch(() => {});
+                    setCopied(true);
+                  }}
+                >
+                  {copied ? <Check size={15} /> : <Copy size={15} />} {copied ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+              <p className="mt-2 text-xs text-amber-700">
+                The prospect signs in at <code>{result.code}.&lt;domain&gt;/login</code> and should change it immediately.
+              </p>
+            </div>
+          )}
 
           <div className="mt-5 flex justify-end">
             <button className="btn-primary" onClick={onClose}>

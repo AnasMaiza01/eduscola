@@ -68,17 +68,32 @@ export type LoginResult =
   | { token: string; user: SessionUser }
   | { mfaRequired: true; mfaToken: string };
 
-/** POST /auth/login — token + user, OR an MFA challenge when the account has TOTP. */
+/**
+ * POST /auth/login — token + user, OR an MFA challenge when the account has TOTP.
+ *
+ * `tenantCode` names the school being signed into, and sending it is REQUIRED,
+ * not an optimisation: the SPA calls the gateway on the APEX origin
+ * (VITE_GATEWAY_URL), so a sign-in started at {code}.<domain>/login still
+ * arrives with the apex Host and the server can see no subdomain. Without it,
+ * an account that belongs to several schools is signed into its HOME one and
+ * then every following call — which DOES carry X-Tenant-Code from
+ * window.location — is rejected with "Token does not belong to this tenant
+ * subdomain". Same trap, same fix as apiGetPublicBranding.
+ *
+ * Null on the apex (no school named) → the server falls back to the home school,
+ * which is the pre-existing behaviour for everyone with a single school.
+ */
 export async function apiLogin(username: string, password: string): Promise<LoginResult> {
   let res: Response;
+  const tenantCode = getTenantCode();
   try {
     res = await fetch(`${BASE}/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...tenantHeader() },
       // Include credentials so the httpOnly session cookie is set/sent (dual-mode
       // with the Bearer token; either works).
       credentials: 'include',
-      body: JSON.stringify({ username, password, deviceId: getDeviceId() }),
+      body: JSON.stringify({ username, password, deviceId: getDeviceId(), ...(tenantCode ? { tenantCode } : {}) }),
     });
   } catch {
     // fetch only rejects on a network-level failure (server down, CORS, offline).
@@ -337,10 +352,44 @@ export function subdomainRedirectUrl(code: string, path: string): string | null 
   if (import.meta.env.VITE_TENANT_SUBDOMAINS !== 'true') return null;
   const domain = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
   if (!domain || getTenantCode() === code) return null;
+  return `${window.location.protocol}//${code}.${domain}${path}${sessionHash()}`;
+}
+
+/** The `#session=` handoff fragment, empty when there is no session to carry. */
+function sessionHash(): string {
   const token = getToken();
   const userRaw = localStorage.getItem(USER_KEY);
-  const session = token && userRaw ? `#session=${encodeURIComponent(JSON.stringify({ token, user: JSON.parse(userRaw) }))}` : '';
-  return `${window.location.protocol}//${code}.${domain}${path}${session}`;
+  return token && userRaw
+    ? `#session=${encodeURIComponent(JSON.stringify({ token, user: JSON.parse(userRaw) }))}`
+    : '';
+}
+
+/**
+ * Land a session that has just been re-scoped to ANOTHER school (see
+ * apiSwitchSchool). Call it only after the new token is stored.
+ *
+ * The host is part of the session's identity here: the gateway compares the
+ * token's tenant against the subdomain on every authenticated call, so a token
+ * for school B held on school A's host is rejected outright ("Token does not
+ * belong to this tenant subdomain"). Staying put is therefore never an option
+ * once the school changes — unless we are on the apex, which names no school
+ * and accepts a token for any of them.
+ *
+ * Preference order: the destination's own subdomain (when the deployment has
+ * them), else the apex, else — nothing else being reachable — reload in place.
+ */
+export function landAfterSchoolSwitch(user: SessionUser, path = '/dashboard'): void {
+  if (getTenantCode() === null) {
+    window.location.assign(path); // already on the apex: no host change needed
+    return;
+  }
+  if (landOnTenantSubdomain(user, path)) return;
+  const domain = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
+  if (domain) {
+    window.location.assign(`${window.location.protocol}//${domain}${path}${sessionHash()}`);
+    return;
+  }
+  window.location.assign(path);
 }
 
 /** Adopt a session handed off in the URL fragment (see subdomainRedirectUrl), then scrub it. */
@@ -378,9 +427,48 @@ function handleUnauthorized(res: Response): void {
     return;
   }
   if (res.status === 403) {
-    const host = getTenantCode();
-    const user = loadUser();
-    if (host && user && host !== user.tenantId) landOnTenantSubdomain(user, window.location.pathname);
+    void reconcileSessionWithHost();
+  }
+}
+
+/**
+ * Make the session agree with the host we are on — the single cure for
+ * "Token does not belong to this tenant subdomain".
+ *
+ * The host is the user's INTENT: they opened this school's branded address, so
+ * that is the school they want. A JWT names exactly one school, so when the two
+ * disagree the session is what should move, not the user.
+ *
+ *   member of the host's school → re-scope the session to it and reload; the
+ *                                 page they asked for simply works.
+ *   not a member                → they genuinely have no access here. Clear the
+ *                                 session and show this school's own login, so
+ *                                 they can sign in with an account that does
+ *                                 belong instead of reading a 403.
+ *
+ * Runs at most once per page load (`reconciling`), because both outcomes end in
+ * a navigation and a second attempt could only loop. Idle when host and token
+ * already agree, which is every ordinary request.
+ *
+ * This REPLACES the previous recovery, which redirected to the token's own
+ * subdomain via landOnTenantSubdomain() — inert wherever VITE_TENANT_SUBDOMAINS
+ * is not 'true', which is why the mismatch used to be a dead end in production.
+ */
+let reconciling = false;
+export async function reconcileSessionWithHost(): Promise<'agreed' | 'switched' | 'blocked'> {
+  const host = getTenantCode();
+  const user = loadUser();
+  if (!host || !user || host === user.tenantId) return 'agreed';
+  if (reconciling) return 'agreed';
+  reconciling = true;
+  try {
+    await apiSwitchSchool(host);
+    window.location.reload(); // same host, correct token — re-read everything
+    return 'switched';
+  } catch {
+    clearSession();
+    if (window.location.pathname !== '/login') window.location.assign('/login');
+    return 'blocked';
   }
 }
 
@@ -473,6 +561,68 @@ export async function apiAuthMe(): Promise<AuthMeResponse> {
     throw new Error('Not authenticated');
   }
   return res.json();
+}
+
+// --- School memberships (one account, several schools) -----------------------
+
+/** One school the signed-in account belongs to (GET /auth/memberships). */
+export interface SchoolMembership {
+  tenantId: string;
+  name: string;
+  /** The role held IN THAT school — it can differ from school to school. */
+  role: string | null;
+  /** The school an apex sign-in lands on. */
+  isHome: boolean;
+  /** False when suspended or deleted: switching there would be refused. */
+  available: boolean;
+}
+
+/**
+ * GET /auth/memberships — the schools this account belongs to. Any role: it
+ * only ever returns the caller's own memberships.
+ */
+export async function apiListMyMemberships(): Promise<{ current: string; memberships: SchoolMembership[] }> {
+  // No X-Tenant-Code: this asks about the ACCOUNT, and it must keep working
+  // precisely when the host and the token disagree — that is when we need it.
+  const res = await fetch(`${BASE}/auth/memberships`, { headers: { Authorization: `Bearer ${getToken() ?? ''}` } });
+  // Deliberately NOT handleUnauthorized(): this fires unprompted from the header
+  // on every page. That helper clears the session and navigates to /login, so a
+  // hiccup on a decorative widget would throw the user out of a page they are
+  // working in — or, worse, out of a screenshot/e2e render. Just fail; the
+  // switcher swallows it and shows the plain school badge.
+  if (!res.ok) throw new Error('Failed to load your schools');
+  const body = (await res.json()) as { current: string; memberships: SchoolMembership[] };
+  return { current: body.current, memberships: body.memberships ?? [] };
+}
+
+/**
+ * POST /auth/switch-school — re-scope the session to another school, then land
+ * there.
+ *
+ * A JWT names exactly one school, so switching means replacing the session
+ * token. The new token is SAVED FIRST, because the redirect that follows hands
+ * the stored session to the other subdomain in the URL fragment (localStorage
+ * is per-origin). Without a subdomain deployment there is nowhere to land, so
+ * the caller re-renders in place with the new session instead.
+ */
+export async function apiSwitchSchool(tenantCode: string): Promise<SessionUser> {
+  const res = await fetch(`${BASE}/auth/switch-school`, {
+    method: 'POST',
+    credentials: 'include',
+    // No X-Tenant-Code, deliberately: this call's whole job is to LEAVE the
+    // current school, and it is the escape hatch from a host/token mismatch —
+    // binding it to the host we are trying to reconcile with would make it
+    // refusable by the very error it fixes.
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken() ?? ''}` },
+    body: JSON.stringify({ tenantCode }),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(body.message ?? 'Could not switch school');
+  }
+  const { token, user } = (await res.json()) as { token: string; user: SessionUser };
+  saveSession(token, user);
+  return user;
 }
 
 // --- Students ---------------------------------------------------------------
@@ -1826,6 +1976,46 @@ export async function apiModulesByProgram(programId: string): Promise<Module[]> 
   return (await res.json()).modules as Module[];
 }
 
+// --- Academics study plan (semester → unit → module) -------------------------
+
+export interface CurriculumModule {
+  id: string;
+  code: string;
+  name: string;
+  hours: number;
+  credits: number;
+  coefficient: number | null;
+  regime: string | null;
+  semester: number;
+  unit: string | null;
+  academicYearId: string | null;
+}
+
+export interface CurriculumUnit {
+  /** Free-text UE label; 'Uncategorized' when the modules have none. */
+  name: string;
+  credits: number;
+  modules: CurriculumModule[];
+}
+
+export interface CurriculumSemester {
+  semester: number;
+  credits: number;
+  units: CurriculumUnit[];
+}
+
+export interface Curriculum {
+  program: { id: string; name: string | null; code: string | null };
+  semesters: CurriculumSemester[];
+}
+
+/** GET /academics/:programId — the program's study plan grouped semester → unit → module. */
+export async function apiGetCurriculum(programId: string): Promise<Curriculum> {
+  const res = await fetch(`${BASE}/academics/${programId}`, { headers: authHeader() });
+  if (!res.ok) return moduleError(res, 'Failed to load curriculum');
+  return (await res.json()) as Curriculum;
+}
+
 /** GET /modules/:id — one module WITH its courses nested (merged at the gateway). */
 export async function apiGetModule(id: string): Promise<{ module: Module; courses: Course[] }> {
   const res = await fetch(`${BASE}/modules/${id}`, { headers: authHeader() });
@@ -2085,6 +2275,12 @@ export interface UserAccount {
   teamsAadId: string | null;
   teamsError: string | null;
   teamsProvisionedAt: string | null;
+  /**
+   * True when this person's account lives at ANOTHER school and they were
+   * enrolled here (school memberships). Removing them here only un-enrols them;
+   * their account, password and other schools are not ours to change.
+   */
+  isGuest: boolean;
 }
 
 export interface TeamsSyncSummary {
@@ -2123,6 +2319,32 @@ export async function apiCreateUser(
   if (!res.ok) return roleError(res, 'Failed to create user');
   const body = (await res.json()) as { user: UserAccount | null; verificationSent: boolean };
   return { user: body.user ?? null, verificationSent: Boolean(body.verificationSent) };
+}
+
+/**
+ * POST /users/members — enrol an EXISTING account in this school with one of
+ * this school's roles. Not a user creation: no password, no profile, nothing
+ * about the person changes. `alreadyMember` reports a no-op re-add so the UI can
+ * say "role updated" rather than claiming a new member.
+ */
+export async function apiAddExistingUser(
+  email: string,
+  roleId: string,
+): Promise<{ user: UserAccount | null; alreadyMember: boolean }> {
+  const res = await fetch(`${BASE}/users/members`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ email, roleId }),
+  });
+  if (!res.ok) return roleError(res, 'Failed to add the account to this school');
+  const body = (await res.json()) as { user: UserAccount | null; alreadyMember: boolean };
+  return { user: body.user ?? null, alreadyMember: Boolean(body.alreadyMember) };
+}
+
+/** DELETE /users/:userId/membership — remove someone from THIS school only. */
+export async function apiRemoveUserFromSchool(userId: string): Promise<void> {
+  const res = await fetch(`${BASE}/users/${userId}/membership`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) return roleError(res, 'Failed to remove the account from this school');
 }
 
 /** POST /users/:userId/teams/retry — (re-)provision one user's Teams account now. */

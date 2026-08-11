@@ -99,3 +99,50 @@ export interface ModuleResponse {
   createdAt: string;
   updatedAt: string;
 }
+
+/** Curriculum read model for one program (the Academics study plan). */
+export const GetCurriculumSchema = z.object({
+  programId: z.string().min(1),
+});
+export type GetCurriculumDto = z.infer<typeof GetCurriculumSchema>;
+
+/** One module inside the curriculum grouping. */
+export interface CurriculumModule {
+  id: string;
+  code: string;
+  name: string;
+  /** Total teaching hours (CM + TD + TP); 0 when unset. */
+  hours: number;
+  credits: number;
+  coefficient: number | null;
+  regime: string | null;
+  semester: number;
+  /** The teaching unit (UE) label; null when unassigned. */
+  unit: string | null;
+  academicYearId: string | null;
+}
+
+/** A teaching unit (UE) inside a semester. */
+export interface CurriculumUnit {
+  /** Free-text UE label; 'Uncategorized' when the modules have none. */
+  name: string;
+  /** Sum of the unit's module credits. */
+  credits: number;
+  modules: CurriculumModule[];
+}
+
+/** One semester of the study plan. */
+export interface CurriculumSemester {
+  /** 1-based semester number. */
+  semester: number;
+  /** Total credits across the semester's modules. */
+  credits: number;
+  /** Sorted alphabetically; a unit-less module lands in the 'Uncategorized' unit, kept last. */
+  units: CurriculumUnit[];
+}
+
+/** The full grouped study plan for a program (Semester → Unit → Module). */
+export interface CurriculumResponse {
+  program: { id: string; name: string | null; code: string | null };
+  semesters: CurriculumSemester[];
+}

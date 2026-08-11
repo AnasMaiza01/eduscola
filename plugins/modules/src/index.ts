@@ -8,6 +8,11 @@ import {
   UpdateModuleSchema,
   GetModulesSchema,
   GetModulesByProgramSchema,
+  GetCurriculumSchema,
+  CurriculumModule,
+  CurriculumUnit,
+  CurriculumSemester,
+  CurriculumResponse,
 } from '@eduscola/contracts';
 
 /**
@@ -162,6 +167,7 @@ const modules: PluginModule = {
       { operation: 'update', version: 1 },
       { operation: 'delete', version: 1 },
       { operation: 'getByProgram', version: 1 },
+      { operation: 'getCurriculum', version: 1 },
     ],
     entitlement: 'modules',
     migrations: [
@@ -319,6 +325,87 @@ const modules: PluginModule = {
         [parsed.data.programId],
       );
       return { modules: await toResponses(ctx, rows) };
+    });
+
+    // One row → the curriculum read model (no bus resolution needed).
+    const toCurriculumModule = (row: ModuleRow): CurriculumModule => {
+      const hours = (row.heures_cours ?? 0) + (row.heures_td ?? 0) + (row.heures_tp ?? 0);
+      return {
+        id: row.id,
+        code: row.code,
+        name: row.name,
+        hours,
+        credits: row.credits,
+        coefficient: row.coefficient,
+        regime: row.regime,
+        semester: row.semester,
+        unit: row.unit,
+        academicYearId: row.academic_year_id ?? null,
+      };
+    };
+
+    // Group rows into Semester → Unit → Module. Units sort alphabetically; a
+    // unit-less module lands in the 'Uncategorized' unit, which is kept last.
+    const groupCurriculum = (rows: ModuleRow[]): CurriculumSemester[] => {
+      const bySemester = new Map<number, ModuleRow[]>();
+      for (const row of rows) {
+        const list = bySemester.get(row.semester) ?? [];
+        list.push(row);
+        bySemester.set(row.semester, list);
+      }
+      const semesters: CurriculumSemester[] = [];
+      for (const [semester, srows] of [...bySemester.entries()].sort((a, b) => a[0] - b[0])) {
+        const byUnit = new Map<string, CurriculumUnit>();
+        const uncategorized: CurriculumModule[] = [];
+        for (const row of srows) {
+          const mod = toCurriculumModule(row);
+          if (!row.unit) {
+            uncategorized.push(mod);
+          } else {
+            let unit = byUnit.get(row.unit);
+            if (!unit) {
+              unit = { name: row.unit, credits: 0, modules: [] };
+              byUnit.set(row.unit, unit);
+            }
+            unit.credits += row.credits;
+            unit.modules.push(mod);
+          }
+        }
+        const units = [...byUnit.values()].sort((a, b) => a.name.localeCompare(b.name));
+        if (uncategorized.length) {
+          units.push({
+            name: 'Uncategorized',
+            credits: uncategorized.reduce((s, m) => s + m.credits, 0),
+            modules: uncategorized,
+          });
+        }
+        semesters.push({
+          semester,
+          credits: srows.reduce((s, r) => s + r.credits, 0),
+          units,
+        });
+      }
+      return semesters;
+    };
+
+    // Grouped study plan for one program (Semester → Unit → Module), with the
+    // program's own name/code resolved over the bus. Unknown program → 404.
+    reg.onRequest('getCurriculum', 1, async (payload, ctx) => {
+      const parsed = GetCurriculumSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('programId is required');
+      await assertProgramExists(ctx, parsed.data.programId);
+      const rows = await ctx.db.query<ModuleRow>(
+        `SELECT ${COLUMNS} FROM modules__module WHERE program_id = $1 AND deleted_at IS NULL ORDER BY semester ASC, name ASC`,
+        [parsed.data.programId],
+      );
+      const programRes = await ctx.request('programs', 'getById', 1, { id: parsed.data.programId });
+      const program = programRes.ok
+        ? (programRes.payload as { program?: { name?: string | null; code?: string | null } | null }).program ?? null
+        : null;
+      return {
+        program: { id: parsed.data.programId, name: program?.name ?? null, code: program?.code ?? null },
+        semesters: groupCurriculum(rows),
+      } satisfies CurriculumResponse;
     });
 
     reg.onRequest('getById', 1, async (payload, ctx) => {

@@ -30,6 +30,7 @@ import {
   MfaDisableSchema,
   MfaLoginSchema,
   MfaRecoverySchema,
+  SwitchSchoolSchema,
   validatePassword,
   normalizeRolePermissions,
 } from '@eduscola/contracts';
@@ -44,6 +45,7 @@ import { SessionService } from './session.service';
 import { sessionFingerprint, fingerprintingEnabled } from './session-fingerprint';
 import { clientIp } from '../client-ip';
 import { AntiSpamService } from '../leads/anti-spam.service';
+import { TenantResolver } from '../tenancy/tenant-resolver.service';
 
 /**
  * The auth doors:
@@ -121,6 +123,7 @@ export class AuthController {
     private readonly antiSpam: AntiSpamService,
     private readonly mfa: MfaService,
     private readonly sessions: SessionService,
+    private readonly tenants: TenantResolver,
   ) {}
 
   /** Reject weak passwords per the active policy (no-op on the legacy default). */
@@ -154,6 +157,33 @@ export class AuthController {
    * trusted device, and return the token + user summary. Shared by login,
    * mfa/login, mfa/recovery, and register.
    */
+  /**
+   * Decide which school a sign-in is for and return the account AS A MEMBER of
+   * it (0036) — the record whose tenant_id/role the JWT is minted from.
+   *
+   * Order: an explicit tenantCode (the school picker) beats the subdomain the
+   * request arrived on, and both beat the account's home school. Membership is
+   * checked against user_tenants and FAILS CLOSED: signing in on a school you
+   * do not belong to is refused here, with a message that says so, rather than
+   * silently issuing a home-school token that then 403s on every subsequent
+   * call in ContextMiddleware.
+   */
+  private async resolveLoginSchool(
+    account: UserRecord,
+    bodyCode: string | undefined,
+    req?: { headers?: Record<string, string> },
+  ): Promise<UserRecord> {
+    const requested =
+      (bodyCode ?? '').trim().toLowerCase() || this.tenants.resolveFromRequest(req ?? {}) || null;
+    if (!requested || requested === account.tenant_id) return account;
+    const member = await this.core.getUserForTenant(account.id, requested);
+    if (!member) {
+      this.log.warn(`AUTH_WRONG_SCHOOL ip=${clientIpOf(req)} id=${account.id} school=${requested}`);
+      throw new ForbiddenException('This account does not belong to this school.');
+    }
+    return member;
+  }
+
   private async issueSession(
     user: UserRecord,
     school: string,
@@ -291,7 +321,7 @@ export class AuthController {
 
   @Post('login')
   async login(
-    @Body() body: { username?: string; email?: string; password?: string; deviceId?: string },
+    @Body() body: { username?: string; email?: string; password?: string; deviceId?: string; tenantCode?: string },
     @Req() req?: { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } },
     @Res({ passthrough: true }) res?: Response,
   ) {
@@ -300,17 +330,23 @@ export class AuthController {
     const identifier = (body.email ?? body.username ?? '').trim();
     const password = body.password ?? '';
 
-    const user = await this.core.getUserByEmail(identifier);
+    const account = await this.core.getUserByEmail(identifier);
     // A missing user or a wrong password both yield the same 401 (no user enumeration).
-    if (!user || !(await this.auth.verifyPassword(user.password_hash, password))) {
+    if (!account || !(await this.auth.verifyPassword(account.password_hash, password))) {
       // Structured, greppable audit line so fail2ban (deploy/security) can ban a
       // brute-forcing IP. Never logs the password; the identifier aids triage.
       this.log.warn(`AUTH_FAIL ip=${clientIpOf(req)} id=${identifier || '-'}`);
       throw new UnauthorizedException('Wrong username or password');
     }
-    if (!user.tenant_id) throw new UnauthorizedException('User is not assigned to a school');
+    if (!account.tenant_id) throw new UnauthorizedException('User is not assigned to a school');
 
-    const tenant = await this.core.getTenant(user.tenant_id);
+    // Which school is this sign-in FOR? (0036) On {code}.<domain> the subdomain
+    // names it; otherwise the account's home school. Everything below — the
+    // suspension checks, the JWT's tenantId and role — is about THAT school, so
+    // an account that belongs to several signs into the one it asked for.
+    const user = await this.resolveLoginSchool(account, body.tenantCode, req);
+
+    const tenant = await this.core.getTenant(user.tenant_id as string);
     if (!tenant) throw new UnauthorizedException(`School "${user.tenant_id}" is not set up`);
 
     // Soft-deleted tenant (0035): members are locked out for the whole 15-day
@@ -344,7 +380,9 @@ export class AuthController {
     // earns a short-lived challenge token — the real session is issued after the
     // OTP step (POST /auth/mfa/login or /auth/mfa/recovery).
     if (user.mfa_enabled) {
-      return { mfaRequired: true, mfaToken: this.auth.issueMfaChallenge(user.id, user.tenant_id) };
+      // The challenge carries the school resolved above, so the OTP step lands
+      // in the school the sign-in was for, not the account's home one.
+      return { mfaRequired: true, mfaToken: this.auth.issueMfaChallenge(user.id, user.tenant_id as string) };
     }
 
     return this.issueSession(user, tenant.name, req, res, body.deviceId);
@@ -412,7 +450,7 @@ export class AuthController {
       this.log.warn(`AUTH_FAIL ip=${clientIpOf(req)} id=mfa:${challenge.userId}`);
       throw new UnauthorizedException('Invalid code');
     }
-    return this.completeChallengeSession(challenge.userId, req, res, parsed.data.deviceId);
+    return this.completeChallengeSession(challenge, req, res, parsed.data.deviceId);
   }
 
   /** Complete login with a one-time recovery code (consumes it). */
@@ -441,20 +479,92 @@ export class AuthController {
     }
     // Single-use: remove the consumed code.
     await this.core.setRecoveryHashes(challenge.userId, hashes.filter((_, i) => i !== matchIdx));
-    return this.completeChallengeSession(challenge.userId, req, res, parsed.data.deviceId);
+    return this.completeChallengeSession(challenge, req, res, parsed.data.deviceId);
   }
 
-  /** Shared tail for mfa/login + mfa/recovery: load the user and issue the session. */
+  /**
+   * Shared tail for mfa/login + mfa/recovery: load the user and issue the
+   * session. The school comes from the CHALLENGE, which the password step
+   * already resolved and membership-checked (0036) — reloading by id alone
+   * would drop someone who signed in on their second school back into their
+   * home one after passing the OTP.
+   */
   private async completeChallengeSession(
-    userId: string,
+    challenge: { userId: string; tenantId: string },
     req: { headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } } | undefined,
     res: Response | undefined,
     deviceId?: string,
   ) {
-    const user = await this.core.getUserById(userId);
+    const user =
+      (await this.core.getUserForTenant(challenge.userId, challenge.tenantId)) ??
+      (await this.core.getUserById(challenge.userId));
     if (!user || !user.tenant_id) throw new UnauthorizedException('account unavailable');
     const tenant = await this.core.getTenant(user.tenant_id);
     return this.issueSession(user, tenant?.name ?? '', req, res, deviceId);
+  }
+
+  // --- school memberships (0036) --------------------------------------------
+
+  /**
+   * The schools this account belongs to. Drives the header switcher, so it is
+   * available to EVERY authenticated role — it only ever reveals the caller's
+   * own memberships.
+   */
+  @UseGuards(AuthGuard)
+  @Get('memberships')
+  async memberships(@Req() req: { user?: UserClaims }) {
+    const u = req.user as UserClaims;
+    const rows = await this.core.listMemberships(u.userId);
+    return {
+      current: u.tenantId,
+      memberships: rows.map((m) => ({
+        tenantId: m.tenant_id,
+        name: m.tenant_name,
+        role: m.role,
+        isHome: m.is_home,
+        // A suspended or soft-deleted school is still a membership, but signing
+        // into it would be refused — say so instead of offering a dead door.
+        available: !m.is_suspended && !m.deleted_at,
+      })),
+    };
+  }
+
+  /**
+   * Re-scope the CURRENT session to another school this account belongs to.
+   *
+   * A JWT names exactly one tenant, so switching means minting a new one. The
+   * password was already proven for this session and MFA (if any) already
+   * passed — this is the same account, so there is no second challenge; what
+   * IS re-checked is membership and the destination school's suspension state,
+   * both fail-closed. The SPA then hands the new token to that school's
+   * subdomain, because the subdomain guard binds a token to its host.
+   */
+  @UseGuards(AuthGuard)
+  @Post('switch-school')
+  @HttpCode(200)
+  async switchSchool(
+    @Req() req: { user?: UserClaims; headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } },
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    const parsed = SwitchSchoolSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid request');
+    const u = req.user as UserClaims;
+    const code = parsed.data.tenantCode.trim().toLowerCase();
+
+    const member = await this.core.getUserForTenant(u.userId, code);
+    if (!member) throw new ForbiddenException('This account does not belong to that school.');
+    if (member.is_suspended) throw new ForbiddenException('This account has been suspended.');
+
+    const tenant = await this.core.getTenant(code);
+    if (!tenant) throw new UnauthorizedException(`School "${code}" is not set up`);
+    if (tenant.deleted_at && !member.is_super_admin) {
+      throw new ForbiddenException('This tenant has been deleted. Please contact your administrator.');
+    }
+    if (tenant.is_suspended && !member.is_super_admin) {
+      throw new ForbiddenException('This organization has been suspended. Contact the platform administrator.');
+    }
+    return this.issueSession(member, tenant.name, req, res);
   }
 
   @UseGuards(AuthGuard)
@@ -720,7 +830,11 @@ export class AuthController {
 
     const target = await this.core.getUserByEmail(parsed.data.email.trim());
     if (!target) throw new NotFoundException('No user with that email');
-    // Cross-tenant safety: never let one school's Admin reset another school's user.
+    // Cross-tenant safety: never let one school's Admin reset another school's
+    // user. This compares the HOME school and must NOT be relaxed to a
+    // membership check (0036) — a password is one global credential, so setting
+    // it for a guest whose account lives elsewhere would hand this Admin a
+    // working login for that other school.
     if (target.tenant_id !== caller.tenantId) {
       throw new ForbiddenException('Cannot reset a user outside your school');
     }
@@ -759,6 +873,8 @@ export class AuthController {
     const caller = req.user as UserClaims;
     const email = parsed.data.email.trim().toLowerCase();
 
+    // HOME school only — see adminResetPassword above for why a membership
+    // check would be an escalation across tenants.
     const existing = await this.core.getUserByEmail(email);
     if (existing && existing.tenant_id !== caller.tenantId) {
       throw new ConflictException('That email belongs to an account in another school');

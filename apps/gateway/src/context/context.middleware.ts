@@ -22,6 +22,43 @@ function clientIp(req: any): string {
  * Requests without a valid token simply pass through un-stamped (e.g. /health and
  * /auth/login, which don't belong to a school yet).
  */
+
+/**
+ * Paths that must survive a host/token disagreement (0036) — either because
+ * they are the way OUT of it ("which schools do I belong to?" / "put me in
+ * this one"), or because they ESTABLISH a session in the first place and so
+ * must never be blocked by a token left over from a different one.
+ *
+ * The second half is not hypothetical: a login that once resolved to the
+ * wrong school (no tenantCode sent, a stale cached bundle, whatever) sets a
+ * cookie on THIS host for THAT school. Every later request here — including a
+ * RETRY of the very login that would fix it — then carries that mismatched
+ * token and gets rejected before the fresh credentials are ever checked,
+ * leaving the account permanently unable to sign in on this host until the
+ * cookie expires or is cleared by hand. None of login/mfa-login/mfa-recovery
+ * read req.user, so letting a stale token ride through unstamped costs
+ * nothing — and switch-school/memberships already re-check membership and
+ * suspension server-side, so exempting the lot grants nothing either: a token
+ * for school A still cannot READ school B through any of these doors.
+ */
+const SUBDOMAIN_GUARD_EXEMPT_PATHS = [
+  '/auth/memberships',
+  '/auth/switch-school',
+  '/auth/login',
+  '/auth/mfa/login',
+  '/auth/mfa/recovery',
+];
+/**
+ * Read the path from `originalUrl`, NOT `req.path`: this middleware is bound
+ * with forRoutes('*'), which mounts it under a wildcard, so Express reports the
+ * matched prefix in `baseUrl` and leaves `req.path` as '/' for every request.
+ */
+function isSubdomainGuardExemptPath(req: { originalUrl?: string; path?: string }): boolean {
+  const raw = req.originalUrl ?? req.path ?? '';
+  const p = raw.split('?')[0].replace(/\/+$/, '');
+  return SUBDOMAIN_GUARD_EXEMPT_PATHS.includes(p);
+}
+
 @Injectable()
 export class ContextMiddleware implements NestMiddleware {
   constructor(
@@ -59,7 +96,7 @@ export class ContextMiddleware implements NestMiddleware {
         // token MUST belong to that tenant — otherwise a valid token for tenant A
         // could be replayed on tenant B's subdomain. No subdomain → unchanged.
         const tenantCode: string | null = req.tenantCode ?? null;
-        if (tenantCode && tenantCode !== claims.tenantId) {
+        if (tenantCode && tenantCode !== claims.tenantId && !isSubdomainGuardExemptPath(req)) {
           res.status(403).json({ statusCode: 403, message: 'Token does not belong to this tenant subdomain' });
           return;
         }

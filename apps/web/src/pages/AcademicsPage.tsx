@@ -58,6 +58,9 @@ export function AcademicsPage() {
   const [moduleModal, setModuleModal] = useState<{ module: Module | null; defaults?: { programId?: string; semester?: number; unit?: string } } | null>(null);
   const [courseModal, setCourseModal] = useState<{ course: Course | null; defaults?: { programId?: string; moduleId?: string } } | null>(null);
   const [deleting, setDeleting] = useState<{ kind: 'program' | 'module' | 'course'; item: Program | Module | Course } | null>(null);
+  // "Add Unit" action: an inline name field appears, then the module form opens pre-filled.
+  const [unitPrompt, setUnitPrompt] = useState(false);
+  const [unitDraft, setUnitDraft] = useState('');
 
   const toggle =
     <K extends number | string>(setter: React.Dispatch<React.SetStateAction<Set<K>>>) =>
@@ -130,6 +133,11 @@ export function AcademicsPage() {
 
   const selectedProgram = programs.find((p) => p.id === selectedId) ?? null;
   const programModules = useMemo(() => modules.filter((m) => m.programId === selectedId), [modules, selectedId]);
+  // "Add Semester" action: the next semester number (after the highest present).
+  const nextSemester = useMemo(
+    () => (programModules.length ? Math.max(...programModules.map((m) => m.semester)) + 1 : 1),
+    [programModules],
+  );
 
   const semesters = useMemo(() => {
     // Every module is grouped by semester FIRST (the desired study-plan shape),
@@ -273,6 +281,14 @@ export function AcademicsPage() {
     setModuleModal({ module: null, defaults: { programId: selectedId ?? undefined, semester, unit: unit ?? undefined } });
   }
 
+  function confirmAddUnit() {
+    const unit = unitDraft.trim();
+    if (!unit) return;
+    setUnitPrompt(false);
+    setUnitDraft('');
+    openModule(undefined, unit);
+  }
+
   function openCourse(module: Module, course: Course | null) {
     setCourseModal({ course, defaults: { programId: selectedId ?? undefined, moduleId: module.id } });
   }
@@ -409,6 +425,38 @@ export function AcademicsPage() {
                   )}
                 </div>
               </div>
+
+              {canWriteModules && (
+                <div className="border-t border-surface-100 pt-3 dark:border-surface-800">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium text-surface-500">{t('Structure')}</span>
+                    <button className="btn-secondary" onClick={() => openModule(nextSemester, null)} title={t('Create the next semester and its first module')}>
+                      <Plus size={14} className="mr-1.5" /> {t('Add Semester')} {nextSemester}
+                    </button>
+                    <button className="btn-secondary" onClick={() => setUnitPrompt(true)} title={t('Create a teaching unit (UE) and its first module')}>
+                      <Plus size={14} className="mr-1.5" /> {t('Add Unit')}
+                    </button>
+                    {unitPrompt && (
+                      <span className="flex items-center gap-2">
+                        <input
+                          autoFocus
+                          value={unitDraft}
+                          onChange={(e) => setUnitDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') confirmAddUnit();
+                            if (e.key === 'Escape') setUnitPrompt(false);
+                          }}
+                          placeholder={t('Unit name (UE)…')}
+                          className="field w-48 py-1.5"
+                        />
+                        <button className="btn-secondary py-1.5" onClick={confirmAddUnit}>
+                          {t('Add')}
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {programModules.length > 0 && (
                 <div className="grid grid-cols-2 gap-3 border-t border-surface-100 pt-4 sm:grid-cols-3 lg:grid-cols-6 dark:border-surface-800">

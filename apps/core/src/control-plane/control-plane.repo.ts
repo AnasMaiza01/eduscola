@@ -71,9 +71,15 @@ export interface UserRow {
   id: string;
   email: string;
   password_hash: string;
+  /**
+   * The school this row was read FOR: the home school from a plain user read,
+   * the membership's school from getUserForTenant/listUsers (0036).
+   */
   tenant_id: string | null;
+  /** users.tenant_id — the account's HOME school, whichever school it was read for. */
+  home_tenant_id?: string | null;
   role_id: string | null;
-  /** Role NAME, resolved by a LEFT JOIN on roles (null if unassigned). */
+  /** Role NAME in `tenant_id`, resolved by a LEFT JOIN on roles (null if unassigned). */
   role: string | null;
   /** Email verification state (see 0015 migration). */
   email_verified: boolean;
@@ -104,6 +110,23 @@ export interface UserRow {
    * every super admin predating this column — additive by construction.
    */
   admin_profile: string | null;
+}
+
+/**
+ * One school an account belongs to (0036). `role`/`role_id` are the role IN
+ * THAT SCHOOL — the same person can be Admin of one and Teacher at another.
+ * `is_home` marks users.tenant_id, the school an apex login lands on.
+ */
+export interface MembershipRow {
+  tenant_id: string;
+  tenant_name: string;
+  role_id: string | null;
+  role: string | null;
+  is_home: boolean;
+  /** Suspension/soft-delete of the SCHOOL, so a picker can grey it out. */
+  is_suspended: boolean;
+  deleted_at: string | null;
+  created_at: string;
 }
 
 /** A row of the cross-tenant super-admin audit trail (control_plane, 0022). */
@@ -528,8 +551,9 @@ export class ControlPlaneRepo {
   }
 
   // --- users (global identity, Phase 3) ------------------------------------
-  // Accounts live in the control plane; each is bound to exactly one tenant via
-  // tenant_id, which is what a login uses to route into the right schema.
+  // Accounts live in the control plane. Identity is global (email is UNIQUE);
+  // MEMBERSHIP is a set (user_tenants, 0036). tenant_id is the account's HOME
+  // school — where an apex login lands — and is mirrored as a membership row.
   async insertUser(
     id: string,
     email: string,
@@ -540,22 +564,51 @@ export class ControlPlaneRepo {
     // full_name is PII → encrypt at rest like everywhere else (passthrough when
     // ENCRYPTION_AT_REST is off). Omitted (undefined) keeps the legacy 4-arg
     // callers writing a NULL name exactly as before.
-    await this.db.controlQuery(
+    const rows = await this.db.controlQuery<{ id: string }>(
       `INSERT INTO users (id, email, password_hash, tenant_id, full_name) VALUES ($1,$2,$3,$4,$5)
-       ON CONFLICT (email) DO NOTHING`,
+       ON CONFLICT (email) DO NOTHING
+       RETURNING id`,
       [id, email, passwordHash, tenantId, fullName ? encryptField(fullName) : null],
     );
+    // The email was already taken → nothing was inserted, so there is no new
+    // account to enrol. Callers that want to attach an EXISTING account to a
+    // school call addMembership() instead; silently enrolling here would let a
+    // conflicting insert quietly grant access to someone else's account.
+    if (rows.length === 0) return;
+    await this.addMembership(id, tenantId, null);
   }
-  // The role NAME is resolved by a LEFT JOIN so a login can stamp it into the JWT.
-  private static readonly USER_SELECT =
-    `SELECT u.id, u.email, u.password_hash, u.tenant_id, u.role_id, u.email_verified,
+  /** Every users column the app reads, EXCEPT tenant_id and the role — those
+   *  depend on which school the row is being read for (home vs a membership). */
+  private static readonly USER_COLUMNS =
+    `u.id, u.email, u.password_hash, u.email_verified,
             u.mfa_enabled, u.sessions_valid_after, u.full_name, u.teams_status,
             u.teams_aad_id, u.teams_error, u.teams_provisioned_at, u.phone,
             u.terms_accepted_at, u.privacy_accepted_at, u.created_at,
             u.is_super_admin, u.is_suspended, u.suspended_at, u.suspended_reason,
-            u.admin_profile,
-            r.name AS role
+            u.admin_profile`;
+  // The role NAME is resolved by a LEFT JOIN so a login can stamp it into the JWT.
+  private static readonly USER_SELECT =
+    `SELECT ${ControlPlaneRepo.USER_COLUMNS}, u.tenant_id, u.tenant_id AS home_tenant_id,
+            u.role_id, r.name AS role
        FROM users u LEFT JOIN roles r ON r.id = u.role_id`;
+  /**
+   * The same row shape read THROUGH a membership: identical user columns, but
+   * tenant_id and role_id/role are the SCHOOL BEING READ and the role held
+   * there — because a person's role is per school. Every read of "who is in
+   * this tenant / what may they do here" must use this one; USER_SELECT answers
+   * only for the home school.
+   *
+   * tenant_id being the membership's school (not u.tenant_id) is load-bearing:
+   * this row is what a login mints the JWT from, so returning the home school
+   * here would sign someone into the wrong tenant. The home school is still
+   * available as home_tenant_id.
+   */
+  private static readonly MEMBER_SELECT =
+    `SELECT ${ControlPlaneRepo.USER_COLUMNS}, m.tenant_id, u.tenant_id AS home_tenant_id,
+            m.role_id, r.name AS role
+       FROM user_tenants m
+       JOIN users u ON u.id = m.user_id
+       LEFT JOIN roles r ON r.id = m.role_id`;
   // full_name and phone are PII, encrypted at rest when ENCRYPTION_AT_REST=true —
   // decrypt on the way out (passthrough for plaintext values).
   private static mapUser(row: UserRow): UserRow {
@@ -582,13 +635,111 @@ export class ControlPlaneRepo {
     );
     return rows.map((r) => ControlPlaneRepo.mapUser(r));
   }
-  /** All of a tenant's user accounts (admin user-management listing). */
+  /**
+   * All of a tenant's user accounts (admin user-management listing) — everyone
+   * with a MEMBERSHIP here, whether this is their home school or one they were
+   * added to. The role is the one they hold IN THIS SCHOOL.
+   */
   async listUsers(tenantId: string): Promise<UserRow[]> {
     const rows = await this.db.controlQuery<UserRow>(
-      `${ControlPlaneRepo.USER_SELECT} WHERE u.tenant_id=$1 ORDER BY u.created_at`,
+      `${ControlPlaneRepo.MEMBER_SELECT} WHERE m.tenant_id=$1 ORDER BY u.created_at`,
       [tenantId],
     );
     return rows.map((r) => ControlPlaneRepo.mapUser(r));
+  }
+
+  // --- school memberships (0036) -------------------------------------------
+  // A person may own or be enrolled in several schools. These are the only
+  // methods that decide "does this account belong to this tenant?" — the answer
+  // is a membership row, NEVER users.tenant_id, which is just the home school.
+
+  /**
+   * Read an account AS A MEMBER of one school: the user columns with the role
+   * they hold there. Returns null when they are not a member — which is what
+   * makes a login for the wrong school fail closed.
+   */
+  async getUserForTenant(userId: string, tenantId: string): Promise<UserRow | null> {
+    const rows = await this.db.controlQuery<UserRow>(
+      `${ControlPlaneRepo.MEMBER_SELECT} WHERE m.user_id=$1 AND m.tenant_id=$2`,
+      [userId, tenantId],
+    );
+    return rows[0] ? ControlPlaneRepo.mapUser(rows[0]) : null;
+  }
+
+  /** Every school an account belongs to, home school first, then oldest first. */
+  async listMembershipsForUser(userId: string): Promise<MembershipRow[]> {
+    return this.db.controlQuery<MembershipRow>(
+      `SELECT m.tenant_id, t.name AS tenant_name, m.role_id, r.name AS role,
+              (t.id = u.tenant_id) AS is_home,
+              t.is_suspended, t.deleted_at, m.created_at
+         FROM user_tenants m
+         JOIN users u   ON u.id = m.user_id
+         JOIN tenants t ON t.id = m.tenant_id
+         LEFT JOIN roles r ON r.id = m.role_id
+        WHERE m.user_id = $1
+        ORDER BY is_home DESC, m.created_at ASC`,
+      [userId],
+    );
+  }
+
+  /** Is this account a member of this school? (fail-closed membership check) */
+  async isMember(userId: string, tenantId: string): Promise<boolean> {
+    const rows = await this.db.controlQuery<{ user_id: string }>(
+      `SELECT user_id FROM user_tenants WHERE user_id=$1 AND tenant_id=$2`,
+      [userId, tenantId],
+    );
+    return rows.length > 0;
+  }
+
+  /**
+   * Enrol an account in a school (idempotent). A role may only be granted from
+   * THAT school's roles, so an Admin of school A can never hand out a role in
+   * school B. Re-adding an existing member updates their role, which is what
+   * "change this member's role" needs.
+   */
+  async addMembership(userId: string, tenantId: string, roleId: string | null): Promise<void> {
+    if (roleId !== null) {
+      const role = await this.getRoleById(tenantId, roleId);
+      if (!role) throw new Error('role not found');
+    }
+    await this.db.controlQuery(
+      `INSERT INTO user_tenants (user_id, tenant_id, role_id) VALUES ($1,$2,$3)
+       ON CONFLICT (user_id, tenant_id) DO UPDATE SET role_id = EXCLUDED.role_id`,
+      [userId, tenantId, roleId],
+    );
+    // Keep the home school's legacy columns in step, so every reader that still
+    // goes through users.role_id (JWT minting for the home school, role counts)
+    // sees the same answer as the membership.
+    await this.db.controlQuery(`UPDATE users SET role_id=$1 WHERE id=$2 AND tenant_id=$3`, [
+      roleId,
+      userId,
+      tenantId,
+    ]);
+  }
+
+  /**
+   * Remove an account from a school. Detaching the HOME school moves home to the
+   * oldest remaining membership — leaving users.tenant_id pointing at a school
+   * they no longer belong to would strand the account at an apex login. The last
+   * membership cannot be removed: an account with no school could never sign in,
+   * so that case is a user DELETION, which the caller must ask for explicitly.
+   */
+  async removeMembership(userId: string, tenantId: string): Promise<void> {
+    const memberships = await this.listMembershipsForUser(userId);
+    if (!memberships.some((m) => m.tenant_id === tenantId)) throw new Error('user is not a member of this school');
+    if (memberships.length === 1) {
+      throw new Error('this is the account\'s only school — delete the account instead');
+    }
+    await this.db.controlQuery(`DELETE FROM user_tenants WHERE user_id=$1 AND tenant_id=$2`, [userId, tenantId]);
+    const wasHome = memberships.find((m) => m.tenant_id === tenantId)?.is_home === true;
+    if (wasHome) {
+      const next = memberships.find((m) => m.tenant_id !== tenantId)!;
+      await this.db.controlQuery(`UPDATE users SET tenant_id=$1, role_id=$2 WHERE id=$3`, [
+        next.tenant_id,
+        next.role_id,
+        userId,
+      ]);
+    }
   }
 
   // --- Super Admin backoffice (0022) ---------------------------------------
@@ -636,7 +787,7 @@ export class ControlPlaneRepo {
                      AND ($3::text IS NULL OR t.subscription_tier = $3)`;
     const filter = [opts.search ?? null, opts.suspended ?? null, opts.tier ?? null];
     const rows = await this.db.controlQuery<TenantRow & { user_count: number }>(
-      `SELECT t.*, (SELECT count(*)::int FROM users u WHERE u.tenant_id = t.id) AS user_count
+      `SELECT t.*, (SELECT count(*)::int FROM user_tenants m WHERE m.tenant_id = t.id) AS user_count
          FROM tenants t ${where}
         ORDER BY t.created_at DESC
         LIMIT $4 OFFSET $5`,
@@ -652,10 +803,14 @@ export class ControlPlaneRepo {
     };
   }
 
-  /** Cheap control-plane user count for a single tenant (list/detail badge). */
+  /**
+   * Cheap control-plane user count for a single tenant (list/detail badge).
+   * Counts MEMBERS (0036): someone enrolled here from another home school still
+   * occupies one of this school's accounts.
+   */
   async countUsersInTenant(tenantId: string): Promise<number> {
     const rows = await this.db.controlQuery<{ c: number }>(
-      `SELECT count(*)::int AS c FROM users WHERE tenant_id=$1`,
+      `SELECT count(*)::int AS c FROM user_tenants WHERE tenant_id=$1`,
       [tenantId],
     );
     return rows[0]?.c ?? 0;
@@ -752,7 +907,7 @@ export class ControlPlaneRepo {
     const t = await this.getTenant(tenantId);
     if (!t) throw new Error('tenant not found');
     const [userRows, studentCount, teacherCount, classCount] = await Promise.all([
-      this.db.controlQuery<{ c: number }>(`SELECT count(*)::int AS c FROM users WHERE tenant_id=$1`, [tenantId]),
+      this.db.controlQuery<{ c: number }>(`SELECT count(*)::int AS c FROM user_tenants WHERE tenant_id=$1`, [tenantId]),
       this.countTenant(tenantId, 'students__student'),
       this.countTenant(tenantId, 'teachers__teacher'),
       this.countTenant(tenantId, 'classes__class'),
@@ -788,8 +943,13 @@ export class ControlPlaneRepo {
     limit: number;
     offset: number;
   }): Promise<{ rows: Array<UserRow & { tenant_name: string | null }>; total: number }> {
+    // Filtering by tenant matches MEMBERSHIP (0036), so a person enrolled here
+    // from another home school appears in this school's list. tenant_name still
+    // names their HOME school — that is the account's own school, not a claim
+    // about the filter.
     const where = `WHERE ($1::text IS NULL OR u.email ILIKE '%'||$1||'%' OR u.full_name ILIKE '%'||$1||'%')
-                     AND ($2::text IS NULL OR u.tenant_id = $2)
+                     AND ($2::text IS NULL OR EXISTS (
+                           SELECT 1 FROM user_tenants m WHERE m.user_id = u.id AND m.tenant_id = $2))
                      AND ($3::boolean IS NULL OR u.is_suspended = $3)`;
     const filter = [opts.search ?? null, opts.tenantId ?? null, opts.suspended ?? null];
     const rows = await this.db.controlQuery<UserRow & { tenant_name: string | null }>(
@@ -1198,10 +1358,14 @@ export class ControlPlaneRepo {
   }
 
   // Every role read carries userCount (users assigned) — resolved server-side so
-  // the gateway gets it "over the bus" without a second round-trip.
+  // the gateway gets it "over the bus" without a second round-trip. Counted over
+  // MEMBERSHIPS (0036), not users.role_id: someone whose home is another school
+  // still holds a role here, and deleteRole refuses on a non-zero count, so
+  // counting only home users would let a role in use be deleted out from under
+  // them.
   private static readonly ROLE_SELECT =
     `SELECT r.id, r.tenant_id, r.name, r.description, r.is_default, r.permissions,
-            (SELECT count(*)::int FROM users u WHERE u.role_id = r.id) AS user_count,
+            (SELECT count(*)::int FROM user_tenants m WHERE m.role_id = r.id) AS user_count,
             r.created_at, r.updated_at
        FROM roles r`;
 
@@ -1287,15 +1451,16 @@ export class ControlPlaneRepo {
     await this.db.controlQuery(`DELETE FROM roles WHERE tenant_id=$1 AND id=$2`, [tenantId, id]);
   }
 
-  /** Assign (or clear, with roleId=null) a user's role. Both must belong to the tenant. */
+  /**
+   * Assign (or clear, with roleId=null) a user's role IN ONE SCHOOL. The user
+   * must be a member of that school and the role must belong to it, so an Admin
+   * can never reach an account outside their own tenant — the membership check
+   * is what replaces the old `user.tenant_id !== tenantId` guard now that an
+   * account can belong to several schools.
+   */
   async assignRole(tenantId: string, userId: string, roleId: string | null): Promise<void> {
-    const user = await this.getUserById(userId);
-    if (!user || user.tenant_id !== tenantId) throw new Error('user not found');
-    if (roleId !== null) {
-      const role = await this.getRoleById(tenantId, roleId);
-      if (!role) throw new Error('role not found');
-    }
-    await this.db.controlQuery(`UPDATE users SET role_id=$1 WHERE id=$2`, [roleId, userId]);
+    if (!(await this.isMember(userId, tenantId))) throw new Error('user not found');
+    await this.addMembership(userId, tenantId, roleId);
   }
 
   /** Convenience for seeding: assign a user the tenant's role of a given name (best-effort). */

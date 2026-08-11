@@ -1,5 +1,5 @@
-import { createContext, useContext, useState, ReactNode } from 'react';
-import { apiLogin, apiRegister, apiLogout, RegisterInput, RegisterResult, LoginResult, saveSession, clearSession, loadUser, getToken, consumeSessionFromHash, SessionUser } from './api';
+import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { apiLogin, apiRegister, apiLogout, RegisterInput, RegisterResult, LoginResult, saveSession, clearSession, loadUser, getToken, consumeSessionFromHash, reconcileSessionWithHost, SessionUser } from './api';
 
 /**
  * The simplest possible auth state: remember the logged-in user and expose
@@ -29,6 +29,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     consumeSessionFromHash();
     return getToken() ? loadUser() : null;
   });
+
+  /**
+   * Make the restored session agree with the school named by the host BEFORE
+   * the app starts fetching (school memberships, 0036). A session for school A
+   * held on school B's address is refused on every authenticated call, so
+   * without this the user's first sight of the app is a wall of
+   * "Token does not belong to this tenant subdomain".
+   *
+   * A no-op in the ordinary case (host and token agree, or no subdomain at all),
+   * so single-school deployments and local dev are untouched.
+   */
+  useEffect(() => {
+    if (user) void reconcileSessionWithHost();
+    // Only on mount + when the account changes: the reconciler navigates, and
+    // re-running it on every render could only loop.
+  }, [user?.userId]);
 
   async function login(
     username: string,

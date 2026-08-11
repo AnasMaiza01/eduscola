@@ -172,6 +172,10 @@ export class StudentsController {
     const hash = await this.auth.hashPassword(newPassword);
     let created = false;
     if (existing) {
+      // HOME school only, deliberately — NOT a membership check (0036). A
+      // password is one global credential: letting school B's Admin set it for
+      // someone whose account lives at school A would hand B a working login
+      // for A, which the victim's own membership there would then honour.
       if (existing.tenant_id !== tenantId) {
         throw new ConflictException('That email belongs to an account in another school');
       }

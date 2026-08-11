@@ -54,9 +54,12 @@ export interface UserRecord {
   id: string;
   email: string;
   password_hash: string;
+  /** The school this record was read FOR (home school, or the membership's — 0036). */
   tenant_id: string | null;
+  /** The account's HOME school, whichever school it was read for. */
+  home_tenant_id?: string | null;
   role_id: string | null;
-  role: string | null; // role NAME, resolved by core's LEFT JOIN
+  role: string | null; // role NAME in tenant_id, resolved by core's LEFT JOIN
   email_verified: boolean;
   mfa_enabled: boolean;
   sessions_valid_after: string | null;
@@ -70,6 +73,22 @@ export interface UserRecord {
   /** Super Admin backoffice (0022): platform-owner flag + suspension state. */
   is_super_admin?: boolean;
   is_suspended?: boolean;
+}
+
+/**
+ * One school an account belongs to (mirrors core's MembershipRow, 0036).
+ * `role` is the role held in THAT school; `is_home` marks users.tenant_id — the
+ * school an apex login lands on.
+ */
+export interface MembershipRecord {
+  tenant_id: string;
+  tenant_name: string;
+  role_id: string | null;
+  role: string | null;
+  is_home: boolean;
+  is_suspended: boolean;
+  deleted_at: string | null;
+  created_at: string;
 }
 
 /** Outcome of a single Teams provisioning attempt (mirrors core's ProvisionResult). */
@@ -172,6 +191,34 @@ export class CoreClient {
   /** Rotate a user's password hash (control-plane). Returns false if id unknown. */
   async updateUserPassword(id: string, passwordHash: string): Promise<boolean> {
     return Boolean((await this.call('updateUserPassword', { id, passwordHash })).updated);
+  }
+
+  // --- school memberships (0036) --------------------------------------------
+  // An account may own or be enrolled in several schools. These are the only
+  // calls that answer "does this account belong to that school, and as what?" —
+  // never compare user.tenant_id, which is merely the HOME school.
+
+  /**
+   * Read an account as a member of ONE school: same record, but `role` is the
+   * role held THERE. Null when they are not a member, so a caller that forgets
+   * to check fails closed rather than granting the home school's role.
+   */
+  async getUserForTenant(userId: string, tenantId: string): Promise<UserRecord | null> {
+    return ((await this.call('getUserForTenant', { userId, tenantId })).user as UserRecord | null) ?? null;
+  }
+  /** Every school this account belongs to (home first) — powers the school picker. */
+  async listMemberships(userId: string): Promise<MembershipRecord[]> {
+    return ((await this.call('listMemberships', { userId })).memberships as MembershipRecord[]) ?? [];
+  }
+  /** Enrol an account in a school with a role from THAT school (idempotent). */
+  async addMembership(userId: string, tenantId: string, roleId: string | null): Promise<MembershipRecord[]> {
+    return (
+      ((await this.call('addMembership', { userId, tenantId, roleId })).memberships as MembershipRecord[]) ?? []
+    );
+  }
+  /** Remove an account from a school. Refuses on the last one (see core). */
+  async removeMembership(userId: string, tenantId: string): Promise<MembershipRecord[]> {
+    return ((await this.call('removeMembership', { userId, tenantId })).memberships as MembershipRecord[]) ?? [];
   }
   /** Dispatch an email through core's MailService (Brevo/SMTP/log). Returns whether transported. */
   async sendMail(mail: { to: string; subject: string; text: string; html?: string; replyTo?: string }): Promise<boolean> {
@@ -317,10 +364,10 @@ export class CoreClient {
       contactPerson?: string;
     },
     actor: AdminActor,
-  ): Promise<{ tenantId: string; userId: string; role: string }> {
+  ): Promise<{ tenantId: string; userId: string; role: string; attachedExisting: boolean }> {
     return (await this.call('adminCreateTenant', {
       ...input, actorUserId: actor.userId, actorEmail: actor.email,
-    })) as unknown as { tenantId: string; userId: string; role: string };
+    })) as unknown as { tenantId: string; userId: string; role: string; attachedExisting: boolean };
   }
   async adminGetTenantUsage(id: string): Promise<TenantUsageResponse> {
     return (await this.call('adminGetTenantUsage', { id })).usage as TenantUsageResponse;
@@ -505,9 +552,11 @@ export class CoreClient {
     contactPerson?: string;
     termsAcceptedAt?: string;
     privacyAcceptedAt?: string;
-  }): Promise<{ tenantId: string; userId: string; role: string }> {
+    /** True when `email` already had an account and was ENROLLED here (0036)
+     *  instead of a new one being created — so no password was set for them. */
+  }): Promise<{ tenantId: string; userId: string; role: string; attachedExisting: boolean }> {
     const res = await this.call('createTenantWithAdmin', { ...params });
-    return res as { tenantId: string; userId: string; role: string };
+    return res as { tenantId: string; userId: string; role: string; attachedExisting: boolean };
   }
 
   // --- roles (RBAC) --------------------------------------------------------

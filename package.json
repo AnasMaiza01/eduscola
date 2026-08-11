@@ -67,6 +67,7 @@
     "e2e:website": "ts-node -r tsconfig-paths/register apps/server/src/website.e2e.ts",
     "e2e:rbac": "ts-node -r tsconfig-paths/register apps/server/src/rbac.e2e.ts",
     "e2e:scoping": "ts-node -r tsconfig-paths/register apps/server/src/scoping.e2e.ts",
+    "e2e:memberships": "ts-node -r tsconfig-paths/register apps/server/src/memberships.e2e.ts",
     "e2e:navigation": "ts-node -r tsconfig-paths/register apps/server/src/navigation.e2e.ts",
     "e2e:tenant-branding": "ts-node -r tsconfig-paths/register apps/server/src/tenant-branding.e2e.ts",
     "e2e:tenant-themes": "ts-node -r tsconfig-paths/register apps/server/src/tenant-themes.e2e.ts",

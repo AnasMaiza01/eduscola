@@ -825,4 +825,47 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
       ALTER TABLE tenants ADD COLUMN IF NOT EXISTS deleted_by UUID;
       CREATE INDEX IF NOT EXISTS tenants_delete_expires_idx ON tenants (delete_expires_at);`,
   },
+  {
+    /**
+     * School memberships: one account may belong to SEVERAL tenants.
+     *
+     * Until now identity was global (users.email is UNIQUE) but membership was
+     * singular (users.tenant_id), so the same human could not own a second
+     * school or be enrolled in one — provisioning refused the email outright.
+     * This table makes membership a set while leaving identity single, which is
+     * what keeps SSO (users.google_id/microsoft_id are UNIQUE), Teams/AAD
+     * provisioning, password reset and email verification working unchanged:
+     * they all key off ONE account per person.
+     *
+     * users.tenant_id + users.role_id are KEPT as the account's HOME school —
+     * the one an apex login lands on, and the value every pre-existing reader
+     * still sees. The backfill below makes the home school a membership too, so
+     * a tenant's member list is exactly `user_tenants` for every tenant that
+     * existed before this migration as well as after it.
+     *
+     * role_id is per (user, tenant) because roles are already per-tenant: the
+     * same person can be Admin of one school and Teacher at another. ON DELETE
+     * SET NULL mirrors users.role_id_fkey — deleting a role leaves the person a
+     * member with no role rather than removing them from the school.
+     */
+    id: '0036_user_tenants',
+    up: `
+      CREATE TABLE IF NOT EXISTS user_tenants (
+        user_id    UUID        NOT NULL REFERENCES users(id)   ON DELETE CASCADE,
+        tenant_id  TEXT        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        role_id    UUID                 REFERENCES roles(id)   ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, tenant_id)
+      );
+      -- "who belongs to this school?" is the hot read (the Users page).
+      CREATE INDEX IF NOT EXISTS user_tenants_tenant_idx ON user_tenants (tenant_id);
+
+      -- Backfill: every existing account becomes a member of its own tenant,
+      -- carrying the role it already had. Idempotent, so re-running is a no-op.
+      INSERT INTO user_tenants (user_id, tenant_id, role_id)
+      SELECT u.id, u.tenant_id, u.role_id
+        FROM users u
+       WHERE u.tenant_id IS NOT NULL
+      ON CONFLICT (user_id, tenant_id) DO NOTHING;`,
+  },
 ];

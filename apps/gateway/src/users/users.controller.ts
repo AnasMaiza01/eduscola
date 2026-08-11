@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   Get,
   HttpCode,
   NotFoundException,
@@ -12,7 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { v4 as uuid } from 'uuid';
-import { CreateUserSchema, validatePassword } from '@eduscola/contracts';
+import { AttachMemberSchema, CreateUserSchema, validatePassword } from '@eduscola/contracts';
 import { RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -42,6 +43,12 @@ export interface UserResponse {
   teamsAadId: string | null;
   teamsError: string | null;
   teamsProvisionedAt: string | null;
+  /**
+   * True when this person's HOME school is a different one (0036) — they were
+   * enrolled here. Worth showing, because removing them from this school does
+   * not delete their account, and their profile is not this school's to edit.
+   */
+  isGuest: boolean;
 }
 
 @Controller('users')
@@ -71,6 +78,9 @@ export class UsersController {
       teamsAadId: u.teams_aad_id,
       teamsError: u.teams_error,
       teamsProvisionedAt: u.teams_provisioned_at,
+      // home_tenant_id is absent on records minted before 0036 — fall back to
+      // tenant_id, which reads as "this is their home school" (the old truth).
+      isGuest: (u.home_tenant_id ?? u.tenant_id) !== this.tenant(),
     };
   }
 
@@ -109,8 +119,18 @@ export class UsersController {
     const role = (await this.core.listRoles(tenantId)).find((r) => r.id === parsed.data.roleId);
     if (!role) throw new BadRequestException('Unknown role for this tenant');
 
-    if (await this.core.getUserByEmail(email)) {
-      throw new ConflictException('An account with that email already exists');
+    // Still a conflict — this endpoint CREATES an account, and the address is
+    // taken. Since 0036 that is no longer a dead end: point at the enrolment
+    // path, which adds the existing person to this school without touching
+    // their credentials. Say which case it is, so the message is actionable.
+    const clash = await this.core.getUserByEmail(email);
+    if (clash) {
+      const here = await this.core.getUserForTenant(clash.id, tenantId);
+      throw new ConflictException(
+        here
+          ? 'That account is already a member of this school'
+          : 'An account with that email already exists — use "Add an existing account" to enrol it in this school',
+      );
     }
 
     const id = uuid();
@@ -127,6 +147,63 @@ export class UsersController {
 
     const created = await this.core.getUserById(id);
     return { user: created ? this.toResponse(created) : null, verificationSent };
+  }
+
+  /**
+   * Enrol an EXISTING account in this school (0036) — the "one person, several
+   * schools" path. Nothing about the person is created or changed: no password,
+   * no name, no consent. They keep their credentials and their other schools;
+   * they simply also belong here now, with a role from THIS school's roles.
+   *
+   * Admin-only, and the role is looked up in the caller's own tenant, so this
+   * cannot grant anything anywhere else. Unknown address → 404 (an Admin can
+   * already enumerate their own users, and a silent success would look like a
+   * delivered invitation that never arrives).
+   */
+  @Post('members')
+  @HttpCode(201)
+  async attachMember(@Body() body: unknown): Promise<{ user: UserResponse | null; alreadyMember: boolean }> {
+    const parsed = AttachMemberSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid request');
+    const tenantId = this.tenant();
+    const { email, roleId } = parsed.data;
+
+    const role = (await this.core.listRoles(tenantId)).find((r) => r.id === roleId);
+    if (!role) throw new BadRequestException('Unknown role for this tenant');
+
+    const target = await this.core.getUserByEmail(email);
+    if (!target) throw new NotFoundException('No account with that email. Create a new user instead.');
+
+    const alreadyMember = Boolean(await this.core.getUserForTenant(target.id, tenantId));
+    await this.core.addMembership(target.id, tenantId, roleId);
+    const member = await this.core.getUserForTenant(target.id, tenantId);
+    return { user: member ? this.toResponse(member) : null, alreadyMember };
+  }
+
+  /**
+   * Remove someone from THIS school. Their account, credentials and other
+   * schools are untouched — this is an un-enrolment, not a deletion, and core
+   * refuses it outright when this is their only school (an account with no
+   * school could never sign in again).
+   *
+   * Removing YOURSELF is refused: an Admin who did that would lose the school
+   * they are administering, with no way back in from inside the app.
+   */
+  @Delete(':userId/membership')
+  @HttpCode(204)
+  async detachMember(@Param('userId') userId: string): Promise<void> {
+    const tenantId = this.tenant();
+    if (userId === this.context.get().userId) {
+      throw new BadRequestException('You cannot remove yourself from this school');
+    }
+    if (!(await this.core.getUserForTenant(userId, tenantId))) {
+      throw new NotFoundException('That account is not a member of this school');
+    }
+    try {
+      await this.core.removeMembership(userId, tenantId);
+    } catch (e) {
+      throw new BadRequestException((e as Error).message);
+    }
   }
 
   /** Whether the platform's Teams (Microsoft Graph) integration is configured. */

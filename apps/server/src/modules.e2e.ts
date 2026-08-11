@@ -188,6 +188,32 @@ async function main(): Promise<void> {
   check('same code allowed in a DIFFERENT tenant', (await send('POST', '/modules', globex, { programId: globexProg.id, name: 'GX Math', code: 'UE-MATH', semester: 1 })).ok);
 
   // ==========================================================================
+  banner('6b. getCurriculum (grouped study plan: semester → unit → module)');
+  // Give acme's modules some UE structure so the grouping is exercised.
+  await send('POST', '/modules', acme, { programId: acmeProg.id, name: 'Algebra', code: 'UE-ALG', semester: 1, unit: 'Sciences Fondamentales', credits: 4, heuresCours: 20, heuresTd: 10 });
+  await send('POST', '/modules', acme, { programId: acmeProg.id, name: 'Analysis', code: 'UE-ANA', semester: 1, unit: 'Sciences Fondamentales', credits: 3, heuresCours: 15, heuresTp: 5 });
+  await send('POST', '/modules', acme, { programId: acmeProg.id, name: 'Databases', code: 'UE-BDD', semester: 3, unit: 'Informatique', credits: 5 });
+  const cur = (await send('GET', `/academics/${acmeProg.id}`, acme)).body;
+  check('GET /academics/:programId → 2xx + program identity', cur.program?.name === 'Bachelor CS' && cur.program?.code === 'BCS');
+  const sems = (cur.semesters ?? []) as any[];
+  check('semesters sorted ascending, one per semester present', Array.isArray(sems) && sems.length >= 3 && sems.every((s, i, a) => i === 0 || a[i - 1].semester < s.semester));
+  const s1 = sems.find((s: any) => s.semester === 1);
+  const fund = s1?.units?.find((u: any) => u.name === 'Sciences Fondamentales');
+  check('same-unit modules share one unit with summed credits', fund?.modules?.length === 2 && fund.credits === 7);
+  check('module hours = CM + TD + TP', fund?.modules?.find((m: any) => m.code === 'UE-ALG')?.hours === 30 && fund?.modules?.find((m: any) => m.code === 'UE-ANA')?.hours === 20);
+  const uncat = s1?.units?.find((u: any) => u.name === 'Uncategorized');
+  check('unit-less modules land in the per-semester Uncategorized unit, kept last', !!uncat && uncat.modules.length >= 2 && s1.units[s1.units.length - 1].name === 'Uncategorized');
+  check('semester credits = sum of its modules', s1.credits === 7);
+  const s3 = sems.find((s: any) => s.semester === 3);
+  check('a different unit groups independently in its semester', s3?.units?.length === 1 && s3?.units?.[0]?.name === 'Informatique' && s3.units[0].credits === 5);
+  check('getCurriculum for an unknown program → 404', (await send('GET', '/academics/99999999', acme)).status === 404);
+  check("getCurriculum for another tenant's program → 404 (isolation)", (await send('GET', `/academics/${globexProg.id}`, acme)).status === 404);
+  check('getCurriculum without token → 401', (await send('GET', `/academics/${acmeProg.id}`)).status === 401);
+  const gx = (await send('GET', `/academics/${globexProg.id}`, globex)).body;
+  const gxCodes = (gx.semesters ?? []).flatMap((s: any) => s.units).flatMap((u: any) => u.modules).map((m: any) => m.code);
+  check("another tenant's curriculum never leaks acme modules", gx.program?.code === 'GXT' && !gxCodes.includes('UE-ALG'));
+
+  // ==========================================================================
   banner('7. Authentication (AuthGuard on every /modules route)');
   check('GET /modules without token → 401', (await send('GET', '/modules')).status === 401);
   check('POST /modules without token → 401', (await send('POST', '/modules', undefined, { programId: acmeProg.id, name: 'x', code: 'x', semester: 1 })).status === 401);

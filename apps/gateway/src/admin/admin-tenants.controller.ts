@@ -49,7 +49,7 @@ export class AdminTenantsController {
 
     const temporaryPassword = randomBytes(18).toString('base64url');
     const passwordHash = await this.auth.hashPassword(temporaryPassword);
-    let result: { tenantId: string; userId: string; role: string };
+    let result: { tenantId: string; userId: string; role: string; attachedExisting: boolean };
     try {
       result = await this.core.adminCreateTenant(
         {
@@ -64,18 +64,27 @@ export class AdminTenantsController {
       throw new BadRequestException(msg);
     }
 
+    // The email already had an account and was ENROLLED as this school's Admin
+    // (0036). The temporary password above was never applied — their existing
+    // credentials still stand — so it must be neither emailed nor returned, or
+    // the operator would hand the prospect a password that does not work.
+    const attached = result.attachedExisting;
     let emailed = false;
     try {
       emailed = await this.core.sendMail({
         to: email,
         subject: 'Your EduScola account is ready',
-        text:
-          `A platform administrator created your organisation on EduScola.\n\n` +
-          `Organisation: ${tenantName}\n` +
-          `Sign in at the organisation's login page with:\n\n` +
-          `Email: ${email}\n` +
-          `Temporary password: ${temporaryPassword}\n\n` +
-          `Please sign in and change it immediately.`,
+        text: attached
+          ? `A platform administrator created a new organisation for you on EduScola.\n\n` +
+            `Organisation: ${tenantName}\n\n` +
+            `It has been added to your existing account (${email}) — sign in with your ` +
+            `usual password and pick "${tenantName}" from the school switcher.`
+          : `A platform administrator created your organisation on EduScola.\n\n` +
+            `Organisation: ${tenantName}\n` +
+            `Sign in at the organisation's login page with:\n\n` +
+            `Email: ${email}\n` +
+            `Temporary password: ${temporaryPassword}\n\n` +
+            `Please sign in and change it immediately.`,
       });
     } catch {
       emailed = false; // email is best-effort; the temp password is still returned
@@ -86,7 +95,8 @@ export class AdminTenantsController {
       code: result.tenantId,
       name: tenantName,
       adminEmail: email,
-      temporaryPassword,
+      temporaryPassword: attached ? null : temporaryPassword,
+      attachedExisting: attached,
       emailed,
     };
   }

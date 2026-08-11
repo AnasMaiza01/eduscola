@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, Search, UserPlus, X, Wand2 } from 'lucide-react';
-import { apiListUsers, apiListRoles, apiCreateUser, apiRetryTeamsProvisioning, apiSyncAllTeams, Role, UserAccount } from '../api';
+import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, Search, UserPlus, X, Wand2, Link2, UserMinus } from 'lucide-react';
+import {
+  apiListUsers, apiListRoles, apiCreateUser, apiAddExistingUser, apiRemoveUserFromSchool,
+  apiRetryTeamsProvisioning, apiSyncAllTeams, Role, UserAccount,
+} from '../api';
 import { generatePassword } from '../utils/generatePassword';
 import { useToast } from '../toast';
 
@@ -23,6 +26,12 @@ export function UsersPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ fullName: '', email: '', password: '', roleId: '' });
+  // "Add an existing account" — enrolling someone who already has an account
+  // (possibly at another school) rather than creating a new identity.
+  const [showAdd, setShowAdd] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [addForm, setAddForm] = useState({ email: '', roleId: '' });
+  const [removing, setRemoving] = useState<string | null>(null);
   const toast = useToast();
 
   async function reload() {
@@ -69,6 +78,57 @@ export function UsersPage() {
       toast((e as Error).message, 'error');
     } finally {
       setCreating(false);
+    }
+  }
+
+  function openAdd() {
+    setAddForm({ email: '', roleId: roles.find((r) => r.name === 'Teacher')?.id ?? roles[0]?.id ?? '' });
+    setShowAdd(true);
+  }
+
+  /** Enrol an existing account here. Nothing about the person is created or changed. */
+  async function onAdd() {
+    if (!addForm.email.trim() || !addForm.roleId) {
+      toast('Email and role are required.', 'error');
+      return;
+    }
+    setAdding(true);
+    try {
+      const { user, alreadyMember } = await apiAddExistingUser(addForm.email.trim(), addForm.roleId);
+      setShowAdd(false);
+      toast(
+        alreadyMember
+          ? `${user?.email ?? addForm.email.trim()} was already a member — role updated.`
+          : `${user?.email ?? addForm.email.trim()} was added to your school.`,
+        'success',
+      );
+      await reload();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  /**
+   * Un-enrol someone from THIS school. Deliberately worded as removing access
+   * here, not deleting the person: their account and any other school they
+   * belong to are untouched.
+   */
+  async function onRemoveFromSchool(u: UserAccount) {
+    const ok = window.confirm(
+      `Remove ${u.email} from this school?\n\nTheir account is not deleted — they keep their password and any other school they belong to. They simply lose access here.`,
+    );
+    if (!ok) return;
+    setRemoving(u.id);
+    try {
+      await apiRemoveUserFromSchool(u.id);
+      toast(`${u.email} no longer has access to this school.`, 'success');
+      await reload();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setRemoving(null);
     }
   }
 
@@ -191,6 +251,9 @@ export function UsersPage() {
               Sync All Users to Teams
             </button>
           )}
+          <button className="btn-secondary" onClick={openAdd} disabled={loading || roles.length === 0}>
+            <Link2 size={16} className="mr-1.5" /> Add an existing account
+          </button>
           <button className="btn-primary" onClick={openCreate} disabled={loading || roles.length === 0}>
             <UserPlus size={16} className="mr-1.5" /> New User
           </button>
@@ -243,7 +306,20 @@ export function UsersPage() {
                 {visible.map((u) => (
                   <tr key={u.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                     <td className="px-4 py-3">
-                      <div className="font-medium">{u.fullName ?? u.email}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-medium">{u.fullName ?? u.email}</span>
+                        {/* Their account lives at another school — say so, because
+                            "Remove" here un-enrols rather than deletes, and their
+                            name and password are not this school's to edit. */}
+                        {u.isGuest && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300"
+                            title="This account belongs to another school and was added here"
+                          >
+                            <Link2 size={11} /> Added account
+                          </span>
+                        )}
+                      </div>
                       {u.fullName && <div className="text-xs text-surface-500">{u.email}</div>}
                     </td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
@@ -281,6 +357,20 @@ export function UsersPage() {
                             {u.teamsStatus === 'failed' ? 'Retry Teams Provisioning' : 'Provision now'}
                           </button>
                         )}
+                        {/* Offered only for added accounts: for a school's own
+                            members this endpoint would move their home school,
+                            which is a different (and rarer) decision. */}
+                        {u.isGuest && (
+                          <button
+                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:text-red-300 dark:hover:bg-red-500/10"
+                            onClick={() => onRemoveFromSchool(u)}
+                            disabled={removing === u.id}
+                            title="Remove from this school (the account is not deleted)"
+                          >
+                            {removing === u.id ? <Loader2 size={13} className="animate-spin" /> : <UserMinus size={13} />}
+                            Remove from school
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -290,6 +380,74 @@ export function UsersPage() {
           </div>
         )}
       </div>
+
+      {showAdd && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !adding) setShowAdd(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+            <div className="mb-4 flex items-start justify-between">
+              <div>
+                <h2 className="text-xl font-bold tracking-tight">Add an existing account</h2>
+                <p className="text-sm text-surface-500">
+                  Give someone who already has an EduScola account access to your school. They keep their own password —
+                  nothing about their account changes.
+                </p>
+              </div>
+              <button onClick={() => setShowAdd(false)} disabled={adding} className="text-surface-400 hover:text-surface-600">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-surface-600 dark:text-surface-300">Email</label>
+                <input
+                  className="field"
+                  type="email"
+                  autoComplete="off"
+                  placeholder="their.address@example.com"
+                  value={addForm.email}
+                  onChange={(e) => setAddForm((f) => ({ ...f, email: e.target.value }))}
+                />
+                <p className="mt-1.5 text-xs text-surface-500">
+                  No account with this address yet? Use <span className="font-medium">New User</span> instead.
+                </p>
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-surface-600 dark:text-surface-300">
+                  Role in your school
+                </label>
+                <select
+                  className="field"
+                  value={addForm.roleId}
+                  onChange={(e) => setAddForm((f) => ({ ...f, roleId: e.target.value }))}
+                >
+                  {roles.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1.5 text-xs text-surface-500">
+                  This role applies here only — it does not change what they can do at any other school.
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button className="btn-secondary" onClick={() => setShowAdd(false)} disabled={adding}>
+                Cancel
+              </button>
+              <button className="btn-primary" onClick={onAdd} disabled={adding}>
+                {adding ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Link2 size={16} className="mr-1.5" />}
+                Add to my school
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showCreate && (
         <div

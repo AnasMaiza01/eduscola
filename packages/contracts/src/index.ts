@@ -32,6 +32,7 @@ export * from './analytics-site';
 export * from './branding';
 export * from './theme';
 export * from './registration';
+export * from './membership';
 export * from './backoffice';
 export * from './feedback';
 export * from './message';

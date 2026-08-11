@@ -286,6 +286,37 @@ export class ControlPlaneRpc implements OnModuleInit {
       })),
     );
 
+    // --- school memberships (0036) ------------------------------------------
+    // One account, several schools. getUserForTenant is the fail-closed read a
+    // login uses: it returns null for a school the account does not belong to,
+    // and carries the role held IN THAT SCHOOL, which is what lands in the JWT.
+    await this.bus.respond('core', 'getUserForTenant', 1, (req) =>
+      this.handle(req, async (p) => ({
+        user: await this.repo.getUserForTenant(String(p.userId), String(p.tenantId)),
+      })),
+    );
+    await this.bus.respond('core', 'listMemberships', 1, (req) =>
+      this.handle(req, async (p) => ({
+        memberships: await this.repo.listMembershipsForUser(String(p.userId)),
+      })),
+    );
+    await this.bus.respond('core', 'addMembership', 1, (req) =>
+      this.handle(req, async (p) => {
+        await this.repo.addMembership(
+          String(p.userId),
+          String(p.tenantId),
+          p.roleId != null ? String(p.roleId) : null,
+        );
+        return { memberships: await this.repo.listMembershipsForUser(String(p.userId)) };
+      }),
+    );
+    await this.bus.respond('core', 'removeMembership', 1, (req) =>
+      this.handle(req, async (p) => {
+        await this.repo.removeMembership(String(p.userId), String(p.tenantId));
+        return { memberships: await this.repo.listMembershipsForUser(String(p.userId)) };
+      }),
+    );
+
     // --- MFA + sessions (Phase 2), control-plane, keyed by userId ------------
     await this.bus.respond('core', 'setMfaSecret', 1, (req) =>
       this.handle(req, async (p) => {
@@ -381,7 +412,11 @@ export class ControlPlaneRpc implements OnModuleInit {
           termsAcceptedAt: str(p.termsAcceptedAt),
           privacyAcceptedAt: str(p.privacyAcceptedAt),
         });
-        this.teams.provisionInBackground(String(p.userId));
+        // Only a NEWLY created account needs a Teams/AAD identity; an existing
+        // one that was merely enrolled in this school already has (or has
+        // already failed) its provisioning, and re-running it would restamp
+        // the status of an account owned by another school.
+        if (!result.attachedExisting) this.teams.provisionInBackground(result.userId);
         return result;
       }),
     );
@@ -416,7 +451,11 @@ export class ControlPlaneRpc implements OnModuleInit {
           tenantId: result.tenantId,
           detail: { tenantName: String(p.tenantName) },
         });
-        this.teams.provisionInBackground(String(p.userId));
+        // Only a NEWLY created account needs a Teams/AAD identity; an existing
+        // one that was merely enrolled in this school already has (or has
+        // already failed) its provisioning, and re-running it would restamp
+        // the status of an account owned by another school.
+        if (!result.attachedExisting) this.teams.provisionInBackground(result.userId);
         return result;
       }),
     );
@@ -1044,7 +1083,7 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 70 });
+    this.log.info('control-plane RPC responders registered', { operations: 74 });
   }
 
   /**

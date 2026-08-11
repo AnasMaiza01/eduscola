@@ -124,7 +124,14 @@ export interface AdminCreateTenantResult {
   code: string;
   name: string;
   adminEmail: string;
-  temporaryPassword: string;
+  /**
+   * NULL when `attachedExisting` — the address already had an account, which
+   * was enrolled as this school's Admin (0036) with its OWN password intact.
+   * No password was set, so there is none to show; presenting one would hand
+   * the operator a credential that does not work.
+   */
+  temporaryPassword: string | null;
+  attachedExisting: boolean;
   emailed: boolean;
 }
 
