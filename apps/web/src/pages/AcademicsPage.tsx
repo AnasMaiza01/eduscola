@@ -117,11 +117,13 @@ export function AcademicsPage() {
     loadModules();
   }, [loadModules]);
 
-  // The ?program= URL param keeps a deep link stable; when the selection leaves
-  // the loaded program list, snap back to the first program.
+  // The ?program= URL param keeps a deep link stable. With no selection yet
+  // (first-ever visit) or one that has fallen out of the loaded list, default
+  // to the first program — otherwise the selector shows its first option
+  // while the page below renders nothing, which looks broken.
   useEffect(() => {
     if (programs.length === 0) return;
-    if (selectedId && !programs.some((p) => p.id === selectedId)) {
+    if (!selectedId || !programs.some((p) => p.id === selectedId)) {
       setSelectedId(programs[0].id);
     }
   }, [programs, selectedId]);
@@ -764,20 +766,49 @@ function ProgramSelector({
   onSelect: (id: string) => void;
 }) {
   const { t } = useI18n();
+  // A filter box only earns its place once the list is long enough that
+  // scrolling a plain <select> stops being the fastest way to find one
+  // (real institutions run into the hundreds of programs).
+  const [filter, setFilter] = useState('');
+  const fq = filter.trim().toLowerCase();
+  const filtered = fq
+    ? programs.filter((p) => p.code.toLowerCase().includes(fq) || p.name.toLowerCase().includes(fq))
+    : programs;
+  // The selected program must always render as an <option>, even when it does
+  // not match the filter — otherwise typing a filter silently clears the
+  // dropdown's visible value out from under the still-selected program.
+  const selected = programs.find((p) => p.id === selectedId);
+  const options = selected && !filtered.some((p) => p.id === selected.id) ? [selected, ...filtered] : filtered;
   return (
     <div className="flex flex-wrap items-center gap-3">
       <label className="text-sm font-medium text-surface-500">{t('Program')}</label>
+      {programs.length > 8 && (
+        <div className="relative">
+          <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" />
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder={t('Filter programs…')}
+            className="field w-40 py-1.5 pl-8"
+          />
+        </div>
+      )}
       <select
         className="field max-w-full flex-1 sm:max-w-sm"
         value={selectedId ?? ''}
         onChange={(e) => onSelect(e.target.value)}
       >
-        {programs.map((p) => (
+        {options.map((p) => (
           <option key={p.id} value={p.id}>
             {p.code} — {p.name}
           </option>
         ))}
       </select>
+      {fq && (
+        <span className="text-xs text-surface-500">
+          {filtered.length} / {programs.length}
+        </span>
+      )}
     </div>
   );
 }

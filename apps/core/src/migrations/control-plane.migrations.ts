@@ -868,4 +868,36 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
        WHERE u.tenant_id IS NOT NULL
       ON CONFLICT (user_id, tenant_id) DO NOTHING;`,
   },
+  {
+    /**
+     * The Academics page (Program -> Semesters -> Units -> Modules) needs BOTH
+     * `programs` and `modules` to render the study-plan hierarchy; without them
+     * FeatureGuard 403s the page's GET /programs call and it falls back to a
+     * flat "My Courses" list — exactly the old view the page was built to
+     * replace. Teacher already holds both (0023); Student/Parent never did,
+     * which was an oversight, not a deliberate withholding like 0026's list.
+     *
+     * Safe to grant unscoped, same reasoning as 'courses' in 0026: neither
+     * ProgramsController nor ModulesController's list endpoints filter by
+     * caller at all (every role sees the same catalogue), so this is a read of
+     * shared curriculum metadata (names, codes, semester/unit, hours, ECTS) —
+     * no student-specific or cross-family data is exposed.
+     *
+     * Same guard shape as 0025/0026: `is_default = true` (a customised role
+     * keeps its own choices), array-shaped `view` only (NULL = unrestricted
+     * already), one statement per key so `@>`'s all-or-nothing check can't
+     * skip a role that holds one key but not the other.
+     */
+    id: '0037_academics_curriculum_view',
+    up: `
+      UPDATE roles SET permissions = jsonb_set(permissions, '{view}', (permissions->'view') || '["programs"]'::jsonb)
+       WHERE is_default = true AND name IN ('Student', 'Parent')
+         AND jsonb_typeof(permissions->'view') = 'array'
+         AND NOT (permissions->'view' @> '["programs"]');
+
+      UPDATE roles SET permissions = jsonb_set(permissions, '{view}', (permissions->'view') || '["modules"]'::jsonb)
+       WHERE is_default = true AND name IN ('Student', 'Parent')
+         AND jsonb_typeof(permissions->'view') = 'array'
+         AND NOT (permissions->'view' @> '["modules"]');`,
+  },
 ];

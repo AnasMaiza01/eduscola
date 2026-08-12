@@ -88,6 +88,12 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
       // Unified navigation: a parent opens the same modules as everyone else.
       // ScopeService narrows every one of these to their own children.
       'courses', 'classes', 'exams', 'timetabling', 'competency', 'course-materials',
+      // The Academics page's semester study plan (Program -> Semesters -> Units
+      // -> Modules) needs both to render the hierarchy instead of falling back
+      // to a flat course list. Safe unscoped: neither route returns any other
+      // family's data (programs/modules are shared curriculum metadata, same as
+      // 'courses' above), so this is a read of the catalogue, not a leak.
+      'programs', 'modules',
       ...allPortalTabs('parent'),
     ],
     write: ['parent-portal', portalTabFeature('parent', 'documents')],
@@ -97,6 +103,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
       'student-portal', 'courses', 'grades', 'attendance', 'transcripts', 'timetabling', 'student-payments',
       // Unified navigation: their own classes and exam schedule, membership-scoped.
       'classes', 'exams', 'competency', 'course-materials',
+      // See the Parent comment above: needed for the Academics semester view.
+      'programs', 'modules',
       ...allPortalTabs('student'),
     ],
     write: ['student-portal', portalTabFeature('student', 'documents')],
