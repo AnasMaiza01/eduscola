@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { Armchair, FileSpreadsheet, Plus, Loader2, Pencil, Printer, Trash2, UserX, ChevronLeft, ChevronRight, X , Download } from 'lucide-react';
+import { Armchair, FileSpreadsheet, Plus, Loader2, Pencil, Printer, Trash2, UserX, ChevronLeft, ChevronRight, X , Download, AlertTriangle } from 'lucide-react';
 import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, apiListTeachers, apiListRooms, apiGenerateExamSeating, apiGetExamSeating, apiGetClassStudents, apiGetExamAbsences, apiMarkExamAbsence, apiRemoveExamAbsence, apiOpenDocumentPdf, Exam, ExamInput, ExamSeat, ExamAbsence, ClassItem, Teacher, Room, RosterStudent } from '../api';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
@@ -483,6 +483,27 @@ function ExamModal({
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof ExamInput>(k: K, v: ExamInput[K]) => setForm((f) => ({ ...f, [k]: v }));
 
+  // Advisory room-conflict check: exams live in their own table (not the
+  // scheduling plugin's timetable slots), so nothing else in the app checks
+  // whether a room is already booked by ANOTHER exam at an overlapping time.
+  // Non-blocking — an Admin may still knowingly double-book a large amphi.
+  const [roomConflict, setRoomConflict] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setRoomConflict(null);
+    if (!form.roomId || !form.date || !form.startTime || !form.endTime) return;
+    apiListExams({ from: form.date, to: form.date })
+      .then((rows) => {
+        if (!live) return;
+        const clash = rows.find(
+          (r) => r.id !== exam?.id && r.roomId === form.roomId && form.startTime < r.endTime && r.startTime < form.endTime,
+        );
+        setRoomConflict(clash ? `Room already booked by "${clash.name}" (${clash.startTime}–${clash.endTime})` : null);
+      })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [form.roomId, form.date, form.startTime, form.endTime, exam?.id]);
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -561,6 +582,11 @@ function ExamModal({
                 <option key={r.id} value={r.id}>{r.name} ({r.capacity} seats)</option>
               ))}
             </select>
+            {roomConflict && (
+              <p className="mt-1.5 flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+                <AlertTriangle size={12} /> {roomConflict}
+              </p>
+            )}
           </div>
           <div className="sm:col-span-2">
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Invigilators <span className="text-surface-400">(surveillants)</span></label>

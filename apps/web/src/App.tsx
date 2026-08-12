@@ -85,6 +85,7 @@ const ApplicantsPage = lazy(() => import('./pages/ApplicantsPage').then((m) => (
 const RoomsPage = lazy(() => import('./pages/RoomsPage').then((m) => ({ default: m.RoomsPage })));
 const CalendarPage = lazy(() => import('./pages/CalendarPage').then((m) => ({ default: m.CalendarPage })));
 const TimetablePage = lazy(() => import('./pages/TimetablePage').then((m) => ({ default: m.TimetablePage })));
+const PlanningPage = lazy(() => import('./pages/PlanningPage').then((m) => ({ default: m.PlanningPage })));
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const SubscriptionPage = lazy(() => import('./pages/SubscriptionPage').then((m) => ({ default: m.SubscriptionPage })));
 const ParentsPage = lazy(() => import('./pages/ParentsPage').then((m) => ({ default: m.ParentsPage })));
@@ -281,6 +282,9 @@ export default function App() {
                 <Route path="calendar" element={<StaffOnly><CalendarPage /></StaffOnly>} />
                 <Route path="timetable" element={<FeatureGate feature={withClasses('timetabling')} title="Timetable"><TimetablePage /></FeatureGate>} />
                 <Route path="daily-planning" element={<StaffOnly><FeatureGate feature={withClasses('timetabling')} title="Daily Planning"><DailyPlanningPage /></FeatureGate></StaffOnly>} />
+                {/* Unified Planning module: timetable, daily planning, rooms,
+                    exams and supervision — staff-only, embeds the pages above. */}
+                <Route path="planning" element={<StaffOnly><FeatureGate feature={withClasses('timetabling')} title="Planning"><PlanningPage /></FeatureGate></StaffOnly>} />
                 {/* The merged curriculum surface: Program → Semesters → Units → Modules → Courses.
                     The page gates its own sections by the caller's view/write permissions, so the
                     route is reachable by anyone who can read courses (the key every role holds);
