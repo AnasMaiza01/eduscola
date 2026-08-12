@@ -117,6 +117,11 @@ function pick(payload: Record<string, unknown>, camel: string, snake: string): u
   return payload[camel] !== undefined ? payload[camel] : payload[snake];
 }
 
+/** `program_id` -> `programId`. Lets `update` accept either casing per column, like `create` already does via `pick`. */
+function toCamel(snake: string): string {
+  return snake.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+}
+
 /** Empty string and null become NULL; dates/numbers pass through as-is. */
 function toNullable(v: unknown): unknown {
   return v === '' || v == null ? null : v;
@@ -571,8 +576,17 @@ const students: PluginModule = {
       const sets: string[] = [];
       const values: unknown[] = [];
       for (const key of EDITABLE_COLUMNS) {
-        if (!(key in body)) continue; // absent = leave untouched (PATCH semantics)
-        const raw = body[key];
+        const camel = toCamel(key);
+        // Absent in EITHER casing = leave untouched (PATCH semantics). Accepting
+        // both matters here specifically: the frontend's StudentDetail type (and
+        // every camelCase caller, e.g. the Scolarité profile form / batch
+        // assignment) sends camelCase, but this loop used to check ONLY the raw
+        // snake_case key — so program_id/class_id/first_name/is_international/
+        // visa_type/… were silently dropped on every save (200 OK, no error,
+        // just never written) while same-cased keys like name/email/status
+        // happened to still work and masked it.
+        if (!(key in body) && !(camel in body)) continue;
+        const raw = pick(body, camel, key);
         // '' clears an optional column; name/email are NOT NULL so they must stay set.
         const value = raw === '' || raw === undefined ? (REQUIRED_COLUMNS.has(key) ? undefined : null) : raw;
         if (value === undefined) continue;
@@ -583,8 +597,8 @@ const students: PluginModule = {
 
       // Keep `name` consistent with the parts an admin actually edits, so the
       // list (which renders `name`) never drifts from the detail page.
-      const first = body.first_name;
-      const last = body.last_name;
+      const first = pick(body, 'firstName', 'first_name');
+      const last = pick(body, 'lastName', 'last_name');
       if ((first !== undefined || last !== undefined) && body.name === undefined) {
         const current = await ctx.db.query<{ first_name: string | null; last_name: string | null }>(
           'SELECT first_name, last_name FROM students__student WHERE id = $1',

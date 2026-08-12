@@ -17,6 +17,7 @@ import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
 import { ScopeService } from '../scope/scope.service';
+import { CoreClient } from '../core-client.service';
 
 /**
  * Attendance routes. Forwards to the Attendance plugin over the bus. Sessions +
@@ -34,6 +35,7 @@ export class AttendanceController {
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
     private readonly scope: ScopeService,
+    private readonly core: CoreClient,
   ) {}
 
   private call(operation: string, payload: Record<string, unknown>) {
@@ -104,7 +106,61 @@ export class AttendanceController {
       if (msg.includes('not found')) throw new NotFoundException(msg);
       throw new BadRequestException(msg);
     }
+    const session = (res.payload as { session?: { records?: Array<{ studentId: unknown; status: unknown }>; academicYearId?: unknown } }).session;
+    // Fire-and-forget: never let a parent-notification failure affect the
+    // attendance write that already committed.
+    this.notifyAbsenceThreshold(session).catch(() => undefined);
     return res.payload; // { session }
+  }
+
+  /**
+   * Pédagogiques — auto-notify a parent when their child crosses the absence
+   * alert threshold (default 3, env-overridable). Notifies exactly ONCE, at the
+   * session where the running total first REACHES the threshold (not every
+   * mark after) — `getByStudent` recount is the source of truth, not a stored
+   * counter, so this stays correct even if a past record is edited later.
+   */
+  private async notifyAbsenceThreshold(session: { records?: Array<{ studentId: unknown; status: unknown }>; academicYearId?: unknown } | undefined): Promise<void> {
+    if (!session?.records?.length) return;
+    const threshold = Number(process.env.ABSENCE_ALERT_THRESHOLD) || 3;
+    const ctx = this.context.get();
+    const absentIds = session.records.filter((r) => r.status === 'absent').map((r) => String(r.studentId));
+    for (const studentId of absentIds) {
+      const historyRes = await this.call('getByStudent', {
+        studentId,
+        ...(session.academicYearId ? { academicYearId: String(session.academicYearId) } : {}),
+      });
+      if (!historyRes.ok) continue;
+      const sessions = ((historyRes.payload as { sessions?: Array<{ records?: Array<{ studentId: unknown; status: unknown }> }> }).sessions ?? []);
+      const absenceCount = sessions.filter((s) =>
+        (s.records ?? []).some((r) => String(r.studentId) === studentId && r.status === 'absent'),
+      ).length;
+      if (absenceCount !== threshold) continue; // only the crossing session fires
+      const parentsRes = await this.bus.request({
+        targetPlugin: 'parents',
+        operation: 'getParentsForStudent',
+        version: 1,
+        tenantId: ctx.tenantId,
+        source: 'gateway',
+        correlationId: ctx.correlationId,
+        payload: { studentId },
+      });
+      if (!parentsRes.ok) continue;
+      const parents = ((parentsRes.payload as { parents?: Array<{ email: string; name: string }> }).parents ?? []);
+      if (!parents.length) continue;
+      const tenant = await this.core.getTenant(ctx.tenantId).catch(() => null);
+      const school = tenant?.name ?? 'the school';
+      for (const parent of parents) {
+        await this.core
+          .sendMail({
+            to: parent.email,
+            subject: `Absence alert — ${school}`,
+            text: `Hello ${parent.name},\n\nYour child has reached ${absenceCount} recorded absence(s) at ${school}. Please contact the school for details.\n\n— ${school}`,
+            html: `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:520px;margin:auto;color:#1f2937"><h2>Absence alert</h2><p>Hello <strong>${parent.name}</strong>, your child has reached <strong>${absenceCount}</strong> recorded absence(s) at ${school}. Please contact the school for details.</p><p style="color:#6b7280;font-size:13px">${school}</p></div>`,
+          })
+          .catch(() => undefined);
+      }
+    }
   }
 
   @Patch('sessions/:id/records/:studentId')

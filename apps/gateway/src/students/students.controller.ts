@@ -299,6 +299,37 @@ export class StudentsController {
     return { total: ids.length, succeeded, failed: ids.length - succeeded, results };
   }
 
+  /**
+   * Pédagogiques "Affectation" — batch-assign a list of students to a class
+   * (start-of-year assignment, or a mid-year move for a whole group at once).
+   * Loops the existing single-student `update` op unchanged, so a mid-year
+   * move only ever touches `class_id` on the CURRENT row — grades/attendance
+   * reference class_id at the time they were recorded, not derived from the
+   * student's current class, so past records are untouched by construction.
+   */
+  @Post('assign-batch')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async assignBatch(@Body() body: { studentIds?: string[]; classId?: string }) {
+    this.scope.assertNotScoped(await this.scope.resolve());
+    const ids = Array.isArray(body?.studentIds) ? body.studentIds.map(String).filter(Boolean) : [];
+    const classId = String(body?.classId ?? '').trim();
+    if (!ids.length) throw new BadRequestException('studentIds must be a non-empty array');
+    if (!classId) throw new BadRequestException('classId is required');
+
+    const results: Array<{ id: string; ok: boolean; error?: string }> = [];
+    for (const id of ids) {
+      try {
+        await this.call('students', 'update', { id, classId });
+        results.push({ id, ok: true });
+      } catch (err) {
+        results.push({ id, ok: false, error: (err as Error).message ?? 'assignment failed' });
+      }
+    }
+    const succeeded = results.filter((r) => r.ok).length;
+    return { total: ids.length, succeeded, failed: ids.length - succeeded, results };
+  }
+
   /** Best-effort notification that a student has been re-enrolled for a new academic year. */
   private async sendReenrollmentEmail(tenantId: string, email: string, name: string): Promise<boolean> {
     const tenant = await this.core.getTenant(tenantId).catch(() => null);

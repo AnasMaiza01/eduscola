@@ -35,6 +35,17 @@ interface CourseRow {
   type: string | null;
   coefficient: number | null;
   academic_year_id: string | null;
+  semester: string | null;
+  level: string | null;
+  heures_cours: number | null;
+  heures_tp: number | null;
+  heures_projet: number | null;
+  heures_travail_personnel: number | null;
+  regime: string | null;
+  objectives: string | null;
+  learning_outcomes: string | null;
+  teaching_methods: string | null;
+  bibliography: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -95,12 +106,25 @@ const toResponse = (row: CourseRow, resolved: ResolvedNames): CourseResponse => 
   type: row.type,
   coefficient: row.coefficient,
   academic_year_id: row.academic_year_id ?? null,
+  semester: row.semester,
+  level: row.level,
+  heures_cours: row.heures_cours,
+  heures_tp: row.heures_tp,
+  heures_projet: row.heures_projet,
+  heures_travail_personnel: row.heures_travail_personnel,
+  regime: row.regime,
+  objectives: row.objectives,
+  learning_outcomes: row.learning_outcomes,
+  teaching_methods: row.teaching_methods,
+  bibliography: row.bibliography,
   created_at: row.created_at,
   updated_at: row.updated_at,
 });
 
 const COLUMNS =
-  'id, name, code, description, credits::float8 AS credits, teacher_id, program_id, module_id, hours_per_week::float8 AS hours_per_week, type, coefficient::float8 AS coefficient, academic_year_id::text AS academic_year_id, created_at, updated_at';
+  'id, name, code, description, credits::float8 AS credits, teacher_id, program_id, module_id, hours_per_week::float8 AS hours_per_week, type, coefficient::float8 AS coefficient, academic_year_id::text AS academic_year_id, ' +
+  'semester, level, heures_cours::float8 AS heures_cours, heures_tp::float8 AS heures_tp, heures_projet::float8 AS heures_projet, heures_travail_personnel::float8 AS heures_travail_personnel, regime, ' +
+  'objectives, learning_outcomes, teaching_methods, bibliography, created_at, updated_at';
 
 /** Resolve teacher + module names for a set of rows (unique ids batched). */
 async function resolveNames(
@@ -187,6 +211,47 @@ const courses: PluginModule = {
           ALTER TABLE courses__course ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;`,
         down: `ALTER TABLE courses__course DROP COLUMN IF EXISTS hours_per_week, DROP COLUMN IF EXISTS type, DROP COLUMN IF EXISTS coefficient, DROP COLUMN IF EXISTS deleted_at;`,
       },
+      {
+        /**
+         * Pédagogiques (Phase 30). semester/level/heures_cours/heures_tp/
+         * heures_projet/heures_travail_personnel/regime already exist on every
+         * CURRENT tenant (iteam fidelity columns that reached every schema via a
+         * past `prisma:migrate:tenants` additive sync — but were never in this
+         * manifest, so a brand-new tenant provisioned before this migration
+         * lacked them). Declaring them here (idempotent) is what makes them
+         * actually reach a NEW tenant at provision time, and this plugin can now
+         * finally SELECT/bind them (previously present in the DB but invisible
+         * to every RPC). objectives/learning_outcomes/teaching_methods/
+         * bibliography are genuinely new — the "fiche matière" fields.
+         */
+        id: '0006_course_pedagogiques',
+        up: `
+          ALTER TABLE courses__course
+            ADD COLUMN IF NOT EXISTS semester                 TEXT,
+            ADD COLUMN IF NOT EXISTS level                     TEXT,
+            ADD COLUMN IF NOT EXISTS heures_cours               NUMERIC,
+            ADD COLUMN IF NOT EXISTS heures_tp                  NUMERIC,
+            ADD COLUMN IF NOT EXISTS heures_projet               NUMERIC,
+            ADD COLUMN IF NOT EXISTS heures_travail_personnel    NUMERIC,
+            ADD COLUMN IF NOT EXISTS regime                    TEXT,
+            ADD COLUMN IF NOT EXISTS objectives                TEXT,
+            ADD COLUMN IF NOT EXISTS learning_outcomes          TEXT,
+            ADD COLUMN IF NOT EXISTS teaching_methods           TEXT,
+            ADD COLUMN IF NOT EXISTS bibliography               TEXT;`,
+        down: `
+          ALTER TABLE courses__course
+            DROP COLUMN IF EXISTS bibliography,
+            DROP COLUMN IF EXISTS teaching_methods,
+            DROP COLUMN IF EXISTS learning_outcomes,
+            DROP COLUMN IF EXISTS objectives,
+            DROP COLUMN IF EXISTS regime,
+            DROP COLUMN IF EXISTS heures_travail_personnel,
+            DROP COLUMN IF EXISTS heures_projet,
+            DROP COLUMN IF EXISTS heures_tp,
+            DROP COLUMN IF EXISTS heures_cours,
+            DROP COLUMN IF EXISTS level,
+            DROP COLUMN IF EXISTS semester;`,
+      },
     ],
   },
 
@@ -196,14 +261,26 @@ const courses: PluginModule = {
     reg.onRequest('create', 1, async (payload, ctx) => {
       const parsed = CreateCourseSchema.safeParse(payload);
       if (!parsed.success) throw new Error('name, code and credits are required');
-      const { name, code, description, credits, teacherId, programId, moduleId, hoursPerWeek, type, coefficient } = parsed.data;
+      const {
+        name, code, description, credits, teacherId, programId, moduleId, hoursPerWeek, type, coefficient,
+        semester, level, heuresCours, heuresTp, heuresProjet, heuresTravailPersonnel, regime,
+        objectives, learningOutcomes, teachingMethods, bibliography,
+      } = parsed.data;
       const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
 
       const row = await ctx.tx(async (t) => {
         const rows = await t.query<CourseRow>(
-          `INSERT INTO courses__course (name, code, description, credits, teacher_id, program_id, module_id, hours_per_week, type, coefficient, academic_year_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING ${COLUMNS}`,
-          [name.trim(), code.trim(), description?.trim() ?? null, credits, teacherId ?? null, programId ?? null, moduleId ?? null, hoursPerWeek ?? null, type ?? null, coefficient ?? null, academicYearId],
+          `INSERT INTO courses__course (
+             name, code, description, credits, teacher_id, program_id, module_id, hours_per_week, type, coefficient, academic_year_id,
+             semester, level, heures_cours, heures_tp, heures_projet, heures_travail_personnel, regime,
+             objectives, learning_outcomes, teaching_methods, bibliography
+           )
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING ${COLUMNS}`,
+          [
+            name.trim(), code.trim(), description?.trim() ?? null, credits, teacherId ?? null, programId ?? null, moduleId ?? null, hoursPerWeek ?? null, type ?? null, coefficient ?? null, academicYearId,
+            semester ?? null, level ?? null, heuresCours ?? null, heuresTp ?? null, heuresProjet ?? null, heuresTravailPersonnel ?? null, regime ?? null,
+            objectives ?? null, learningOutcomes ?? null, teachingMethods ?? null, bibliography ?? null,
+          ],
         );
         const created = rows[0];
         t.emit('courses.course.created', 1, { id: created.id, name: created.name, code: created.code });
@@ -298,6 +375,17 @@ const courses: PluginModule = {
                   hours_per_week = CASE WHEN $13::boolean THEN $14 ELSE hours_per_week END,
                   type        = CASE WHEN $15::boolean THEN $16 ELSE type END,
                   coefficient = CASE WHEN $17::boolean THEN $18 ELSE coefficient END,
+                  semester    = CASE WHEN $19::boolean THEN $20 ELSE semester END,
+                  level       = CASE WHEN $21::boolean THEN $22 ELSE level END,
+                  heures_cours = CASE WHEN $23::boolean THEN $24 ELSE heures_cours END,
+                  heures_tp    = CASE WHEN $25::boolean THEN $26 ELSE heures_tp END,
+                  heures_projet = CASE WHEN $27::boolean THEN $28 ELSE heures_projet END,
+                  heures_travail_personnel = CASE WHEN $29::boolean THEN $30 ELSE heures_travail_personnel END,
+                  regime      = CASE WHEN $31::boolean THEN $32 ELSE regime END,
+                  objectives  = CASE WHEN $33::boolean THEN $34 ELSE objectives END,
+                  learning_outcomes = CASE WHEN $35::boolean THEN $36 ELSE learning_outcomes END,
+                  teaching_methods  = CASE WHEN $37::boolean THEN $38 ELSE teaching_methods END,
+                  bibliography = CASE WHEN $39::boolean THEN $40 ELSE bibliography END,
                   updated_at  = now()
             WHERE id = $1
           RETURNING ${COLUMNS}`,
@@ -320,6 +408,28 @@ const courses: PluginModule = {
             p.type ?? null,
             p.coefficient !== undefined,
             p.coefficient ?? null,
+            p.semester !== undefined,
+            p.semester ?? null,
+            p.level !== undefined,
+            p.level ?? null,
+            p.heuresCours !== undefined,
+            p.heuresCours ?? null,
+            p.heuresTp !== undefined,
+            p.heuresTp ?? null,
+            p.heuresProjet !== undefined,
+            p.heuresProjet ?? null,
+            p.heuresTravailPersonnel !== undefined,
+            p.heuresTravailPersonnel ?? null,
+            p.regime !== undefined,
+            p.regime ?? null,
+            p.objectives !== undefined,
+            p.objectives ?? null,
+            p.learningOutcomes !== undefined,
+            p.learningOutcomes ?? null,
+            p.teachingMethods !== undefined,
+            p.teachingMethods ?? null,
+            p.bibliography !== undefined,
+            p.bibliography ?? null,
           ],
         );
         const updated = rows[0];

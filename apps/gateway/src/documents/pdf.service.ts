@@ -1166,6 +1166,72 @@ export class PdfService {
     return done;
   }
 
+  /**
+   * Fiche matière (course-level) — the pedagogical profile of one COURSE:
+   * hours/regime plus objectives, learning outcomes, teaching methods and
+   * bibliography. Distinct from moduleSheet (the UE-level sheet, which has no
+   * room for these narrative fields) — a module can hold several courses, each
+   * with its own profile.
+   */
+  async courseSheet(
+    header: PdfSchoolHeader,
+    data: {
+      name: string;
+      code?: string | null;
+      moduleName?: string | null;
+      programName?: string | null;
+      teacherName?: string | null;
+      semester?: string | null;
+      level?: string | null;
+      credits?: number | null;
+      coefficient?: number | null;
+      heuresCours?: number | null;
+      heuresTp?: number | null;
+      heuresProjet?: number | null;
+      heuresTravailPersonnel?: number | null;
+      regime?: string | null;
+      description?: string | null;
+      objectives?: string | null;
+      learningOutcomes?: string | null;
+      teachingMethods?: string | null;
+      bibliography?: string | null;
+    },
+  ): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'FICHE MATIÈRE / COURSE SHEET');
+    doc.text(`Matière : ${data.name}${data.code ? ` (${data.code})` : ''}`);
+    if (data.moduleName) doc.text(`Module (UE) : ${data.moduleName}`);
+    if (data.programName) doc.text(`Filière / Programme : ${data.programName}`);
+    if (data.teacherName) doc.text(`Enseignant : ${data.teacherName}`);
+    if (data.semester || data.level) doc.text(`${data.level ? `Niveau : ${data.level}` : ''}${data.level && data.semester ? '  ·  ' : ''}${data.semester ? `Semestre : ${data.semester}` : ''}`);
+    doc.moveDown(0.8);
+    doc.font('Helvetica-Bold').fontSize(12).text('Caractéristiques');
+    doc.font('Helvetica').fontSize(11);
+    if (data.credits != null) doc.text(`  Crédits : ${data.credits}`);
+    if (data.coefficient != null) doc.text(`  Coefficient : ${data.coefficient}`);
+    if (data.regime) doc.text(`  Régime : ${data.regime}`);
+    const hours = [
+      data.heuresCours != null ? `Cours : ${data.heuresCours}h` : null,
+      data.heuresTp != null ? `TP : ${data.heuresTp}h` : null,
+      data.heuresProjet != null ? `Projet : ${data.heuresProjet}h` : null,
+      data.heuresTravailPersonnel != null ? `Travail personnel : ${data.heuresTravailPersonnel}h` : null,
+    ].filter(Boolean);
+    if (hours.length) doc.text(`  Horaires : ${hours.join('  ·  ')}`);
+    const section = (title: string, body: string | null | undefined) => {
+      if (!body) return;
+      doc.moveDown(0.8);
+      doc.font('Helvetica-Bold').fontSize(12).text(title);
+      doc.font('Helvetica').fontSize(11).text(body, { align: 'justify', lineGap: 3 });
+    };
+    section('Description', data.description);
+    section('Objectifs', data.objectives);
+    section('Acquis d’apprentissage', data.learningOutcomes);
+    section('Méthodes pédagogiques', data.teachingMethods);
+    section('Bibliographie', data.bibliography);
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
   /** Printable weekly timetable — one row per slot, grouped by day. */
   async timetableGrid(
     header: PdfSchoolHeader,

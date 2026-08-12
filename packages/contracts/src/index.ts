@@ -26,6 +26,7 @@ export * from './ai-assistant';
 export * from './iso';
 export * from './blog';
 export * from './contact';
+export * from './complaint';
 export * from './lead';
 export * from './cms';
 export * from './analytics-site';

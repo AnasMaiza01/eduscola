@@ -269,6 +269,7 @@ export class DocumentsController {
     @Query('examId') examId: string | undefined,
     @Query('semester') semester: string | undefined,
     @Query('moduleId') moduleId: string | undefined,
+    @Query('courseId') courseId: string | undefined,
     @Res() res: any,
   ) {
     const ctx = this.context.get();
@@ -521,6 +522,41 @@ export class DocumentsController {
           gradeFormula: formula,
         });
         filename = `fiche-matiere-${mod.id}.pdf`;
+        break;
+      }
+      /**
+       * Fiche matière — the COURSE's pedagogical sheet (objectives/learning
+       * outcomes/teaching methods/bibliography, none of which module-sheet has
+       * room for). Curriculum data, no student PII, so no scope assertion
+       * beyond authentication — same posture as module-sheet.
+       */
+      case 'course-sheet': {
+        if (!courseId) throw new BadRequestException('courseId is required');
+        const { course } = await this.call('courses', 'getById', { id: courseId });
+        if (!course) throw new NotFoundException('course not found');
+        const c = course as any;
+        buffer = await this.pdf.courseSheet(header, {
+          name: c.name,
+          code: c.code ?? null,
+          moduleName: c.module_name ?? null,
+          programName: c.program_name ?? null,
+          teacherName: c.teacher_name ?? null,
+          semester: c.semester ?? null,
+          level: c.level ?? null,
+          credits: c.credits ?? null,
+          coefficient: c.coefficient ?? null,
+          heuresCours: c.heures_cours ?? null,
+          heuresTp: c.heures_tp ?? null,
+          heuresProjet: c.heures_projet ?? null,
+          heuresTravailPersonnel: c.heures_travail_personnel ?? null,
+          regime: c.regime ?? null,
+          description: c.description ?? null,
+          objectives: c.objectives ?? null,
+          learningOutcomes: c.learning_outcomes ?? null,
+          teachingMethods: c.teaching_methods ?? null,
+          bibliography: c.bibliography ?? null,
+        });
+        filename = `fiche-matiere-cours-${c.id}.pdf`;
         break;
       }
       // ------------------------------------------------ deliberation printables

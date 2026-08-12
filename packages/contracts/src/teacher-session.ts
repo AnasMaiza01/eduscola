@@ -58,6 +58,10 @@ export const MarkTeacherAttendanceSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   status: z.enum(TEACHER_ATTENDANCE_STATUSES),
   justification: z.string().optional(),
+  // Pédagogiques: which class was affected, and who covered it (both optional
+  // — a teacher out on a non-teaching day has neither).
+  classId: z.string().min(1).optional(),
+  replacementTeacherId: z.string().min(1).optional(),
 });
 export type MarkTeacherAttendanceDto = z.infer<typeof MarkTeacherAttendanceSchema>;
 
@@ -68,6 +72,10 @@ export interface TeacherAttendanceResponse {
   date: string;
   status: TeacherAttendanceStatus;
   justification: string | null;
+  classId: string | null;
+  className: string | null;
+  replacementTeacherId: string | null;
+  replacementTeacherName: string | null;
   createdAt: string;
   updatedAt: string;
 }

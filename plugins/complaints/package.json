@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-complaints",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Complaints (Réclamations) plugin. Students submit complaints about a course/teacher/facility; Admin/Manager/Teacher respond and resolve. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

@@ -75,10 +75,10 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
     view: [
       'students', 'teachers', 'classes', 'courses', 'programs', 'modules',
       'grades', 'exams', 'attendance', 'transcripts', 'timetabling', 'teacher-portal',
-      'competency', 'course-materials',
+      'competency', 'course-materials', 'complaints',
       ...allPortalTabs('teacher'),
     ],
-    write: ['grades', 'exams', 'attendance', 'competency', 'course-materials', portalTabFeature('teacher', 'sessions')],
+    write: ['grades', 'exams', 'attendance', 'competency', 'course-materials', 'complaints', portalTabFeature('teacher', 'sessions')],
   },
   Parent: {
     // `student-payments` is granted so a parent can see their CHILDREN's fees —
@@ -102,12 +102,12 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
     view: [
       'student-portal', 'courses', 'grades', 'attendance', 'transcripts', 'timetabling', 'student-payments',
       // Unified navigation: their own classes and exam schedule, membership-scoped.
-      'classes', 'exams', 'competency', 'course-materials',
+      'classes', 'exams', 'competency', 'course-materials', 'complaints',
       // See the Parent comment above: needed for the Academics semester view.
       'programs', 'modules',
       ...allPortalTabs('student'),
     ],
-    write: ['student-portal', portalTabFeature('student', 'documents')],
+    write: ['student-portal', 'complaints', portalTabFeature('student', 'documents')],
   },
 };
 

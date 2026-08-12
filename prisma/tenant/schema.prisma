@@ -148,6 +148,25 @@ model ContactInquiry {
   @@map("contact__inquiry")
 }
 
+model ComplaintsComplaint {
+  id           BigInt   @id @default(autoincrement())
+  student_id   String
+  type         String   @default("other")
+  subject      String
+  message      String
+  course_id    String?
+  teacher_id   String?
+  status       String   @default("open")
+  response     String?
+  responded_by String?
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([student_id], map: "idx_complaints__complaint_student")
+  @@index([status], map: "idx_complaints__complaint_status")
+  @@map("complaints__complaint")
+}
+
 model CashExpense {
   id          BigInt   @id @default(autoincrement())
   description String
@@ -230,6 +249,11 @@ model CoursesCourse {
   coefficient              Decimal? @db.Decimal
   deleted_at               DateTime? @db.Timestamptz(6)
   academic_year_id         String?
+  // Fiche matière (Pédagogiques)
+  objectives               String?
+  learning_outcomes        String?
+  teaching_methods         String?
+  bibliography             String?
 
   @@index([academic_year_id], map: "idx_courses__course_academic_year")
   @@map("courses__course")
@@ -910,13 +934,15 @@ model TeacherSessionsSession {
 }
 
 model TeacherSessionsAttendance {
-  id            BigInt   @id @default(autoincrement())
-  teacher_id    String
-  date          DateTime @db.Date
-  status        String   @default("present")
-  justification String?
-  created_at    DateTime @default(now()) @db.Timestamptz(6)
-  updated_at    DateTime @default(now()) @db.Timestamptz(6)
+  id                     BigInt   @id @default(autoincrement())
+  teacher_id             String
+  date                   DateTime @db.Date
+  status                 String   @default("present")
+  justification          String?
+  class_id               String?
+  replacement_teacher_id String?
+  created_at             DateTime @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime @default(now()) @db.Timestamptz(6)
 
   @@unique([teacher_id, date])
   @@map("teacher_sessions__attendance")

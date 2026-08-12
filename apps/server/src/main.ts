@@ -63,6 +63,7 @@ import aiAssistant from '@eduscola/plugin-ai-assistant';
 import isoCompetency from '@eduscola/plugin-iso-competency';
 import blog from '@eduscola/plugin-blog';
 import contact from '@eduscola/plugin-contact';
+import complaints from '@eduscola/plugin-complaints';
 import feedback from '@eduscola/plugin-feedback';
 import messages from '@eduscola/plugin-messages';
 import internships from '@eduscola/plugin-internships';
@@ -87,7 +88,7 @@ import materials from '@eduscola/plugin-materials';
  * boundary means the core LIBRARY must never import a business plugin, so the
  * concrete plugin list is wired here, in the host.
  */
-const LOADED_PLUGINS: PluginModule[] = [students, teachers, courses, classes, grades, transcripts, attendance, exams, programs, modules, payments, teacherPayments, admissions, scheduling, parents, search, analytics, aiAssistant, isoCompetency, blog, contact, feedback, messages, internships, documents, teacherSessions, deliberation, audit, lms, cash, notifications, materials];
+const LOADED_PLUGINS: PluginModule[] = [students, teachers, courses, classes, grades, transcripts, attendance, exams, programs, modules, payments, teacherPayments, admissions, scheduling, parents, search, analytics, aiAssistant, isoCompetency, blog, contact, feedback, messages, internships, documents, teacherSessions, deliberation, audit, lms, cash, notifications, materials, complaints];
 
 async function bootstrap(): Promise<void> {
   loadDotenv(process.cwd());

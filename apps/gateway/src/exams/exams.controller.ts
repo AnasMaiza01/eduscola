@@ -134,6 +134,36 @@ export class ExamsController {
     return res.payload; // { exam }
   }
 
+  /**
+   * Batch exam planning (Pédagogiques "Examens/DS" tab) — create one exam per
+   * item in a single call, e.g. one per class/module for a semester. Loops the
+   * SAME single-exam `create` op (so the existing overlap check runs per item,
+   * unchanged) and reports success/failure per item, matching the Scolarité
+   * batch re-enrollment shape — a caller can plan 20 exams and see exactly
+   * which 2 collided instead of the whole batch failing at the first conflict.
+   */
+  @Post('plan')
+  async plan(@Body() body: { items?: Array<Record<string, unknown>> }) {
+    const items = Array.isArray(body?.items) ? body.items : [];
+    if (!items.length) throw new BadRequestException('items must be a non-empty array');
+    const scope = await this.scope.resolve();
+    const results: Array<{ index: number; ok: boolean; error?: string; examId?: string }> = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      try {
+        this.scope.assertClass(scope, (item as { classId?: unknown }).classId);
+        const res = await this.call('create', item);
+        if (!res.ok) throw new Error(res.error?.message ?? 'create failed');
+        const exam = (res.payload as { exam?: { id?: unknown } }).exam;
+        results.push({ index: i, ok: true, examId: exam?.id != null ? String(exam.id) : undefined });
+      } catch (err) {
+        results.push({ index: i, ok: false, error: (err as Error).message });
+      }
+    }
+    const succeeded = results.filter((r) => r.ok).length;
+    return { total: items.length, succeeded, failed: items.length - succeeded, results };
+  }
+
   @Patch(':id')
   async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     await this.assertOwnsExam(id);

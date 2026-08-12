@@ -25,6 +25,20 @@ export const CreateCourseSchema = z.object({
   type: z.string().min(1).optional(), // 'CM' | 'TD' | 'TP' | …
   coefficient: z.number().nonnegative().optional(),
   academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
+  // iteam fidelity columns, already present in the DB (Prisma template) but
+  // never exposed by this plugin until now — NOT a schema change.
+  semester: z.string().min(1).optional(),
+  level: z.string().min(1).optional(),
+  heuresCours: z.number().nonnegative().optional(),
+  heuresTp: z.number().nonnegative().optional(),
+  heuresProjet: z.number().nonnegative().optional(),
+  heuresTravailPersonnel: z.number().nonnegative().optional(),
+  regime: z.string().min(1).optional(), // 'MX' | 'CC' | 'P' | …
+  // Fiche matière (Pédagogiques) — genuinely new columns.
+  objectives: z.string().min(1).optional(),
+  learningOutcomes: z.string().min(1).optional(),
+  teachingMethods: z.string().min(1).optional(),
+  bibliography: z.string().min(1).optional(),
 });
 export type CreateCourseDto = z.infer<typeof CreateCourseSchema>;
 
@@ -41,6 +55,17 @@ export const UpdateCourseSchema = z
     hoursPerWeek: z.number().nonnegative().nullable().optional(),
     type: z.string().min(1).nullable().optional(),
     coefficient: z.number().nonnegative().nullable().optional(),
+    semester: z.string().min(1).nullable().optional(),
+    level: z.string().min(1).nullable().optional(),
+    heuresCours: z.number().nonnegative().nullable().optional(),
+    heuresTp: z.number().nonnegative().nullable().optional(),
+    heuresProjet: z.number().nonnegative().nullable().optional(),
+    heuresTravailPersonnel: z.number().nonnegative().nullable().optional(),
+    regime: z.string().min(1).nullable().optional(),
+    objectives: z.string().min(1).nullable().optional(),
+    learningOutcomes: z.string().min(1).nullable().optional(),
+    teachingMethods: z.string().min(1).nullable().optional(),
+    bibliography: z.string().min(1).nullable().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: 'at least one field is required',
@@ -79,6 +104,19 @@ export interface CourseResponse {
   coefficient: number | null;
   /** The scheduling__academic_year this course belongs to (null when un-scoped). */
   academic_year_id: string | null;
+  // iteam fidelity columns (already in the DB; exposed here for the first time).
+  semester: string | null;
+  level: string | null;
+  heures_cours: number | null;
+  heures_tp: number | null;
+  heures_projet: number | null;
+  heures_travail_personnel: number | null;
+  regime: string | null;
+  // Fiche matière (Pédagogiques).
+  objectives: string | null;
+  learning_outcomes: string | null;
+  teaching_methods: string | null;
+  bibliography: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -47,9 +47,13 @@ interface AttendanceRow {
   date: string;
   status: TeacherAttendanceStatus;
   justification: string | null;
+  class_id: string | null;
+  replacement_teacher_id: string | null;
   created_at: string;
   updated_at: string;
 }
+
+const ATTENDANCE_COLUMNS = `id, teacher_id, date::text AS date, status, justification, class_id, replacement_teacher_id, created_at, updated_at`;
 
 const SESSION_COLUMNS = `id, teacher_id, class_id, date::text AS date,
   to_char(planned_start,'HH24:MI') AS planned_start, to_char(planned_end,'HH24:MI') AS planned_end,
@@ -118,6 +122,22 @@ const teacherSessions: PluginModule = {
           );`,
         down: 'DROP TABLE IF EXISTS teacher_sessions__attendance; DROP TABLE IF EXISTS teacher_sessions__session;',
       },
+      {
+        /**
+         * Pédagogiques (Phase 30) — "affected class" and an optional replacement
+         * teacher on a teacher absence record, so covering a class is recorded
+         * alongside the absence itself instead of only in free-text notes.
+         */
+        id: '0002_teacher_attendance_coverage',
+        up: `
+          ALTER TABLE teacher_sessions__attendance
+            ADD COLUMN IF NOT EXISTS class_id TEXT,
+            ADD COLUMN IF NOT EXISTS replacement_teacher_id TEXT;`,
+        down: `
+          ALTER TABLE teacher_sessions__attendance
+            DROP COLUMN IF EXISTS replacement_teacher_id,
+            DROP COLUMN IF EXISTS class_id;`,
+      },
     ],
   },
 
@@ -163,12 +183,19 @@ const teacherSessions: PluginModule = {
     const resolveOne = async (ctx: PluginExecutionContext, row: SessionRow) => (await resolveSessions(ctx, [row]))[0];
 
     const resolveAttendance = async (ctx: PluginExecutionContext, rows: AttendanceRow[]): Promise<TeacherAttendanceResponse[]> => {
-      const teacherIds = [...new Set(rows.map((r) => r.teacher_id))];
+      const teacherIds = [...new Set([...rows.map((r) => r.teacher_id), ...rows.map((r) => r.replacement_teacher_id).filter((x): x is string => x != null)])];
       const teachers = new Map<string, string>();
       for (const id of teacherIds) {
         const res = await ctx.request('teachers', 'getById', 1, { id });
         const t = res.ok ? (res.payload as { teacher?: { name?: string } }).teacher : null;
         if (t?.name) teachers.set(id, t.name);
+      }
+      const classIds = [...new Set(rows.map((r) => r.class_id).filter((x): x is string => x != null))];
+      const classes = new Map<string, string>();
+      for (const id of classIds) {
+        const res = await ctx.request('classes', 'getById', 1, { id });
+        const c = res.ok ? (res.payload as { class?: { name?: string } }).class : null;
+        if (c?.name) classes.set(id, c.name);
       }
       return rows.map((r) => ({
         id: r.id,
@@ -177,6 +204,10 @@ const teacherSessions: PluginModule = {
         date: r.date,
         status: r.status,
         justification: r.justification,
+        classId: r.class_id,
+        className: r.class_id ? classes.get(r.class_id) ?? null : null,
+        replacementTeacherId: r.replacement_teacher_id,
+        replacementTeacherName: r.replacement_teacher_id ? teachers.get(r.replacement_teacher_id) ?? null : null,
         createdAt: r.created_at,
         updatedAt: r.updated_at,
       }));
@@ -344,19 +375,19 @@ const teacherSessions: PluginModule = {
       await assertTeacher(ctx, p.teacherId);
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO teacher_sessions__attendance (teacher_id, date, status, justification)
-           VALUES ($1,$2::date,$3,$4)
+          `INSERT INTO teacher_sessions__attendance (teacher_id, date, status, justification, class_id, replacement_teacher_id)
+           VALUES ($1,$2::date,$3,$4,$5,$6)
            ON CONFLICT (teacher_id, date)
-           DO UPDATE SET status = EXCLUDED.status, justification = EXCLUDED.justification, updated_at = now()
+           DO UPDATE SET status = EXCLUDED.status, justification = EXCLUDED.justification,
+                         class_id = EXCLUDED.class_id, replacement_teacher_id = EXCLUDED.replacement_teacher_id, updated_at = now()
            RETURNING id`,
-          [p.teacherId, p.date, p.status, p.justification?.trim() ?? null],
+          [p.teacherId, p.date, p.status, p.justification?.trim() ?? null, p.classId ?? null, p.replacementTeacherId ?? null],
         );
         t.emit('teacher-sessions.attendance.marked', 1, { id: rows[0].id, teacherId: p.teacherId, date: p.date, status: p.status });
         return rows[0].id;
       });
       const row = (await ctx.db.query<AttendanceRow>(
-        `SELECT id, teacher_id, date::text AS date, status, justification, created_at, updated_at
-           FROM teacher_sessions__attendance WHERE id = $1`,
+        `SELECT ${ATTENDANCE_COLUMNS} FROM teacher_sessions__attendance WHERE id = $1`,
         [id],
       ))[0];
       return { attendance: (await resolveAttendance(ctx, [row]))[0] };
@@ -371,8 +402,7 @@ const teacherSessions: PluginModule = {
       if (to) { params.push(to); conds.push(`date <= $${params.length}::date`); }
       const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
       const rows = await ctx.db.query<AttendanceRow>(
-        `SELECT id, teacher_id, date::text AS date, status, justification, created_at, updated_at
-           FROM teacher_sessions__attendance ${where} ORDER BY date DESC, id DESC`,
+        `SELECT ${ATTENDANCE_COLUMNS} FROM teacher_sessions__attendance ${where} ORDER BY date DESC, id DESC`,
         params,
       );
       return { attendance: await resolveAttendance(ctx, rows) };

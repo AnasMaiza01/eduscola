@@ -933,6 +933,28 @@ export async function apiBatchReEnroll(input: { studentIds: string[]; targetAcad
   return res.json();
 }
 
+export interface BatchResult {
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: Array<{ id: string; ok: boolean; error?: string }>;
+}
+
+/** POST /students/assign-batch — batch-assign a list of students to a class (Pédagogiques "Affectation", Admin/Manager). */
+export async function apiAssignStudentsBatch(input: { studentIds: string[]; classId: string }): Promise<BatchResult> {
+  const res = await fetch(`${BASE}/students/assign-batch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Failed to assign students');
+  }
+  return res.json();
+}
+
 // --- Student requests (leave / document / change / other) -------------------
 
 export const STUDENT_REQUEST_TYPES = ['leave', 'document', 'change', 'other'] as const;
@@ -1013,6 +1035,62 @@ export async function apiUpdateStudentRequest(
     throw new Error(body.message ?? 'Failed to update the request');
   }
   return (await res.json()).request as StudentRequest;
+}
+
+// --- Complaints (Réclamations, Pédagogiques) --------------------------------
+
+export const COMPLAINT_TYPES = ['course', 'teacher', 'facility', 'other'] as const;
+export type ComplaintType = (typeof COMPLAINT_TYPES)[number];
+export const COMPLAINT_STATUSES = ['open', 'in_progress', 'resolved'] as const;
+export type ComplaintStatus = (typeof COMPLAINT_STATUSES)[number];
+
+export interface Complaint {
+  id: string;
+  studentId: string;
+  studentName: string | null;
+  type: ComplaintType;
+  subject: string;
+  message: string;
+  courseId: string | null;
+  courseName: string | null;
+  teacherId: string | null;
+  teacherName: string | null;
+  status: ComplaintStatus;
+  response: string | null;
+  respondedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+async function complaintError(res: Response, fallback: string): Promise<never> {
+  handleUnauthorized(res);
+  const body = await res.json().catch(() => ({}));
+  throw new Error(body.message ?? fallback);
+}
+
+/** GET /complaints — Admin/Manager/Teacher see all (optionally filtered); a Student sees only their own. */
+export async function apiListComplaints(filters?: { status?: ComplaintStatus; type?: ComplaintType }): Promise<Complaint[]> {
+  const qs = new URLSearchParams();
+  if (filters?.status) qs.set('status', filters.status);
+  if (filters?.type) qs.set('type', filters.type);
+  const q = qs.toString();
+  const res = await fetch(`${BASE}/complaints${q ? `?${q}` : ''}`, { headers: authHeader() });
+  if (!res.ok) return complaintError(res, 'Failed to load complaints');
+  return (await res.json()).complaints as Complaint[];
+}
+
+/** POST /complaints — a Student submits their own (studentId is derived server-side for a Student caller); staff may pass studentId explicitly. */
+export async function apiCreateComplaint(input: { studentId?: string; type: ComplaintType; subject: string; message: string; courseId?: string; teacherId?: string }): Promise<Complaint> {
+  const res = await fetch(`${BASE}/complaints`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
+  if (!res.ok) return complaintError(res, 'Failed to submit the complaint');
+  return (await res.json()).complaint as Complaint;
+}
+
+/** PATCH /complaints/:id — Admin/Manager/Teacher respond and/or change status. respondedBy is stamped server-side. */
+export async function apiUpdateComplaint(id: string, patch: { status?: ComplaintStatus; response?: string | null }): Promise<Complaint> {
+  const res = await fetch(`${BASE}/complaints/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
+  if (!res.ok) return complaintError(res, 'Failed to update the complaint');
+  return (await res.json()).complaint as Complaint;
 }
 
 // --- Re-enrolment -------------------------------------------------------------
@@ -1166,6 +1244,17 @@ export interface Course {
   type: string | null;
   coefficient: number | null;
   academic_year_id: string | null;
+  semester: string | null;
+  level: string | null;
+  heures_cours: number | null;
+  heures_tp: number | null;
+  heures_projet: number | null;
+  heures_travail_personnel: number | null;
+  regime: string | null;
+  objectives: string | null;
+  learning_outcomes: string | null;
+  teaching_methods: string | null;
+  bibliography: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1182,6 +1271,17 @@ export interface CourseInput {
   type?: string | null;
   coefficient?: number | null;
   academicYearId?: string | null;
+  semester?: string | null;
+  level?: string | null;
+  heuresCours?: number | null;
+  heuresTp?: number | null;
+  heuresProjet?: number | null;
+  heuresTravailPersonnel?: number | null;
+  regime?: string | null;
+  objectives?: string | null;
+  learningOutcomes?: string | null;
+  teachingMethods?: string | null;
+  bibliography?: string | null;
 }
 
 async function courseError(res: Response, fallback: string): Promise<never> {
@@ -1837,6 +1937,24 @@ export async function apiCreateExam(input: ExamInput): Promise<Exam> {
   });
   if (!res.ok) return examError(res, 'Failed to create exam');
   return (await res.json()).exam as Exam;
+}
+
+export interface ExamPlanResult {
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: Array<{ index: number; ok: boolean; error?: string; examId?: string }>;
+}
+
+/** POST /exams/plan — batch-create exams (Pédagogiques "Examens/DS"), e.g. one per class for a semester. Each item runs through the same overlap check as a single create. */
+export async function apiPlanExams(items: ExamInput[]): Promise<ExamPlanResult> {
+  const res = await fetch(`${BASE}/exams/plan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ items }),
+  });
+  if (!res.ok) return examError(res, 'Failed to plan exams');
+  return res.json();
 }
 
 /** PATCH /exams/:id — update an exam. */
@@ -5045,10 +5163,10 @@ export async function apiDeleteStudentDocument(id: string): Promise<void> {
  * grade sheet is a class-wide document, and a module sheet is curriculum data.
  */
 export type FinancePdfKind = 'invoice' | 'teacher-payslip';
-export type AdditionalPdfKind = 'exam-convocation' | 'class-grade-sheet' | 'module-sheet';
+export type AdditionalPdfKind = 'exam-convocation' | 'class-grade-sheet' | 'module-sheet' | 'course-sheet';
 export async function apiOpenDocumentPdf(
   kind: DocumentPdfKind | DeliberationPdfKind | FinancePdfKind | AdditionalPdfKind,
-  params: { studentId?: string; paymentId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string },
+  params: { studentId?: string; paymentId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string },
 ): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
   const res = await fetch(`${BASE}/documents/pdf/${kind}?${qs}`, { headers: authHeader() });
@@ -5068,7 +5186,7 @@ export async function apiOpenDocumentPdf(
  */
 export async function apiDownloadDocumentPdf(
   kind: DocumentPdfKind | DeliberationPdfKind | FinancePdfKind | AdditionalPdfKind,
-  params: { studentId?: string; paymentId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string },
+  params: { studentId?: string; paymentId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string },
   filename: string,
 ): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
@@ -5136,6 +5254,10 @@ export interface TeacherAttendanceRecord {
   date: string;
   status: TeacherAttendanceStatus;
   justification: string | null;
+  classId: string | null;
+  className: string | null;
+  replacementTeacherId: string | null;
+  replacementTeacherName: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -5180,7 +5302,7 @@ export async function apiListTeacherAttendance(filters?: { teacherId?: string; f
   if (!res.ok) return teacherSessionError(res, 'Failed to load teacher attendance');
   return (await res.json()).attendance as TeacherAttendanceRecord[];
 }
-export async function apiMarkTeacherAttendance(input: { teacherId: string; date: string; status: TeacherAttendanceStatus; justification?: string }): Promise<TeacherAttendanceRecord> {
+export async function apiMarkTeacherAttendance(input: { teacherId: string; date: string; status: TeacherAttendanceStatus; justification?: string; classId?: string; replacementTeacherId?: string }): Promise<TeacherAttendanceRecord> {
   const res = await fetch(`${BASE}/teacher-attendance`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
   if (!res.ok) return teacherSessionError(res, 'Failed to mark attendance');
   return (await res.json()).attendance as TeacherAttendanceRecord;

@@ -24,6 +24,7 @@ const PROFESSIONAL_FEATURES = [
   'attendance',
   'transcripts',
   'student-payments',
+  'complaints',
 ] as const;
 /**
  * Portal TAB feature keys. Each tab of the teacher/student/parent portals is its
@@ -107,6 +108,7 @@ export const MANAGEABLE_FEATURES: { key: string; label: string; group: string }[
   { key: 'exams', label: 'Exams', group: 'Academics' },
   { key: 'attendance', label: 'Attendance', group: 'Academics' },
   { key: 'transcripts', label: 'Transcripts', group: 'Academics' },
+  { key: 'complaints', label: 'Complaints', group: 'Academics' },
   { key: 'admissions', label: 'Admissions', group: 'People' },
   { key: 'student-payments', label: 'Student Payments', group: 'Finance' },
   { key: 'teacher-payments', label: 'Teacher Payments', group: 'Finance' },

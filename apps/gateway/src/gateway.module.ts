@@ -31,6 +31,7 @@ import { ProgramsController } from './programs/programs.controller';
 import { PublicProgramsController } from './programs/public-programs.controller';
 import { BlogController } from './blog/blog.controller';
 import { ContactController } from './contact/contact.controller';
+import { ComplaintsController } from './complaints/complaints.controller';
 import { LeadsController } from './leads/leads.controller';
 import { AntiSpamService } from './leads/anti-spam.service';
 import { ModulesController } from './modules/modules.controller';
@@ -114,6 +115,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     PublicProgramsController,
     BlogController,
     ContactController,
+    ComplaintsController,
     LeadsController,
     ModulesController,
     AcademicsController,

@@ -79,69 +79,23 @@ export class CoursesController {
   }
 
   @Post()
-  async create(
-    @Body()
-    body: {
-      name?: string;
-      code?: string;
-      description?: string;
-      credits?: number;
-      teacherId?: string;
-      programId?: string;
-      moduleId?: string;
-      hoursPerWeek?: number;
-      type?: string;
-      coefficient?: number;
-      academicYearId?: string;
-    },
-  ) {
-    const res = await this.call('create', {
-      name: body.name,
-      code: body.code,
-      description: body.description,
-      credits: body.credits,
-      teacherId: body.teacherId,
-      programId: body.programId,
-      moduleId: body.moduleId,
-      hoursPerWeek: body.hoursPerWeek,
-      type: body.type,
-      coefficient: body.coefficient,
-      academicYearId: body.academicYearId,
-    });
+  async create(@Body() body: Record<string, unknown>) {
+    // Forward the raw body — CreateCourseSchema (zod, plugin-side) is the real
+    // validation boundary. A hand-picked field list here silently drops any
+    // field added later (this is exactly how the fiche matière fields —
+    // semester/level/heures_*/regime/objectives/learningOutcomes/
+    // teachingMethods/bibliography — went missing until this fix).
+    const res = await this.call('create', body);
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'create failed');
     return res.payload; // { course }
   }
 
   @Patch(':id')
-  async update(
-    @Param('id') id: string,
-    @Body()
-    body: {
-      name?: string;
-      code?: string;
-      description?: string | null;
-      credits?: number;
-      teacherId?: string | null;
-      programId?: string | null;
-      moduleId?: string | null;
-      hoursPerWeek?: number | null;
-      type?: string | null;
-      coefficient?: number | null;
-    },
-  ) {
-    const res = await this.call('update', {
-      id,
-      ...(body.name !== undefined ? { name: body.name } : {}),
-      ...(body.code !== undefined ? { code: body.code } : {}),
-      ...(body.description !== undefined ? { description: body.description } : {}),
-      ...(body.credits !== undefined ? { credits: body.credits } : {}),
-      ...(body.teacherId !== undefined ? { teacherId: body.teacherId } : {}),
-      ...(body.programId !== undefined ? { programId: body.programId } : {}),
-      ...(body.moduleId !== undefined ? { moduleId: body.moduleId } : {}),
-      ...(body.hoursPerWeek !== undefined ? { hoursPerWeek: body.hoursPerWeek } : {}),
-      ...(body.type !== undefined ? { type: body.type } : {}),
-      ...(body.coefficient !== undefined ? { coefficient: body.coefficient } : {}),
-    });
+  async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    // Same reasoning as create() above — forward the raw body, let
+    // UpdateCourseSchema (plugin-side) validate it.
+    const { id: _ignored, ...fields } = body ?? {};
+    const res = await this.call('update', { ...fields, id });
     if (!res.ok) {
       const msg = res.error?.message ?? 'update failed';
       if (msg.includes('not found')) throw new NotFoundException(msg);

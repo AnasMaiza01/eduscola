@@ -900,4 +900,23 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
          AND jsonb_typeof(permissions->'view') = 'array'
          AND NOT (permissions->'view' @> '["modules"]');`,
   },
+  {
+    /**
+     * Pédagogiques (Phase 30) — Réclamations. Backfills the new 'complaints'
+     * feature key onto existing tenants' DEFAULT Teacher/Student roles (same
+     * guard shape as 0037: is_default only, array-shaped view/write, one
+     * statement per key+list so a role already holding one entry isn't skipped).
+     */
+    id: '0038_complaints_permissions',
+    up: `
+      UPDATE roles SET permissions = jsonb_set(permissions, '{view}', (permissions->'view') || '["complaints"]'::jsonb)
+       WHERE is_default = true AND name IN ('Teacher', 'Student')
+         AND jsonb_typeof(permissions->'view') = 'array'
+         AND NOT (permissions->'view' @> '["complaints"]');
+
+      UPDATE roles SET permissions = jsonb_set(permissions, '{write}', (permissions->'write') || '["complaints"]'::jsonb)
+       WHERE is_default = true AND name IN ('Teacher', 'Student')
+         AND jsonb_typeof(permissions->'write') = 'array'
+         AND NOT (permissions->'write' @> '["complaints"]');`,
+  },
 ];
