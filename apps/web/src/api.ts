@@ -3823,6 +3823,84 @@ export async function apiExportAnalyticsCsv(): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
+// --- Dashboard widgets (Tableau de bord) -------------------------------------
+
+export interface DashboardStats {
+  enrolments: {
+    total: number;
+    byProgram: Array<{ programId: string; programName: string; count: number }>;
+  };
+  successRate: { totalGrades: number; passed: number; rate: number };
+  nationality: Array<{ nationality: string; count: number }>;
+}
+
+/** GET /dashboard/stats — enrolments/success-rate/nationality, Admin/Manager only. */
+export async function apiGetDashboardStats(academicYearId?: string): Promise<DashboardStats> {
+  const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
+  const res = await fetch(`${BASE}/dashboard/stats${qs}`, { headers: authHeader() });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error('Failed to load dashboard statistics');
+  }
+  return (await res.json()) as DashboardStats;
+}
+
+export interface DashboardUpcomingEvent {
+  id: string;
+  kind: 'event' | 'exam' | 'announcement';
+  title: string;
+  date: string;
+  time: string | null;
+  meta: string | null;
+  eventType?: string;
+}
+
+/** GET /dashboard/upcoming-events — merged calendar events + exams + recent announcements. */
+export async function apiGetDashboardUpcomingEvents(params?: { academicYearId?: string; days?: number; limit?: number }): Promise<DashboardUpcomingEvent[]> {
+  const qs = new URLSearchParams();
+  if (params?.academicYearId) qs.set('academicYearId', params.academicYearId);
+  if (params?.days) qs.set('days', String(params.days));
+  if (params?.limit) qs.set('limit', String(params.limit));
+  const suffix = qs.toString() ? `?${qs}` : '';
+  const res = await fetch(`${BASE}/dashboard/upcoming-events${suffix}`, { headers: authHeader() });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error('Failed to load upcoming events');
+  }
+  return (await res.json()).events as DashboardUpcomingEvent[];
+}
+
+export type ConvocationTarget = 'all-students' | 'class' | 'all-teachers' | 'all-staff';
+
+export interface SendConvocationInput {
+  examId: string;
+  target: ConvocationTarget;
+  classId?: string;
+  subject?: string;
+  message?: string;
+}
+
+export interface SendConvocationResult {
+  recipientCount: number;
+  sent: number;
+  failed: number;
+}
+
+/** POST /dashboard/send-convocation — email a targeted group the details of an exam. */
+export async function apiSendConvocation(input: SendConvocationInput): Promise<SendConvocationResult> {
+  const res = await fetch(`${BASE}/dashboard/send-convocation`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Failed to send convocation');
+  }
+  return (await res.json()) as SendConvocationResult;
+}
+
 // --- AI Assistant -----------------------------------------------------------
 
 export type AiContext = 'general' | 'students' | 'teachers' | 'classes' | 'grades' | 'attendance' | 'payments';

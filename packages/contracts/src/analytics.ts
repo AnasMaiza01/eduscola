@@ -39,3 +39,51 @@ export interface AnalyticsResponse {
     overdueCount: number;
   };
 }
+
+// ---------------------------------------------------------------------------
+// Dashboard widgets — same "aggregate over the bus, best-effort per source"
+// shape as AnalyticsResponse above, but scoped to what the home dashboard
+// needs (and NOT enterprise-gated: the Tableau de bord is every tier's home
+// page, so these two ops stay reachable without @Feature('ai')).
+// ---------------------------------------------------------------------------
+
+export const GetDashboardStatsSchema = z.object({
+  academicYearId: z.string().min(1).optional(),
+});
+export type GetDashboardStatsDto = z.infer<typeof GetDashboardStatsSchema>;
+
+export interface DashboardStatsResponse {
+  enrolments: {
+    total: number;
+    byProgram: Array<{ programId: string; programName: string; count: number }>;
+  };
+  /** Pass = grade value >= 10/20, the same cutoff AnalyticsResponse.grades uses for its F band. */
+  successRate: {
+    totalGrades: number;
+    passed: number;
+    rate: number; // 0..1
+  };
+  nationality: Array<{ nationality: string; count: number }>;
+}
+
+export const GetDashboardUpcomingEventsSchema = z.object({
+  academicYearId: z.string().min(1).optional(),
+  days: z.number().int().positive().max(365).optional(), // horizon, default 30
+  limit: z.number().int().positive().max(100).optional(), // default 10
+});
+export type GetDashboardUpcomingEventsDto = z.infer<typeof GetDashboardUpcomingEventsSchema>;
+
+/** One merged, sortable row for the dashboard's "University Calendar" widget. */
+export interface DashboardUpcomingEvent {
+  id: string;
+  kind: 'event' | 'exam' | 'announcement';
+  title: string;
+  date: string; // YYYY-MM-DD
+  time: string | null; // HH:MM
+  meta: string | null; // short secondary line (room/class, event type label, excerpt…)
+  /** The scheduling calendar-event type ('holiday'|'exam'|'break'|'event'), only when kind==='event'. */
+  eventType?: string;
+}
+export interface DashboardUpcomingEventsResponse {
+  events: DashboardUpcomingEvent[];
+}

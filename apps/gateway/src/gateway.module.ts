@@ -51,6 +51,7 @@ import { MaterialsController } from './materials/materials.controller';
 import { NotificationsController } from './notifications/notifications.controller';
 import { SearchController } from './search/search.controller';
 import { AnalyticsController } from './analytics/analytics.controller';
+import { DashboardController } from './dashboard/dashboard.controller';
 import { AiController } from './ai/ai.controller';
 import { IsoRequirementsController, IsoAuditsController, IsoCompetenciesController, IsoController, IsoStudentCompetenciesController } from './iso/iso.controllers';
 import { FeedbackController } from './feedback/feedback.controller';
@@ -134,6 +135,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     ParentPortalController,
     SearchController,
     AnalyticsController,
+    DashboardController,
     AiController,
     IsoRequirementsController,
     IsoAuditsController,

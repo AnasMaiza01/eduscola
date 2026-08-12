@@ -4,17 +4,22 @@ import {
   Users, BookOpen, CalendarDays, Mail, ClipboardList, CalendarClock, DoorOpen,
   BookMarked, FileSignature, Wallet, CalendarRange, ChevronLeft, ChevronRight,
   GraduationCap, CalendarCheck, Heart, FileSpreadsheet, Briefcase,
+  TrendingUp, Globe2, Send, X, Loader2, CheckCircle2,
 } from 'lucide-react';
+import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, BarChart, Bar, XAxis, YAxis } from 'recharts';
 import {
   apiAuthMe, apiUnreadCount, AuthMeResponse,
   apiTeacherClasses, apiTeacherStudents, apiStudentClasses, apiStudentGrades, apiStudentAttendance,
   apiParentPortalChildren, weightedAverage,
   apiTeacherDashboard, apiStudentDashboard, apiParentDashboard,
   apiMyInternships,
+  apiGetDashboardStats, apiGetDashboardUpcomingEvents, DashboardStats, DashboardUpcomingEvent,
+  apiListExams, apiListClasses, apiSendConvocation, Exam, ClassItem, ConvocationTarget, SendConvocationResult,
 } from '../api';
 import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
 import { useI18n } from '../i18n';
+import { useToast } from '../toast';
 import { Skeleton } from '../components/Skeleton';
 import { useAcademicYear } from '../academic-year';
 
@@ -229,6 +234,313 @@ function QuickActions() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Admin-only widgets: University Calendar, Student Statistics, Exam Convocations
+// ---------------------------------------------------------------------------
+
+const UPCOMING_KIND_META: Record<DashboardUpcomingEvent['kind'], { label: string; dot: string; chip: string }> = {
+  event: { label: 'Event', dot: 'bg-sky-500', chip: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300' },
+  exam: { label: 'Exam', dot: 'bg-violet-500', chip: 'bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300' },
+  announcement: { label: 'Announcement', dot: 'bg-amber-500', chip: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300' },
+};
+
+/** Merged events/exams/announcements list — color-coded by kind, with a link to the full calendar. */
+function CalendarWidget({ events, loading }: { events: DashboardUpcomingEvent[] | null; loading: boolean }) {
+  const navigate = useNavigate();
+  const { t, lang } = useI18n();
+  return (
+    <div className="card">
+      <div className="mb-3 flex items-center justify-between">
+        <p className="flex items-center gap-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">
+          <CalendarRange size={16} /> {t('University Calendar')}
+        </p>
+        <button onClick={() => navigate('/dashboard/calendar')} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('View all')}</button>
+      </div>
+      {loading ? (
+        <div className="space-y-2.5">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+      ) : !events || events.length === 0 ? (
+        <p className="py-8 text-center text-sm text-surface-400">{t('Nothing upcoming.')}</p>
+      ) : (
+        <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+          {events.map((e) => {
+            const meta = UPCOMING_KIND_META[e.kind];
+            return (
+              <li key={e.id} className="flex items-center gap-3 py-2.5">
+                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${meta.dot}`} title={t(meta.label)} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-surface-700 dark:text-surface-300">{e.title}</p>
+                  <p className="truncate text-xs text-surface-400">
+                    {new Date(e.date).toLocaleDateString(localeFor(lang), { month: 'short', day: 'numeric' })}
+                    {e.time ? ` · ${e.time}` : ''}
+                    {e.meta ? ` · ${e.meta}` : ''}
+                  </p>
+                </div>
+                <span className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${meta.chip}`}>{t(meta.label)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const NATIONALITY_COLORS = ['#4f46e5', '#06b6d4', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#84cc16'];
+
+/** Student nationality breakdown as a pie chart + legend. Empty when the tenant hasn't recorded nationalities. */
+function NationalityChart({ data, loading }: { data: Array<{ nationality: string; count: number }> | null; loading: boolean }) {
+  const { t } = useI18n();
+  const total = data?.reduce((s, d) => s + d.count, 0) ?? 0;
+  return (
+    <div className="card">
+      <p className="mb-3 flex items-center gap-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">
+        <Globe2 size={16} /> {t('Student nationality')}
+      </p>
+      {loading ? (
+        <div className="grid h-[200px] place-items-center"><Loader2 size={20} className="animate-spin text-surface-400" /></div>
+      ) : !data || total === 0 ? (
+        <div className="grid h-[200px] place-items-center text-sm text-surface-400">{t('No data yet')}</div>
+      ) : (
+        <div className="flex items-center gap-4">
+          <ResponsiveContainer width="55%" height={200}>
+            <PieChart>
+              <Pie data={data} dataKey="count" nameKey="nationality" innerRadius={45} outerRadius={80} paddingAngle={2}>
+                {data.map((d, i) => (<Cell key={d.nationality} fill={NATIONALITY_COLORS[i % NATIONALITY_COLORS.length]} />))}
+              </Pie>
+              <Tooltip />
+            </PieChart>
+          </ResponsiveContainer>
+          <ul className="max-h-[200px] flex-1 space-y-1.5 overflow-y-auto text-sm">
+            {data.slice(0, 8).map((d, i) => (
+              <li key={d.nationality} className="flex items-center gap-2">
+                <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: NATIONALITY_COLORS[i % NATIONALITY_COLORS.length] }} />
+                <span className="truncate font-medium">{d.nationality}</span>
+                <span className="ml-auto shrink-0 text-surface-500">{d.count} ({total ? Math.round((d.count / total) * 100) : 0}%)</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Enrolments per program, as a horizontal bar chart — the top 6 programs by headcount. */
+function EnrolmentsByProgram({ data, loading }: { data: Array<{ programId: string; programName: string; count: number }> | null; loading: boolean }) {
+  const { t } = useI18n();
+  const top = (data ?? []).slice(0, 6);
+  return (
+    <div className="card">
+      <p className="mb-3 flex items-center gap-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">
+        <BookMarked size={16} /> {t('Enrolments by program')}
+      </p>
+      {loading ? (
+        <div className="grid h-[180px] place-items-center"><Loader2 size={20} className="animate-spin text-surface-400" /></div>
+      ) : top.length === 0 ? (
+        <div className="grid h-[180px] place-items-center text-sm text-surface-400">{t('No data yet')}</div>
+      ) : (
+        <ResponsiveContainer width="100%" height={Math.max(140, top.length * 34)}>
+          <BarChart data={top} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 4 }}>
+            <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} stroke="#94a3b8" />
+            <YAxis type="category" dataKey="programName" width={110} tick={{ fontSize: 11 }} stroke="#94a3b8" />
+            <Tooltip />
+            <Bar dataKey="count" fill="#4f46e5" radius={[0, 4, 4, 0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      )}
+    </div>
+  );
+}
+
+const CONVOCATION_TARGET_LABELS: Record<ConvocationTarget, string> = {
+  'all-students': 'All students',
+  class: 'A specific class',
+  'all-teachers': 'All teachers',
+  'all-staff': 'Administrative staff',
+};
+
+/** Confirm-then-send dialog: pick a target group, edit the pre-filled subject/message, confirm, send. */
+function SendConvocationsModal({ exam, academicYearId, onClose }: { exam: Exam; academicYearId?: string; onClose: () => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [target, setTarget] = useState<ConvocationTarget>('class');
+  const [classId, setClassId] = useState(exam.classId);
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [subject, setSubject] = useState(`Exam convocation — ${exam.name}`);
+  const [message, setMessage] = useState(
+    [`Exam: ${exam.name}`, `Date: ${exam.date}`, `Time: ${exam.startTime}–${exam.endTime}`, exam.className ? `Class: ${exam.className}` : null, exam.room ? `Room: ${exam.room}` : null]
+      .filter((line): line is string => Boolean(line))
+      .join('\n'),
+  );
+  const [confirming, setConfirming] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [result, setResult] = useState<SendConvocationResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => undefined); }, [academicYearId]);
+
+  async function send() {
+    setSending(true);
+    setError(null);
+    try {
+      const res = await apiSendConvocation({ examId: exam.id, target, classId: target === 'class' ? classId : undefined, subject, message });
+      setResult(res);
+      toast(t('Convocations sent'), 'success');
+    } catch (e) {
+      setError((e as Error).message);
+      setConfirming(false);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-black/40 p-4" onMouseDown={onClose}>
+      <div
+        className="w-full max-w-lg overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-elevated dark:border-surface-700 dark:bg-surface-900"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-surface-200 px-4 py-3 dark:border-surface-700">
+          <div className="flex items-center gap-2 font-semibold"><Send size={18} /> {t('Send exam convocation')}</div>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+        </div>
+
+        {result ? (
+          <div className="flex flex-col items-center gap-3 p-8 text-center">
+            <CheckCircle2 size={40} className="text-emerald-500" />
+            <p className="text-sm text-surface-600 dark:text-surface-300">
+              {t('Sent to')} {result.sent} / {result.recipientCount} {t('recipients')}.{result.failed > 0 ? ` ${result.failed} ${t('failed')}.` : ''}
+            </p>
+            <button onClick={onClose} className="btn-primary mt-2 justify-center px-6">{t('Done')}</button>
+          </div>
+        ) : (
+          <div className="max-h-[75vh] space-y-4 overflow-y-auto p-4">
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Send to')}</label>
+              <select className="field w-full" value={target} onChange={(e) => setTarget(e.target.value as ConvocationTarget)} disabled={confirming}>
+                {(Object.keys(CONVOCATION_TARGET_LABELS) as ConvocationTarget[]).map((k) => (<option key={k} value={k}>{t(CONVOCATION_TARGET_LABELS[k])}</option>))}
+              </select>
+            </div>
+            {target === 'class' && (
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Class')}</label>
+                <select className="field w-full" value={classId} onChange={(e) => setClassId(e.target.value)} disabled={confirming}>
+                  <option value="">{t('Select a class')}</option>
+                  {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+                </select>
+              </div>
+            )}
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Subject')}</label>
+              <input className="field w-full" value={subject} onChange={(e) => setSubject(e.target.value)} disabled={confirming} />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Message')}</label>
+              <textarea className="field w-full" rows={5} value={message} onChange={(e) => setMessage(e.target.value)} disabled={confirming} />
+            </div>
+            {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+            {confirming ? (
+              <div className="rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                {t('This will email')} <strong>{t(CONVOCATION_TARGET_LABELS[target])}</strong>. {t('Continue?')}
+                <div className="mt-3 flex justify-end gap-2">
+                  <button className="rounded-lg px-3 py-1.5 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setConfirming(false)} disabled={sending}>{t('Cancel')}</button>
+                  <button className="btn-primary" onClick={send} disabled={sending}>
+                    {sending ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Send size={16} className="mr-1.5" />} {t('Yes, send')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex justify-end gap-2 pt-2">
+                <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>{t('Cancel')}</button>
+                <button className="btn-primary" onClick={() => setConfirming(true)} disabled={target === 'class' && !classId}>
+                  <Send size={16} className="mr-1.5" /> {t('Review & send')}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Upcoming exams with a one-click "Convoke" action per row, targeting students/class/teachers/staff. */
+function ExamConvocations() {
+  const navigate = useNavigate();
+  const { t } = useI18n();
+  const { selected } = useAcademicYear();
+  const academicYearId = selected ? String(selected.id) : undefined;
+  const [exams, setExams] = useState<Exam[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [target, setTarget] = useState<Exam | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    setExams(null);
+    const today = new Date().toISOString().slice(0, 10);
+    apiListExams({ from: today }, academicYearId)
+      .then((rows) => {
+        if (!alive) return;
+        setExams([...rows].sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime)).slice(0, 8));
+        setError(null);
+      })
+      .catch((e) => { if (alive) { setExams([]); setError((e as Error).message); } });
+    return () => { alive = false; };
+  }, [academicYearId]);
+
+  return (
+    <div className="card">
+      <div className="mb-3 flex items-center justify-between">
+        <p className="flex items-center gap-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">
+          <FileSpreadsheet size={16} /> {t('Exam Convocations')}
+        </p>
+        <button onClick={() => navigate('/dashboard/exams')} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('View all exams')}</button>
+      </div>
+      {error && <p className="mb-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {exams === null ? (
+        <div className="space-y-2">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-11 w-full" />)}</div>
+      ) : exams.length === 0 ? (
+        <p className="py-8 text-center text-sm text-surface-400">{t('No upcoming exams.')}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                <th className="px-3 py-2 font-medium">{t('Exam')}</th>
+                <th className="px-3 py-2 font-medium">{t('Date')}</th>
+                <th className="px-3 py-2 font-medium">{t('Time')}</th>
+                <th className="px-3 py-2 font-medium">{t('Room')}</th>
+                <th className="px-3 py-2 font-medium">{t('Class')}</th>
+                <th className="px-3 py-2 font-medium text-right">{t('Actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {exams.map((e) => (
+                <tr key={e.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                  <td className="px-3 py-2 font-medium">{e.name}</td>
+                  <td className="px-3 py-2 text-surface-600 dark:text-surface-300">{new Date(e.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</td>
+                  <td className="px-3 py-2 text-surface-600 dark:text-surface-300">{e.startTime}–{e.endTime}</td>
+                  <td className="px-3 py-2 text-surface-600 dark:text-surface-300">{e.room ?? e.roomName ?? '—'}</td>
+                  <td className="px-3 py-2 text-surface-600 dark:text-surface-300">{e.className ?? '—'}</td>
+                  <td className="px-3 py-2 text-right">
+                    <button
+                      onClick={() => setTarget(e)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-surface-200 px-2.5 py-1.5 text-xs font-medium text-surface-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 dark:border-surface-700 dark:text-surface-300 dark:hover:border-brand-500/40 dark:hover:bg-brand-500/10 dark:hover:text-brand-300"
+                    >
+                      <Send size={13} /> {t('Convoke')}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {target && <SendConvocationsModal exam={target} academicYearId={academicYearId} onClose={() => setTarget(null)} />}
+    </div>
+  );
+}
+
 /**
  * The Admin / Manager home: institution-wide counts, plan usage and shortcuts to
  * the management pages. Scoped roles get their OWN dashboard below — showing
@@ -240,13 +552,24 @@ function AdminDashboard() {
   const { t } = useI18n();
   const { usage } = useSubscription();
   const navigate = useNavigate();
+  const { selected } = useAcademicYear();
+  const academicYearId = selected ? String(selected.id) : undefined;
   const [identity, setIdentity] = useState<AuthMeResponse | null>(null);
   const [unread, setUnread] = useState<number | null>(null);
+  const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [events, setEvents] = useState<DashboardUpcomingEvent[] | null>(null);
 
   useEffect(() => {
     apiAuthMe().then(setIdentity).catch(() => undefined);
     apiUnreadCount().then(setUnread).catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    setStats(null);
+    setEvents(null);
+    apiGetDashboardStats(academicYearId).then(setStats).catch(() => setStats(null));
+    apiGetDashboardUpcomingEvents({ academicYearId }).then(setEvents).catch(() => setEvents([]));
+  }, [academicYearId]);
 
   // A friendly display name from the email local-part (no separate profile source).
   const displayName = useMemo(() => {
@@ -259,12 +582,23 @@ function AdminDashboard() {
     <div className="mx-auto max-w-6xl space-y-6">
       <GreetingClock name={displayName} school={user?.school} />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <StatTile icon={<Users size={22} />} label={t('Students')} value={usage?.studentCount ?? '—'} loading={!usage} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/students')} />
         <StatTile icon={<BookOpen size={22} />} label={t('Teachers')} value={usage?.teacherCount ?? '—'} loading={!usage} tone="bg-accent-50 text-accent-600 dark:bg-accent-500/10" onClick={() => navigate('/dashboard/teachers')} />
         <StatTile icon={<CalendarDays size={22} />} label={t('Classes')} value={usage?.classCount ?? '—'} loading={!usage} tone="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10" onClick={() => navigate('/dashboard/classes')} />
+        <StatTile icon={<TrendingUp size={22} />} label={t('Success rate')} value={stats ? `${Math.round(stats.successRate.rate * 100)}%` : '—'} loading={!stats} tone="bg-violet-50 text-violet-600 dark:bg-violet-500/10" onClick={() => navigate('/dashboard/grades')} />
         <StatTile icon={<Mail size={22} />} label={t('Unread messages')} value={unread ?? '—'} loading={unread === null} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" onClick={() => navigate('/dashboard/messages')} />
       </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <CalendarWidget events={events} loading={events === null} />
+        <div className="space-y-4">
+          <NationalityChart data={stats?.nationality ?? null} loading={!stats} />
+          <EnrolmentsByProgram data={stats?.enrolments.byProgram ?? null} loading={!stats} />
+        </div>
+      </div>
+
+      <ExamConvocations />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">

@@ -174,3 +174,31 @@ export interface ExamAbsenceResponse {
   reason: string | null;
   markedAt: string;
 }
+
+// ---------------------------------------------------------------------------
+// Exam convocations — an Admin/Manager emails a targeted group the details of
+// an upcoming exam via the existing MailService (Brevo/SMTP/log-only). This is
+// gateway-only composition (no plugin owns "send an email to a group"), so
+// there is no matching plugin RPC — the gateway resolves recipients itself
+// from students/teachers/control-plane users.
+// ---------------------------------------------------------------------------
+
+export const CONVOCATION_TARGETS = ['all-students', 'class', 'all-teachers', 'all-staff'] as const;
+export type ConvocationTarget = (typeof CONVOCATION_TARGETS)[number];
+
+export const SendConvocationSchema = z
+  .object({
+    examId: z.string().min(1),
+    target: z.enum(CONVOCATION_TARGETS),
+    classId: z.string().min(1).optional(), // required when target === 'class'
+    subject: z.string().min(1).max(200).optional(), // defaults to a generated subject
+    message: z.string().min(1).max(5000).optional(), // defaults to generated exam details
+  })
+  .refine((v) => v.target !== 'class' || !!v.classId, { message: 'classId is required for target "class"', path: ['classId'] });
+export type SendConvocationDto = z.infer<typeof SendConvocationSchema>;
+
+export interface SendConvocationResponse {
+  recipientCount: number;
+  sent: number;
+  failed: number;
+}

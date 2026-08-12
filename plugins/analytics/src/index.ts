@@ -1,4 +1,11 @@
-import { PluginModule, PluginRegistration, PluginExecutionContext, AnalyticsResponse } from '@eduscola/contracts';
+import {
+  PluginModule,
+  PluginRegistration,
+  PluginExecutionContext,
+  AnalyticsResponse,
+  DashboardStatsResponse,
+  DashboardUpcomingEvent,
+} from '@eduscola/contracts';
 
 /**
  * Analytics — cross-platform roll-up computed entirely over the bus (each list
@@ -7,9 +14,15 @@ import { PluginModule, PluginRegistration, PluginExecutionContext, AnalyticsResp
  * an empty slice rather than failing the whole report.
  */
 
-async function listFrom(ctx: PluginExecutionContext, plugin: string, op: string, key: string): Promise<any[]> {
+async function listFrom(
+  ctx: PluginExecutionContext,
+  plugin: string,
+  op: string,
+  key: string,
+  payload: Record<string, unknown> = {},
+): Promise<any[]> {
   try {
-    const res = await ctx.request(plugin, op, 1, {});
+    const res = await ctx.request(plugin, op, 1, payload);
     if (res.ok) return ((res.payload as Record<string, unknown>)[key] as Array<Record<string, unknown>>) ?? [];
   } catch {
     /* ignore */
@@ -38,7 +51,11 @@ const analytics: PluginModule = {
     data: { namespace: 'analytics' },
     publishes: [],
     subscribes: [],
-    rpc: [{ operation: 'getAnalytics', version: 1 }],
+    rpc: [
+      { operation: 'getAnalytics', version: 1 },
+      { operation: 'getDashboardStats', version: 1 },
+      { operation: 'getUpcomingEvents', version: 1 },
+    ],
     entitlement: 'analytics',
     migrations: [], // owns no data — pure aggregation over the bus
   },
@@ -112,6 +129,127 @@ const analytics: PluginModule = {
         finance: { totalCollected: Math.round(totalCollected * 100) / 100, totalDue: Math.round(totalDue * 100) / 100, overdueCount: overdue.length },
       };
       return { analytics: response };
+    });
+
+    // Enrolments per program, pass/fail rate, nationality breakdown — the
+    // Tableau de bord's "Student Statistics" widget. Deliberately a SEPARATE op
+    // from getAnalytics (not enterprise-gated at the gateway) so the base
+    // dashboard works on every tier even when 'ai' is locked.
+    reg.onRequest('getDashboardStats', 1, async (payload, ctx) => {
+      const p = (payload ?? {}) as { academicYearId?: string };
+      const yearFilter = p.academicYearId ? { academicYearId: p.academicYearId } : {};
+
+      const [students, programs, grades] = await Promise.all([
+        listFrom(ctx, 'students', 'list', 'students', yearFilter),
+        listFrom(ctx, 'programs', 'list', 'programs'),
+        listFrom(ctx, 'grades', 'list', 'grades', yearFilter),
+      ]);
+      const active = students.filter((s) => !s.is_cancelled);
+
+      const programNames = new Map<string, string>(programs.map((pr) => [String(pr.id), String(pr.name ?? pr.id)]));
+      const byProgramCount = new Map<string, number>();
+      const nationalityCount = new Map<string, number>();
+      for (const s of active) {
+        const programId = s.program_id != null ? String(s.program_id) : null;
+        if (programId) byProgramCount.set(programId, (byProgramCount.get(programId) ?? 0) + 1);
+        // Title-cased for grouping only (never written back) — free-text imports
+        // carry the same nationality in mixed casing (e.g. "Tchadienne" and
+        // "TCHADIENNE"), which would otherwise split one slice of the pie into two.
+        const raw = s.nationality != null ? String(s.nationality).trim() : '';
+        const nationality = raw ? raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase() : 'Unknown';
+        nationalityCount.set(nationality, (nationalityCount.get(nationality) ?? 0) + 1);
+      }
+      const byProgram = [...byProgramCount.entries()]
+        .map(([programId, count]) => ({ programId, programName: programNames.get(programId) ?? programId, count }))
+        .sort((a, b) => b.count - a.count);
+      const nationality = [...nationalityCount.entries()]
+        .map(([n, count]) => ({ nationality: n, count }))
+        .sort((a, b) => b.count - a.count);
+
+      // Same pass cutoff as getAnalytics' grade distribution (F band is <10/20).
+      const passed = grades.filter((g) => Number(g.value ?? 0) >= 10).length;
+      const totalGrades = grades.length;
+
+      const response: DashboardStatsResponse = {
+        enrolments: { total: active.length, byProgram },
+        successRate: { totalGrades, passed, rate: totalGrades ? Math.round((passed / totalGrades) * 1000) / 1000 : 0 },
+        nationality,
+      };
+      return { stats: response };
+    });
+
+    // Merged upcoming calendar events + exams + recent announcements (published
+    // blog posts) — the Tableau de bord's "University Calendar" widget.
+    reg.onRequest('getUpcomingEvents', 1, async (payload, ctx) => {
+      const p = (payload ?? {}) as { academicYearId?: string; days?: number; limit?: number };
+      const yearFilter = p.academicYearId ? { academicYearId: p.academicYearId } : {};
+      const limit = p.limit ?? 10;
+      const days = p.days ?? 30;
+
+      const today = new Date();
+      const from = today.toISOString().slice(0, 10);
+      const horizonDate = new Date(today);
+      horizonDate.setDate(horizonDate.getDate() + days);
+      const to = horizonDate.toISOString().slice(0, 10);
+      // Announcements aren't date-ranged (a post is published once) — surface
+      // only ones published in the recent past so the widget doesn't dredge up
+      // the whole blog archive.
+      const sinceDate = new Date(today);
+      sinceDate.setDate(sinceDate.getDate() - days);
+      const since = sinceDate.toISOString().slice(0, 10);
+
+      const [calEvents, exams, posts] = await Promise.all([
+        listFrom(ctx, 'scheduling', 'listEvents', 'events', { from, to, ...yearFilter }),
+        listFrom(ctx, 'exams', 'list', 'exams', { from, to, ...yearFilter }),
+        listFrom(ctx, 'blog', 'list', 'posts', { publishedOnly: true, limit: 20 }),
+      ]);
+
+      const items: DashboardUpcomingEvent[] = [];
+      for (const e of calEvents) {
+        items.push({
+          id: `event-${e.id}`,
+          kind: 'event',
+          title: String(e.title ?? ''),
+          date: String(e.date ?? ''),
+          time: e.startTime ? String(e.startTime) : null,
+          meta: e.description ? String(e.description) : null,
+          eventType: e.type ? String(e.type) : undefined,
+        });
+      }
+      for (const ex of exams) {
+        if (ex.status === 'cancelled') continue;
+        items.push({
+          id: `exam-${ex.id}`,
+          kind: 'exam',
+          title: String(ex.name ?? 'Exam'),
+          date: String(ex.date ?? ''),
+          time: ex.startTime ? String(ex.startTime) : null,
+          meta: [ex.className, ex.room].filter((x) => x != null && String(x).trim()).join(' · ') || null,
+        });
+      }
+      for (const post of posts) {
+        const publishedAt = post.publishedAt ? String(post.publishedAt) : null;
+        if (!publishedAt || publishedAt.slice(0, 10) < since) continue;
+        items.push({
+          id: `post-${post.id}`,
+          kind: 'announcement',
+          title: String(post.title ?? ''),
+          date: publishedAt.slice(0, 10),
+          time: null,
+          meta: post.excerpt ? String(post.excerpt) : null,
+        });
+      }
+
+      // Events/exams are future-dated (soonest first); announcements are
+      // past-dated (most recent first) — sorting the whole set ascending would
+      // bury "what's coming up" under old news, so the two halves sort
+      // separately and upcoming leads.
+      const key = (x: DashboardUpcomingEvent) => `${x.date}T${x.time ?? '00:00'}`;
+      const upcoming = items.filter((x) => x.date >= from).sort((a, b) => key(a).localeCompare(key(b)));
+      const past = items.filter((x) => x.date < from).sort((a, b) => key(b).localeCompare(key(a)));
+      // A fresh object literal (not a named-type variable) satisfies the RPC
+      // handler's Record<string, unknown> return type — see getAnalytics above.
+      return { events: [...upcoming, ...past].slice(0, limit) as DashboardUpcomingEvent[] };
     });
   },
 };
