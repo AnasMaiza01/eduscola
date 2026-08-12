@@ -19,6 +19,7 @@ import { SsoService } from './auth/sso.service';
 import { SessionService } from './auth/session.service';
 import { HealthController, MeController } from './health.controller';
 import { StudentsController } from './students/students.controller';
+import { PreEnrollController } from './students/pre-enroll.controller';
 import { TeachersController } from './teachers/teachers.controller';
 import { CoursesController } from './courses/courses.controller';
 import { ClassesController } from './classes/classes.controller';
@@ -101,6 +102,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     SsoController,
     MeController,
     StudentsController,
+    PreEnrollController,
     TeachersController,
     CoursesController,
     ClassesController,

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import PDFDocument from 'pdfkit';
+import * as QRCode from 'qrcode';
 import { InternshipDocumentKind } from '@eduscola/contracts';
 
 /**
@@ -1013,6 +1014,16 @@ export class PdfService {
     line('Classe / Groupe', data.className);
     line('Année académique', data.academicYear);
     line('Email', data.email);
+
+    // QR code: a compact identity payload (no PII beyond what the printed card
+    // already shows) so the card can be scanned to confirm id/name/CIN match.
+    try {
+      const qrText = `EduScola|${data.id}|${data.name}|${data.cin ?? ''}`;
+      const qr = await QRCode.toBuffer(qrText, { width: 90, margin: 0 });
+      doc.image(qr, left + width - 110, boxTop + 18, { width: 90, height: 90 });
+    } catch {
+      /* best-effort — a card without a QR code is still a valid card */
+    }
 
     doc.moveDown(2.5);
     doc.fontSize(10).fillColor('#444444').text('Carte valable pour l’année académique en cours.', left, doc.y);

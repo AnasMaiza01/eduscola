@@ -100,8 +100,10 @@ export class StudentsController {
   async list(
     @Query('academicYearId') academicYearId?: string,
     @Query('classId') classId?: string,
+    @Query('programId') programId?: string,
     @Query('nationality') nationality?: string,
     @Query('search') search?: string,
+    @Query('status') status?: string,
   ) {
     const ctx = this.context.get();
     const res = await this.bus.request({
@@ -114,8 +116,10 @@ export class StudentsController {
       payload: {
         ...(academicYearId ? { academicYearId } : {}),
         ...(classId ? { classId } : {}),
+        ...(programId ? { programId } : {}),
         ...(nationality ? { nationality } : {}),
         ...(search ? { search } : {}),
+        ...(status ? { status } : {}),
       },
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
@@ -217,6 +221,99 @@ export class StudentsController {
   }
 
   /**
+   * Scolarité: convert a `pre_enrolled` row to `registered` — assigns the
+   * program/class/year a pre-enrollment form doesn't ask for, then ALWAYS
+   * provisions the student's login and emails the credentials (registration is
+   * exactly the moment a pre-enrollment record becomes a real account; unlike
+   * `create`, this isn't optional). Reuses the same private helpers `create`
+   * uses, so the email/credential behaviour is identical either way.
+   */
+  @Post(':id/register')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async register(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    this.scope.assertNotScoped(await this.scope.resolve());
+    const ctx = this.context.get();
+    const limits = await this.core.checkLimits(ctx.tenantId);
+    if (limits.maxStudents !== null && limits.studentCount >= limits.maxStudents) {
+      throw new ConflictException('Upgrade your subscription to add more students');
+    }
+    const programId = String(body?.programId ?? '').trim();
+    if (!programId) throw new BadRequestException('programId is required to register a student');
+
+    const result = await this.call('students', 'register', {
+      id,
+      programId,
+      classId: body?.classId,
+      academicYearId: body?.academicYearId,
+    });
+    const student = (result as { student?: Record<string, unknown> }).student;
+    const email = String(student?.email ?? '').trim().toLowerCase();
+    const name = String(student?.name ?? '');
+    let credentials: { created: boolean; emailed: boolean } | null = null;
+    if (email) {
+      const password = typeof body?.password === 'string' && body.password.trim() ? body.password.trim() : generateTemporaryPassword();
+      credentials = await this.provisionStudentCredentials(ctx.tenantId, email, password, name).catch(() => null);
+    }
+    return { ...result, credentials };
+  }
+
+  /**
+   * Scolarité: batch re-enrollment. Loops the existing single-student
+   * `enrollStudent` op (which already does the copy-forward + duplicate-guard
+   * + previous_student_id linking) so the plugin's semantics stay exactly
+   * as-is; this endpoint only adds the "do it for a list, tell me what
+   * happened" orchestration a bulk UI needs, plus the notification email.
+   * `classId` is an OPTIONAL override applied to every student — omit it to
+   * keep each student's own current class (the plugin's default behaviour).
+   */
+  @Post('re-enroll')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async reEnroll(@Body() body: { studentIds?: string[]; targetAcademicYearId?: string; classId?: string }) {
+    this.scope.assertNotScoped(await this.scope.resolve());
+    const ids = Array.isArray(body?.studentIds) ? body.studentIds.map(String).filter(Boolean) : [];
+    const targetAcademicYearId = String(body?.targetAcademicYearId ?? '').trim();
+    if (!ids.length) throw new BadRequestException('studentIds must be a non-empty array');
+    if (!targetAcademicYearId) throw new BadRequestException('targetAcademicYearId is required');
+
+    const ctx = this.context.get();
+    const results: Array<{ id: string; ok: boolean; error?: string; newId?: string }> = [];
+    for (const id of ids) {
+      try {
+        const payload = (await this.call('students', 'enrollStudent', {
+          id,
+          academicYearId: targetAcademicYearId,
+          ...(body?.classId ? { classId: body.classId } : {}),
+        })) as { student?: { id?: unknown; email?: unknown; name?: unknown } };
+        results.push({ id, ok: true, newId: payload.student?.id != null ? String(payload.student.id) : undefined });
+        const email = String(payload.student?.email ?? '').trim();
+        if (email) {
+          this.sendReenrollmentEmail(ctx.tenantId, email, String(payload.student?.name ?? '')).catch(() => undefined);
+        }
+      } catch (err) {
+        results.push({ id, ok: false, error: (err as Error).message ?? 're-enrollment failed' });
+      }
+    }
+    const succeeded = results.filter((r) => r.ok).length;
+    return { total: ids.length, succeeded, failed: ids.length - succeeded, results };
+  }
+
+  /** Best-effort notification that a student has been re-enrolled for a new academic year. */
+  private async sendReenrollmentEmail(tenantId: string, email: string, name: string): Promise<boolean> {
+    const tenant = await this.core.getTenant(tenantId).catch(() => null);
+    const school = tenant?.name ?? 'your school';
+    const subject = `Your re-enrollment at ${school}`;
+    const text = `Hello${name ? ` ${name}` : ''},\n\nYou have been re-enrolled at ${school} for the new academic year.\n\n— ${school}`;
+    const html =
+      `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:520px;margin:auto;color:#1f2937">` +
+      `<h2 style="margin:0 0 12px">Re-enrollment confirmed</h2>` +
+      `<p>Hello${name ? ` <strong>${name}</strong>` : ''}, you have been re-enrolled at ${school} for the new academic year.</p>` +
+      `<p style="color:#6b7280;font-size:13px">${school}</p></div>`;
+    return this.core.sendMail({ to: email, subject, text, html });
+  }
+
+  /**
    * Every column for every student, for the Admin export.
    *
    * MUST be declared before `@Get(':id')`: Nest matches in declaration order, so
@@ -252,12 +349,20 @@ export class StudentsController {
   @Patch('requests/:id')
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager')
-  async updateRequest(@Param('id') id: string, @Body() body: { status?: string; adminResponse?: string }) {
+  async updateRequest(@Param('id') id: string, @Body() body: { status?: string; adminResponse?: string }, @Req() req: { user?: UserClaims }) {
     const status = body?.status;
     if (status && !(REQUEST_STATUSES as readonly string[]).includes(status)) {
       throw new BadRequestException(`status must be one of: ${REQUEST_STATUSES.join(', ')}`);
     }
-    return this.call('students', 'updateRequest', { id, ...(status ? { status } : {}), ...(body?.adminResponse !== undefined ? { adminResponse: body.adminResponse } : {}) });
+    // approvedBy is stamped from the verified JWT, never trusted from the body —
+    // same reasoning as consent/audit timestamps elsewhere in this codebase.
+    const approvedBy = status && status !== 'pending' ? req.user?.email ?? null : null;
+    return this.call('students', 'updateRequest', {
+      id,
+      ...(status ? { status } : {}),
+      ...(body?.adminResponse !== undefined ? { adminResponse: body.adminResponse } : {}),
+      ...(approvedBy ? { approvedBy } : {}),
+    });
   }
 
   /** A student submits a request (leave / document / change / other). */

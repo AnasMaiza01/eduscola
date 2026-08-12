@@ -176,7 +176,7 @@ export class DocumentsController {
     if (!category || !originalName || !data) {
       throw new BadRequestException('category, originalName and dataBase64 are required');
     }
-    if (!['photo', 'cin', 'bac_certificate', 'transcript', 'certificate', 'other'].includes(category)) {
+    if (!['photo', 'cin', 'bac_certificate', 'transcript', 'certificate', 'visa', 'other'].includes(category)) {
       throw new BadRequestException('invalid category');
     }
     const buf = Buffer.from(data, 'base64');
@@ -403,6 +403,13 @@ export class DocumentsController {
         const { program } = s.program_id
           ? await this.call('programs', 'getById', { id: String(s.program_id) }).catch(() => ({ program: null }))
           : { program: null };
+        // `photo` may be stored as a raw base64 string OR a `data:image/...;base64,`
+        // URI (never fetched here — an external URL is left as a blank photo box,
+        // same as a missing photo; studentCard's own try/catch covers bad bytes).
+        const photoRaw = typeof s.photo === 'string' ? s.photo.trim() : '';
+        const photoBase64 = photoRaw && !/^https?:\/\//i.test(photoRaw)
+          ? photoRaw.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '')
+          : null;
         buffer = await this.pdf.studentCard(header, {
           name: s.name,
           id: String(s.id),
@@ -411,6 +418,7 @@ export class DocumentsController {
           cin: s.cin ?? null,
           dateOfBirth: s.date_of_birth ?? null,
           email: s.email ?? null,
+          photoBase64,
         });
         filename = `carte-etudiant-${s.id}.pdf`;
         break;

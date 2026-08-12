@@ -647,7 +647,20 @@ export interface Student {
   is_scholarship?: boolean | null;
   is_cancelled?: boolean | null;
   is_definitive?: boolean | null;
+  // Lifecycle (Scolarité)
+  status?: StudentStatus | null;
+  is_international?: boolean | null;
+  specialization?: string | null;
 }
+
+export const STUDENT_STATUSES = ['pre_enrolled', 'registered', 'graduated', 'dropped_out'] as const;
+export type StudentStatus = (typeof STUDENT_STATUSES)[number];
+export const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
+  pre_enrolled: 'Pre-enrolled',
+  registered: 'Registered',
+  graduated: 'Graduated',
+  dropped_out: 'Dropped out',
+};
 
 /**
  * The full enrolment record returned by GET /students/:id — Admin/Manager only,
@@ -799,16 +812,20 @@ export async function apiListCohorts(academicYearId?: string): Promise<Cohort[]>
 export async function apiListStudents(filters?: string | {
   academicYearId?: string;
   classId?: string;
+  programId?: string;
   nationality?: string;
   search?: string;
+  status?: StudentStatus;
 }): Promise<Student[]> {
   // Back-compat: callers may pass a bare academic-year id (the old signature).
   const normalized = typeof filters === 'string' ? { academicYearId: filters } : (filters ?? {});
   const qs = new URLSearchParams();
   if (normalized.academicYearId) qs.set('academicYearId', normalized.academicYearId);
   if (normalized.classId) qs.set('classId', normalized.classId);
+  if (normalized.programId) qs.set('programId', normalized.programId);
   if (normalized.nationality) qs.set('nationality', normalized.nationality);
   if (normalized.search) qs.set('search', normalized.search);
+  if (normalized.status) qs.set('status', normalized.status);
   const q = qs.toString();
   const res = await fetch(`${BASE}/students${q ? `?${q}` : ''}`, { headers: authHeader() });
   if (!res.ok) {
@@ -857,6 +874,65 @@ export async function apiDeleteStudent(id: string): Promise<void> {
   }
 }
 
+// --- Scolarité: pre-enrollment, registration, re-enrollment -----------------
+
+/** POST /pre-enroll — PUBLIC, no auth header. Requires an X-Tenant-Code (the pre-enroll page is served on the school's subdomain, same as /login). */
+export async function apiPreEnroll(fields: {
+  firstName: string; lastName: string; email: string; dateOfBirth?: string; placeOfBirth?: string;
+  cin?: string; gender?: string; photo?: string; phone?: string; bacType?: string; bacYear?: number; previousInstitution?: string;
+}): Promise<{ student: StudentDetail }> {
+  const res = await fetch(`${BASE}/pre-enroll`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...tenantHeader() },
+    body: JSON.stringify(fields),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Failed to submit the pre-enrollment');
+  }
+  return res.json();
+}
+
+/** POST /students/:id/register — convert a pre_enrolled student to registered (Admin/Manager). Always provisions + emails login credentials. */
+export async function apiRegisterStudent(
+  id: string,
+  fields: { programId: string; classId?: string; academicYearId?: string; password?: string },
+): Promise<StudentDetail & { credentials: { created: boolean; emailed: boolean } | null }> {
+  const res = await fetch(`${BASE}/students/${encodeURIComponent(id)}/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(fields),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Failed to register the student');
+  }
+  return res.json();
+}
+
+export interface ReEnrollResult {
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: Array<{ id: string; ok: boolean; error?: string; newId?: string }>;
+}
+
+/** POST /students/re-enroll — batch re-enroll a list of students into a new academic year (Admin/Manager). */
+export async function apiBatchReEnroll(input: { studentIds: string[]; targetAcademicYearId: string; classId?: string }): Promise<ReEnrollResult> {
+  const res = await fetch(`${BASE}/students/re-enroll`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Failed to re-enroll students');
+  }
+  return res.json();
+}
+
 // --- Student requests (leave / document / change / other) -------------------
 
 export const STUDENT_REQUEST_TYPES = ['leave', 'document', 'change', 'other'] as const;
@@ -872,6 +948,7 @@ export interface StudentRequest {
   message: string | null;
   status: StudentRequestStatus;
   adminResponse: string | null;
+  approvedBy: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -4910,7 +4987,7 @@ export async function apiRestoreDocumentRequest(id: string): Promise<DocumentReq
 
 // --- Student file storage (photo, CIN/passport, BAC certificate, ...) --------
 
-export const STUDENT_DOCUMENT_CATEGORIES = ['photo', 'cin', 'bac_certificate', 'transcript', 'certificate', 'other'] as const;
+export const STUDENT_DOCUMENT_CATEGORIES = ['photo', 'cin', 'bac_certificate', 'transcript', 'certificate', 'visa', 'other'] as const;
 export type StudentDocumentCategory = (typeof STUDENT_DOCUMENT_CATEGORIES)[number];
 
 export interface StudentDocument {
@@ -4979,6 +5056,32 @@ export async function apiOpenDocumentPdf(
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/**
+ * Download (not open-in-tab) a server-rendered PDF, forcing a file save via a
+ * synthesized `<a download>` click. Batch generation (Documents administratifs)
+ * loops this per selected student — `window.open` in a loop gets popup-blocked
+ * after the first call since only the first isn't inside an async gap, but a
+ * synthesized download click is not.
+ */
+export async function apiDownloadDocumentPdf(
+  kind: DocumentPdfKind | DeliberationPdfKind | FinancePdfKind | AdditionalPdfKind,
+  params: { studentId?: string; paymentId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string },
+  filename: string,
+): Promise<void> {
+  const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
+  const res = await fetch(`${BASE}/documents/pdf/${kind}?${qs}`, { headers: authHeader() });
+  if (!res.ok) await documentError(res, 'Failed to generate the PDF');
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 // Portal views

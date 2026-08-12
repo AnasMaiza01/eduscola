@@ -52,7 +52,12 @@ const FULL_COLUMNS = [
   // International-student extras (migration 0006) + re-enrolment link.
   'visa_type', 'visa_expiry::text AS visa_expiry', 'equivalence_assessment', 'language_proficiency',
   'previous_student_id',
+  // Lifecycle (migration 0008 — Scolarité).
+  'status', 'is_international', 'specialization',
 ].join(', ');
+
+/** Lifecycle of a students__student row (migration 0008). */
+export const STUDENT_STATUSES = ['pre_enrolled', 'registered', 'graduated', 'dropped_out'] as const;
 
 /**
  * Columns an admin may patch. `id`, `created_at`, `applicant_id` and
@@ -73,6 +78,7 @@ const EDITABLE_COLUMNS = [
   'total_due', 'total_paid', 'academic_year_id',
   'previous_school', 'previous_program', 'previous_level',
   'visa_type', 'visa_expiry', 'equivalence_assessment', 'language_proficiency',
+  'status', 'is_international', 'specialization',
 ] as const;
 
 /** NOT NULL in the schema — an empty string must not be written as NULL. */
@@ -92,6 +98,7 @@ const REENROLL_COLUMNS = [
   'bac_type', 'bac_year', 'bac_mention',
   'previous_school', 'previous_program', 'previous_level',
   'visa_type', 'visa_expiry', 'equivalence_assessment', 'language_proficiency',
+  'is_international', 'specialization',
 ] as const;
 
 /** The tenant's active academic year, best-effort over the bus. Used as the
@@ -132,6 +139,8 @@ const students: PluginModule = {
     subscribes: ['students.student.created.v1'],
     rpc: [
       { operation: 'create', version: 1 },
+      { operation: 'preEnroll', version: 1 },
+      { operation: 'register', version: 1 },
       { operation: 'list', version: 1 },
       { operation: 'get', version: 1 },
       { operation: 'listFull', version: 1 },
@@ -276,6 +285,38 @@ const students: PluginModule = {
           CREATE INDEX IF NOT EXISTS idx_students__student_request_status ON students__student_request (status);`,
         down: `DROP TABLE IF EXISTS students__student_request;`,
       },
+      {
+        /**
+         * Scolarité (Phase 29): a lifecycle status so pre-enrollment/registration
+         * are real states instead of inferring completeness from is_complete.
+         * Every EXISTING row backfills to 'registered' — they already carry a
+         * program/class/login, so 'pre_enrolled' would be wrong for them; only
+         * NEW rows created via preEnroll start at 'pre_enrolled'. is_international
+         * makes "show visa/language/equivalence fields" an explicit flag instead
+         * of inferring it from visa_type being non-null (0006). specialization is
+         * a plain column on the existing per-year row (same model enrollStudent
+         * already uses — NOT a parallel enrollments table), so a mid-year change
+         * only affects future reads of this column; grades/attendance reference
+         * class_id/course_id at the time they were recorded and never re-derive
+         * from it, so past academic history is untouched by construction.
+         * approved_by records who actioned a student request (0007 had none).
+         */
+        id: '0008_student_lifecycle',
+        up: `
+          ALTER TABLE students__student
+            ADD COLUMN IF NOT EXISTS status           TEXT NOT NULL DEFAULT 'registered',
+            ADD COLUMN IF NOT EXISTS is_international  BOOLEAN NOT NULL DEFAULT false,
+            ADD COLUMN IF NOT EXISTS specialization    TEXT;
+          CREATE INDEX IF NOT EXISTS idx_students__student_status ON students__student (status);
+          ALTER TABLE students__student_request
+            ADD COLUMN IF NOT EXISTS approved_by TEXT;`,
+        down: `
+          ALTER TABLE students__student_request DROP COLUMN IF EXISTS approved_by;
+          ALTER TABLE students__student
+            DROP COLUMN IF EXISTS specialization,
+            DROP COLUMN IF EXISTS is_international,
+            DROP COLUMN IF EXISTS status;`,
+      },
     ],
   },
 
@@ -329,6 +370,9 @@ const students: PluginModule = {
       bind('visa_expiry', pick(body, 'visaExpiry', 'visa_expiry'));
       bind('equivalence_assessment', pick(body, 'equivalenceAssessment', 'equivalence_assessment'));
       bind('language_proficiency', pick(body, 'languageProficiency', 'language_proficiency'));
+      bind('status', pick(body, 'status', 'status'));
+      bind('is_international', pick(body, 'isInternational', 'is_international'));
+      bind('specialization', pick(body, 'specialization', 'specialization'));
 
       // Insert + event emit in ONE tenant transaction: if the row commits, the
       // student.created event is written to the outbox in the same commit and
@@ -350,6 +394,85 @@ const students: PluginModule = {
       return { student: row };
     });
 
+    /**
+     * Public pre-enrollment (Scolarité) — a NARROW, deliberately separate op
+     * from `create`: an unauthenticated visitor may only ever set the handful
+     * of fields a pre-enrollment form asks for, never program/class/money/status
+     * (which `create`'s full field set would otherwise allow). Always lands as
+     * status='pre_enrolled' with no program/class/academic-year assignment —
+     * those are decided at registration (`register`, below), not here.
+     */
+    reg.onRequest('preEnroll', 1, async (payload, ctx) => {
+      const body = (payload ?? {}) as Record<string, unknown>;
+      const firstName = String(pick(body, 'firstName', 'first_name') ?? '').trim();
+      const lastName = String(pick(body, 'lastName', 'last_name') ?? '').trim();
+      const email = String(pick(body, 'email', 'email') ?? '').trim();
+      if (!firstName || !lastName || !email) throw new Error('firstName, lastName and email are required');
+      const name = `${firstName} ${lastName}`.trim();
+
+      const columns: string[] = ['name', 'email', 'first_name', 'last_name', 'status'];
+      const values: unknown[] = [name, email, firstName, lastName, 'pre_enrolled'];
+      const bind = (col: string, raw: unknown) => {
+        const v = toNullable(raw);
+        if (v !== null) { columns.push(col); values.push(v); }
+      };
+      bind('date_of_birth', pick(body, 'dateOfBirth', 'date_of_birth'));
+      bind('place_of_birth', pick(body, 'placeOfBirth', 'place_of_birth'));
+      bind('cin', pick(body, 'cin', 'cin'));
+      bind('gender', pick(body, 'gender', 'gender'));
+      bind('photo', pick(body, 'photo', 'photo'));
+      bind('phone1', pick(body, 'phone', 'phone1'));
+      bind('bac_type', pick(body, 'bacType', 'bac_type'));
+      bind('bac_year', pick(body, 'bacYear', 'bac_year'));
+      bind('previous_school', pick(body, 'previousInstitution', 'previous_school'));
+
+      const insertedId = await ctx.tx(async (t) => {
+        const placeholders = values.map((_, i) => `$${i + 1}`).join(', ');
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO students__student (${columns.join(', ')}) VALUES (${placeholders}) RETURNING id`,
+          values,
+        );
+        const created = rows[0];
+        t.emit('students.student.created', 1, { id: created.id, name, email });
+        return created.id;
+      });
+      ctx.logger.info('student pre-enrolled', { id: insertedId });
+      const row = (await ctx.db.query(`SELECT ${FULL_COLUMNS} FROM students__student WHERE id = $1`, [insertedId]))[0];
+      return { student: row };
+    });
+
+    /**
+     * Registration (Scolarité) — converts a pre_enrolled row to registered by
+     * assigning the fields a pre-enrollment form can't know yet (program/class/
+     * academic year). Credential provisioning + the welcome email are the
+     * gateway's job (StudentsController already owns that flow); this op only
+     * touches the student row.
+     */
+    reg.onRequest('register', 1, async (payload, ctx) => {
+      const body = (payload ?? {}) as Record<string, unknown>;
+      const id = String(pick(body, 'id', 'id') ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const programId = toNullable(String(pick(body, 'programId', 'program_id') ?? '').trim() || null);
+      const classId = toNullable(String(pick(body, 'classId', 'class_id') ?? '').trim() || null);
+      const academicYearId = body.academicYearId != null && String(body.academicYearId).trim()
+        ? String(body.academicYearId).trim()
+        : await resolveActiveYearId(ctx);
+      if (!programId) throw new Error('programId is required to register a student');
+
+      const existing = (await ctx.db.query('SELECT id FROM students__student WHERE id = $1', [id]))[0];
+      if (!existing) throw new Error('student not found');
+
+      await ctx.tx(async (t) => {
+        await t.query(
+          `UPDATE students__student SET program_id = $1, class_id = $2, academic_year_id = $3, status = 'registered', updated_at = now() WHERE id = $4`,
+          [programId, classId, academicYearId, id],
+        );
+      });
+      ctx.logger.info('student registered', { id });
+      const row = (await ctx.db.query(`SELECT ${FULL_COLUMNS} FROM students__student WHERE id = $1`, [id]))[0];
+      return { student: row };
+    });
+
     // List this tenant's students (newest first), optionally filtered by
     // program / academic year / class / nationality / free-text search.
     //
@@ -365,9 +488,10 @@ const students: PluginModule = {
       const academicYearId = p.academicYearId;
       const classId = p.classId;
       const nationality = p.nationality;
+      const status = p.status;
       const search = typeof p.search === 'string' ? p.search.trim() : '';
       const cols = 'id, name, email, program_id, created_at, first_name, last_name, class_id, year, academic_year_id, ' +
-        'nationality, is_cancelled, is_definitive, is_scholarship, is_redoublant, gender';
+        'nationality, is_cancelled, is_definitive, is_scholarship, is_redoublant, gender, status, is_international, specialization';
       const where: string[] = [];
       const params: unknown[] = [];
       if (programId != null && String(programId).trim()) {
@@ -385,6 +509,10 @@ const students: PluginModule = {
       if (nationality != null && String(nationality).trim()) {
         params.push(String(nationality));
         where.push(`nationality ILIKE $${params.length}`);
+      }
+      if (status != null && String(status).trim()) {
+        params.push(String(status));
+        where.push(`status = $${params.length}`);
       }
       if (search) {
         params.push(`%${search}%`);
@@ -616,6 +744,7 @@ const students: PluginModule = {
           src.bac_type, src.bac_year, src.bac_mention,
           src.previous_school, src.previous_program, src.previous_level,
           src.visa_type, src.visa_expiry, src.equivalence_assessment, src.language_proficiency,
+          src.is_international, src.specialization,
           yearLabel, academicYearId, id, true,
         ];
         const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
@@ -662,7 +791,7 @@ const students: PluginModule = {
     });
 
     // ------------------------------------------------------- requests --------
-    const REQUEST_COLUMNS = `r.id, r.student_id, r.type, r.status, r.message, r.admin_response,
+    const REQUEST_COLUMNS = `r.id, r.student_id, r.type, r.status, r.message, r.admin_response, r.approved_by,
       r.created_at, r.updated_at, s.name AS student_name, s.email AS student_email`;
     const REQUEST_FROM = `FROM students__student_request r
       LEFT JOIN students__student s ON s.id::text = r.student_id`;
@@ -677,6 +806,7 @@ const students: PluginModule = {
         status: r.status,
         message: r.message ?? null,
         adminResponse: r.admin_response ?? null,
+        approvedBy: r.approved_by ?? null,
         createdAt: r.created_at,
         updatedAt: r.updated_at,
       }));
@@ -734,6 +864,7 @@ const students: PluginModule = {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       const status = String((payload as { status?: unknown }).status ?? '').trim();
       const adminResponse = String((payload as { adminResponse?: unknown }).adminResponse ?? '').trim() || null;
+      const approvedBy = String((payload as { approvedBy?: unknown }).approvedBy ?? '').trim() || null;
       if (!id) throw new Error('id is required');
       if (status && !STUDENT_REQUEST_STATUSES.includes(status as never)) {
         throw new Error(`status must be one of: ${STUDENT_REQUEST_STATUSES.join(', ')}`);
@@ -743,10 +874,11 @@ const students: PluginModule = {
           `UPDATE students__student_request
               SET status = COALESCE(NULLIF($2, ''), status),
                   admin_response = CASE WHEN $3::boolean THEN $4 ELSE admin_response END,
+                  approved_by = CASE WHEN $5::boolean THEN $6 ELSE approved_by END,
                   updated_at = now()
             WHERE id = $1
           RETURNING id`,
-          [id, status || null, adminResponse !== null, adminResponse],
+          [id, status || null, adminResponse !== null, adminResponse, approvedBy !== null, approvedBy],
         );
         if (!rows[0]) throw new Error('request not found');
         t.emit('students.request.updated', 1, { id, status: status || null });

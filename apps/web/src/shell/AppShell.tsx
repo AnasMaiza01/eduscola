@@ -142,6 +142,7 @@ export function AppShell() {
     {
       label: 'People',
       items: [
+        { to: '/dashboard/scolarite', icon: GraduationCap, label: 'Scolarité', show: isStaffAdmin && hasFeature('students') },
         { to: '/dashboard/students', icon: Users, label: mLabel('students'), show: mShow('students') },
         { to: '/dashboard/students/requests', icon: Inbox, label: 'Student Requests', show: isStaffAdmin && hasFeature('students') },
         { to: '/dashboard/teachers', icon: BookOpen, label: mLabel('teachers'), show: mShow('teachers') },

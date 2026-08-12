@@ -827,8 +827,13 @@ model StudentsStudent {
   equivalence_assessment    String?
   language_proficiency      String?
   previous_student_id       BigInt?
+  // lifecycle (Phase 29 — Scolarité)
+  status                    String   @default("registered")
+  is_international          Boolean  @default(false)
+  specialization            String?
 
   @@index([academic_year_id], map: "idx_students__student_academic_year")
+  @@index([status], map: "idx_students__student_status")
   @@map("students__student")
 }
 
@@ -842,6 +847,7 @@ model StudentsStudentRequest {
   message       String?
   status        String    @default("pending")
   admin_response String?
+  approved_by   String?
   created_at    DateTime  @default(now()) @db.Timestamptz(6)
   updated_at    DateTime  @default(now()) @db.Timestamptz(6)
 

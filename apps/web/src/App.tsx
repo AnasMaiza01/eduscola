@@ -31,6 +31,7 @@ const VerifyPage = lazy(() => import('./pages/VerifyPage').then((m) => ({ defaul
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
 const ApplyPage = lazy(() => import('./pages/ApplyPage').then((m) => ({ default: m.ApplyPage })));
+const PreEnrollPage = lazy(() => import('./pages/PreEnrollPage').then((m) => ({ default: m.PreEnrollPage })));
 const ProgramsPublicPage = lazy(() => import('./pages/public/ProgramsPublicPage').then((m) => ({ default: m.ProgramsPublicPage })));
 const ProgramDetailPage = lazy(() => import('./pages/public/ProgramDetailPage').then((m) => ({ default: m.ProgramDetailPage })));
 const BlogListPage = lazy(() => import('./pages/public/BlogListPage').then((m) => ({ default: m.BlogListPage })));
@@ -67,6 +68,7 @@ const AttendancePage = lazy(() => import('./pages/AttendancePage').then((m) => (
 const ExamsPage = lazy(() => import('./pages/ExamsPage').then((m) => ({ default: m.ExamsPage })));
 const ProgramsPage = lazy(() => import('./pages/ProgramsPage').then((m) => ({ default: m.ProgramsPage })));
 const AcademicsPage = lazy(() => import('./pages/AcademicsPage').then((m) => ({ default: m.AcademicsPage })));
+const ScolaritePage = lazy(() => import('./pages/ScolaritePage').then((m) => ({ default: m.ScolaritePage })));
 const DashboardProgramDetailPage = lazy(() => import('./pages/ProgramDetailPage').then((m) => ({ default: m.ProgramDetailPage })));
 const ModulesPage = lazy(() => import('./pages/ModulesPage').then((m) => ({ default: m.ModulesPage })));
 const ModuleDetailPage = lazy(() => import('./pages/ModuleDetailPage').then((m) => ({ default: m.ModuleDetailPage })));
@@ -203,6 +205,9 @@ export default function App() {
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/apply" element={<ApplyPage />} />
+            {/* Scolarité pre-enrollment — served ON the school's own subdomain
+                (like /login), tenant resolved server-side from it. */}
+            <Route path="/pre-enroll" element={<PreEnrollPage />} />
             <Route path="/programs" element={<ProgramsPublicPage />} />
             <Route path="/programs/:code" element={<ProgramDetailPage />} />
             <Route path="/blog" element={<BlogListPage />} />
@@ -280,6 +285,10 @@ export default function App() {
                     route is reachable by anyone who can read courses (the key every role holds);
                     the legacy /programs, /modules and /courses routes stay for bookmarks. */}
                 <Route path="academics" element={<FeatureGate feature="courses" title="Academics"><AcademicsPage /></FeatureGate>} />
+                {/* Scolarité: the unified student-lifecycle admin surface (pre-
+                    enrollment through administrative printing). Staff-only,
+                    matching the backend's Admin/Manager gate on every new route. */}
+                <Route path="scolarite" element={<StaffOnly><FeatureGate feature="students" title="Scolarité"><ScolaritePage /></FeatureGate></StaffOnly>} />
                 <Route path="programs" element={<FeatureGate feature="programs" title="Programs"><ProgramsPage /></FeatureGate>} />
                 <Route path="programs/:id" element={<FeatureGate feature="programs" title="Programs"><DashboardProgramDetailPage /></FeatureGate>} />
                 <Route path="modules" element={<FeatureGate feature="modules" title="Modules"><ModulesPage /></FeatureGate>} />
