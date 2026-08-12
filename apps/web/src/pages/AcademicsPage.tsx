@@ -831,21 +831,21 @@ function ProgramSelector({
   const selected = programs.find((p) => p.id === selectedId);
   const options = selected && !filtered.some((p) => p.id === selected.id) ? [selected, ...filtered] : filtered;
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <label className="text-sm font-medium text-surface-500">{t('Program')}</label>
+    <div className="flex w-full flex-wrap items-center gap-3">
+      <label className="shrink-0 text-sm font-medium text-surface-500">{t('Program')}</label>
       {programs.length > 8 && (
-        <div className="relative">
+        <div className="relative min-w-[10rem] flex-1">
           <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" />
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder={t('Filter programs…')}
-            className="field w-40 py-1.5 pl-8"
+            className="field w-full py-1.5 pl-8"
           />
         </div>
       )}
       <select
-        className="field max-w-full flex-1 sm:max-w-sm"
+        className="field w-full shrink-0 sm:w-auto sm:max-w-sm"
         value={selectedId ?? ''}
         onChange={(e) => onSelect(e.target.value)}
       >
@@ -856,7 +856,7 @@ function ProgramSelector({
         ))}
       </select>
       {fq && (
-        <span className="text-xs text-surface-500">
+        <span className="shrink-0 text-xs text-surface-500">
           {filtered.length} / {programs.length}
         </span>
       )}
