@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import {
   BookMarked, ChevronRight, ChevronDown, GraduationCap, Layers, Loader2, Pencil, Plus, Trash2, Boxes, Clock, ListOrdered, Search, X, CalendarDays, UserRound,
@@ -87,16 +87,36 @@ export function AcademicsPage() {
         return next;
       });
 
+  // Request-generation guards: whichever fetch was fired MOST RECENTLY is the
+  // only one allowed to write state. Without this, a program (or module) list
+  // request that happens to resolve LATE — e.g. an early unfiltered fetch that
+  // finishes after a later one — can silently overwrite a fresher result with
+  // a stale one. This is what made switching programs look broken: picking a
+  // new program could get clobbered by an in-flight response for the one you
+  // just left.
+  const programsRequestId = useRef(0);
+  const modulesRequestId = useRef(0);
+
   const loadPrograms = useCallback(async () => {
+    const requestId = ++programsRequestId.current;
     try {
-      const ps = await apiListPrograms(undefined, academicYearId);
+      // Deliberately NOT scoped to academicYearId: a Filière is a standing
+      // curriculum track, not a per-year snapshot, and most real programs are
+      // never tagged to one specific "current" year — year-filtering this
+      // list left an Admin able to reach only the handful of programs that
+      // happened to match, with everything else invisible. The MODULES within
+      // a selected program still are year-scoped (see loadModules) — that's
+      // where "this year's curriculum" genuinely applies.
+      const ps = await apiListPrograms();
+      if (requestId !== programsRequestId.current) return; // superseded by a newer request
       setPrograms(ps);
       setProgramsError(null);
     } catch (e) {
+      if (requestId !== programsRequestId.current) return;
       setPrograms([]);
       setProgramsError((e as Error).message);
     }
-  }, [academicYearId]);
+  }, []);
 
   const loadCourses = useCallback(async () => {
     try {
@@ -111,15 +131,19 @@ export function AcademicsPage() {
       setModules([]);
       return;
     }
+    const requestId = ++modulesRequestId.current;
     setLoading(true);
     setError(null);
     try {
-      setModules(await apiListModules({ programId: selectedId, academicYearId }));
+      const result = await apiListModules({ programId: selectedId, academicYearId });
+      if (requestId !== modulesRequestId.current) return; // superseded by a newer request
+      setModules(result);
     } catch (e) {
+      if (requestId !== modulesRequestId.current) return;
       setModules([]);
       setError((e as Error).message);
     } finally {
-      setLoading(false);
+      if (requestId === modulesRequestId.current) setLoading(false);
     }
   }, [selectedId, academicYearId]);
 
