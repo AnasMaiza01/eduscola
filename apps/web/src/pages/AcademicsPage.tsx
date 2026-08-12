@@ -42,6 +42,10 @@ export function AcademicsPage() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // True only until the FIRST programs+courses fetch settles — separate from
+  // `loading` (which tracks module reloads) so the page doesn't flash an
+  // empty/permissions-error state while the very first request is in flight.
+  const [initialLoading, setInitialLoading] = useState(true);
 
   const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get('program'));
   // Search across the selected program's modules and courses.
@@ -50,9 +54,20 @@ export function AcademicsPage() {
   const [crumbSemester, setCrumbSemester] = useState<number | null>(null);
   const [crumbUnit, setCrumbUnit] = useState<string | null>(null);
 
-  const [expandedSemesters, setExpandedSemesters] = useState<Set<number>>(new Set());
-  const [expandedUnits, setExpandedUnits] = useState<Set<string>>(new Set());
+  // Semesters/units default OPEN, so these track what the user has explicitly
+  // COLLAPSED (absence = open) — that way toggling one never disturbs any
+  // other section's state. (An earlier "empty set = everything open" version
+  // broke exactly that: the moment ANY section was toggled, every untouched
+  // sibling collapsed as a side effect, since "empty" stopped being true.)
+  const [collapsedSemesters, setCollapsedSemesters] = useState<Set<number>>(new Set());
+  const [collapsedUnits, setCollapsedUnits] = useState<Set<string>>(new Set());
+  // Modules in the BROWSE view default CLOSED, so this tracks the opposite:
+  // what the user has explicitly EXPANDED (presence = open).
   const [expandedModules, setExpandedModules] = useState<Set<string>>(new Set());
+  // Search results default OPEN (you searched for it, you want to see it) —
+  // same "track the exception" reasoning as the semester/unit sets above, kept
+  // separate from expandedModules because the two views want opposite defaults.
+  const [collapsedSearchModules, setCollapsedSearchModules] = useState<Set<string>>(new Set());
 
   const [programModal, setProgramModal] = useState<{ program: Program | null } | null>(null);
   const [moduleModal, setModuleModal] = useState<{ module: Module | null; defaults?: { programId?: string; semester?: number; unit?: string } } | null>(null);
@@ -109,13 +124,22 @@ export function AcademicsPage() {
   }, [selectedId, academicYearId]);
 
   useEffect(() => {
-    loadPrograms();
-    loadCourses();
+    Promise.all([loadPrograms(), loadCourses()]).finally(() => setInitialLoading(false));
   }, [loadPrograms, loadCourses]);
 
   useEffect(() => {
     loadModules();
   }, [loadModules]);
+
+  // A collapsed/expanded semester in program A means nothing in program B —
+  // reset the UI-only toggle state (not the data) whenever the selection
+  // changes, so switching programs never carries over a stale accordion state.
+  useEffect(() => {
+    setCollapsedSemesters(new Set());
+    setCollapsedUnits(new Set());
+    setExpandedModules(new Set());
+    setCollapsedSearchModules(new Set());
+  }, [selectedId]);
 
   // The ?program= URL param keeps a deep link stable. With no selection yet
   // (first-ever visit) or one that has fallen out of the loaded list, default
@@ -300,14 +324,6 @@ export function AcademicsPage() {
     setCrumbUnit(unit);
   };
 
-  if (loading && selectedId) {
-    return (
-      <div className="flex items-center justify-center gap-2 py-16 text-surface-500">
-        <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
-      </div>
-    );
-  }
-
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -363,7 +379,11 @@ export function AcademicsPage() {
         </p>
       )}
 
-      {!canReadCurriculum ? (
+      {initialLoading ? (
+        <div className="flex items-center justify-center gap-2 py-16 text-surface-500">
+          <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
+        </div>
+      ) : !canReadCurriculum ? (
         <ReadOnlyCourses courses={myCoursesFiltered} searching={searching} query={q} />
       ) : programs.length === 0 ? (
         <div className="card flex flex-col items-center gap-2 py-14 text-center">
@@ -478,7 +498,14 @@ export function AcademicsPage() {
             </div>
           )}
 
-          {searching ? (
+          {loading ? (
+            // Only the content area reloads — the header, search bar, program
+            // selector and overview card stay put, so switching programs
+            // doesn't flash the whole page blank.
+            <div className="flex items-center justify-center gap-2 py-16 text-surface-500">
+              <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
+            </div>
+          ) : searching ? (
             searchResults.length === 0 ? (
               <div className="card flex flex-col items-center gap-2 py-12 text-center">
                 <Search size={26} className="text-surface-400" />
@@ -503,11 +530,11 @@ export function AcademicsPage() {
                         module={m}
                         totalHours={totalHours(m)}
                         courses={matched}
-                        expanded={expandedModules.size === 0 || expandedModules.has(m.id)}
+                        expanded={!collapsedSearchModules.has(m.id)}
                         query={q}
                         canWriteModules={canWriteModules}
                         canWriteCourses={canWriteCourses}
-                        onToggle={() => toggle(setExpandedModules)(m.id)}
+                        onToggle={() => toggle(setCollapsedSearchModules)(m.id)}
                         onEdit={() => setModuleModal({ module: m })}
                         onDelete={() => setDeleting({ kind: 'module', item: m })}
                         onAddCourse={() => openCourse(m, null)}
@@ -519,7 +546,7 @@ export function AcademicsPage() {
                 ))}
               </div>
             )
-          ) : programModules.length === 0 && !loading ? (
+          ) : programModules.length === 0 ? (
             <div className="card flex flex-col items-center gap-2 py-12 text-center">
               <Boxes size={26} className="text-surface-400" />
               <p className="text-sm text-surface-500">{t('No modules yet for this program.')}</p>
@@ -527,13 +554,13 @@ export function AcademicsPage() {
           ) : (
             <div className="space-y-4">
               {semesters.map(({ semester, units }) => {
-                const open = expandedSemesters.has(semester) || expandedSemesters.size === 0;
+                const open = !collapsedSemesters.has(semester);
                 return (
                   <section key={semester} className="card p-0 overflow-hidden">
                     <header
                       className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 select-none hover:bg-surface-50 dark:hover:bg-surface-800/40"
                       onClick={() => {
-                        toggle(setExpandedSemesters)(semester);
+                        toggle(setCollapsedSemesters)(semester);
                         // Clicking a header always focuses the breadcrumb on that
                         // level — collapse/expand stays orthogonal.
                         setCrumb(semester, null);
@@ -566,13 +593,13 @@ export function AcademicsPage() {
                     {open && (
                       <div className="space-y-2 px-4 pb-4">
                         {units.map(({ unit, modules: mods }) => {
-                          const unitOpen = expandedUnits.has(unit) || expandedUnits.size === 0;
+                          const unitOpen = !collapsedUnits.has(unit);
                           return (
                             <div key={unit} className="rounded-lg border border-surface-200 dark:border-surface-700">
                               <header
                                 className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 select-none hover:bg-surface-50 dark:hover:bg-surface-800/40"
                                 onClick={() => {
-                                  toggle(setExpandedUnits)(unit);
+                                  toggle(setCollapsedUnits)(unit);
                                   // Always focus the breadcrumb on the unit.
                                   setCrumb(semester, unit);
                                 }}
@@ -899,6 +926,7 @@ function ModuleRow({
             {courses.length === 0 ? (
               <p className="py-2 text-center text-sm text-surface-400">{t('No courses yet for this module.')}</p>
             ) : (
+              <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
@@ -956,6 +984,7 @@ function ModuleRow({
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
             {canWriteCourses && (
               <button className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600 hover:underline dark:text-brand-300" onClick={onAddCourse}>
@@ -986,6 +1015,7 @@ function ReadOnlyCourses({ courses, searching, query }: { courses: Array<[string
       {courses.map(([moduleName, list]) => (
         <section key={moduleName} className="card p-0 overflow-hidden">
           <header className="border-b border-surface-100 px-4 py-3 font-semibold dark:border-surface-800"><Highlight text={moduleName} query={query} /></header>
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
@@ -1020,6 +1050,7 @@ function ReadOnlyCourses({ courses, searching, query }: { courses: Array<[string
               ))}
             </tbody>
           </table>
+          </div>
         </section>
       ))}
     </div>
