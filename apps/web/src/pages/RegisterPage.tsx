@@ -348,8 +348,8 @@ export function RegisterPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="new-password"
-                placeholder="At least 6 characters"
-                minLength={6}
+                placeholder="At least 8 characters, with letters and numbers"
+                minLength={8}
                 required
               />
             </Field>

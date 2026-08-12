@@ -58,7 +58,7 @@ const Consent = z.literal(true).optional();
 
 export const RegisterSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(6),
+  password: z.string().min(8),
   tenantName: z.string().min(1),
   tenantCode: z
     .string()
@@ -100,17 +100,17 @@ export interface CreateTenantResult {
  * prove they know the current one.
  * `AdminResetPasswordSchema` — an Admin sets a new password for another user in
  * THEIR OWN tenant (used to unlock accounts, e.g. migrated users with no known
- * password). Same 6-char minimum as registration.
+ * password). Same 8-char minimum as registration.
  */
 export const ChangePasswordSchema = z.object({
   currentPassword: z.string().min(1),
-  newPassword: z.string().min(6),
+  newPassword: z.string().min(8),
 });
 export type ChangePasswordDto = z.infer<typeof ChangePasswordSchema>;
 
 export const AdminResetPasswordSchema = z.object({
   email: z.string().email(),
-  newPassword: z.string().min(6),
+  newPassword: z.string().min(8),
 });
 export type AdminResetPasswordDto = z.infer<typeof AdminResetPasswordSchema>;
 
@@ -127,7 +127,7 @@ export type AdminSettableRole = (typeof ADMIN_SETTABLE_ROLES)[number];
 
 export const AdminSetPasswordSchema = z.object({
   email: z.string().email(),
-  newPassword: z.string().min(6),
+  newPassword: z.string().min(8),
   role: z.enum(ADMIN_SETTABLE_ROLES),
   fullName: z.string().trim().min(1).max(200).optional(),
 });
@@ -143,7 +143,7 @@ export type AdminSetPasswordDto = z.infer<typeof AdminSetPasswordSchema>;
  */
 export const CreateUserSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(6),
+  password: z.string().min(8),
   roleId: z.string().min(1),
   fullName: z.string().trim().min(1).max(200).optional(),
 });
@@ -192,7 +192,7 @@ export type ForgotPasswordDto = z.infer<typeof ForgotPasswordSchema>;
 export const ResetPasswordSchema = z.object({
   /** 32 random bytes, hex — 64 chars. Length-bounded so a huge body is cheap to reject. */
   token: z.string().min(16).max(256),
-  newPassword: z.string().min(1),
+  newPassword: z.string().min(8),
 });
 export type ResetPasswordDto = z.infer<typeof ResetPasswordSchema>;
 

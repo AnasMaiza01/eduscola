@@ -1,8 +1,9 @@
 /**
  * Password strength policy. Enforced IN ADDITION to the zod min-length floor on
  * the register/change/reset DTOs, so it is purely additive: with PASSWORD_POLICY
- * unset the platform behaves exactly as before (the existing 6-char minimum),
- * and an operator opts into the brutal policy with PASSWORD_POLICY=strict.
+ * unset the platform uses the DEFAULT policy (8 characters minimum, at least one
+ * letter and one digit — nothing more), and an operator opts into the paranoid
+ * policy with PASSWORD_POLICY=strict.
  *
  * Kept dependency-free on purpose (no zxcvbn / HaveIBeenPwned network call in the
  * request path). A compact denylist of the most-abused passwords covers the
@@ -12,6 +13,7 @@
 
 export interface PasswordPolicy {
   minLength: number;
+  requireLetter: boolean;
   requireUpper: boolean;
   requireLower: boolean;
   requireNumber: boolean;
@@ -19,14 +21,15 @@ export interface PasswordPolicy {
   blockCommon: boolean;
 }
 
-/** The legacy behaviour: only a minimum length (default 6, overridable). */
+/** The default behaviour: 8+ characters, at least one letter and one digit. */
 function legacyPolicy(): PasswordPolicy {
-  const min = Number(process.env.PASSWORD_MIN_LENGTH ?? 6);
+  const min = Number(process.env.PASSWORD_MIN_LENGTH ?? 8);
   return {
-    minLength: Number.isFinite(min) && min > 0 ? min : 6,
+    minLength: Number.isFinite(min) && min > 0 ? min : 8,
+    requireLetter: true,
     requireUpper: false,
     requireLower: false,
-    requireNumber: false,
+    requireNumber: true,
     requireSpecial: false,
     blockCommon: false,
   };
@@ -37,6 +40,7 @@ function strictPolicy(): PasswordPolicy {
   const min = Number(process.env.PASSWORD_MIN_LENGTH ?? 16);
   return {
     minLength: Number.isFinite(min) && min >= 16 ? min : 16,
+    requireLetter: true,
     requireUpper: true,
     requireLower: true,
     requireNumber: true,
@@ -74,6 +78,7 @@ export function validatePassword(password: string, policy: PasswordPolicy = acti
   const errors: string[] = [];
   const pw = password ?? '';
   if (pw.length < policy.minLength) errors.push(`Password must be at least ${policy.minLength} characters.`);
+  if (policy.requireLetter && !/[A-Za-z]/.test(pw)) errors.push('Password must include a letter.');
   if (policy.requireUpper && !/[A-Z]/.test(pw)) errors.push('Password must include an uppercase letter.');
   if (policy.requireLower && !/[a-z]/.test(pw)) errors.push('Password must include a lowercase letter.');
   if (policy.requireNumber && !/[0-9]/.test(pw)) errors.push('Password must include a number.');

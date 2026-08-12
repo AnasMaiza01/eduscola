@@ -126,7 +126,14 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('3. Password policy');
-  check('legacy policy accepts a 6-char password', validatePassword('abc123', { minLength: 6, requireUpper: false, requireLower: false, requireNumber: false, requireSpecial: false, blockCommon: false }).ok);
+  delete process.env.PASSWORD_POLICY;
+  check('default policy accepts 8+ chars with a letter and a number', validatePassword('abc12345').ok);
+  check('default policy rejects under 8 characters', !validatePassword('abc1234').ok);
+  check('default policy rejects letters-only (no digit)', !validatePassword('abcdefgh').ok);
+  check('default policy rejects digits-only (no letter)', !validatePassword('12345678').ok);
+  check('default policy does not require upper/lower/special/uncommon', validatePassword('password1').ok);
+  const weakDefaultReg = await post('/auth/register', { email: 'weakdefault@sec.test', password: 'abcdefgh', tenantName: 'W2', tenantCode: 'sec_weak_default_org' });
+  check('register with letters-only password under default policy → 400', weakDefaultReg.status === 400);
   process.env.PASSWORD_POLICY = 'strict';
   check('strict rejects a short/simple password', !validatePassword('short1').ok);
   check('strict rejects a common password', !validatePassword('password').ok);

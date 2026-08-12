@@ -289,8 +289,8 @@ export function StudentsPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="new-password"
-                minLength={6}
-                placeholder="At least 6 characters"
+                minLength={8}
+                placeholder="At least 8 characters, with letters and numbers"
               />
               <p className="mt-1 text-xs text-surface-400">Sets the student's login and emails it to them.</p>
             </div>

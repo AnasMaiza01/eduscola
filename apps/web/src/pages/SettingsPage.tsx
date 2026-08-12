@@ -710,7 +710,7 @@ function AdminPasswordReset() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setMsg(null);
-    if (password.length < 6) return setMsg({ ok: false, text: 'Password must be at least 6 characters.' });
+    if (password.length < 8) return setMsg({ ok: false, text: 'Password must be at least 8 characters, with letters and numbers.' });
     setBusy(true);
     try {
       await apiAdminResetPassword(email.trim(), password);
@@ -741,7 +741,7 @@ function AdminPasswordReset() {
         </label>
         <label className="flex-1 text-sm">
           <span className="mb-1 block font-medium text-surface-600 dark:text-surface-300">New password</span>
-          <input type="text" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="min 6 characters" className="field w-full" />
+          <input type="text" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="min 8 characters, letters and numbers" className="field w-full" />
         </label>
         <button type="submit" disabled={busy} className="btn-primary justify-center">
           {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <KeyRound size={16} className="mr-1.5" />} Set password

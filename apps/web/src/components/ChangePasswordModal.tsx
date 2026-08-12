@@ -17,7 +17,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (next.length < 6) return setError('New password must be at least 6 characters.');
+    if (next.length < 8) return setError('New password must be at least 8 characters, with letters and numbers.');
     if (next !== confirm) return setError('The new passwords do not match.');
     setBusy(true);
     try {
@@ -52,7 +52,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
             <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)}
               placeholder="Current password" className="field w-full" required />
             <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)}
-              placeholder="New password (min 6 characters)" className="field w-full" required />
+              placeholder="New password (min 8 characters, letters and numbers)" className="field w-full" required />
             <input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)}
               placeholder="Confirm new password" className="field w-full" required />
             {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}

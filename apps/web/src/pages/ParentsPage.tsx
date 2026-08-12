@@ -332,9 +332,9 @@ function ParentModal({ parent, onClose, onSaved }: { parent: Parent | null; onCl
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="new-password"
-              minLength={6}
+              minLength={8}
               required
-              placeholder="At least 6 characters"
+              placeholder="At least 8 characters, with letters and numbers"
             />
             <p className="mt-1 text-xs text-surface-400">Creates the parent's portal login and emails it to them.</p>
           </div>

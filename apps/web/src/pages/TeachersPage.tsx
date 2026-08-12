@@ -446,9 +446,9 @@ function TeacherModal({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="new-password"
-              minLength={6}
+              minLength={8}
               required
-              placeholder="At least 6 characters"
+              placeholder="At least 8 characters, with letters and numbers"
             />
             <p className="mt-1 text-xs text-surface-400">Creates the teacher's login and emails it to them.</p>
           </div>

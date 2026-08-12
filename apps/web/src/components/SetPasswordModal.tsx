@@ -115,7 +115,8 @@ export function SetPasswordModal({
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="new-password"
                 required
-                minLength={6}
+                minLength={8}
+                placeholder="At least 8 characters, with letters and numbers"
                 autoFocus
               />
             </div>
@@ -128,7 +129,7 @@ export function SetPasswordModal({
                 onChange={(e) => setConfirm(e.target.value)}
                 autoComplete="new-password"
                 required
-                minLength={6}
+                minLength={8}
               />
             </div>
             {error && (
