@@ -264,6 +264,7 @@ model DeliberationDeliberation {
   class_id     String
   data         Json
   pv_validated Boolean  @default(false)
+  status       String   @default("draft")
   created_at   DateTime @default(now()) @db.Timestamptz(6)
 
   @@map("deliberation__deliberation")
