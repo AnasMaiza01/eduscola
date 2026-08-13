@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Header, Body, Param, Post, UseGuards } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import * as XLSX from 'xlsx';
 import { AuthGuard } from '../auth/auth.guard';
@@ -10,9 +10,11 @@ import { Roles } from '../auth/roles.decorator';
  * the gateway: the client uploads a CSV/XLSX file as base64 JSON,
  * /import/analyze parses it (headers, sample rows) and SUGGESTS the target
  * entity + column mapping via header heuristics, then /import/execute maps
- * every row and fans the creates out over the bus to the owning plugin,
- * reporting per-row failures. No staging tables — the file itself is the
- * staging area, re-analyzed on every request.
+ * every row and fans the creates (or, in upsert mode, update-if-found) out
+ * over the bus to the owning plugin, reporting per-row failures. No staging
+ * tables — the file itself is the staging area, re-analyzed on every request.
+ * /import/template/:entityType hands back a blank CSV whose headers already
+ * match the synonym list, so a re-upload of the filled-in file auto-maps.
  */
 
 // The gateway's JSON body limit is 5MB; base64 inflates ~4/3, so cap the raw file at 3MB.
@@ -65,6 +67,18 @@ const ENTITIES: Record<
       name: { synonyms: ['name', 'nom', 'parent'], required: true },
       email: { synonyms: ['email', 'e-mail', 'mail', 'courriel'], required: true },
       phone: { synonyms: ['phone', 'telephone', 'téléphone', 'tel', 'tél', 'gsm'] },
+    },
+  },
+  grades: {
+    plugin: 'grades',
+    operation: 'create',
+    fields: {
+      studentId: { synonyms: ['studentid', 'student id', 'student', 'etudiant', 'étudiant'], required: true },
+      classId: { synonyms: ['classid', 'class id', 'class', 'classe'], required: true },
+      value: { synonyms: ['value', 'note', 'grade', 'score'], required: true, kind: 'number' },
+      category: { synonyms: ['category', 'categorie', 'catégorie'] },
+      coefficient: { synonyms: ['coefficient', 'coef'], kind: 'number' },
+      date: { synonyms: ['date'] },
     },
   },
 };
@@ -149,6 +163,15 @@ export class ImportController {
     };
   }
 
+  /** A blank CSV whose headers are the canonical field names — fill it in and re-upload. */
+  @Get('template/:entityType')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  template(@Param('entityType') entityType: string): string {
+    const spec = ENTITIES[entityType];
+    if (!spec) throw new BadRequestException(`unknown entityType: ${entityType}`);
+    return Object.keys(spec.fields).join(',') + '\n';
+  }
+
   @Post('execute')
   async execute(
     @Body()
@@ -157,6 +180,10 @@ export class ImportController {
       contentBase64?: string;
       entityType?: string;
       mapping?: Record<string, string>;
+      /** 'upsert' updates a matching existing row instead of always creating. */
+      mode?: 'create' | 'upsert';
+      /** Which column identifies an existing row: the entity's own id, or its email. */
+      upsertKey?: 'id' | 'email';
     },
   ) {
     const entityType = body?.entityType ?? '';
@@ -167,11 +194,35 @@ export class ImportController {
     for (const [field, def] of Object.entries(spec.fields)) {
       if (def.required && !mapping[field]) throw new BadRequestException(`mapping for required field "${field}" is missing`);
     }
+    const upsert = body.mode === 'upsert';
+    const upsertKey = body.upsertKey ?? 'id';
+    if (upsert) {
+      if (!mapping[upsertKey]) throw new BadRequestException(`upsert by "${upsertKey}" needs that column mapped too`);
+      if (upsertKey === 'email' && !spec.fields.email) throw new BadRequestException(`${entityType} has no email field to upsert by`);
+    }
 
     const { rows } = this.parseSheet(body.contentBase64, body.filename ?? 'upload');
     const ctx = this.context.get();
+    const requestBase = { targetPlugin: spec.plugin, version: 1, tenantId: ctx.tenantId, source: 'gateway', correlationId: ctx.correlationId };
+
+    // Upsert: one list() up front, matched in memory — cheaper than a lookup
+    // call per row and keeps ordinary create-only imports (the common case)
+    // from paying for it at all.
+    const existingByKey = new Map<string, string>();
+    if (upsert) {
+      const listRes = await this.bus.request({ ...requestBase, operation: 'list', payload: {} });
+      if (!listRes.ok) throw new BadRequestException(listRes.error?.message ?? 'could not read existing records');
+      const existing = (listRes.payload?.[spec.plugin] as Record<string, unknown>[] | undefined) ?? [];
+      for (const row of existing) {
+        const keyVal = row[upsertKey];
+        if (keyVal !== null && keyVal !== undefined && String(keyVal).trim()) {
+          existingByKey.set(String(keyVal).trim().toLowerCase(), String(row.id));
+        }
+      }
+    }
 
     let created = 0;
+    let updated = 0;
     const failed: Array<{ row: number; error: string }> = [];
     for (let i = 0; i < rows.length; i++) {
       const payload: Record<string, unknown> = {};
@@ -195,19 +246,15 @@ export class ImportController {
         failed.push({ row: i + 1, error: `missing required "${missing[0]}"` });
         continue;
       }
-      const res = await this.bus.request({
-        targetPlugin: spec.plugin,
-        operation: spec.operation,
-        version: 1,
-        tenantId: ctx.tenantId,
-        source: 'gateway',
-        correlationId: ctx.correlationId,
-        payload,
-      });
-      if (res.ok) created++;
-      else failed.push({ row: i + 1, error: res.error?.message ?? 'create failed' });
+
+      const matchId = upsert ? existingByKey.get(String(payload[upsertKey] ?? '').trim().toLowerCase()) : undefined;
+      const res = matchId
+        ? await this.bus.request({ ...requestBase, operation: 'update', payload: { ...payload, id: matchId } })
+        : await this.bus.request({ ...requestBase, operation: spec.operation, payload });
+      if (res.ok) matchId ? updated++ : created++;
+      else failed.push({ row: i + 1, error: res.error?.message ?? (matchId ? 'update failed' : 'create failed') });
     }
 
-    return { entityType, total: rows.length, created, failed };
+    return { entityType, total: rows.length, created, updated, failed };
   }
 }

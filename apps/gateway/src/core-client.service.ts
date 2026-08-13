@@ -49,6 +49,30 @@ function suspendedFilter(status?: string): boolean | undefined {
  * that consumes this is unchanged apart from the dependency it injects.
  */
 
+/** Result of a tenant-scoped suspend/unsuspend (mirrors control-plane.rpc.ts's toSuspendResult). */
+export interface SuspendResult {
+  id: string;
+  isSuspended: boolean;
+  suspendedAt: string | null;
+  suspendedReason: string | null;
+}
+
+/** Read-only per-table stats for the tenant's own schema (mirrors ControlPlaneRepo.getTenantDatabaseStatus). */
+export interface TenantDatabaseStatus {
+  schema: string;
+  tableCount: number;
+  totalSizeBytes: number;
+  tables: {
+    name: string;
+    rowCount: number;
+    totalSizeBytes: number;
+    indexSizeBytes: number;
+    indexCount: number;
+    seqScans: number;
+    idxScans: number;
+  }[];
+}
+
 /** Row shape returned by the core users table (mirrors core's UserRow). */
 export interface UserRecord {
   id: string;
@@ -73,6 +97,8 @@ export interface UserRecord {
   /** Super Admin backoffice (0022): platform-owner flag + suspension state. */
   is_super_admin?: boolean;
   is_suspended?: boolean;
+  suspended_at?: string | null;
+  suspended_reason?: string | null;
 }
 
 /**
@@ -628,6 +654,17 @@ export class CoreClient {
   /** Bulk-provision every not-yet-active user of the tenant. */
   async teamsSyncAll(tenantId: string): Promise<TeamsSyncSummary> {
     return (await this.callTenant('teamsSyncAll', tenantId, {})).summary as TeamsSyncSummary;
+  }
+  /** Suspend/unsuspend a user belonging to THIS tenant (home-school-only, enforced in core). */
+  async tenantSuspendUser(tenantId: string, id: string, reason: string | undefined): Promise<SuspendResult> {
+    return (await this.callTenant('tenantSuspendUser', tenantId, { id, reason })).user as SuspendResult;
+  }
+  async tenantUnsuspendUser(tenantId: string, id: string): Promise<SuspendResult> {
+    return (await this.callTenant('tenantUnsuspendUser', tenantId, { id })).user as SuspendResult;
+  }
+  /** Read-only database status (tables/sizes/rows) for the tenant's own schema. */
+  async getTenantDatabaseStatus(tenantId: string): Promise<TenantDatabaseStatus> {
+    return (await this.callTenant('getTenantDatabaseStatus', tenantId, {})).status as TenantDatabaseStatus;
   }
 
   // --- branding (white-label) — tenant-scoped ------------------------------

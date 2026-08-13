@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, Search, UserPlus, X, Wand2, Link2, UserMinus } from 'lucide-react';
+import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, Search, UserPlus, X, Wand2, Link2, UserMinus, ShieldOff, ShieldCheck } from 'lucide-react';
 import {
   apiListUsers, apiListRoles, apiCreateUser, apiAddExistingUser, apiRemoveUserFromSchool,
-  apiRetryTeamsProvisioning, apiSyncAllTeams, Role, UserAccount,
+  apiRetryTeamsProvisioning, apiSyncAllTeams, apiSuspendUser, apiUnsuspendUser, Role, UserAccount,
 } from '../api';
 import { generatePassword } from '../utils/generatePassword';
 import { useToast } from '../toast';
+import { useAuth } from '../auth';
 
 /**
  * Users (Admin) — the tenant's user accounts with their Microsoft Teams
@@ -32,7 +33,9 @@ export function UsersPage() {
   const [adding, setAdding] = useState(false);
   const [addForm, setAddForm] = useState({ email: '', roleId: '' });
   const [removing, setRemoving] = useState<string | null>(null);
+  const [suspending, setSuspending] = useState<string | null>(null);
   const toast = useToast();
+  const { user: me } = useAuth();
 
   async function reload() {
     setLoading(true);
@@ -129,6 +132,39 @@ export function UsersPage() {
       toast((e as Error).message, 'error');
     } finally {
       setRemoving(null);
+    }
+  }
+
+  /**
+   * Suspend a user of THIS school. Home-tenant-only server-side (a guest whose
+   * account lives at another school cannot be suspended from here — is_suspended
+   * is one global flag, so this would lock them out of their home school too).
+   */
+  async function onSuspend(u: UserAccount) {
+    const reason = window.prompt(`Suspend ${u.email}? They will be signed out immediately.\n\nOptional reason:`);
+    if (reason === null) return;
+    setSuspending(u.id);
+    try {
+      await apiSuspendUser(u.id, reason.trim() || undefined);
+      toast(`${u.email} has been suspended.`, 'success');
+      await reload();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setSuspending(null);
+    }
+  }
+
+  async function onUnsuspend(u: UserAccount) {
+    setSuspending(u.id);
+    try {
+      await apiUnsuspendUser(u.id);
+      toast(`${u.email} can sign in again.`, 'success');
+      await reload();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setSuspending(null);
     }
   }
 
@@ -319,6 +355,14 @@ export function UsersPage() {
                             <Link2 size={11} /> Added account
                           </span>
                         )}
+                        {u.isSuspended && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                            title={u.suspendedReason ?? undefined}
+                          >
+                            <ShieldOff size={11} /> Suspended
+                          </span>
+                        )}
                       </div>
                       {u.fullName && <div className="text-xs text-surface-500">{u.email}</div>}
                     </td>
@@ -370,6 +414,29 @@ export function UsersPage() {
                             {removing === u.id ? <Loader2 size={13} className="animate-spin" /> : <UserMinus size={13} />}
                             Remove from school
                           </button>
+                        )}
+                        {!u.isGuest && u.id !== me?.userId && (
+                          u.isSuspended ? (
+                            <button
+                              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-emerald-600 hover:bg-emerald-50 disabled:opacity-50 dark:text-emerald-300 dark:hover:bg-emerald-500/10"
+                              onClick={() => onUnsuspend(u)}
+                              disabled={suspending === u.id}
+                              title="Unsuspend"
+                            >
+                              {suspending === u.id ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
+                              Unsuspend
+                            </button>
+                          ) : (
+                            <button
+                              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:text-red-300 dark:hover:bg-red-500/10"
+                              onClick={() => onSuspend(u)}
+                              disabled={suspending === u.id}
+                              title="Suspend"
+                            >
+                              {suspending === u.id ? <Loader2 size={13} className="animate-spin" /> : <ShieldOff size={13} />}
+                              Suspend
+                            </button>
+                          )
                         )}
                       </div>
                     </td>

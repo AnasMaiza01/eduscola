@@ -180,7 +180,7 @@ const analytics: PluginModule = {
 
     // Merged upcoming calendar events + exams + recent announcements (published
     // blog posts) — the Tableau de bord's "University Calendar" widget.
-    reg.onRequest('getUpcomingEvents', 1, async (payload, ctx) => {
+    reg.onRequest('getUpcomingEvents', 1, async (payload, ctx): Promise<Record<string, unknown>> => {
       const p = (payload ?? {}) as { academicYearId?: string; days?: number; limit?: number };
       const yearFilter = p.academicYearId ? { academicYearId: p.academicYearId } : {};
       const limit = p.limit ?? 10;

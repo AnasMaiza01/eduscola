@@ -748,6 +748,47 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
+    // Tenant-scoped (not platform) suspend/unsuspend — a school's own Admin
+    // acting on a user in that same school. Deliberately separate from
+    // adminSuspendUser/adminUnsuspendUser above: those write super_admin_audit
+    // (a PLATFORM action trail); this is ordinary tenant activity, already
+    // covered by the gateway's AuditInterceptor on the /users route it sits
+    // behind. Home-tenant-only check mirrored from auth.controller.ts's
+    // admin/reset-password (0036): must NOT be relaxed to a membership check —
+    // suspension flips the account's one global is_suspended flag, so letting
+    // school B's Admin suspend a guest whose account lives at school A would
+    // lock that person out of school A too.
+    const toSuspendResult = (u: UserRow) => ({
+      id: u.id,
+      isSuspended: u.is_suspended,
+      suspendedAt: u.suspended_at,
+      suspendedReason: u.suspended_reason,
+    });
+    await this.bus.respond('core', 'tenantSuspendUser', 1, (req) =>
+      this.handle(req, async (p) => {
+        const u = await this.repo.getUserForAdmin(String(p.id));
+        if (!u || u.tenant_id !== req.tenantId) throw new Error('user not found');
+        const updated = await this.repo.suspendUser(u.id, p.reason ? String(p.reason) : null);
+        return { user: toSuspendResult(updated) };
+      }),
+    );
+    await this.bus.respond('core', 'tenantUnsuspendUser', 1, (req) =>
+      this.handle(req, async (p) => {
+        const u = await this.repo.getUserForAdmin(String(p.id));
+        if (!u || u.tenant_id !== req.tenantId) throw new Error('user not found');
+        const updated = await this.repo.unsuspendUser(u.id);
+        return { user: toSuspendResult(updated) };
+      }),
+    );
+
+    // Read-only, tenant-scoped database status (own schema only — see
+    // ControlPlaneRepo.getTenantDatabaseStatus). No SQL runner, no cross-tenant
+    // access: req.tenantId is the bus envelope's own field, populated by the
+    // gateway from the authenticated caller, never client-payload-controllable.
+    await this.bus.respond('core', 'getTenantDatabaseStatus', 1, (req) =>
+      this.handle(req, async () => ({ status: await this.repo.getTenantDatabaseStatus(req.tenantId) })),
+    );
+
     // System health from core's vantage point: DB reachability + which optional
     // transports are configured. The gateway adds its own 'up' + overall status.
     await this.bus.respond('core', 'getSystemHealth', 1, (req) =>

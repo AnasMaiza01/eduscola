@@ -1,6 +1,18 @@
 import { useRef, useState } from 'react';
-import { CheckCircle2, FileUp, Loader2, Upload, XCircle } from 'lucide-react';
-import { apiAnalyzeImport, apiExecuteImport, ImportAnalysis, ImportResult } from '../api';
+import { CheckCircle2, Download, FileUp, Loader2, Upload, XCircle } from 'lucide-react';
+import { apiAnalyzeImport, apiDownloadImportTemplate, apiExecuteImport, ImportAnalysis, ImportResult } from '../api';
+
+/** Pre-defined import types (§ Administration / Migration tab) — the entities the wizard knows how to map. */
+const TEMPLATE_ENTITIES = ['students', 'teachers', 'courses', 'grades'];
+
+function downloadCsv(filename: string, content: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 /**
  * Bulk data import (/dashboard/import, Admin-only) — upload a CSV/XLSX file,
@@ -16,7 +28,22 @@ export function ImportPage() {
   const [result, setResult] = useState<ImportResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<'create' | 'upsert'>('create');
+  const [upsertKey, setUpsertKey] = useState<'id' | 'email'>('email');
+  const [templateBusy, setTemplateBusy] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  async function onDownloadTemplate(entity: string) {
+    setTemplateBusy(entity);
+    try {
+      const csv = await apiDownloadImportTemplate(entity);
+      downloadCsv(`${entity}-template.csv`, csv);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setTemplateBusy(null);
+    }
+  }
 
   function onPickFile(f: File | null) {
     if (!f) return;
@@ -49,6 +76,8 @@ export function ImportPage() {
   function onEntityChange(next: string) {
     setEntityType(next);
     setMapping({});
+    const hasEmail = analysis?.entities[next]?.some((f) => f.field === 'email') ?? false;
+    if (!hasEmail) setUpsertKey('id');
     if (file && next) {
       apiAnalyzeImport(file.name, file.base64, next)
         .then((a) => setMapping(a.suggestion?.mapping ?? {}))
@@ -62,7 +91,16 @@ export function ImportPage() {
     setError(null);
     setResult(null);
     try {
-      setResult(await apiExecuteImport({ filename: file.name, contentBase64: file.base64, entityType, mapping }));
+      setResult(
+        await apiExecuteImport({
+          filename: file.name,
+          contentBase64: file.base64,
+          entityType,
+          mapping,
+          mode,
+          ...(mode === 'upsert' ? { upsertKey } : {}),
+        }),
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -71,6 +109,7 @@ export function ImportPage() {
   }
 
   const fields = analysis && entityType ? (analysis.entities[entityType] ?? []) : [];
+  const hasEmailField = fields.some((f) => f.field === 'email');
   const input = 'rounded-lg border border-surface-200 px-3 py-1.5 text-sm dark:border-surface-700 dark:bg-surface-800';
 
   return (
@@ -78,6 +117,21 @@ export function ImportPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Data Import</h1>
         <p className="text-sm text-surface-500">Upload a CSV or Excel file, review the column mapping, then import.</p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
+        <span className="text-sm font-medium text-surface-600 dark:text-surface-300">Templates:</span>
+        {TEMPLATE_ENTITIES.map((e) => (
+          <button
+            key={e}
+            onClick={() => onDownloadTemplate(e)}
+            disabled={templateBusy === e}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-50 disabled:opacity-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
+          >
+            {templateBusy === e ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+            {e.charAt(0).toUpperCase() + e.slice(1)}
+          </button>
+        ))}
       </div>
 
       <div
@@ -153,6 +207,30 @@ export function ImportPage() {
             </div>
           )}
 
+          {entityType && (
+            <div className="flex flex-wrap items-center gap-4 rounded-lg bg-surface-50 px-3 py-2.5 dark:bg-surface-800/50">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                Mode
+                <select value={mode} onChange={(e) => setMode(e.target.value as 'create' | 'upsert')} className={input}>
+                  <option value="create">Create only</option>
+                  <option value="upsert">Upsert (update existing)</option>
+                </select>
+              </label>
+              {mode === 'upsert' && (
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  Match existing rows by
+                  <select value={upsertKey} onChange={(e) => setUpsertKey(e.target.value as 'id' | 'email')} className={input}>
+                    <option value="id">Id</option>
+                    {hasEmailField && <option value="email">Email</option>}
+                  </select>
+                </label>
+              )}
+              {mode === 'upsert' && !mapping[upsertKey] && (
+                <span className="text-xs text-amber-600 dark:text-amber-400">Map the "{upsertKey}" column above to match existing rows.</span>
+              )}
+            </div>
+          )}
+
           <div>
             <button onClick={execute} disabled={!entityType || busy} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
               {busy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} Import {analysis.rowCount} rows
@@ -165,7 +243,9 @@ export function ImportPage() {
         <div className="rounded-xl border border-surface-200 bg-white p-5 dark:border-surface-800 dark:bg-surface-900">
           <p className="flex items-center gap-2 text-sm font-semibold">
             {result.failed.length === 0 ? <CheckCircle2 size={16} className="text-emerald-600" /> : <XCircle size={16} className="text-amber-600" />}
-            Imported {result.created} of {result.total} {result.entityType}
+            {result.updated > 0
+              ? `${result.created} created, ${result.updated} updated of ${result.total} ${result.entityType}`
+              : `Imported ${result.created} of ${result.total} ${result.entityType}`}
           </p>
           {result.failed.length > 0 && (
             <ul className="mt-2 max-h-48 list-inside list-disc overflow-y-auto text-xs text-red-600">

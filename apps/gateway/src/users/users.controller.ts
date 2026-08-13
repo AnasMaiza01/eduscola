@@ -4,6 +4,7 @@ import {
   ConflictException,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   NotFoundException,
@@ -13,14 +14,15 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { v4 as uuid } from 'uuid';
-import { AttachMemberSchema, CreateUserSchema, validatePassword } from '@eduscola/contracts';
+import { AttachMemberSchema, CreateUserSchema, SuspendUserSchema, validatePassword } from '@eduscola/contracts';
 import { RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { AuthService } from '../auth/auth.service';
+import { TokenBlacklistService } from '../auth/token-blacklist.service';
 import { mustVerifyEmail } from '../auth/auth.controller';
-import { CoreClient, TeamsSyncSummary, UserRecord } from '../core-client.service';
+import { CoreClient, SuspendResult, TeamsSyncSummary, UserRecord } from '../core-client.service';
 
 /**
  * User administration — Admin-only. Lists the tenant's user accounts (with
@@ -49,6 +51,9 @@ export interface UserResponse {
    * not delete their account, and their profile is not this school's to edit.
    */
   isGuest: boolean;
+  isSuspended: boolean;
+  suspendedAt: string | null;
+  suspendedReason: string | null;
 }
 
 @Controller('users')
@@ -59,6 +64,7 @@ export class UsersController {
     private readonly core: CoreClient,
     private readonly context: RequestContextService,
     private readonly auth: AuthService,
+    private readonly blacklist: TokenBlacklistService,
   ) {}
 
   private tenant(): string {
@@ -81,6 +87,9 @@ export class UsersController {
       // home_tenant_id is absent on records minted before 0036 — fall back to
       // tenant_id, which reads as "this is their home school" (the old truth).
       isGuest: (u.home_tenant_id ?? u.tenant_id) !== this.tenant(),
+      isSuspended: u.is_suspended ?? false,
+      suspendedAt: u.suspended_at ?? null,
+      suspendedReason: u.suspended_reason ?? null,
     };
   }
 
@@ -253,5 +262,41 @@ export class UsersController {
       if (msg.includes('not found')) throw new NotFoundException(msg);
       throw new BadRequestException(msg);
     }
+  }
+
+  /**
+   * Suspend a user of THIS school. Home-tenant-only (mirrors auth.controller.ts's
+   * admin/reset-password, 0036): a guest whose account lives at another school
+   * cannot be suspended from here, because is_suspended is one global flag and
+   * suspending it here would lock them out of their home school too. Bumps the
+   * blacklist so any already-issued token dies immediately, not just at next
+   * login (mirrors AdminUsersController.suspend).
+   */
+  @Post(':userId/suspend')
+  async suspend(@Param('userId') userId: string, @Body() body: unknown): Promise<{ user: SuspendResult }> {
+    if (userId === this.context.get().userId) {
+      throw new BadRequestException('You cannot suspend your own account');
+    }
+    const parsed = SuspendUserSchema.safeParse(body ?? {});
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid request');
+    const target = await this.core.getUserById(userId);
+    if (!target) throw new NotFoundException('user not found');
+    if ((target.home_tenant_id ?? target.tenant_id) !== this.tenant()) {
+      throw new ForbiddenException('Cannot suspend a user outside your school');
+    }
+    const user = await this.core.tenantSuspendUser(this.tenant(), userId, parsed.data.reason);
+    this.blacklist.bumpUser(userId);
+    return { user };
+  }
+
+  @Post(':userId/unsuspend')
+  async unsuspend(@Param('userId') userId: string): Promise<{ user: SuspendResult }> {
+    const target = await this.core.getUserById(userId);
+    if (!target) throw new NotFoundException('user not found');
+    if ((target.home_tenant_id ?? target.tenant_id) !== this.tenant()) {
+      throw new ForbiddenException('Cannot unsuspend a user outside your school');
+    }
+    const user = await this.core.tenantUnsuspendUser(this.tenant(), userId);
+    return { user };
   }
 }

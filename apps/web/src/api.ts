@@ -2476,6 +2476,9 @@ export interface UserAccount {
    * their account, password and other schools are not ours to change.
    */
   isGuest: boolean;
+  isSuspended: boolean;
+  suspendedAt: string | null;
+  suspendedReason: string | null;
 }
 
 export interface TeamsSyncSummary {
@@ -2554,6 +2557,29 @@ export async function apiSyncAllTeams(): Promise<TeamsSyncSummary> {
   const res = await fetch(`${BASE}/users/teams/sync`, { method: 'POST', headers: authHeader() });
   if (!res.ok) return roleError(res, 'Failed to sync users to Teams');
   return ((await res.json()) as { summary: TeamsSyncSummary }).summary;
+}
+
+export interface SuspendResult {
+  id: string;
+  isSuspended: boolean;
+  suspendedAt: string | null;
+  suspendedReason: string | null;
+}
+/** POST /users/:userId/suspend — suspend a user of THIS school (home-school-only, enforced server-side). */
+export async function apiSuspendUser(userId: string, reason?: string): Promise<SuspendResult> {
+  const res = await fetch(`${BASE}/users/${userId}/suspend`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ reason }),
+  });
+  if (!res.ok) return roleError(res, 'Failed to suspend the user');
+  return ((await res.json()) as { user: SuspendResult }).user;
+}
+/** POST /users/:userId/unsuspend */
+export async function apiUnsuspendUser(userId: string): Promise<SuspendResult> {
+  const res = await fetch(`${BASE}/users/${userId}/unsuspend`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) return roleError(res, 'Failed to unsuspend the user');
+  return ((await res.json()) as { user: SuspendResult }).user;
 }
 
 // --- Payments (Student Payments) --------------------------------------------
@@ -5770,6 +5796,7 @@ export interface ImportResult {
   entityType: string;
   total: number;
   created: number;
+  updated: number;
   failed: Array<{ row: number; error: string }>;
 }
 
@@ -5784,10 +5811,23 @@ export async function apiAnalyzeImport(filename: string, contentBase64: string, 
   if (!res.ok) return importApiError(res, 'Failed to analyze the file');
   return res.json();
 }
-export async function apiExecuteImport(input: { filename: string; contentBase64: string; entityType: string; mapping: Record<string, string> }): Promise<ImportResult> {
+export async function apiExecuteImport(input: {
+  filename: string;
+  contentBase64: string;
+  entityType: string;
+  mapping: Record<string, string>;
+  mode?: 'create' | 'upsert';
+  upsertKey?: 'id' | 'email';
+}): Promise<ImportResult> {
   const res = await fetch(`${BASE}/import/execute`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
   if (!res.ok) return importApiError(res, 'Import failed');
   return res.json();
+}
+/** GET /import/template/:entityType — a blank CSV whose headers already match the field synonyms. */
+export async function apiDownloadImportTemplate(entityType: string): Promise<string> {
+  const res = await fetch(`${BASE}/import/template/${entityType}`, { headers: authHeader() });
+  if (!res.ok) return importApiError(res, 'Failed to download the template');
+  return res.text();
 }
 
 // --- Daily planning ---------------------------------------------------------------
@@ -6005,4 +6045,46 @@ export async function apiElearningLogs(filters?: { type?: LmsSyncLogType; status
   const res = await fetch(`${BASE}/elearning/logs${suffix}`, { headers: authHeader() });
   if (!res.ok) return lmsError(res, 'Failed to load sync logs');
   return (await res.json()).logs as LmsSyncLog[];
+}
+
+// --- Administration (read-only, tenant-scoped — see CLAUDE.md "Administration" phase) --------
+
+export interface TenantDatabaseStatus {
+  schema: string;
+  tableCount: number;
+  totalSizeBytes: number;
+  tables: {
+    name: string;
+    rowCount: number;
+    totalSizeBytes: number;
+    indexSizeBytes: number;
+    indexCount: number;
+    seqScans: number;
+    idxScans: number;
+  }[];
+}
+async function administrationError(res: Response, fallback: string): Promise<never> {
+  handleUnauthorized(res);
+  const body = await res.json().catch(() => ({}));
+  throw new Error(body.message ?? fallback);
+}
+/** GET /administration/database/status — read-only metrics for THIS tenant's own schema. No SQL input, ever. */
+export async function apiGetTenantDatabaseStatus(): Promise<{ connected: boolean; status: TenantDatabaseStatus | null }> {
+  const res = await fetch(`${BASE}/administration/database/status`, { headers: authHeader() });
+  if (!res.ok) return administrationError(res, 'Failed to load database status');
+  return res.json();
+}
+
+export interface BackupStatus {
+  status: 'success' | 'failed';
+  timestamp: string;
+  file: string;
+  sizeBytes: number;
+  retention: { dailyKept: number; weeklyKept: number; monthlyKept: number; dailyMax: number; weeklyMax: number; monthlyMax: number };
+}
+/** GET /administration/backups/status — read-only status of the ops-run cron backup. No trigger, no restore. */
+export async function apiGetBackupStatus(): Promise<{ configured: boolean; backup: BackupStatus | null }> {
+  const res = await fetch(`${BASE}/administration/backups/status`, { headers: authHeader() });
+  if (!res.ok) return administrationError(res, 'Failed to load backup status');
+  return res.json();
 }

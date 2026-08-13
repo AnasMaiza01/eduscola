@@ -65,6 +65,7 @@ import { TeacherSessionsController, TeacherAttendanceController } from './teache
 import { DeliberationController } from './deliberation/deliberation.controller';
 import { AuditController, ErrorsController } from './audit/audit.controller';
 import { ImportController } from './import/import.controller';
+import { AdministrationController } from './administration/administration.controller';
 import { LmsController } from './lms/lms.controller';
 import { ElearningController } from './lms/elearning.controller';
 import { MoodleClient } from './lms/moodle-client.service';
@@ -158,6 +159,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     AuditController,
     ErrorsController,
     ImportController,
+    AdministrationController,
     LmsController,
     ElearningController,
     I18nController,

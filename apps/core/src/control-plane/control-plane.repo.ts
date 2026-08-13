@@ -922,6 +922,69 @@ export class ControlPlaneRepo {
     };
   }
 
+  /**
+   * Read-only database status for the CALLING tenant's own schema only.
+   * Every predicate below is `= current_schema()`/`= current_schema()`'s oid —
+   * tenantQuery() already SET search_path to that one schema before this runs,
+   * so there is no client-suppliable value anywhere in the query text and no
+   * way to see another tenant's tables. No new plugin/entitlement needed —
+   * same "read-only usage count" exception as getTenantUsageData() above.
+   */
+  async getTenantDatabaseStatus(tenantId: string): Promise<{
+    schema: string;
+    tableCount: number;
+    totalSizeBytes: number;
+    tables: {
+      name: string;
+      rowCount: number;
+      totalSizeBytes: number;
+      indexSizeBytes: number;
+      indexCount: number;
+      seqScans: number;
+      idxScans: number;
+    }[];
+  }> {
+    const rows = await this.db.tenantQuery<{
+      table_name: string;
+      row_count: number;
+      total_size_bytes: number;
+      index_size_bytes: number;
+      index_count: number;
+      seq_scan: number;
+      idx_scan: number;
+    }>(
+      tenantId,
+      `SELECT
+         s.relname AS table_name,
+         coalesce(s.n_live_tup, 0)::bigint AS row_count,
+         pg_total_relation_size(c.oid)::bigint AS total_size_bytes,
+         pg_indexes_size(c.oid)::bigint AS index_size_bytes,
+         (SELECT count(*)::int FROM pg_indexes i WHERE i.schemaname = s.schemaname AND i.tablename = s.relname) AS index_count,
+         coalesce(s.seq_scan, 0)::bigint AS seq_scan,
+         coalesce(s.idx_scan, 0)::bigint AS idx_scan
+       FROM pg_stat_user_tables s
+       JOIN pg_class c ON c.relname = s.relname
+         AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())
+       WHERE s.schemaname = current_schema()
+       ORDER BY total_size_bytes DESC`,
+    );
+    const tables = rows.map((r) => ({
+      name: r.table_name,
+      rowCount: Number(r.row_count),
+      totalSizeBytes: Number(r.total_size_bytes),
+      indexSizeBytes: Number(r.index_size_bytes),
+      indexCount: r.index_count,
+      seqScans: Number(r.seq_scan),
+      idxScans: Number(r.idx_scan),
+    }));
+    return {
+      schema: `t_${tenantId}`,
+      tableCount: tables.length,
+      totalSizeBytes: tables.reduce((sum, t) => sum + t.totalSizeBytes, 0),
+      tables,
+    };
+  }
+
   /** One admin-shaped user row (includes tenant name); null if absent. */
   async getUserForAdmin(id: string): Promise<(UserRow & { tenant_name: string | null }) | null> {
     const rows = await this.db.controlQuery<UserRow & { tenant_name: string | null }>(

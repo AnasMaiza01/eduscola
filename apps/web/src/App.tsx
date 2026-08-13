@@ -110,6 +110,7 @@ const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ defaul
 const DailyPlanningPage = lazy(() => import('./pages/DailyPlanningPage').then((m) => ({ default: m.DailyPlanningPage })));
 const LmsPage = lazy(() => import('./pages/LmsPage').then((m) => ({ default: m.LmsPage })));
 const ElearningPage = lazy(() => import('./pages/ElearningPage').then((m) => ({ default: m.ElearningPage })));
+const AdministrationPage = lazy(() => import('./pages/AdministrationPage').then((m) => ({ default: m.AdministrationPage })));
 
 /** Route gate: only Admins may enter; everyone else bounces to the dashboard. */
 function AdminOnly({ children }: { children: ReactNode }) {
@@ -363,6 +364,11 @@ export default function App() {
                     grade sync with Moodle, assignments, and the Administration
                     tab (which folds in the same user-mapping panel as /lms). */}
                 <Route path="elearning" element={<AdminOnly><ElearningPage /></AdminOnly>} />
+                {/* Administration: read-only tenant-scoped DB status, user
+                    suspension, document archive, backup status view, and the
+                    import wizard — deliberately no SQL runner, no self-service
+                    backup/restore, no migration run/rollback UI. */}
+                <Route path="administration" element={<AdminOnly><AdministrationPage /></AdminOnly>} />
                 <Route path="settings" element={<AdminOnly><SettingsPage /></AdminOnly>} />
                 <Route path="analytics" element={<FeatureGate feature="ai" title="Analytics"><AnalyticsPage /></FeatureGate>} />
                 <Route path="iso" element={<AdminOnly><FeatureGate feature="iso" title="ISO 21001"><IsoPage /></FeatureGate></AdminOnly>} />
