@@ -216,7 +216,7 @@ export function AppShell() {
         // from the "My Documents" tab of their portal instead.
         { to: '/dashboard/documents', icon: FileSignature, label: mLabel('documents'), show: mShow('documents') },
         // Moodle admin — the gateway's /lms routes are @Roles('Admin').
-        { to: '/dashboard/lms', icon: MonitorPlay, label: 'E-Learning', show: isAdmin },
+        { to: '/dashboard/elearning', icon: MonitorPlay, label: 'E-Learning', show: isAdmin },
       ],
     },
     {

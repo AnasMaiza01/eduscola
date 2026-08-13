@@ -15,11 +15,12 @@ import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import { MoodleClient } from './moodle-client.service';
 
 /**
  * LMS (Moodle) integration — config-driven and optional (iteam/Audexy parity).
- * Mapping data lives in the LMS plugin; THIS controller performs the actual
- * Moodle web-service calls (core_user_create_users) when MOODLE_URL +
+ * Mapping data lives in the LMS plugin; the actual Moodle web-service calls
+ * go through MoodleClient (shared with ElearningController) when MOODLE_URL +
  * MOODLE_WS_TOKEN are set. Without them, /lms/config reports unconfigured,
  * the sync endpoint answers 400, and the mapping CRUD still works — so schools
  * can prepare mappings before their Moodle goes live.
@@ -30,6 +31,7 @@ export class LmsController {
   constructor(
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
+    private readonly moodle: MoodleClient,
   ) {}
 
   private async call(operation: string, payload: Record<string, unknown>) {
@@ -52,10 +54,9 @@ export class LmsController {
     return res.payload as any;
   }
 
-  private get moodle(): { url: string; token: string } | null {
-    const url = process.env.MOODLE_URL;
-    const token = process.env.MOODLE_WS_TOKEN;
-    return url && token ? { url: url.replace(/\/$/, ''), token } : null;
+  /** Best-effort — a logging failure must never break the sync it's logging. */
+  private log(type: string, action: string, status: 'success' | 'failed', details?: Record<string, unknown>, error?: string) {
+    this.call('appendSyncLog', { type, action, status, details, error }).catch(() => undefined);
   }
 
   /** Is a Moodle configured? The web client uses this for the e-learning iframe. */
@@ -101,15 +102,15 @@ export class LmsController {
   }
 
   /**
-   * Push every pending local user to Moodle (core_user_create_users). Requires
+   * Push every pending (or previously failed — see the plugin's pendingUsers
+   * comment) local user to Moodle (core_user_create_users). Requires
    * MOODLE_URL + MOODLE_WS_TOKEN; failures are recorded per user, never thrown.
    */
   @Post('sync')
   @UseGuards(RolesGuard)
   @Roles('Admin')
   async sync() {
-    const moodle = this.moodle;
-    if (!moodle) throw new BadRequestException('Moodle is not configured (set MOODLE_URL and MOODLE_WS_TOKEN)');
+    if (!this.moodle.configured) throw new BadRequestException('Moodle is not configured (set MOODLE_URL and MOODLE_WS_TOKEN)');
     const { pending } = await this.call('pendingUsers', {});
 
     let synced = 0;
@@ -118,33 +119,29 @@ export class LmsController {
       const { mapping } = await this.call('upsertMapping', { localEmail: user.email, role: user.kind });
       try {
         const username = user.email.split('@')[0].toLowerCase();
-        const params = new URLSearchParams({
-          wstoken: moodle.token,
-          wsfunction: 'core_user_create_users',
-          moodlewsrestformat: 'json',
-          'users[0][username]': username,
-          'users[0][email]': user.email,
-          'users[0][firstname]': user.name.split(' ')[0] || user.name,
-          'users[0][lastname]': user.name.split(' ').slice(1).join(' ') || '-',
-          'users[0][createpassword]': '1',
+        const data = await this.moodle.call<any>('core_user_create_users', {
+          users: [{
+            username,
+            email: user.email,
+            firstname: user.name.split(' ')[0] || user.name,
+            lastname: user.name.split(' ').slice(1).join(' ') || '-',
+            createpassword: 1,
+          }],
         });
-        const res = await fetch(`${moodle.url}/webservice/rest/server.php`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: params.toString(),
-        });
-        const data: any = await res.json();
         if (Array.isArray(data) && data[0]?.id) {
           await this.call('markSynced', { id: mapping.id, moodleUserId: String(data[0].id), moodleUsername: username });
+          this.log('user', 'sync', 'success', { email: user.email, moodleUserId: data[0].id });
           synced++;
         } else {
-          const error = data?.message ?? data?.exception ?? 'unexpected Moodle response';
+          const error = 'unexpected Moodle response';
           await this.call('markFailed', { id: mapping.id, error });
+          this.log('user', 'sync', 'failed', { email: user.email }, error);
           failed.push({ email: user.email, error });
         }
       } catch (e) {
         const error = (e as Error).message;
         await this.call('markFailed', { id: mapping.id, error });
+        this.log('user', 'sync', 'failed', { email: user.email }, error);
         failed.push({ email: user.email, error });
       }
     }

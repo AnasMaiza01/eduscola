@@ -5863,3 +5863,146 @@ export async function apiLmsSync(): Promise<{ synced: number; failed: Array<{ em
   if (!res.ok) return lmsError(res, 'Sync failed');
   return res.json();
 }
+
+// --- E-Learning (Moodle course/enrollment/grade sync) -----------------------
+
+export interface LmsCourseMapping {
+  id: string;
+  classId: string;
+  className: string | null;
+  moodleCourseId: string | null;
+  shortname: string | null;
+  fullname: string | null;
+  syncStatus: LmsSyncStatus;
+  syncedAt: string | null;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface LmsPendingCourse {
+  classId: string;
+  className: string;
+}
+export type LmsEnrollmentRole = 'student' | 'teacher' | 'editingteacher';
+export interface LmsEnrollmentMapping {
+  id: string;
+  classId: string;
+  localEmail: string;
+  moodleCourseId: string;
+  moodleUserId: string | null;
+  role: LmsEnrollmentRole;
+  syncStatus: LmsSyncStatus;
+  syncedAt: string | null;
+  error: string | null;
+}
+export type LmsSyncLogType = 'user' | 'course' | 'enrollment' | 'grade';
+export interface LmsSyncLog {
+  id: string;
+  type: LmsSyncLogType;
+  action: string;
+  status: 'success' | 'failed';
+  details: Record<string, unknown> | null;
+  error: string | null;
+  createdAt: string;
+}
+export interface LmsSyncCounts { total: number; synced: number; pending: number; failed: number }
+export interface LmsDashboard {
+  configured: boolean;
+  users: LmsSyncCounts;
+  courses: LmsSyncCounts;
+  enrollments: LmsSyncCounts;
+  gradesSynced: number;
+  recentLogs: LmsSyncLog[];
+}
+export interface MoodleAssignment {
+  id: number;
+  name: string;
+  duedate: number;
+  cutoffdate?: number;
+  intro?: string;
+}
+export interface MoodleGradeItem {
+  id: number;
+  itemname: string | null;
+  itemtype: string;
+  graderaw: number | null;
+  grademax: number;
+  gradeformatted?: string;
+}
+
+export async function apiElearningDashboard(): Promise<LmsDashboard> {
+  const res = await fetch(`${BASE}/elearning/dashboard`, { headers: authHeader() });
+  if (!res.ok) return lmsError(res, 'Failed to load the e-learning dashboard');
+  return (await res.json()).dashboard as LmsDashboard;
+}
+export async function apiElearningMyCourses(): Promise<LmsCourseMapping[]> {
+  const res = await fetch(`${BASE}/elearning/my-courses`, { headers: authHeader() });
+  if (!res.ok) return lmsError(res, 'Failed to load your courses');
+  return (await res.json()).courses as LmsCourseMapping[];
+}
+export async function apiElearningCourses(): Promise<LmsCourseMapping[]> {
+  const res = await fetch(`${BASE}/elearning/courses`, { headers: authHeader() });
+  if (!res.ok) return lmsError(res, 'Failed to load courses');
+  return (await res.json()).courseMappings as LmsCourseMapping[];
+}
+export async function apiElearningPendingCourses(): Promise<LmsPendingCourse[]> {
+  const res = await fetch(`${BASE}/elearning/courses/pending`, { headers: authHeader() });
+  if (!res.ok) return lmsError(res, 'Failed to load pending courses');
+  return (await res.json()).pending as LmsPendingCourse[];
+}
+export async function apiElearningDeleteCourseMapping(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/elearning/courses/mapping/${id}/delete`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) await lmsError(res, 'Failed to remove the course mapping');
+}
+export async function apiElearningSyncCourses(): Promise<{ synced: number; failed: Array<{ classId: string; error: string }>; total: number }> {
+  const res = await fetch(`${BASE}/elearning/sync/courses`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) return lmsError(res, 'Course sync failed');
+  return res.json();
+}
+export async function apiElearningEnrollments(classId: string): Promise<LmsEnrollmentMapping[]> {
+  const res = await fetch(`${BASE}/elearning/courses/${classId}/enrollments`, { headers: authHeader() });
+  if (!res.ok) return lmsError(res, 'Failed to load enrollments');
+  return (await res.json()).enrollmentMappings as LmsEnrollmentMapping[];
+}
+export async function apiElearningSyncEnrollments(classId: string): Promise<{ synced: number; failed: Array<{ email: string; error: string }>; total: number }> {
+  const res = await fetch(`${BASE}/elearning/sync/enrollments/${classId}`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) return lmsError(res, 'Enrollment sync failed');
+  return res.json();
+}
+export async function apiElearningAssignments(classId: string): Promise<MoodleAssignment[]> {
+  const res = await fetch(`${BASE}/elearning/courses/${classId}/assignments`, { headers: authHeader() });
+  if (!res.ok) return lmsError(res, 'Failed to load assignments');
+  return (await res.json()).assignments as MoodleAssignment[];
+}
+export async function apiElearningGrades(classId: string, studentEmail?: string): Promise<MoodleGradeItem[]> {
+  const qs = studentEmail ? `?studentEmail=${encodeURIComponent(studentEmail)}` : '';
+  const res = await fetch(`${BASE}/elearning/courses/${classId}/grades${qs}`, { headers: authHeader() });
+  if (!res.ok) return lmsError(res, 'Failed to load grades');
+  return (await res.json()).items as MoodleGradeItem[];
+}
+export async function apiElearningSyncGrades(classId: string): Promise<{ imported: number; failed: Array<{ email: string; error: string }> }> {
+  const res = await fetch(`${BASE}/elearning/sync/grades/${classId}`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) return lmsError(res, 'Grade sync failed');
+  return res.json();
+}
+/** A plain deep link into the mapped Moodle course — NOT single sign-on. */
+export async function apiElearningLaunch(classId: string): Promise<{ url: string; sso: boolean }> {
+  const res = await fetch(`${BASE}/elearning/launch/${classId}`, { headers: authHeader() });
+  if (!res.ok) return lmsError(res, 'Failed to build the Moodle link');
+  return res.json();
+}
+export async function apiElearningTestConnection(): Promise<{ ok: boolean; siteName?: string | null; error?: string }> {
+  const res = await fetch(`${BASE}/elearning/test-connection`, { headers: authHeader() });
+  if (!res.ok) return lmsError(res, 'Failed to test the Moodle connection');
+  return res.json();
+}
+export async function apiElearningLogs(filters?: { type?: LmsSyncLogType; status?: 'success' | 'failed'; limit?: number }): Promise<LmsSyncLog[]> {
+  const qs = new URLSearchParams();
+  if (filters?.type) qs.set('type', filters.type);
+  if (filters?.status) qs.set('status', filters.status);
+  if (filters?.limit) qs.set('limit', String(filters.limit));
+  const suffix = qs.toString() ? `?${qs}` : '';
+  const res = await fetch(`${BASE}/elearning/logs${suffix}`, { headers: authHeader() });
+  if (!res.ok) return lmsError(res, 'Failed to load sync logs');
+  return (await res.json()).logs as LmsSyncLog[];
+}

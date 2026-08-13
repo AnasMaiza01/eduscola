@@ -109,6 +109,7 @@ const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage').then((m) => ({ 
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
 const DailyPlanningPage = lazy(() => import('./pages/DailyPlanningPage').then((m) => ({ default: m.DailyPlanningPage })));
 const LmsPage = lazy(() => import('./pages/LmsPage').then((m) => ({ default: m.LmsPage })));
+const ElearningPage = lazy(() => import('./pages/ElearningPage').then((m) => ({ default: m.ElearningPage })));
 
 /** Route gate: only Admins may enter; everyone else bounces to the dashboard. */
 function AdminOnly({ children }: { children: ReactNode }) {
@@ -354,7 +355,14 @@ export default function App() {
                 <Route path="evaluations" element={<AdminOnly><FeatureGate feature="grades" title="Evaluations"><EvaluationsPage /></FeatureGate></AdminOnly>} />
                 <Route path="audit" element={<AdminOnly><AuditLogsPage /></AdminOnly>} />
                 <Route path="import" element={<AdminOnly><ImportPage /></AdminOnly>} />
+                {/* Kept unchanged (still Admin-only, still what apps/web/tests/e2e/lms.spec.ts
+                    navigates to directly) — the nav now points to the unified
+                    /dashboard/elearning page below instead. */}
                 <Route path="lms" element={<AdminOnly><LmsPage /></AdminOnly>} />
+                {/* Unified E-Learning module: dashboard, course/enrollment/
+                    grade sync with Moodle, assignments, and the Administration
+                    tab (which folds in the same user-mapping panel as /lms). */}
+                <Route path="elearning" element={<AdminOnly><ElearningPage /></AdminOnly>} />
                 <Route path="settings" element={<AdminOnly><SettingsPage /></AdminOnly>} />
                 <Route path="analytics" element={<FeatureGate feature="ai" title="Analytics"><AnalyticsPage /></FeatureGate>} />
                 <Route path="iso" element={<AdminOnly><FeatureGate feature="iso" title="ISO 21001"><IsoPage /></FeatureGate></AdminOnly>} />

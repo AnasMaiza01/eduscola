@@ -109,14 +109,20 @@ async function main(): Promise<void> {
   const created = await send('POST', '/lms/mappings', admin, { localEmail: 'mteach@acme.test', role: 'teacher' });
   const mapping = created.body.mapping;
   check('upsert mapping → pending', created.ok && mapping.syncStatus === 'pending');
+  // A prepared-but-not-yet-synced mapping stays a pendingUsers candidate — a
+  // 'failed' one must too (so "Sync all" naturally retries it instead of the
+  // user silently dropping out of the queue forever). Only 'synced' rows are
+  // excluded, checked below after mark-synced.
   const pending2 = (await send('GET', '/lms/pending', admin)).body.pending as any[];
-  check('mapped user disappears from pending', !pending2.some((p) => p.email === 'mteach@acme.test'));
+  check('a prepared (still-pending) mapping stays in pendingUsers', pending2.some((p) => p.email === 'mteach@acme.test'));
 
   const upsertAgain = await send('POST', '/lms/mappings', admin, { localEmail: 'mteach@acme.test', role: 'teacher', moodleUserId: '77', moodleUsername: 'mteach' });
   check('re-upsert with moodle ids keeps ONE row', upsertAgain.ok && String(upsertAgain.body.mapping.id) === String(mapping.id));
 
   const synced = await send('POST', `/lms/mappings/${mapping.id}/mark-synced`, admin, { moodleUserId: '77', moodleUsername: 'mteach' });
   check('mark-synced sets status + syncedAt', synced.ok && synced.body.mapping.syncStatus === 'synced' && !!synced.body.mapping.syncedAt);
+  const pending3 = (await send('GET', '/lms/pending', admin)).body.pending as any[];
+  check('a synced mapping disappears from pendingUsers', !pending3.some((p) => p.email === 'mteach@acme.test'));
 
   const listSynced = (await send('GET', '/lms/mappings?status=synced', admin)).body.mappings as any[];
   check('list filters by status', listSynced.length === 1 && listSynced[0].moodleUserId === '77');
