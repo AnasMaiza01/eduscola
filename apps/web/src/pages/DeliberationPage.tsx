@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Gavel, Loader2, Printer, Save, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Gavel, Loader2, Printer, RotateCcw, Save, ShieldCheck } from 'lucide-react';
 import {
   apiComputeDeliberation,
   apiOpenDocumentPdf,
@@ -7,13 +7,30 @@ import {
   apiListDeliberations,
   apiModuleDebts,
   apiSaveDeliberation,
-  apiValidatePV,
+  apiSetPvStatus,
   ClassItem,
   Deliberation,
   DeliberationData,
   DeliberationPdfKind,
   ModuleDebt,
+  PV_STATUSES,
+  PvStatus,
 } from '../api';
+
+const STATUS_LABEL: Record<PvStatus, string> = {
+  draft: 'Draft',
+  submitted: 'Submitted',
+  reviewed: 'Reviewed',
+  validated: 'Validated',
+  published: 'Published',
+};
+const STATUS_CLS: Record<PvStatus, string> = {
+  draft: 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300',
+  submitted: 'bg-blue-100 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300',
+  reviewed: 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
+  validated: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
+  published: 'bg-violet-100 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300',
+};
 
 /**
  * Jury deliberation (/dashboard/deliberation, Admin-only) — pick a class,
@@ -124,10 +141,11 @@ function JuryTab() {
     }
   }
 
-  async function validate(d: Deliberation) {
-    if (!window.confirm('Validate this PV? A validated PV is the official record.')) return;
+  async function transition(d: Deliberation, next: PvStatus) {
+    if (next === 'published' && !window.confirm('Publish this PV? Published results are the official, final record.')) return;
+    if (next === 'draft' && !window.confirm('Reset this PV to draft? Use this to correct a mistake before re-submitting it.')) return;
     try {
-      await apiValidatePV(d.id);
+      await apiSetPvStatus(d.id, next);
       await loadSaved(selected);
     } catch (e) {
       setError((e as Error).message);
@@ -243,21 +261,42 @@ function JuryTab() {
         <div className="rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
           <p className="mb-2 text-sm font-semibold">Saved PVs for this class</p>
           <ul className="divide-y divide-surface-100 text-sm dark:divide-surface-800">
-            {saved.map((d) => (
-              <li key={d.id} className="flex items-center justify-between py-2">
-                <span>
-                  PV #{d.id} — {new Date(d.createdAt).toLocaleString()} · class average{' '}
-                  {d.data.summary.classAverage !== null ? `${d.data.summary.classAverage}/20` : '—'}
-                </span>
-                {d.pvValidated ? (
-                  <span className="flex items-center gap-1 text-xs font-semibold text-emerald-600"><ShieldCheck size={14} /> PV validated</span>
-                ) : (
-                  <button onClick={() => validate(d)} className="flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700">
-                    <CheckCircle2 size={12} /> Validate PV
-                  </button>
-                )}
-              </li>
-            ))}
+            {saved.map((d) => {
+              const status = d.status ?? (d.pvValidated ? 'validated' : 'draft');
+              const idx = PV_STATUSES.indexOf(status);
+              const next = idx >= 0 && idx < PV_STATUSES.length - 1 ? PV_STATUSES[idx + 1] : null;
+              return (
+                <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span>
+                    PV #{d.id} — {new Date(d.createdAt).toLocaleString()} · class average{' '}
+                    {d.data.summary.classAverage !== null ? `${d.data.summary.classAverage}/20` : '—'}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[status]}`}>
+                      {status === 'published' && <ShieldCheck size={12} className="mr-1 inline" />}
+                      {STATUS_LABEL[status]}
+                    </span>
+                    {status !== 'draft' && (
+                      <button
+                        onClick={() => transition(d, 'draft')}
+                        title="Reset to draft"
+                        className="grid h-7 w-7 place-items-center rounded-lg text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"
+                      >
+                        <RotateCcw size={13} />
+                      </button>
+                    )}
+                    {next && (
+                      <button
+                        onClick={() => transition(d, next)}
+                        className="flex items-center gap-1 rounded-lg bg-brand-600 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-700"
+                      >
+                        {STATUS_LABEL[next]} <ArrowRight size={12} />
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

@@ -79,4 +79,9 @@ export class DeliberationController {
   validatePV(@Param('id') id: string) {
     return this.call('validatePV', { id }); // { deliberation }
   }
+
+  @Post(':id/status')
+  updateStatus(@Param('id') id: string, @Body() body: { status?: string }) {
+    return this.call('updatePvStatus', { id, status: body?.status }); // { deliberation }
+  }
 }

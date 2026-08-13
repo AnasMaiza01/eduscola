@@ -102,6 +102,7 @@ const InternshipsPage = lazy(() => import('./pages/InternshipsPage').then((m) =>
 const DocumentsPage = lazy(() => import('./pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })));
 const TeacherSessionsPage = lazy(() => import('./pages/TeacherSessionsPage').then((m) => ({ default: m.TeacherSessionsPage })));
 const DeliberationPage = lazy(() => import('./pages/DeliberationPage').then((m) => ({ default: m.DeliberationPage })));
+const EvaluationsPage = lazy(() => import('./pages/EvaluationsPage').then((m) => ({ default: m.EvaluationsPage })));
 const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage })));
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
 const DailyPlanningPage = lazy(() => import('./pages/DailyPlanningPage').then((m) => ({ default: m.DailyPlanningPage })));
@@ -331,6 +332,12 @@ export default function App() {
                 <Route path="documents" element={<FeatureGate feature="documents" title="Documents"><DocumentsPage /></FeatureGate>} />
                 <Route path="teacher-sessions" element={<FeatureGate feature="teacher-portal" title="Teacher Sessions"><TeacherSessionsPage /></FeatureGate>} />
                 <Route path="deliberation" element={<AdminOnly><FeatureGate feature="grades" title="Deliberation"><DeliberationPage /></FeatureGate></AdminOnly>} />
+                {/* Unified Evaluations module: grade entry, formulas, averages/
+                    ranking, PV workflow, retakes, publication and transcripts/
+                    certificates — Admin-only (5 of its 7 tabs embed or extend the
+                    Admin-only deliberation surface); Teachers keep entering their
+                    own grades at the standalone /dashboard/grades route. */}
+                <Route path="evaluations" element={<AdminOnly><FeatureGate feature="grades" title="Evaluations"><EvaluationsPage /></FeatureGate></AdminOnly>} />
                 <Route path="audit" element={<AdminOnly><AuditLogsPage /></AdminOnly>} />
                 <Route path="import" element={<AdminOnly><ImportPage /></AdminOnly>} />
                 <Route path="lms" element={<AdminOnly><LmsPage /></AdminOnly>} />

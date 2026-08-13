@@ -13,6 +13,17 @@ import { z } from 'zod';
 export const ComputeDeliberationSchema = z.object({ classId: z.string().min(1) });
 export type ComputeDeliberationDto = z.infer<typeof ComputeDeliberationSchema>;
 
+/**
+ * PV workflow status. Sequential — each transition must move to the very next
+ * stage, EXCEPT resetting back to 'draft' (a correction), which is allowed
+ * from any stage. 'validated' still flips the legacy `pvValidated` flag for
+ * back-compat with the pre-workflow single-boolean UI.
+ */
+export const PV_STATUSES = ['draft', 'submitted', 'reviewed', 'validated', 'published'] as const;
+export type PvStatus = (typeof PV_STATUSES)[number];
+export const UpdatePvStatusSchema = z.object({ status: z.enum(PV_STATUSES) });
+export type UpdatePvStatusDto = z.infer<typeof UpdatePvStatusSchema>;
+
 export type DeliberationDecision = 'admis' | 'rattrapage' | 'ajourne';
 export type DeliberationMention = 'Très Bien' | 'Bien' | 'Assez Bien' | 'Passable' | null;
 
@@ -47,6 +58,7 @@ export interface DeliberationResponse {
   classId: string;
   data: DeliberationData;
   pvValidated: boolean;
+  status: PvStatus;
   createdAt: string;
 }
 

@@ -5350,11 +5350,16 @@ export interface DeliberationData {
   results: DeliberationStudentResult[];
   summary: { total: number; admis: number; rattrapage: number; ajourne: number; ungraded: number; classAverage: number | null };
 }
+/** PV workflow stage — mirrors packages/contracts/src/deliberation.ts. Sequential; 'draft' is also the reset target. */
+export const PV_STATUSES = ['draft', 'submitted', 'reviewed', 'validated', 'published'] as const;
+export type PvStatus = (typeof PV_STATUSES)[number];
+
 export interface Deliberation {
   id: string;
   classId: string;
   data: DeliberationData;
   pvValidated: boolean;
+  status: PvStatus;
   createdAt: string;
 }
 export interface ModuleDebt {
@@ -5389,6 +5394,16 @@ export async function apiListDeliberations(classId?: string): Promise<Deliberati
 export async function apiValidatePV(id: string): Promise<Deliberation> {
   const res = await fetch(`${BASE}/deliberation/${id}/validate-pv`, { method: 'POST', headers: authHeader() });
   if (!res.ok) return deliberationError(res, 'Failed to validate the PV');
+  return (await res.json()).deliberation as Deliberation;
+}
+/** POST /deliberation/:id/status — advance (or reset to 'draft') the PV workflow. */
+export async function apiSetPvStatus(id: string, status: PvStatus): Promise<Deliberation> {
+  const res = await fetch(`${BASE}/deliberation/${id}/status`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ status }),
+  });
+  if (!res.ok) return deliberationError(res, 'Failed to update the PV status');
   return (await res.json()).deliberation as Deliberation;
 }
 export async function apiModuleDebts(): Promise<ModuleDebt[]> {

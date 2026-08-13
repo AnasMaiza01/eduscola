@@ -10,6 +10,9 @@ import {
   parseGradeFormula,
   deliberationDecision,
   deliberationMention,
+  PV_STATUSES,
+  PvStatus,
+  UpdatePvStatusSchema,
 } from '@eduscola/contracts';
 
 /**
@@ -31,6 +34,7 @@ interface DelibRow {
   class_id: string;
   data: DeliberationData;
   pv_validated: boolean;
+  status: PvStatus;
   created_at: string;
 }
 
@@ -39,6 +43,7 @@ const toResponse = (r: DelibRow): DeliberationResponse => ({
   classId: r.class_id,
   data: r.data,
   pvValidated: r.pv_validated,
+  status: r.status,
   createdAt: r.created_at,
 });
 
@@ -60,6 +65,7 @@ const deliberation: PluginModule = {
     publishes: [
       { type: 'deliberation.deliberation.saved', version: 1 },
       { type: 'deliberation.pv.validated', version: 1 },
+      { type: 'deliberation.pv.status-changed', version: 1 },
     ],
     subscribes: [],
     rpc: [
@@ -68,6 +74,7 @@ const deliberation: PluginModule = {
       { operation: 'list', version: 1 },
       { operation: 'getById', version: 1 },
       { operation: 'validatePV', version: 1 },
+      { operation: 'updatePvStatus', version: 1 },
       { operation: 'moduleDebts', version: 1 },
     ],
     entitlement: 'deliberation',
@@ -83,6 +90,18 @@ const deliberation: PluginModule = {
             created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
           );`,
         down: 'DROP TABLE IF EXISTS deliberation__deliberation;',
+      },
+      {
+        id: '0002_pv_status',
+        // Additive: a full draft→submitted→reviewed→validated→published
+        // workflow layered on the pre-existing binary `pv_validated` flag,
+        // which stays as-is for back-compat. Any PV already validated under
+        // the old flag starts at 'validated' rather than 'draft', so an
+        // in-progress school year doesn't regress every existing PV.
+        up: `
+          ALTER TABLE deliberation__deliberation ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'draft';
+          UPDATE deliberation__deliberation SET status = 'validated' WHERE pv_validated = true AND status = 'draft';`,
+        down: 'ALTER TABLE deliberation__deliberation DROP COLUMN IF EXISTS status;',
       },
     ],
   },
@@ -231,8 +250,14 @@ const deliberation: PluginModule = {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
       await ctx.tx(async (t) => {
+        // Kept for back-compat with the original one-button "Validate PV" UI.
+        // Also advances `status` to 'validated' (unless it's already past that
+        // stage) so the flag and the workflow never disagree.
         const rows = await t.query<{ id: string }>(
-          `UPDATE deliberation__deliberation SET pv_validated = true WHERE id = $1 RETURNING id`,
+          `UPDATE deliberation__deliberation
+             SET pv_validated = true,
+                 status = CASE WHEN status IN ('draft','submitted','reviewed') THEN 'validated' ELSE status END
+           WHERE id = $1 RETURNING id`,
           [id],
         );
         if (!rows[0]) throw new Error('deliberation not found');
@@ -240,6 +265,39 @@ const deliberation: PluginModule = {
       });
       const row = (await ctx.db.query<DelibRow>('SELECT * FROM deliberation__deliberation WHERE id = $1', [id]))[0];
       return { deliberation: toResponse(row) };
+    });
+
+    reg.onRequest('updatePvStatus', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const parsed = UpdatePvStatusSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('a valid status is required');
+      const next = parsed.data.status;
+
+      const row = (await ctx.db.query<DelibRow>('SELECT * FROM deliberation__deliberation WHERE id = $1', [id]))[0];
+      if (!row) throw new Error('deliberation not found');
+
+      // Sequential workflow: only the very next stage is a valid move, except a
+      // reset to 'draft' (a correction), which is allowed from anywhere.
+      const currentIdx = PV_STATUSES.indexOf(row.status ?? 'draft');
+      const nextIdx = PV_STATUSES.indexOf(next);
+      const isReset = next === 'draft';
+      if (!isReset && nextIdx !== currentIdx + 1) {
+        throw new Error(`invalid transition: cannot move from '${row.status}' to '${next}'`);
+      }
+
+      await ctx.tx(async (t) => {
+        await t.query(
+          `UPDATE deliberation__deliberation
+             SET status = $2,
+                 pv_validated = pv_validated OR $2 = 'validated'
+           WHERE id = $1`,
+          [id, next],
+        );
+        t.emit('deliberation.pv.status-changed', 1, { id, status: next });
+      });
+      const updated = (await ctx.db.query<DelibRow>('SELECT * FROM deliberation__deliberation WHERE id = $1', [id]))[0];
+      return { deliberation: toResponse(updated) };
     });
 
     // Students whose per-MODULE average (across all classes of the module's
