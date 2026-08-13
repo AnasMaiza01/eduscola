@@ -100,6 +100,7 @@ const FeedbackAdminPage = lazy(() => import('./pages/FeedbackAdminPage').then((m
 const MessagesPage = lazy(() => import('./pages/MessagesPage').then((m) => ({ default: m.MessagesPage })));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
 const InternshipsPage = lazy(() => import('./pages/InternshipsPage').then((m) => ({ default: m.InternshipsPage })));
+const StagesPage = lazy(() => import('./pages/StagesPage').then((m) => ({ default: m.StagesPage })));
 const DocumentsPage = lazy(() => import('./pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })));
 const TeacherSessionsPage = lazy(() => import('./pages/TeacherSessionsPage').then((m) => ({ default: m.TeacherSessionsPage })));
 const DeliberationPage = lazy(() => import('./pages/DeliberationPage').then((m) => ({ default: m.DeliberationPage })));
@@ -336,6 +337,12 @@ export default function App() {
                 <Route path="messages" element={<MessagesPage />} />
                 <Route path="notifications" element={<NotificationsPage />} />
                 <Route path="internships" element={<FeatureGate feature="internships" title="Internships"><InternshipsPage /></FeatureGate>} />
+                {/* Unified Stages module: documents overview, encadrement
+                    (academic + professional supervisors), companies/offers/
+                    applications pipeline, dashboard — Admin-only (tenant-wide
+                    configuration); the internship CRUD/report/evaluation
+                    itself stays at the unchanged /dashboard/internships route. */}
+                <Route path="stages" element={<AdminOnly><FeatureGate feature="internships" title="Stages"><StagesPage /></FeatureGate></AdminOnly>} />
                 <Route path="documents" element={<FeatureGate feature="documents" title="Documents"><DocumentsPage /></FeatureGate>} />
                 <Route path="teacher-sessions" element={<FeatureGate feature="teacher-portal" title="Teacher Sessions"><TeacherSessionsPage /></FeatureGate>} />
                 <Route path="deliberation" element={<AdminOnly><FeatureGate feature="grades" title="Deliberation"><DeliberationPage /></FeatureGate></AdminOnly>} />

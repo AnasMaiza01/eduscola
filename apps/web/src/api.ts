@@ -4891,7 +4891,13 @@ export interface Internship {
   studentName: string | null;
   supervisorTeacherId: string | null;
   supervisorTeacherName: string | null;
+  professionalSupervisorName: string | null;
+  professionalSupervisorEmail: string | null;
+  professionalSupervisorPhone: string | null;
+  supervisorsValidated: boolean;
   company: string;
+  companyId: string | null;
+  offerId: string | null;
   subject: string;
   description: string | null;
   startDate: string;
@@ -4910,7 +4916,11 @@ export interface Internship {
 export interface InternshipInput {
   studentId: string;
   supervisorTeacherId?: string;
+  professionalSupervisorName?: string | null;
+  professionalSupervisorEmail?: string | null;
+  professionalSupervisorPhone?: string | null;
   company: string;
+  companyId?: string;
   subject: string;
   description?: string;
   startDate: string;
@@ -4968,6 +4978,167 @@ export async function apiMyInternships(portal: 'teacher' | 'student'): Promise<I
   const res = await fetch(`${BASE}/portal/${portal}/internships`, { headers: authHeader() });
   if (!res.ok) return internshipError(res, 'Failed to load internships');
   return (await res.json()).internships as Internship[];
+}
+/** Admin sign-off that both supervisor assignments (academic + professional) are correct. */
+export async function apiValidateSupervisors(id: string): Promise<Internship> {
+  const res = await fetch(`${BASE}/internships/${id}/validate-supervisors`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) return internshipError(res, 'Failed to validate supervisors');
+  return (await res.json()).internship as Internship;
+}
+
+// --- Stages: companies / offers / applications / dashboard ------------------
+
+export interface Company {
+  id: string;
+  name: string;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  contactPerson: string | null;
+  sector: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface CompanyInput {
+  name: string;
+  address?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  website?: string | null;
+  contactPerson?: string | null;
+  sector?: string | null;
+}
+
+export const OFFER_STATUSES = ['draft', 'published', 'closed'] as const;
+export type OfferStatus = (typeof OFFER_STATUSES)[number];
+export interface Offer {
+  id: string;
+  companyId: string;
+  companyName: string | null;
+  title: string;
+  description: string | null;
+  duration: string | null;
+  location: string | null;
+  skills: string | null;
+  positions: number;
+  deadline: string | null;
+  status: OfferStatus;
+  applicationCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface OfferInput {
+  companyId: string;
+  title: string;
+  description?: string;
+  duration?: string;
+  location?: string;
+  skills?: string;
+  positions?: number;
+  deadline?: string;
+  status?: OfferStatus;
+}
+
+export const APPLICATION_STATUSES = ['submitted', 'under_review', 'accepted', 'rejected', 'withdrawn'] as const;
+export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
+export interface Application {
+  id: string;
+  studentId: string;
+  studentName: string | null;
+  offerId: string;
+  offerTitle: string | null;
+  companyName: string | null;
+  cvFilename: string | null;
+  cvFileSize: number | null;
+  motivation: string | null;
+  status: ApplicationStatus;
+  internshipId: string | null;
+  appliedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InternshipDashboard {
+  internships: { total: number; byStatus: { planned: number; inProgress: number; completed: number; cancelled: number }; validated: number };
+  companies: number;
+  offers: { total: number; published: number };
+  applications: { total: number; submitted: number; underReview: number; accepted: number; rejected: number };
+  topCompanies: Array<{ companyId: string | null; companyName: string; internshipCount: number }>;
+}
+
+export async function apiInternshipDashboard(): Promise<InternshipDashboard> {
+  const res = await fetch(`${BASE}/internships/dashboard`, { headers: authHeader() });
+  if (!res.ok) return internshipError(res, 'Failed to load the internships dashboard');
+  return (await res.json()).dashboard as InternshipDashboard;
+}
+
+export async function apiListCompanies(): Promise<Company[]> {
+  const res = await fetch(`${BASE}/internships/companies`, { headers: authHeader() });
+  if (!res.ok) return internshipError(res, 'Failed to load companies');
+  return (await res.json()).companies as Company[];
+}
+export async function apiCreateCompany(input: CompanyInput): Promise<Company> {
+  const res = await fetch(`${BASE}/internships/companies`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
+  if (!res.ok) return internshipError(res, 'Failed to create company');
+  return (await res.json()).company as Company;
+}
+export async function apiUpdateCompany(id: string, patch: Partial<CompanyInput>): Promise<Company> {
+  const res = await fetch(`${BASE}/internships/companies/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
+  if (!res.ok) return internshipError(res, 'Failed to update company');
+  return (await res.json()).company as Company;
+}
+export async function apiDeleteCompany(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/internships/companies/${id}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) await internshipError(res, 'Failed to delete company');
+}
+
+/** GET /internships/offers — students/parents/teachers only ever see published offers (server-enforced). */
+export async function apiListOffers(status?: OfferStatus): Promise<Offer[]> {
+  const res = await fetch(`${BASE}/internships/offers${status ? `?status=${status}` : ''}`, { headers: authHeader() });
+  if (!res.ok) return internshipError(res, 'Failed to load offers');
+  return (await res.json()).offers as Offer[];
+}
+export async function apiCreateOffer(input: OfferInput): Promise<Offer> {
+  const res = await fetch(`${BASE}/internships/offers`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
+  if (!res.ok) return internshipError(res, 'Failed to create offer');
+  return (await res.json()).offer as Offer;
+}
+export async function apiUpdateOffer(id: string, patch: Partial<OfferInput>): Promise<Offer> {
+  const res = await fetch(`${BASE}/internships/offers/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
+  if (!res.ok) return internshipError(res, 'Failed to update offer');
+  return (await res.json()).offer as Offer;
+}
+export async function apiDeleteOffer(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/internships/offers/${id}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) await internshipError(res, 'Failed to delete offer');
+}
+
+export async function apiListApplications(filters?: { studentId?: string; offerId?: string; status?: ApplicationStatus }): Promise<Application[]> {
+  const qs = new URLSearchParams();
+  if (filters?.studentId) qs.set('studentId', filters.studentId);
+  if (filters?.offerId) qs.set('offerId', filters.offerId);
+  if (filters?.status) qs.set('status', filters.status);
+  const suffix = qs.toString() ? `?${qs}` : '';
+  const res = await fetch(`${BASE}/internships/applications${suffix}`, { headers: authHeader() });
+  if (!res.ok) return internshipError(res, 'Failed to load applications');
+  return (await res.json()).applications as Application[];
+}
+/** A student applies to a published offer. cvBase64/cvFilename are optional. */
+export async function apiCreateApplication(input: { studentId: string; offerId: string; motivation?: string; cvFilename?: string; cvBase64?: string }): Promise<Application> {
+  const res = await fetch(`${BASE}/internships/applications`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
+  if (!res.ok) return internshipError(res, 'Failed to submit application');
+  return (await res.json()).application as Application;
+}
+/** Accepting PLACES the student — startDate/endDate are required exactly when status is 'accepted'. */
+export async function apiUpdateApplicationStatus(id: string, status: ApplicationStatus, dates?: { startDate?: string; endDate?: string }): Promise<Application> {
+  const res = await fetch(`${BASE}/internships/applications/${id}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ status, ...dates }),
+  });
+  if (!res.ok) return internshipError(res, 'Failed to update the application');
+  return (await res.json()).application as Application;
 }
 
 /** The nine internship paperwork templates (hand-mirror of contracts, by design). */

@@ -11,6 +11,18 @@ import {
   SignInternshipDocumentSchema,
   InternshipDocumentResponse,
   InternshipDocumentKind,
+  CompanyResponse,
+  CreateCompanySchema,
+  UpdateCompanySchema,
+  OfferResponse,
+  OfferStatus,
+  CreateOfferSchema,
+  UpdateOfferSchema,
+  ApplicationResponse,
+  ApplicationStatus,
+  CreateApplicationSchema,
+  UpdateApplicationStatusSchema,
+  InternshipDashboardResponse,
 } from '@eduscola/contracts';
 
 /**
@@ -28,7 +40,13 @@ interface InternshipRow {
   id: string;
   student_id: string;
   supervisor_teacher_id: string | null;
+  professional_supervisor_name: string | null;
+  professional_supervisor_email: string | null;
+  professional_supervisor_phone: string | null;
+  supervisors_validated: boolean;
   company: string;
+  company_id: string | null;
+  offer_id: string | null;
   subject: string;
   description: string | null;
   start_date: string;
@@ -45,6 +63,51 @@ interface InternshipRow {
   updated_at: string;
 }
 
+interface CompanyRow {
+  id: string;
+  name: string;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  contact_person: string | null;
+  sector: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface OfferRow {
+  id: string;
+  company_id: string;
+  company_name: string | null;
+  title: string;
+  description: string | null;
+  duration: string | null;
+  location: string | null;
+  skills: string | null;
+  positions: number;
+  deadline: string | null;
+  status: OfferStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ApplicationRow {
+  id: string;
+  student_id: string;
+  offer_id: string;
+  offer_title: string | null;
+  company_name: string | null;
+  cv_filename: string | null;
+  cv_file_size: number | null;
+  motivation: string | null;
+  status: ApplicationStatus;
+  internship_id: string | null;
+  applied_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
 interface InternshipDocRow {
   id: string;
   internship_id: string;
@@ -56,12 +119,29 @@ interface InternshipDocRow {
   created_at: string;
 }
 
-const COLUMNS = `id, student_id, supervisor_teacher_id, company, subject, description,
+const COLUMNS = `id, student_id, supervisor_teacher_id,
+  professional_supervisor_name, professional_supervisor_email, professional_supervisor_phone,
+  supervisors_validated, company, company_id::text AS company_id, offer_id::text AS offer_id,
+  subject, description,
   start_date::text AS start_date, end_date::text AS end_date,
   compensation::float8 AS compensation, status, report_submitted,
   report_filename, report_file_size::int4 AS report_file_size,
   report_uploaded_at::text AS report_uploaded_at,
   evaluation_grade::float8 AS evaluation_grade, validated, created_at, updated_at`;
+
+const COMPANY_COLUMNS = `id, name, address, phone, email, website, contact_person, sector, created_at, updated_at`;
+
+const OFFER_COLUMNS = `o.id, o.company_id::text AS company_id, c.name AS company_name, o.title, o.description,
+  o.duration, o.location, o.skills, o.positions, o.deadline::text AS deadline, o.status,
+  o.created_at, o.updated_at`;
+const OFFER_FROM = `internships__offer o JOIN internships__company c ON c.id = o.company_id`;
+
+const APPLICATION_COLUMNS = `a.id, a.student_id, a.offer_id::text AS offer_id, o.title AS offer_title,
+  c.name AS company_name, a.cv_filename, a.cv_file_size::int4 AS cv_file_size, a.motivation, a.status,
+  a.internship_id::text AS internship_id, a.applied_at::text AS applied_at, a.created_at, a.updated_at`;
+const APPLICATION_FROM = `internships__application a
+  JOIN internships__offer o ON o.id = a.offer_id
+  JOIN internships__company c ON c.id = o.company_id`;
 
 const internships: PluginModule = {
   manifest: {
@@ -77,6 +157,12 @@ const internships: PluginModule = {
       { type: 'internships.internship.evaluated', version: 1 },
       { type: 'internships.report.submitted', version: 1 },
       { type: 'internships.document.attached', version: 1 },
+      { type: 'internships.company.created', version: 1 },
+      { type: 'internships.offer.created', version: 1 },
+      { type: 'internships.application.created', version: 1 },
+      { type: 'internships.application.status-changed', version: 1 },
+      { type: 'internships.application.accepted', version: 1 },
+      { type: 'internships.supervisors.validated', version: 1 },
     ],
     subscribes: [],
     rpc: [
@@ -98,6 +184,23 @@ const internships: PluginModule = {
       { operation: 'signDocument', version: 1 },
       { operation: 'uploadReport', version: 1 },
       { operation: 'getReportFile', version: 1 },
+      { operation: 'validateSupervisors', version: 1 },
+      { operation: 'listCompanies', version: 1 },
+      { operation: 'createCompany', version: 1 },
+      { operation: 'updateCompany', version: 1 },
+      { operation: 'deleteCompany', version: 1 },
+      { operation: 'getCompanyById', version: 1 },
+      { operation: 'listOffers', version: 1 },
+      { operation: 'createOffer', version: 1 },
+      { operation: 'updateOffer', version: 1 },
+      { operation: 'deleteOffer', version: 1 },
+      { operation: 'getOfferById', version: 1 },
+      { operation: 'listApplications', version: 1 },
+      { operation: 'createApplication', version: 1 },
+      { operation: 'updateApplicationStatus', version: 1 },
+      { operation: 'getApplicationById', version: 1 },
+      { operation: 'getApplicationsByStudent', version: 1 },
+      { operation: 'getDashboardStats', version: 1 },
     ],
     entitlement: 'internships',
     migrations: [
@@ -155,6 +258,112 @@ const internships: PluginModule = {
             DROP COLUMN IF EXISTS report_payload,
             DROP COLUMN IF EXISTS report_uploaded_at;`,
       },
+      {
+        // Stages module (Offres & Candidatures): companies are a real entity
+        // now, distinct from the free-text `company` string that internships
+        // have always carried (kept as-is for back-compat and manual entry).
+        id: '0004_companies',
+        up: `
+          CREATE TABLE IF NOT EXISTS internships__company (
+            id             BIGSERIAL PRIMARY KEY,
+            name           TEXT NOT NULL,
+            address        TEXT,
+            phone          TEXT,
+            email          TEXT,
+            website        TEXT,
+            contact_person TEXT,
+            sector         TEXT,
+            deleted_at     TIMESTAMPTZ,
+            created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+          );`,
+        down: 'DROP TABLE IF EXISTS internships__company;',
+      },
+      {
+        id: '0005_offers',
+        up: `
+          CREATE TABLE IF NOT EXISTS internships__offer (
+            id           BIGSERIAL PRIMARY KEY,
+            company_id   BIGINT NOT NULL REFERENCES internships__company(id) ON DELETE CASCADE,
+            title        TEXT NOT NULL,
+            description  TEXT,
+            duration     TEXT,
+            location     TEXT,
+            skills       TEXT,
+            positions    INTEGER NOT NULL DEFAULT 1,
+            deadline     DATE,
+            status       TEXT NOT NULL DEFAULT 'draft',
+            deleted_at   TIMESTAMPTZ,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_internships__offer_company ON internships__offer (company_id);`,
+        down: 'DROP TABLE IF EXISTS internships__offer;',
+      },
+      {
+        // Professional (company-side) supervisor as structured data — the PDF
+        // templates already reference a "maître de stage désigné(e) par
+        // l'Entreprise" but had no field to back it. supervisors_validated is a
+        // distinct admin sign-off from the final evaluation `validated` flag.
+        // company_id/offer_id are nullable: only internships created by
+        // accepting an application are linked; manual/legacy ones stay free-text.
+        id: '0006_internship_links',
+        up: `
+          ALTER TABLE internships__internship
+            ADD COLUMN IF NOT EXISTS professional_supervisor_name  TEXT,
+            ADD COLUMN IF NOT EXISTS professional_supervisor_email TEXT,
+            ADD COLUMN IF NOT EXISTS professional_supervisor_phone TEXT,
+            ADD COLUMN IF NOT EXISTS supervisors_validated BOOLEAN NOT NULL DEFAULT false,
+            ADD COLUMN IF NOT EXISTS company_id BIGINT REFERENCES internships__company(id),
+            ADD COLUMN IF NOT EXISTS offer_id BIGINT REFERENCES internships__offer(id);`,
+        down: `
+          ALTER TABLE internships__internship
+            DROP COLUMN IF EXISTS professional_supervisor_name,
+            DROP COLUMN IF EXISTS professional_supervisor_email,
+            DROP COLUMN IF EXISTS professional_supervisor_phone,
+            DROP COLUMN IF EXISTS supervisors_validated,
+            DROP COLUMN IF EXISTS company_id,
+            DROP COLUMN IF EXISTS offer_id;`,
+      },
+      {
+        // Accepting an application places the student: internship_id is set
+        // once acceptance creates the internships__internship row (see
+        // updateApplicationStatus). One application per (student, offer).
+        id: '0007_applications',
+        up: `
+          CREATE TABLE IF NOT EXISTS internships__application (
+            id            BIGSERIAL PRIMARY KEY,
+            student_id    TEXT NOT NULL,
+            offer_id      BIGINT NOT NULL REFERENCES internships__offer(id) ON DELETE CASCADE,
+            cv_filename   TEXT,
+            cv_file_size  INTEGER,
+            cv_payload    BYTEA,
+            motivation    TEXT,
+            status        TEXT NOT NULL DEFAULT 'submitted',
+            internship_id BIGINT REFERENCES internships__internship(id),
+            applied_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+            created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+            UNIQUE (student_id, offer_id)
+          );`,
+        down: 'DROP TABLE IF EXISTS internships__application;',
+      },
+      {
+        // Deleting an internship ("cancel internship") must never be blocked
+        // by — or hard-fail on — an accepted application that links back to
+        // it. The link is historical bookkeeping, not a hard dependency: on
+        // delete, just null the application's internship_id, keeping the
+        // application row (and its accepted status) intact.
+        id: '0008_application_internship_fk_set_null',
+        up: `
+          ALTER TABLE internships__application DROP CONSTRAINT IF EXISTS internships__application_internship_id_fkey;
+          ALTER TABLE internships__application ADD CONSTRAINT internships__application_internship_id_fkey
+            FOREIGN KEY (internship_id) REFERENCES internships__internship(id) ON DELETE SET NULL;`,
+        down: `
+          ALTER TABLE internships__application DROP CONSTRAINT IF EXISTS internships__application_internship_id_fkey;
+          ALTER TABLE internships__application ADD CONSTRAINT internships__application_internship_id_fkey
+            FOREIGN KEY (internship_id) REFERENCES internships__internship(id);`,
+      },
     ],
   },
 
@@ -196,7 +405,13 @@ const internships: PluginModule = {
         studentName: studentsById.get(String(r.student_id))?.name ?? null,
         supervisorTeacherId: r.supervisor_teacher_id,
         supervisorTeacherName: r.supervisor_teacher_id ? (teachersById.get(r.supervisor_teacher_id)?.name ?? null) : null,
+        professionalSupervisorName: r.professional_supervisor_name,
+        professionalSupervisorEmail: r.professional_supervisor_email,
+        professionalSupervisorPhone: r.professional_supervisor_phone,
+        supervisorsValidated: r.supervisors_validated,
         company: r.company,
+        companyId: r.company_id,
+        offerId: r.offer_id,
         subject: r.subject,
         description: r.description,
         startDate: r.start_date,
@@ -237,13 +452,18 @@ const internships: PluginModule = {
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
           `INSERT INTO internships__internship
-             (student_id, supervisor_teacher_id, company, subject, description, start_date, end_date, compensation, status)
-           VALUES ($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9)
+             (student_id, supervisor_teacher_id, professional_supervisor_name, professional_supervisor_email,
+              professional_supervisor_phone, company, company_id, subject, description, start_date, end_date, compensation, status)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$11::date,$12,$13)
            RETURNING id`,
           [
             p.studentId,
             p.supervisorTeacherId ?? null,
+            p.professionalSupervisorName?.trim() ?? null,
+            p.professionalSupervisorEmail?.trim() ?? null,
+            p.professionalSupervisorPhone?.trim() ?? null,
             p.company.trim(),
+            p.companyId ?? null,
             p.subject.trim(),
             p.description?.trim() ?? null,
             p.startDate,
@@ -298,6 +518,9 @@ const internships: PluginModule = {
         const rows = await t.query<{ id: string }>(
           `UPDATE internships__internship
               SET supervisor_teacher_id = CASE WHEN $2::boolean THEN $3 ELSE supervisor_teacher_id END,
+                  professional_supervisor_name  = CASE WHEN $13::boolean THEN $14 ELSE professional_supervisor_name END,
+                  professional_supervisor_email = CASE WHEN $15::boolean THEN $16 ELSE professional_supervisor_email END,
+                  professional_supervisor_phone = CASE WHEN $17::boolean THEN $18 ELSE professional_supervisor_phone END,
                   company      = COALESCE($4, company),
                   subject      = COALESCE($5, subject),
                   description  = CASE WHEN $6::boolean THEN $7 ELSE description END,
@@ -321,6 +544,12 @@ const internships: PluginModule = {
             p.compensation !== undefined,
             p.compensation ?? null,
             p.status ?? null,
+            p.professionalSupervisorName !== undefined,
+            p.professionalSupervisorName?.trim() ?? null,
+            p.professionalSupervisorEmail !== undefined,
+            p.professionalSupervisorEmail?.trim() ?? null,
+            p.professionalSupervisorPhone !== undefined,
+            p.professionalSupervisorPhone?.trim() ?? null,
           ],
         );
         if (!rows[0]) throw new Error('internship not found');
@@ -552,6 +781,482 @@ const internships: PluginModule = {
         filename: row[0]?.filename ?? null,
         mime: 'application/octet-stream',
       };
+    });
+
+    // ------------------------------- Encadrement: supervisor validation -----
+
+    reg.onRequest('validateSupervisors', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown }).id);
+      if (!id) throw new Error('id is required');
+      const row = await fetchRow(ctx, id);
+      if (!row) throw new Error('internship not found');
+      if (!row.supervisor_teacher_id || !row.professional_supervisor_name) {
+        throw new Error('both an academic and a professional supervisor must be assigned before validating');
+      }
+      await ctx.tx(async (t) => {
+        await t.query(`UPDATE internships__internship SET supervisors_validated = true, updated_at = now() WHERE id = $1`, [id]);
+        t.emit('internships.supervisors.validated', 1, { id });
+      });
+      ctx.logger.info('internship supervisors validated', { id });
+      return { internship: await resolveOne(ctx, (await fetchRow(ctx, id))!) };
+    });
+
+    // ------------------------------------------------------- Companies ------
+
+    const mapCompany = (r: CompanyRow): CompanyResponse => ({
+      id: r.id,
+      name: r.name,
+      address: r.address,
+      phone: r.phone,
+      email: r.email,
+      website: r.website,
+      contactPerson: r.contact_person,
+      sector: r.sector,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    });
+
+    reg.onRequest('listCompanies', 1, async (_payload, ctx) => {
+      const rows = await ctx.db.query<CompanyRow>(
+        `SELECT ${COMPANY_COLUMNS} FROM internships__company WHERE deleted_at IS NULL ORDER BY name ASC`,
+      );
+      return { companies: rows.map(mapCompany) };
+    });
+
+    reg.onRequest('getCompanyById', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown }).id);
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query<CompanyRow>(
+        `SELECT ${COMPANY_COLUMNS} FROM internships__company WHERE id = $1 AND deleted_at IS NULL`,
+        [id],
+      );
+      return { company: rows[0] ? mapCompany(rows[0]) : null };
+    });
+
+    reg.onRequest('createCompany', 1, async (payload, ctx) => {
+      const parsed = CreateCompanySchema.safeParse(payload);
+      if (!parsed.success) throw new Error('name is required');
+      const p = parsed.data;
+      const id = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO internships__company (name, address, phone, email, website, contact_person, sector)
+           VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+          [p.name.trim(), p.address ?? null, p.phone ?? null, p.email ?? null, p.website ?? null, p.contactPerson ?? null, p.sector ?? null],
+        );
+        t.emit('internships.company.created', 1, { id: rows[0].id, name: p.name });
+        return rows[0].id;
+      });
+      ctx.logger.info('company created', { id });
+      const row = (await ctx.db.query<CompanyRow>(`SELECT ${COMPANY_COLUMNS} FROM internships__company WHERE id = $1`, [id]))[0];
+      return { company: mapCompany(row) };
+    });
+
+    reg.onRequest('updateCompany', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown }).id);
+      if (!id) throw new Error('id is required');
+      const parsed = UpdateCompanySchema.safeParse(payload);
+      if (!parsed.success) throw new Error('at least one field is required');
+      const p = parsed.data;
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE internships__company
+              SET name           = COALESCE($2, name),
+                  address        = CASE WHEN $3::boolean THEN $4 ELSE address END,
+                  phone          = CASE WHEN $5::boolean THEN $6 ELSE phone END,
+                  email          = CASE WHEN $7::boolean THEN $8 ELSE email END,
+                  website        = CASE WHEN $9::boolean THEN $10 ELSE website END,
+                  contact_person = CASE WHEN $11::boolean THEN $12 ELSE contact_person END,
+                  sector         = CASE WHEN $13::boolean THEN $14 ELSE sector END,
+                  updated_at     = now()
+            WHERE id = $1 AND deleted_at IS NULL
+          RETURNING id`,
+          [
+            id,
+            p.name?.trim() ?? null,
+            p.address !== undefined, p.address ?? null,
+            p.phone !== undefined, p.phone ?? null,
+            p.email !== undefined, p.email ?? null,
+            p.website !== undefined, p.website ?? null,
+            p.contactPerson !== undefined, p.contactPerson ?? null,
+            p.sector !== undefined, p.sector ?? null,
+          ],
+        );
+        if (!rows[0]) throw new Error('company not found');
+      });
+      ctx.logger.info('company updated', { id });
+      const row = (await ctx.db.query<CompanyRow>(`SELECT ${COMPANY_COLUMNS} FROM internships__company WHERE id = $1`, [id]))[0];
+      return { company: mapCompany(row) };
+    });
+
+    reg.onRequest('deleteCompany', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown }).id);
+      if (!id) throw new Error('id is required');
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE internships__company SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING id`,
+          [id],
+        );
+        if (!rows[0]) throw new Error('company not found');
+      });
+      ctx.logger.info('company deleted', { id });
+      return { id, deleted: true };
+    });
+
+    // ---------------------------------------------------------- Offers ------
+
+    const resolveOffers = async (ctx: PluginExecutionContext, rows: OfferRow[]): Promise<OfferResponse[]> => {
+      const counts = new Map<string, number>();
+      if (rows.length) {
+        const countRows = await ctx.db.query<{ offer_id: string; count: number }>(
+          `SELECT offer_id::text AS offer_id, count(*)::int AS count FROM internships__application
+            WHERE offer_id = ANY($1::bigint[]) GROUP BY offer_id`,
+          [rows.map((r) => r.id)],
+        );
+        for (const c of countRows) counts.set(c.offer_id, c.count);
+      }
+      return rows.map((r) => ({
+        id: r.id,
+        companyId: r.company_id,
+        companyName: r.company_name,
+        title: r.title,
+        description: r.description,
+        duration: r.duration,
+        location: r.location,
+        skills: r.skills,
+        positions: r.positions,
+        deadline: r.deadline,
+        status: r.status,
+        applicationCount: counts.get(r.id) ?? 0,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      }));
+    };
+
+    reg.onRequest('listOffers', 1, async (payload, ctx) => {
+      const status = (payload as { status?: unknown })?.status;
+      const where = ['o.deleted_at IS NULL'];
+      const params: unknown[] = [];
+      if (typeof status === 'string' && status.trim()) { params.push(status.trim()); where.push(`o.status = $${params.length}`); }
+      const rows = await ctx.db.query<OfferRow>(
+        `SELECT ${OFFER_COLUMNS} FROM ${OFFER_FROM} WHERE ${where.join(' AND ')} ORDER BY o.created_at DESC`,
+        params,
+      );
+      return { offers: await resolveOffers(ctx, rows) };
+    });
+
+    reg.onRequest('getOfferById', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown }).id);
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query<OfferRow>(
+        `SELECT ${OFFER_COLUMNS} FROM ${OFFER_FROM} WHERE o.id = $1 AND o.deleted_at IS NULL`,
+        [id],
+      );
+      return { offer: rows[0] ? (await resolveOffers(ctx, rows))[0] : null };
+    });
+
+    reg.onRequest('createOffer', 1, async (payload, ctx) => {
+      const parsed = CreateOfferSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('companyId and title are required');
+      const p = parsed.data;
+      const companyRows = await ctx.db.query<{ id: string }>(
+        `SELECT id FROM internships__company WHERE id = $1 AND deleted_at IS NULL`,
+        [p.companyId],
+      );
+      if (!companyRows[0]) throw new Error('company not found');
+      const id = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO internships__offer (company_id, title, description, duration, location, skills, positions, deadline, status)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8::date,$9) RETURNING id`,
+          [p.companyId, p.title.trim(), p.description?.trim() ?? null, p.duration ?? null, p.location ?? null, p.skills ?? null, p.positions, p.deadline ?? null, p.status],
+        );
+        t.emit('internships.offer.created', 1, { id: rows[0].id, companyId: p.companyId, title: p.title });
+        return rows[0].id;
+      });
+      ctx.logger.info('offer created', { id });
+      const row = (await ctx.db.query<OfferRow>(`SELECT ${OFFER_COLUMNS} FROM ${OFFER_FROM} WHERE o.id = $1`, [id]))[0];
+      return { offer: (await resolveOffers(ctx, [row]))[0] };
+    });
+
+    reg.onRequest('updateOffer', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown }).id);
+      if (!id) throw new Error('id is required');
+      const parsed = UpdateOfferSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('at least one field is required');
+      const p = parsed.data;
+      if (p.companyId) {
+        const companyRows = await ctx.db.query<{ id: string }>(`SELECT id FROM internships__company WHERE id = $1 AND deleted_at IS NULL`, [p.companyId]);
+        if (!companyRows[0]) throw new Error('company not found');
+      }
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE internships__offer
+              SET company_id  = COALESCE($2, company_id),
+                  title       = COALESCE($3, title),
+                  description = CASE WHEN $4::boolean THEN $5 ELSE description END,
+                  duration    = CASE WHEN $6::boolean THEN $7 ELSE duration END,
+                  location    = CASE WHEN $8::boolean THEN $9 ELSE location END,
+                  skills      = CASE WHEN $10::boolean THEN $11 ELSE skills END,
+                  positions   = COALESCE($12, positions),
+                  deadline    = CASE WHEN $13::boolean THEN $14::date ELSE deadline END,
+                  status      = COALESCE($15, status),
+                  updated_at  = now()
+            WHERE id = $1 AND deleted_at IS NULL
+          RETURNING id`,
+          [
+            id,
+            p.companyId ?? null,
+            p.title?.trim() ?? null,
+            p.description !== undefined, p.description?.trim() ?? null,
+            p.duration !== undefined, p.duration ?? null,
+            p.location !== undefined, p.location ?? null,
+            p.skills !== undefined, p.skills ?? null,
+            p.positions ?? null,
+            p.deadline !== undefined, p.deadline ?? null,
+            p.status ?? null,
+          ],
+        );
+        if (!rows[0]) throw new Error('offer not found');
+      });
+      ctx.logger.info('offer updated', { id });
+      const row = (await ctx.db.query<OfferRow>(`SELECT ${OFFER_COLUMNS} FROM ${OFFER_FROM} WHERE o.id = $1`, [id]))[0];
+      return { offer: (await resolveOffers(ctx, [row]))[0] };
+    });
+
+    reg.onRequest('deleteOffer', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown }).id);
+      if (!id) throw new Error('id is required');
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE internships__offer SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING id`,
+          [id],
+        );
+        if (!rows[0]) throw new Error('offer not found');
+      });
+      ctx.logger.info('offer deleted', { id });
+      return { id, deleted: true };
+    });
+
+    // ----------------------------------------------------- Applications -----
+
+    const resolveApplications = async (ctx: PluginExecutionContext, rows: ApplicationRow[]): Promise<ApplicationResponse[]> => {
+      const studentsById = new Map<string, { name?: string }>();
+      if (rows.length) {
+        const sres = await ctx.request('students', 'list', 1, {});
+        if (sres.ok) {
+          for (const s of (sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []) {
+            studentsById.set(String(s.id), s);
+          }
+        }
+      }
+      return rows.map((r) => ({
+        id: r.id,
+        studentId: r.student_id,
+        studentName: studentsById.get(String(r.student_id))?.name ?? null,
+        offerId: r.offer_id,
+        offerTitle: r.offer_title,
+        companyName: r.company_name,
+        cvFilename: r.cv_filename,
+        cvFileSize: r.cv_file_size,
+        motivation: r.motivation,
+        status: r.status,
+        internshipId: r.internship_id,
+        appliedAt: r.applied_at,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      }));
+    };
+
+    reg.onRequest('listApplications', 1, async (payload, ctx) => {
+      const p = (payload ?? {}) as { studentId?: unknown; offerId?: unknown; status?: unknown };
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (typeof p.studentId === 'string' && p.studentId.trim()) { params.push(p.studentId.trim()); where.push(`a.student_id = $${params.length}`); }
+      if (p.offerId != null && String(p.offerId).trim()) { params.push(String(p.offerId).trim()); where.push(`a.offer_id = $${params.length}`); }
+      if (typeof p.status === 'string' && p.status.trim()) { params.push(p.status.trim()); where.push(`a.status = $${params.length}`); }
+      const sql = `SELECT ${APPLICATION_COLUMNS} FROM ${APPLICATION_FROM} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY a.applied_at DESC`;
+      const rows = await ctx.db.query<ApplicationRow>(sql, params);
+      return { applications: await resolveApplications(ctx, rows) };
+    });
+
+    reg.onRequest('getApplicationsByStudent', 1, async (payload, ctx) => {
+      const studentId = String((payload as { studentId?: unknown })?.studentId ?? '').trim();
+      if (!studentId) throw new Error('studentId is required');
+      const rows = await ctx.db.query<ApplicationRow>(
+        `SELECT ${APPLICATION_COLUMNS} FROM ${APPLICATION_FROM} WHERE a.student_id = $1 ORDER BY a.applied_at DESC`,
+        [studentId],
+      );
+      return { applications: await resolveApplications(ctx, rows) };
+    });
+
+    reg.onRequest('getApplicationById', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown }).id);
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query<ApplicationRow>(`SELECT ${APPLICATION_COLUMNS} FROM ${APPLICATION_FROM} WHERE a.id = $1`, [id]);
+      return { application: rows[0] ? (await resolveApplications(ctx, rows))[0] : null };
+    });
+
+    reg.onRequest('createApplication', 1, async (payload, ctx) => {
+      const parsed = CreateApplicationSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('studentId and offerId are required');
+      const p = parsed.data;
+      await assertStudent(ctx, p.studentId);
+      const offerRows = await ctx.db.query<{ id: string; status: OfferStatus; deadline: string | null }>(
+        `SELECT id, status, deadline::text AS deadline FROM internships__offer WHERE id = $1 AND deleted_at IS NULL`,
+        [p.offerId],
+      );
+      const offer = offerRows[0];
+      if (!offer) throw new Error('offer not found');
+      if (offer.status !== 'published') throw new Error('this offer is not open for applications');
+      if (offer.deadline && offer.deadline < new Date().toISOString().slice(0, 10)) throw new Error('the application deadline has passed');
+
+      let cvBytes: Buffer | null = null;
+      if (p.cvBase64) {
+        cvBytes = Buffer.from(p.cvBase64, 'base64');
+        if (cvBytes.length > 5 * 1024 * 1024) throw new Error('CV file is too large (max 5 MB)');
+      }
+
+      let id: string;
+      try {
+        id = await ctx.tx(async (t) => {
+          const rows = await t.query<{ id: string }>(
+            `INSERT INTO internships__application (student_id, offer_id, cv_filename, cv_file_size, cv_payload, motivation)
+             VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+            [p.studentId, p.offerId, cvBytes ? (p.cvFilename ?? 'cv.pdf') : null, cvBytes ? cvBytes.length : null, cvBytes, p.motivation?.trim() ?? null],
+          );
+          t.emit('internships.application.created', 1, { id: rows[0].id, studentId: p.studentId, offerId: p.offerId });
+          return rows[0].id;
+        });
+      } catch (err) {
+        const msg = String((err as Error)?.message ?? err);
+        if (msg.includes('internships__application_student_id_offer_id_key') || msg.includes('student_id, offer_id')) {
+          throw new Error('you have already applied to this offer');
+        }
+        throw err;
+      }
+      ctx.logger.info('application created', { id, studentId: p.studentId, offerId: p.offerId });
+      const row = (await ctx.db.query<ApplicationRow>(`SELECT ${APPLICATION_COLUMNS} FROM ${APPLICATION_FROM} WHERE a.id = $1`, [id]))[0];
+      return { application: (await resolveApplications(ctx, [row]))[0] };
+    });
+
+    /**
+     * Review an application. Accepting PLACES the student: creates a real
+     * internship (company/offer-linked) in the same transaction and records
+     * the link back on the application. Re-accepting an already-accepted
+     * application is rejected — it would otherwise silently double-place.
+     */
+    reg.onRequest('updateApplicationStatus', 1, async (payload, ctx) => {
+      const id = parseId((payload as { id?: unknown }).id);
+      if (!id) throw new Error('id is required');
+      const parsed = UpdateApplicationStatusSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('a valid status is required');
+      const p = parsed.data;
+
+      const appRows = await ctx.db.query<{ status: ApplicationStatus; student_id: string; offer_id: string }>(
+        `SELECT status, student_id, offer_id FROM internships__application WHERE id = $1`,
+        [id],
+      );
+      const app = appRows[0];
+      if (!app) throw new Error('application not found');
+
+      if (p.status === 'accepted') {
+        if (app.status === 'accepted') throw new Error('this application has already been accepted');
+        if (!p.startDate || !p.endDate) throw new Error('startDate and endDate are required to accept an application');
+        if (p.endDate < p.startDate) throw new Error('endDate must be on or after startDate');
+
+        const offerRows = await ctx.db.query<{ company_id: string; title: string; description: string | null; positions: number }>(
+          `SELECT company_id, title, description, positions FROM internships__offer WHERE id = $1`,
+          [app.offer_id],
+        );
+        const offer = offerRows[0];
+        if (!offer) throw new Error('offer not found');
+        const acceptedRows = await ctx.db.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM internships__application WHERE offer_id = $1 AND status = 'accepted'`,
+          [app.offer_id],
+        );
+        if ((acceptedRows[0]?.count ?? 0) >= offer.positions) throw new Error('no positions remaining for this offer');
+        const companyRows = await ctx.db.query<{ name: string }>(`SELECT name FROM internships__company WHERE id = $1`, [offer.company_id]);
+        const companyName = companyRows[0]?.name ?? 'Entreprise';
+
+        const internshipId = await ctx.tx(async (t) => {
+          const irows = await t.query<{ id: string }>(
+            `INSERT INTO internships__internship (student_id, company, company_id, offer_id, subject, description, start_date, end_date, status)
+             VALUES ($1,$2,$3,$4,$5,$6,$7::date,$8::date,'planned') RETURNING id`,
+            [app.student_id, companyName, offer.company_id, app.offer_id, offer.title, offer.description, p.startDate, p.endDate],
+          );
+          const newInternshipId = irows[0].id;
+          await t.query(
+            `UPDATE internships__application SET status = 'accepted', internship_id = $2, updated_at = now() WHERE id = $1`,
+            [id, newInternshipId],
+          );
+          t.emit('internships.application.accepted', 1, { id, internshipId: newInternshipId, studentId: app.student_id });
+          return newInternshipId;
+        });
+        ctx.logger.info('application accepted, internship created', { applicationId: id, internshipId });
+      } else {
+        await ctx.tx(async (t) => {
+          await t.query(`UPDATE internships__application SET status = $2, updated_at = now() WHERE id = $1`, [id, p.status]);
+          t.emit('internships.application.status-changed', 1, { id, status: p.status });
+        });
+        ctx.logger.info('application status changed', { id, status: p.status });
+      }
+
+      const row = (await ctx.db.query<ApplicationRow>(`SELECT ${APPLICATION_COLUMNS} FROM ${APPLICATION_FROM} WHERE a.id = $1`, [id]))[0];
+      return { application: (await resolveApplications(ctx, [row]))[0] };
+    });
+
+    // ---------------------------------------------------------- Dashboard ---
+
+    reg.onRequest('getDashboardStats', 1, async (_payload, ctx) => {
+      const internshipRows = await ctx.db.query<{ total: number; planned: number; in_progress: number; completed: number; cancelled: number; validated: number }>(
+        `SELECT count(*)::int AS total,
+                count(*) FILTER (WHERE status = 'planned')::int     AS planned,
+                count(*) FILTER (WHERE status = 'in-progress')::int AS in_progress,
+                count(*) FILTER (WHERE status = 'completed')::int   AS completed,
+                count(*) FILTER (WHERE status = 'cancelled')::int   AS cancelled,
+                count(*) FILTER (WHERE validated)::int              AS validated
+           FROM internships__internship`,
+      );
+      const ir = internshipRows[0];
+      const companyRows = await ctx.db.query<{ count: number }>(`SELECT count(*)::int AS count FROM internships__company WHERE deleted_at IS NULL`);
+      const offerRows = await ctx.db.query<{ total: number; published: number }>(
+        `SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'published')::int AS published
+           FROM internships__offer WHERE deleted_at IS NULL`,
+      );
+      const appRows = await ctx.db.query<{ total: number; submitted: number; under_review: number; accepted: number; rejected: number }>(
+        `SELECT count(*)::int AS total,
+                count(*) FILTER (WHERE status = 'submitted')::int    AS submitted,
+                count(*) FILTER (WHERE status = 'under_review')::int AS under_review,
+                count(*) FILTER (WHERE status = 'accepted')::int     AS accepted,
+                count(*) FILTER (WHERE status = 'rejected')::int     AS rejected
+           FROM internships__application`,
+      );
+      const topRows = await ctx.db.query<{ company_id: string | null; company_name: string; internship_count: number }>(
+        `SELECT i.company_id::text AS company_id, COALESCE(c.name, i.company) AS company_name, count(*)::int AS internship_count
+           FROM internships__internship i
+           LEFT JOIN internships__company c ON c.id = i.company_id
+          GROUP BY i.company_id, COALESCE(c.name, i.company)
+          ORDER BY internship_count DESC
+          LIMIT 5`,
+      );
+      const ar = appRows[0];
+      const dashboard: InternshipDashboardResponse = {
+        internships: {
+          total: ir?.total ?? 0,
+          byStatus: { planned: ir?.planned ?? 0, inProgress: ir?.in_progress ?? 0, completed: ir?.completed ?? 0, cancelled: ir?.cancelled ?? 0 },
+          validated: ir?.validated ?? 0,
+        },
+        companies: companyRows[0]?.count ?? 0,
+        offers: { total: offerRows[0]?.total ?? 0, published: offerRows[0]?.published ?? 0 },
+        applications: {
+          total: ar?.total ?? 0,
+          submitted: ar?.submitted ?? 0,
+          underReview: ar?.under_review ?? 0,
+          accepted: ar?.accepted ?? 0,
+          rejected: ar?.rejected ?? 0,
+        },
+        topCompanies: topRows.map((r) => ({ companyId: r.company_id, companyName: r.company_name, internshipCount: r.internship_count })),
+      };
+      return { dashboard };
     });
   },
 };

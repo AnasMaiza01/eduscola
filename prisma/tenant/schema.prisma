@@ -442,23 +442,92 @@ model GradesPublication {
 }
 
 model InternshipsInternship {
-  id                    BigInt   @id @default(autoincrement())
-  student_id            String
-  supervisor_teacher_id String?
-  company               String
-  subject               String
-  description           String?
-  start_date            DateTime @db.Date
-  end_date              DateTime @db.Date
-  compensation          Decimal? @db.Decimal
-  status                String   @default("planned")
-  report_submitted      Boolean  @default(false)
-  evaluation_grade      Decimal? @db.Decimal
-  validated             Boolean  @default(false)
-  created_at            DateTime @default(now()) @db.Timestamptz(6)
-  updated_at            DateTime @default(now()) @db.Timestamptz(6)
+  id                             BigInt   @id @default(autoincrement())
+  student_id                     String
+  supervisor_teacher_id          String?
+  professional_supervisor_name   String?
+  professional_supervisor_email  String?
+  professional_supervisor_phone  String?
+  supervisors_validated          Boolean  @default(false)
+  company                        String
+  company_id                     BigInt?
+  offer_id                       BigInt?
+  subject                        String
+  description                    String?
+  start_date                     DateTime @db.Date
+  end_date                       DateTime @db.Date
+  compensation                   Decimal? @db.Decimal
+  status                         String   @default("planned")
+  report_submitted               Boolean  @default(false)
+  evaluation_grade               Decimal? @db.Decimal
+  validated                      Boolean  @default(false)
+  created_at                     DateTime @default(now()) @db.Timestamptz(6)
+  updated_at                     DateTime @default(now()) @db.Timestamptz(6)
 
   @@map("internships__internship")
+}
+
+/// Stages module: a real Company entity, distinct from the free-text
+/// `company` string internships have always carried (kept for back-compat).
+/// company_id/offer_id/internship_id below are plain scalar columns, not
+/// Prisma `@relation`s (matching this schema's general convention of
+/// string/id references without formal relations) — the raw migration.sql
+/// DOES add real FK constraints for these (same-plugin tables), so
+/// `prisma:drift` reports them as "removed foreign key" on every run; that is
+/// benign (drift is a diagnostic only, never auto-applied) and not a defect.
+model InternshipsCompany {
+  id             BigInt    @id @default(autoincrement())
+  name           String
+  address        String?
+  phone          String?
+  email          String?
+  website        String?
+  contact_person String?
+  sector         String?
+  deleted_at     DateTime? @db.Timestamptz(6)
+  created_at     DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("internships__company")
+}
+
+model InternshipsOffer {
+  id          BigInt    @id @default(autoincrement())
+  company_id  BigInt
+  title       String
+  description String?
+  duration    String?
+  location    String?
+  skills      String?
+  positions   Int       @default(1)
+  deadline    DateTime? @db.Date
+  status      String    @default("draft")
+  deleted_at  DateTime? @db.Timestamptz(6)
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([company_id], map: "idx_internships__offer_company")
+  @@map("internships__offer")
+}
+
+/// Accepting an application places the student: internship_id is set once
+/// acceptance creates the InternshipsInternship row.
+model InternshipsApplication {
+  id            BigInt   @id @default(autoincrement())
+  student_id    String
+  offer_id      BigInt
+  cv_filename   String?
+  cv_file_size  Int?
+  cv_payload    Bytes?
+  motivation    String?
+  status        String   @default("submitted")
+  internship_id BigInt?
+  applied_at    DateTime @default(now()) @db.Timestamptz(6)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([student_id, offer_id], map: "internships__application_student_id_offer_id_key")
+  @@map("internships__application")
 }
 
 model IsoCompetencyAudit {

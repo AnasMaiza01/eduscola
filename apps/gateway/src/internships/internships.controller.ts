@@ -17,6 +17,8 @@ import {
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { INTERNSHIP_DOCUMENT_KINDS } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { ScopeService } from '../scope/scope.service';
 import { CoreClient } from '../core-client.service';
 import { PdfService } from '../documents/pdf.service';
@@ -100,6 +102,119 @@ export class InternshipsController {
     return this.call('getByTeacher', { teacherId }); // { internships }
   }
 
+  /** Tenant-wide funnel stats (internships/companies/offers/applications). Staff only. */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Get('dashboard')
+  dashboard() {
+    return this.call('getDashboardStats', {}); // { dashboard }
+  }
+
+  // ------------------------------------------------------------ Companies --
+  // Tenant-wide financial/administrative configuration — Admin/Manager only,
+  // same rule as fee templates in the Payments module.
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Get('companies')
+  listCompanies() {
+    return this.call('listCompanies', {}); // { companies }
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post('companies')
+  createCompany(@Body() body: Record<string, unknown>) {
+    return this.call('createCompany', { ...body });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Patch('companies/:id')
+  updateCompany(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.call('updateCompany', { ...body, id });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Delete('companies/:id')
+  deleteCompany(@Param('id') id: string) {
+    return this.call('deleteCompany', { id });
+  }
+
+  // ---------------------------------------------------------------- Offers --
+  // Read is open to any authenticated caller (students browse published
+  // offers to apply — the plugin itself only ever returns non-deleted rows;
+  // narrowing to 'published' for scoped callers happens here, not there,
+  // since Admin/Manager legitimately need to see drafts too).
+
+  @Get('offers')
+  async listOffers(@Query('status') status?: string) {
+    const scope = await this.scope.resolve();
+    // A student/parent/teacher never sees a draft or closed offer.
+    const effectiveStatus = scope.scoped ? 'published' : status;
+    return this.call('listOffers', effectiveStatus ? { status: effectiveStatus } : {}); // { offers }
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post('offers')
+  createOffer(@Body() body: Record<string, unknown>) {
+    return this.call('createOffer', { ...body });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Patch('offers/:id')
+  updateOffer(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.call('updateOffer', { ...body, id });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Delete('offers/:id')
+  deleteOffer(@Param('id') id: string) {
+    return this.call('deleteOffer', { id });
+  }
+
+  // ---------------------------------------------------------- Applications --
+  // A student applies for THEMSELVES only (assertStudent narrows a forged
+  // studentId); reviewing (accept/reject/etc) is staff-only, since accepting
+  // creates a real internship record.
+
+  @Get('applications')
+  async listApplications(@Query('studentId') studentId?: string, @Query('offerId') offerId?: string, @Query('status') status?: string) {
+    const scope = await this.scope.resolve();
+    if (scope.scoped) {
+      // A scoped caller (student/parent) may only ever see their own — a
+      // Teacher's scope.studentIds is empty (CLASS, not STUDENT, authority),
+      // so this naturally returns nothing for a teacher rather than erroring.
+      if (studentId) this.scope.assertStudent(scope, studentId);
+      const own = studentId ? [studentId] : [...scope.studentIds];
+      const results = await Promise.all(own.map((sid) => this.call('getApplicationsByStudent', { studentId: sid })));
+      return { applications: results.flatMap((r: any) => r?.applications ?? []) };
+    }
+    return this.call('listApplications', {
+      ...(studentId ? { studentId } : {}),
+      ...(offerId ? { offerId } : {}),
+      ...(status ? { status } : {}),
+    });
+  }
+
+  @Post('applications')
+  async createApplication(@Body() body: Record<string, unknown>) {
+    const scope = await this.scope.resolve();
+    if (scope.scoped) this.scope.assertStudent(scope, body.studentId as string);
+    return this.call('createApplication', { ...body });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Patch('applications/:id/status')
+  updateApplicationStatus(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.call('updateApplicationStatus', { ...body, id });
+  }
+
   @Get(':id')
   async getById(@Param('id') id: string) {
     const res: any = await this.call('getById', { id });
@@ -145,6 +260,14 @@ export class InternshipsController {
   @Post(':id/evaluate')
   evaluate(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.call('evaluate', { ...body, id });
+  }
+
+  /** Admin sign-off that BOTH supervisor assignments (academic + professional) are correct. */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post(':id/validate-supervisors')
+  validateSupervisors(@Param('id') id: string) {
+    return this.call('validateSupervisors', { id });
   }
 
   /**
