@@ -22,6 +22,7 @@ const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
   bank_transfer: 'Bank transfer',
   versement: 'Versement',
   western_union: 'Western Union',
+  mobile_money: 'Mobile Money',
   card: 'Card',
 };
 

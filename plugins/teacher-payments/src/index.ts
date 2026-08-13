@@ -212,6 +212,28 @@ const teacherPayments: PluginModule = {
           ALTER TABLE teacher_payments__payment DROP COLUMN IF EXISTS rate_per_hour;
           ALTER TABLE teacher_payments__payment DROP COLUMN IF EXISTS deleted_at;`,
       },
+      {
+        // Repair: on any tenant provisioned via Prisma, `uniq_teacher_payments__
+        // payment_invoice_number` was created as a PLAIN (non-unique, non-partial)
+        // index — Prisma's schema DSL cannot express a partial UNIQUE index, so
+        // prisma/tenant/schema.prisma necessarily declares it as `@@index`. Once
+        // an index exists under that name, migration 0003's `CREATE UNIQUE INDEX
+        // IF NOT EXISTS` silently no-ops (the guard is name-based, not
+        // definition-based) — silently allowing duplicate payslip numbers. Same
+        // bug, same fix as the payments plugin's 0009_payment_unique_index_repair.
+        id: '0004_payment_unique_index_repair',
+        up: `
+          WITH dupes AS (
+            SELECT id, ROW_NUMBER() OVER (PARTITION BY invoice_number ORDER BY id) AS rn
+            FROM teacher_payments__payment WHERE invoice_number IS NOT NULL
+          )
+          UPDATE teacher_payments__payment p SET invoice_number = NULL
+            FROM dupes d WHERE p.id = d.id AND d.rn > 1;
+          DROP INDEX IF EXISTS uniq_teacher_payments__payment_invoice_number;
+          CREATE UNIQUE INDEX IF NOT EXISTS uniq_teacher_payments__payment_invoice_number
+            ON teacher_payments__payment (invoice_number) WHERE invoice_number IS NOT NULL;`,
+        down: `DROP INDEX IF EXISTS uniq_teacher_payments__payment_invoice_number;`,
+      },
     ],
   },
 

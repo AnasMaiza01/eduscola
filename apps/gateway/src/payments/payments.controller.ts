@@ -243,11 +243,63 @@ export class PaymentsController {
     return res.payload; // { scholarship }
   }
 
+  /** Omitting academicYearId deletes EVERY year's scholarship for the student. */
   @Delete('scholarship/:studentId')
-  async deleteScholarship(@Param('studentId') studentId: string) {
-    const res = await this.call('deleteScholarship', { studentId });
+  async deleteScholarship(@Param('studentId') studentId: string, @Query('academicYearId') academicYearId?: string) {
+    const res = await this.call('deleteScholarship', { studentId, ...(academicYearId ? { academicYearId } : {}) });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'deleteScholarship failed');
     return res.payload; // { scholarship }
+  }
+
+  /**
+   * Fee templates — the "Frais de scolarité" catalogue. Tenant-wide financial
+   * configuration, so Admin/Manager only (same rule as `report`), not scoped
+   * per-student like the payment rows they generate.
+   */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Get('fee-templates')
+  async listFeeTemplates(@Query('programId') programId?: string) {
+    const res = await this.call('listFeeTemplates', { ...(programId ? { programId } : {}) });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'listFeeTemplates failed');
+    return res.payload; // { templates }
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post('fee-templates')
+  async createFeeTemplate(@Body() body: Record<string, unknown>) {
+    const res = await this.call('createFeeTemplate', { ...body });
+    if (!res.ok) return this.fail(res.error?.message ?? 'createFeeTemplate failed');
+    return res.payload; // { template }
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Patch('fee-templates/:id')
+  async updateFeeTemplate(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const res = await this.call('updateFeeTemplate', { ...body, id });
+    if (!res.ok) return this.fail(res.error?.message ?? 'updateFeeTemplate failed');
+    return res.payload; // { template }
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Delete('fee-templates/:id')
+  async deleteFeeTemplate(@Param('id') id: string) {
+    const res = await this.call('deleteFeeTemplate', { id });
+    if (!res.ok) return this.fail(res.error?.message ?? 'deleteFeeTemplate failed');
+    return res.payload; // { id, deleted }
+  }
+
+  /** Assign a template to one or more students — creates one payment row each. */
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post('fee-templates/:id/assign')
+  async assignFeeTemplate(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const res = await this.call('assignFeeTemplate', { ...body, templateId: id });
+    if (!res.ok) return this.fail(res.error?.message ?? 'assignFeeTemplate failed');
+    return res.payload; // { created, paymentIds }
   }
 
   @Get(':id')

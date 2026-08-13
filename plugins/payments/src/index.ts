@@ -17,6 +17,12 @@ import {
   ListScholarshipsSchema,
   DeleteScholarshipSchema,
   ScholarshipResponse,
+  ScholarshipType,
+  CreateFeeTemplateSchema,
+  UpdateFeeTemplateSchema,
+  ListFeeTemplatesSchema,
+  AssignFeeTemplateSchema,
+  FeeTemplateResponse,
 } from '@eduscola/contracts';
 
 /**
@@ -64,6 +70,22 @@ interface ScholarshipRow {
   amount: number;
   academic_year_id: string | null;
   description: string | null;
+  type: ScholarshipType;
+  provider: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface FeeTemplateRow {
+  id: string;
+  name: string;
+  fee_type: PaymentFeeType;
+  amount: number;
+  program_id: string | null;
+  academic_year_id: string | null;
+  is_required: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -74,7 +96,11 @@ const COLUMNS = `id, student_id, amount::float8 AS amount, due_date::text AS due
   academic_year_id::text AS academic_year_id, created_at, updated_at`;
 
 const SCHOLARSHIP_COLUMNS = `id, student_id, amount::float8 AS amount,
-  academic_year_id::text AS academic_year_id, description, created_at, updated_at`;
+  academic_year_id::text AS academic_year_id, description, type, provider,
+  start_date::text AS start_date, end_date::text AS end_date, created_at, updated_at`;
+
+const FEE_TEMPLATE_COLUMNS = `id, name, fee_type, amount::float8 AS amount, program_id,
+  academic_year_id::text AS academic_year_id, is_required, created_at, updated_at`;
 
 /** Soft-deleted rows are gone as far as every read path is concerned. */
 const LIVE = `deleted_at IS NULL`;
@@ -124,9 +150,38 @@ function mapScholarship(r: ScholarshipRow): ScholarshipResponse {
     amount: r.amount,
     academicYearId: r.academic_year_id,
     description: r.description,
+    type: r.type,
+    provider: r.provider,
+    startDate: r.start_date,
+    endDate: r.end_date,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
+}
+
+/** Resolve programName for a set of fee-template rows — one programs.list call, deduped. */
+async function resolveFeeTemplates(ctx: PluginExecutionContext, rows: FeeTemplateRow[]): Promise<FeeTemplateResponse[]> {
+  const programNames = new Map<string, string>();
+  if (rows.some((r) => r.program_id)) {
+    const pres = await ctx.request('programs', 'list', 1, {});
+    if (pres.ok) {
+      for (const p of (pres.payload as { programs?: Array<{ id: string; name: string }> }).programs ?? []) {
+        programNames.set(String(p.id), p.name);
+      }
+    }
+  }
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    feeType: r.fee_type,
+    amount: r.amount,
+    programId: r.program_id,
+    programName: r.program_id ? programNames.get(String(r.program_id)) ?? null : null,
+    academicYearId: r.academic_year_id,
+    isRequired: r.is_required,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  }));
 }
 
 /**
@@ -170,6 +225,11 @@ const payments: PluginModule = {
       { operation: 'getScholarship', version: 1 },
       { operation: 'listScholarships', version: 1 },
       { operation: 'deleteScholarship', version: 1 },
+      { operation: 'listFeeTemplates', version: 1 },
+      { operation: 'createFeeTemplate', version: 1 },
+      { operation: 'updateFeeTemplate', version: 1 },
+      { operation: 'deleteFeeTemplate', version: 1 },
+      { operation: 'assignFeeTemplate', version: 1 },
     ],
     entitlement: 'payments',
     migrations: [
@@ -250,6 +310,80 @@ const payments: PluginModule = {
           CREATE UNIQUE INDEX IF NOT EXISTS payments__scholarship_student_null_year_key
             ON payments__scholarship (student_id) WHERE academic_year_id IS NULL;`,
         down: `DROP INDEX IF EXISTS payments__scholarship_student_null_year_key;`,
+      },
+      {
+        // Fee templates: a reusable catalogue an Admin assigns to students,
+        // which stamps out ordinary payments__payment rows (see contracts doc
+        // comment) — no new "student fee" table needed.
+        id: '0007_fee_template',
+        up: `
+          CREATE TABLE IF NOT EXISTS payments__fee_template (
+            id                BIGSERIAL PRIMARY KEY,
+            name              TEXT NOT NULL,
+            fee_type          TEXT NOT NULL DEFAULT 'tuition',
+            amount            NUMERIC NOT NULL,
+            program_id        TEXT,
+            academic_year_id  TEXT,
+            is_required       BOOLEAN NOT NULL DEFAULT true,
+            deleted_at        TIMESTAMPTZ,
+            created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_payments__fee_template_program ON payments__fee_template (program_id);`,
+        down: `DROP TABLE IF EXISTS payments__fee_template;`,
+      },
+      {
+        // Scholarship type/provider/date-range — the Bourses tab's requested
+        // fields. Additive; the existing amount/description/upsert semantics
+        // (one scholarship per student per year) are unchanged.
+        id: '0008_scholarship_fields',
+        up: `
+          ALTER TABLE payments__scholarship ADD COLUMN IF NOT EXISTS type TEXT NOT NULL DEFAULT 'other';
+          ALTER TABLE payments__scholarship ADD COLUMN IF NOT EXISTS provider TEXT;
+          ALTER TABLE payments__scholarship ADD COLUMN IF NOT EXISTS start_date DATE;
+          ALTER TABLE payments__scholarship ADD COLUMN IF NOT EXISTS end_date DATE;`,
+        down: `
+          ALTER TABLE payments__scholarship DROP COLUMN IF EXISTS type;
+          ALTER TABLE payments__scholarship DROP COLUMN IF EXISTS provider;
+          ALTER TABLE payments__scholarship DROP COLUMN IF EXISTS start_date;
+          ALTER TABLE payments__scholarship DROP COLUMN IF EXISTS end_date;`,
+      },
+      {
+        // Repair: on any tenant provisioned via Prisma, `uniq_payments__payment_invoice_number`
+        // and `payments__scholarship_student_null_year_key` were created as PLAIN
+        // (non-unique, non-partial) indexes — Prisma's schema DSL cannot express
+        // a partial UNIQUE index, so prisma/tenant/schema.prisma necessarily
+        // declares them as `@@index`. Once an index exists under that name,
+        // migrations 0004/0006's `CREATE UNIQUE INDEX IF NOT EXISTS` silently
+        // no-op (the guard is name-based, not definition-based) — silently
+        // allowing duplicate invoice numbers and duplicate NULL-year
+        // scholarships. Drop-then-recreate forces the correct definition
+        // regardless of which one currently exists.
+        id: '0009_payment_unique_index_repair',
+        up: `
+          -- The broken index let duplicate invoice numbers through for real
+          -- (create is a plain INSERT, no ON CONFLICT) — clear the number on
+          -- every row but the earliest of each duplicate group so the unique
+          -- index below can be created without losing any payment row.
+          WITH dupes AS (
+            SELECT id, ROW_NUMBER() OVER (PARTITION BY invoice_number ORDER BY id) AS rn
+            FROM payments__payment WHERE invoice_number IS NOT NULL
+          )
+          UPDATE payments__payment p SET invoice_number = NULL
+            FROM dupes d WHERE p.id = d.id AND d.rn > 1;
+          DROP INDEX IF EXISTS uniq_payments__payment_invoice_number;
+          CREATE UNIQUE INDEX IF NOT EXISTS uniq_payments__payment_invoice_number
+            ON payments__payment (invoice_number) WHERE invoice_number IS NOT NULL;
+          -- Scholarships never accumulated real duplicates: Postgres validates
+          -- an ON CONFLICT target against a real constraint before executing,
+          -- so every null-year upsert against the broken index simply errored
+          -- (never silently inserted) — this index just needs recreating.
+          DROP INDEX IF EXISTS payments__scholarship_student_null_year_key;
+          CREATE UNIQUE INDEX IF NOT EXISTS payments__scholarship_student_null_year_key
+            ON payments__scholarship (student_id) WHERE academic_year_id IS NULL;`,
+        down: `
+          DROP INDEX IF EXISTS uniq_payments__payment_invoice_number;
+          DROP INDEX IF EXISTS payments__scholarship_student_null_year_key;`,
       },
     ],
   },
@@ -346,11 +480,11 @@ const payments: PluginModule = {
       return { payments: await resolvePayments(ctx, rows) };
     });
 
-    // Overdue = not fully paid AND due date already passed.
+    // Overdue = not fully paid (a cancelled fee was never owed) AND due date already passed.
     reg.onRequest('getOverdue', 1, async (_payload, ctx) => {
       const rows = await ctx.db.query<PaymentRow>(
         `SELECT ${COLUMNS} FROM payments__payment
-          WHERE ${LIVE} AND status <> 'paid' AND due_date < CURRENT_DATE
+          WHERE ${LIVE} AND status NOT IN ('paid', 'cancelled') AND due_date < CURRENT_DATE
           ORDER BY due_date ASC, id DESC`,
       );
       return { payments: await resolvePayments(ctx, rows) };
@@ -368,9 +502,9 @@ const payments: PluginModule = {
       const whereSql = 'WHERE ' + where.join(' AND ');
       const rows = await ctx.db.query<{ total_due: number; total_paid: number; overdue_count: number }>(
         `SELECT
-           COALESCE(SUM(amount) FILTER (WHERE status <> 'paid'), 0)::float8 AS total_due,
+           COALESCE(SUM(amount) FILTER (WHERE status NOT IN ('paid', 'cancelled')), 0)::float8 AS total_due,
            COALESCE(SUM(amount) FILTER (WHERE status = 'paid'), 0)::float8  AS total_paid,
-           COUNT(*) FILTER (WHERE status <> 'paid' AND due_date < CURRENT_DATE)::int AS overdue_count
+           COUNT(*) FILTER (WHERE status NOT IN ('paid', 'cancelled') AND due_date < CURRENT_DATE)::int AS overdue_count
          FROM payments__payment ${whereSql}`,
         params,
       );
@@ -447,9 +581,9 @@ const payments: PluginModule = {
       if (academicYearId) { params.push(academicYearId); yearFilter = ` AND academic_year_id = $${params.length}`; }
       const rows = await ctx.db.query<{ total_due: number; total_paid: number; overdue_count: number }>(
         `SELECT
-           COALESCE(SUM(amount) FILTER (WHERE status <> 'paid'), 0)::float8 AS total_due,
+           COALESCE(SUM(amount) FILTER (WHERE status NOT IN ('paid', 'cancelled')), 0)::float8 AS total_due,
            COALESCE(SUM(amount) FILTER (WHERE status = 'paid'), 0)::float8  AS total_paid,
-           COUNT(*) FILTER (WHERE status <> 'paid' AND due_date < CURRENT_DATE)::int AS overdue_count
+           COUNT(*) FILTER (WHERE status NOT IN ('paid', 'cancelled') AND due_date < CURRENT_DATE)::int AS overdue_count
          FROM payments__payment
         WHERE ${LIVE} AND student_id = $1${yearFilter}`,
         params,
@@ -501,24 +635,50 @@ const payments: PluginModule = {
         // Two conflict targets because of the NULL-year case: ON CONFLICT on the
         // composite (student_id, academic_year_id) never matches a NULL year
         // (NULLs are distinct in unique constraints), so a null year uses the
-        // partial index instead. Both are race-safe upserts.
+        // partial index instead. Both are race-safe upserts. type/provider/
+        // dates use the same "$N::boolean provided-flag" trick as `update`
+        // below: `type` is NOT NULL, so an explicit NULL param would violate
+        // the column on INSERT rather than falling back to its DEFAULT — the
+        // flag lets a fresh row default to 'other' while an omitted field on
+        // an UPDATE still preserves the existing value instead of blanking it.
         const sql =
           academicYearId == null
-            ? `INSERT INTO payments__scholarship (student_id, amount, academic_year_id, description)
-               VALUES ($1,$2,$3,$4)
+            ? `INSERT INTO payments__scholarship (student_id, amount, academic_year_id, description, type, provider, start_date, end_date)
+               VALUES ($1,$2,$3,$4, COALESCE($5,'other'), $6, $7::date, $8::date)
                ON CONFLICT (student_id) WHERE academic_year_id IS NULL
                DO UPDATE SET amount = EXCLUDED.amount,
                              description = CASE WHEN EXCLUDED.description IS NULL THEN payments__scholarship.description ELSE EXCLUDED.description END,
+                             type = CASE WHEN $9::boolean THEN COALESCE($5,'other') ELSE payments__scholarship.type END,
+                             provider = CASE WHEN $10::boolean THEN $6 ELSE payments__scholarship.provider END,
+                             start_date = CASE WHEN $11::boolean THEN $7::date ELSE payments__scholarship.start_date END,
+                             end_date = CASE WHEN $12::boolean THEN $8::date ELSE payments__scholarship.end_date END,
                              updated_at = now()
                RETURNING id`
-            : `INSERT INTO payments__scholarship (student_id, amount, academic_year_id, description)
-               VALUES ($1,$2,$3,$4)
+            : `INSERT INTO payments__scholarship (student_id, amount, academic_year_id, description, type, provider, start_date, end_date)
+               VALUES ($1,$2,$3,$4, COALESCE($5,'other'), $6, $7::date, $8::date)
                ON CONFLICT (student_id, academic_year_id)
                DO UPDATE SET amount = EXCLUDED.amount,
                              description = CASE WHEN EXCLUDED.description IS NULL THEN payments__scholarship.description ELSE EXCLUDED.description END,
+                             type = CASE WHEN $9::boolean THEN COALESCE($5,'other') ELSE payments__scholarship.type END,
+                             provider = CASE WHEN $10::boolean THEN $6 ELSE payments__scholarship.provider END,
+                             start_date = CASE WHEN $11::boolean THEN $7::date ELSE payments__scholarship.start_date END,
+                             end_date = CASE WHEN $12::boolean THEN $8::date ELSE payments__scholarship.end_date END,
                              updated_at = now()
                RETURNING id`;
-        const rows = await t.query<{ id: string }>(sql, [p.studentId, p.amount, academicYearId, p.description?.trim() ?? null]);
+        const rows = await t.query<{ id: string }>(sql, [
+          p.studentId,
+          p.amount,
+          academicYearId,
+          p.description?.trim() ?? null,
+          p.type ?? null,
+          p.provider === undefined ? null : p.provider?.trim() || null,
+          p.startDate === undefined ? null : p.startDate,
+          p.endDate === undefined ? null : p.endDate,
+          p.type !== undefined,
+          p.provider !== undefined,
+          p.startDate !== undefined,
+          p.endDate !== undefined,
+        ]);
         return rows[0].id;
       });
       ctx.logger.info('scholarship set', { studentId: p.studentId, amount: p.amount });
@@ -574,6 +734,128 @@ const payments: PluginModule = {
       });
       ctx.logger.info('scholarship deleted', { studentId });
       return { studentId, deleted: true };
+    });
+
+    // --- fee templates -------------------------------------------------------
+
+    reg.onRequest('listFeeTemplates', 1, async (payload, ctx) => {
+      const parsed = ListFeeTemplatesSchema.safeParse(payload ?? {});
+      const programId = parsed.success ? parsed.data.programId : undefined;
+      const where = ['deleted_at IS NULL'];
+      const params: unknown[] = [];
+      if (programId) { params.push(programId); where.push(`program_id = $${params.length}`); }
+      const rows = await ctx.db.query<FeeTemplateRow>(
+        `SELECT ${FEE_TEMPLATE_COLUMNS} FROM payments__fee_template WHERE ${where.join(' AND ')} ORDER BY name ASC`,
+        params,
+      );
+      return { templates: await resolveFeeTemplates(ctx, rows) };
+    });
+
+    reg.onRequest('createFeeTemplate', 1, async (payload, ctx) => {
+      const parsed = CreateFeeTemplateSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('name and a positive amount are required');
+      const p = parsed.data;
+      const id = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO payments__fee_template (name, fee_type, amount, program_id, academic_year_id, is_required)
+           VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+          [p.name.trim(), p.feeType, p.amount, p.programId ?? null, p.academicYearId ?? null, p.isRequired],
+        );
+        return rows[0].id;
+      });
+      const row = (await ctx.db.query<FeeTemplateRow>(`SELECT ${FEE_TEMPLATE_COLUMNS} FROM payments__fee_template WHERE id = $1`, [id]))[0];
+      ctx.logger.info('fee template created', { id });
+      return { template: (await resolveFeeTemplates(ctx, [row]))[0] };
+    });
+
+    reg.onRequest('updateFeeTemplate', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const parsed = UpdateFeeTemplateSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('at least one field is required');
+      const p = parsed.data;
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE payments__fee_template
+              SET name             = COALESCE($2, name),
+                  fee_type         = COALESCE($3, fee_type),
+                  amount           = COALESCE($4, amount),
+                  program_id       = CASE WHEN $5::boolean THEN $6 ELSE program_id END,
+                  academic_year_id = CASE WHEN $7::boolean THEN $8 ELSE academic_year_id END,
+                  is_required      = COALESCE($9, is_required),
+                  updated_at       = now()
+            WHERE id = $1 AND deleted_at IS NULL
+            RETURNING id`,
+          [
+            id,
+            p.name?.trim() ?? null,
+            p.feeType ?? null,
+            p.amount ?? null,
+            p.programId !== undefined,
+            p.programId ?? null,
+            p.academicYearId !== undefined,
+            p.academicYearId ?? null,
+            p.isRequired ?? null,
+          ],
+        );
+        if (!rows[0]) throw new Error('fee template not found');
+      });
+      const row = (await ctx.db.query<FeeTemplateRow>(`SELECT ${FEE_TEMPLATE_COLUMNS} FROM payments__fee_template WHERE id = $1`, [id]))[0];
+      ctx.logger.info('fee template updated', { id });
+      return { template: (await resolveFeeTemplates(ctx, [row]))[0] };
+    });
+
+    reg.onRequest('deleteFeeTemplate', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE payments__fee_template SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING id`,
+          [id],
+        );
+        if (!rows[0]) throw new Error('fee template not found');
+      });
+      ctx.logger.info('fee template deleted', { id });
+      return { id, deleted: true };
+    });
+
+    // Assign a template to one or more students: one payments__payment row per
+    // student, unpaid, due on the given date. Mirrors `create`'s auto-generated
+    // invoice-number backfill (same id-derived, collision-free scheme).
+    reg.onRequest('assignFeeTemplate', 1, async (payload, ctx) => {
+      const parsed = AssignFeeTemplateSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('templateId, at least one studentId and dueDate are required');
+      const { templateId, studentIds, dueDate, academicYearId } = parsed.data;
+      const tRows = await ctx.db.query<FeeTemplateRow>(
+        `SELECT ${FEE_TEMPLATE_COLUMNS} FROM payments__fee_template WHERE id = $1 AND deleted_at IS NULL`,
+        [templateId],
+      );
+      const tpl = tRows[0];
+      if (!tpl) throw new Error('fee template not found');
+      const yearId = academicYearId ?? tpl.academic_year_id ?? (await resolveActiveYearId(ctx));
+
+      const paymentIds = await ctx.tx(async (t) => {
+        const ids: string[] = [];
+        for (const studentId of studentIds) {
+          const rows = await t.query<{ id: string }>(
+            `INSERT INTO payments__payment (student_id, amount, due_date, status, description, fee_type, payment_method, academic_year_id)
+             VALUES ($1,$2,$3::date,'unpaid',$4,$5,'cash',$6) RETURNING id`,
+            [studentId, tpl.amount, dueDate, tpl.name, tpl.fee_type, yearId],
+          );
+          const id = rows[0].id;
+          await t.query(
+            `UPDATE payments__payment
+                SET invoice_number = COALESCE(invoice_number, 'INV-' || to_char(now(), 'YYYY') || '-' || LPAD(id::text, 6, '0'))
+              WHERE id = $1`,
+            [id],
+          );
+          t.emit('payments.payment.created', 1, { id, studentId, amount: tpl.amount });
+          ids.push(id);
+        }
+        return ids;
+      });
+      ctx.logger.info('fee template assigned', { templateId, count: paymentIds.length });
+      return { created: paymentIds.length, paymentIds };
     });
 
     reg.onRequest('update', 1, async (payload, ctx) => {

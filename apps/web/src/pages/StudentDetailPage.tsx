@@ -145,6 +145,8 @@ const FEE_TYPE_LABEL: Record<PaymentFeeType, string> = {
   registration: 'Registration',
   examination: 'Examination',
   transport: 'Transport',
+  lab: 'Lab',
+  library: 'Library',
   other: 'Other',
 };
 

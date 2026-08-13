@@ -15,17 +15,19 @@ import { ExpenseCategory } from './cash';
 /**
  * unpaid = owed; paid = fully settled; partial = partially settled (still owes);
  * overdue = a deliberate explicit flag a manager can set (the overdue VIEW is
- * derived: status <> 'paid' AND due_date < today, which covers overdue too).
+ * derived: status <> 'paid' AND due_date < today, which covers overdue too);
+ * cancelled = the fee was waived/voided — excluded from due/overdue totals
+ * everywhere (never charged, so it must never look unpaid).
  */
-export const PAYMENT_STATUSES = ['unpaid', 'paid', 'partial', 'overdue'] as const;
+export const PAYMENT_STATUSES = ['unpaid', 'paid', 'partial', 'overdue', 'cancelled'] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 /** What a payment line is for — drives the income breakdown in the cash report. */
-export const PAYMENT_FEE_TYPES = ['tuition', 'registration', 'examination', 'transport', 'other'] as const;
+export const PAYMENT_FEE_TYPES = ['tuition', 'registration', 'examination', 'transport', 'lab', 'library', 'other'] as const;
 export type PaymentFeeType = (typeof PAYMENT_FEE_TYPES)[number];
 
 /** How a payment was (or will be) settled. `reference` holds a bank-transfer ref. */
-export const PAYMENT_METHODS = ['cash', 'cheque', 'bank_transfer', 'versement', 'western_union', 'card'] as const;
+export const PAYMENT_METHODS = ['cash', 'cheque', 'bank_transfer', 'versement', 'western_union', 'mobile_money', 'card'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const CreatePaymentSchema = z.object({
@@ -146,7 +148,73 @@ export interface PaymentReportResponse {
   byExpenseCategory: Array<{ category: ExpenseCategory; spent: number; count: number }>;
 }
 
+// --- fee templates --------------------------------------------------------
+
+/**
+ * A fee template is a reusable catalogue entry (name + fee type + amount,
+ * optionally scoped to a program/year) that an Admin can ASSIGN to one or more
+ * students, which creates one `payments__payment` row per student — a fee
+ * template is a stamp, not a new kind of financial record. There is
+ * deliberately no separate "student fee" table: a payment row already carries
+ * amount/dueDate/status/feeType, which is exactly what an assigned fee needs.
+ */
+export const CreateFeeTemplateSchema = z.object({
+  name: z.string().min(1),
+  feeType: z.enum(PAYMENT_FEE_TYPES).default('tuition'),
+  amount: z.number().positive(),
+  programId: z.string().min(1).optional(),
+  academicYearId: z.string().min(1).optional(),
+  isRequired: z.boolean().default(true),
+});
+export type CreateFeeTemplateDto = z.infer<typeof CreateFeeTemplateSchema>;
+
+export const UpdateFeeTemplateSchema = z
+  .object({
+    name: z.string().min(1).optional(),
+    feeType: z.enum(PAYMENT_FEE_TYPES).optional(),
+    amount: z.number().positive().optional(),
+    programId: z.string().min(1).nullable().optional(),
+    academicYearId: z.string().min(1).nullable().optional(),
+    isRequired: z.boolean().optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' });
+export type UpdateFeeTemplateDto = z.infer<typeof UpdateFeeTemplateSchema>;
+
+export const ListFeeTemplatesSchema = z.object({ programId: z.string().min(1).optional() });
+export type ListFeeTemplatesDto = z.infer<typeof ListFeeTemplatesSchema>;
+
+/** Assign a template to one or more students — creates one payment row each. */
+export const AssignFeeTemplateSchema = z.object({
+  templateId: z.string().min(1),
+  studentIds: z.array(z.string().min(1)).min(1),
+  dueDate: z.string().min(1),
+  academicYearId: z.string().min(1).optional(),
+});
+export type AssignFeeTemplateDto = z.infer<typeof AssignFeeTemplateSchema>;
+
+export interface FeeTemplateResponse {
+  id: string;
+  name: string;
+  feeType: PaymentFeeType;
+  amount: number;
+  programId: string | null;
+  programName: string | null;
+  academicYearId: string | null;
+  isRequired: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AssignFeeTemplateResponse {
+  created: number;
+  paymentIds: string[];
+}
+
 // --- scholarships & balance ---------------------------------------------------
+
+/** Broad category — drives the Bourses tab's filter and the award description. */
+export const SCHOLARSHIP_TYPES = ['full', 'partial', 'merit', 'need', 'external', 'other'] as const;
+export type ScholarshipType = (typeof SCHOLARSHIP_TYPES)[number];
 
 /**
  * A scholarship is a discount on what a student owes for an academic year. It
@@ -160,6 +228,11 @@ export const SetScholarshipSchema = z.object({
   /** Optional: the year it applies to (defaults to the tenant's active year). */
   academicYearId: z.string().min(1).optional(),
   description: z.string().min(1).optional(),
+  type: z.enum(SCHOLARSHIP_TYPES).optional(),
+  /** Who grants it, when external (e.g. a foundation or government program). */
+  provider: z.string().min(1).nullable().optional(),
+  startDate: z.string().min(1).nullable().optional(),
+  endDate: z.string().min(1).nullable().optional(),
 });
 export type SetScholarshipDto = z.infer<typeof SetScholarshipSchema>;
 
@@ -187,6 +260,10 @@ export interface ScholarshipResponse {
   amount: number;
   academicYearId: string | null;
   description: string | null;
+  type: ScholarshipType;
+  provider: string | null;
+  startDate: string | null;
+  endDate: string | null;
   createdAt: string;
   updatedAt: string;
 }

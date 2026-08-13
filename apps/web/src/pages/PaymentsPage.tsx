@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { Wallet, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, CheckCircle2, AlertTriangle , Download } from 'lucide-react';
+import { Wallet, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, CheckCircle2, AlertTriangle, Download, Receipt, Ban } from 'lucide-react';
 import {
   apiListPayments,
   apiCreatePayment,
@@ -30,7 +30,7 @@ function money(n: number): string {
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
-const isOverdue = (p: Payment) => p.status !== 'paid' && p.dueDate < today();
+const isOverdue = (p: Payment) => p.status !== 'paid' && p.status !== 'cancelled' && p.dueDate < today();
 
 const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
   cash: 'Cash',
@@ -38,6 +38,7 @@ const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
   bank_transfer: 'Bank transfer',
   versement: 'Versement',
   western_union: 'Western Union',
+  mobile_money: 'Mobile Money',
   card: 'Card',
 };
 
@@ -138,6 +139,17 @@ export function PaymentsPage() {
     }
   }
 
+  /** Cancel = the fee was waived; excluded from due/overdue totals server-side. */
+  async function cancelPayment(p: Payment) {
+    if (!window.confirm(`Cancel this ${money(p.amount)} fee${p.studentName ? ` for ${p.studentName}` : ''}? Use this when a fee was waived.`)) return;
+    try {
+      await apiUpdatePayment(p.id, { status: 'cancelled' });
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex items-center justify-between">
@@ -188,6 +200,7 @@ export function PaymentsPage() {
             <option value="overdue">Overdue</option>
             <option value="partial">Partial</option>
             <option value="paid">Paid</option>
+            <option value="cancelled">Cancelled</option>
           </select>
         </div>
         {(filterStatus || filterStudent) && (
@@ -257,9 +270,20 @@ export function PaymentsPage() {
                           >
                             <Download size={15} />
                           </button>
+                          {(p.status === 'paid' || p.status === 'partial') && (
+                            <button
+                              className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                              title="Receipt (PDF)"
+                              onClick={() =>
+                                apiOpenDocumentPdf('payment-receipt', { paymentId: p.id }).catch((e) => setError((e as Error).message))
+                              }
+                            >
+                              <Receipt size={15} />
+                            </button>
+                          )}
                           {mayWrite && (
                             <>
-                              {p.status !== 'paid' && (
+                              {p.status !== 'paid' && p.status !== 'cancelled' && (
                                 <button
                                   className="grid h-8 w-8 place-items-center rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10"
                                   title="Mark paid"
@@ -275,6 +299,15 @@ export function PaymentsPage() {
                               >
                                 <Pencil size={15} />
                               </button>
+                              {p.status !== 'cancelled' && (
+                                <button
+                                  className="grid h-8 w-8 place-items-center rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-500/10"
+                                  title="Cancel (waive this fee)"
+                                  onClick={() => cancelPayment(p)}
+                                >
+                                  <Ban size={15} />
+                                </button>
+                              )}
                               <button
                                 className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
                                 title="Delete"
@@ -361,6 +394,8 @@ function StatusBadge({ payment }: { payment: Payment }) {
     ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
     : payment.status === 'partial'
     ? 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300'
+    : payment.status === 'cancelled'
+    ? 'bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-400'
     : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300';
   return <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${cls}`}>{label}</span>;
 }

@@ -2558,10 +2558,10 @@ export async function apiSyncAllTeams(): Promise<TeamsSyncSummary> {
 
 // --- Payments (Student Payments) --------------------------------------------
 
-export type PaymentStatus = 'unpaid' | 'paid' | 'partial' | 'overdue';
-export const PAYMENT_FEE_TYPES = ['tuition', 'registration', 'examination', 'transport', 'other'] as const;
+export type PaymentStatus = 'unpaid' | 'paid' | 'partial' | 'overdue' | 'cancelled';
+export const PAYMENT_FEE_TYPES = ['tuition', 'registration', 'examination', 'transport', 'lab', 'library', 'other'] as const;
 export type PaymentFeeType = (typeof PAYMENT_FEE_TYPES)[number];
-export const PAYMENT_METHODS = ['cash', 'cheque', 'bank_transfer', 'versement', 'western_union', 'card'] as const;
+export const PAYMENT_METHODS = ['cash', 'cheque', 'bank_transfer', 'versement', 'western_union', 'mobile_money', 'card'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export interface Payment {
@@ -2611,6 +2611,9 @@ export interface StudentBalance {
   balance: number;
 }
 
+export const SCHOLARSHIP_TYPES = ['full', 'partial', 'merit', 'need', 'external', 'other'] as const;
+export type ScholarshipType = (typeof SCHOLARSHIP_TYPES)[number];
+
 /** A scholarship row — a discount on what a student owes for a year. */
 export interface Scholarship {
   id: string;
@@ -2618,6 +2621,32 @@ export interface Scholarship {
   amount: number;
   academicYearId: string | null;
   description: string | null;
+  type: ScholarshipType;
+  provider: string | null;
+  startDate: string | null;
+  endDate: string | null;
+}
+
+/** A fee-template catalogue entry — assigning it stamps out payment rows. */
+export interface FeeTemplate {
+  id: string;
+  name: string;
+  feeType: PaymentFeeType;
+  amount: number;
+  programId: string | null;
+  programName: string | null;
+  academicYearId: string | null;
+  isRequired: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface FeeTemplateInput {
+  name: string;
+  feeType?: PaymentFeeType;
+  amount: number;
+  programId?: string | null;
+  academicYearId?: string | null;
+  isRequired?: boolean;
 }
 
 async function paymentError(res: Response, fallback: string): Promise<never> {
@@ -2736,7 +2765,16 @@ export async function apiListScholarships(studentId?: string): Promise<Scholarsh
 }
 
 /** PUT /payments/scholarship — upsert a scholarship (amount 0 clears it). */
-export async function apiSetScholarship(input: { studentId: string; amount: number; description?: string | null; academicYearId?: string }): Promise<Scholarship | null> {
+export async function apiSetScholarship(input: {
+  studentId: string;
+  amount: number;
+  description?: string | null;
+  academicYearId?: string;
+  type?: ScholarshipType;
+  provider?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+}): Promise<Scholarship | null> {
   const res = await fetch(`${BASE}/payments/scholarship`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
@@ -2746,10 +2784,60 @@ export async function apiSetScholarship(input: { studentId: string; amount: numb
   return (await res.json()).scholarship as Scholarship | null;
 }
 
-/** DELETE /payments/scholarship/:studentId — clear a student's scholarship. */
-export async function apiDeleteScholarship(studentId: string): Promise<void> {
-  const res = await fetch(`${BASE}/payments/scholarship/${studentId}`, { method: 'DELETE', headers: authHeader() });
+/** DELETE /payments/scholarship/:studentId — clear a scholarship (omit academicYearId to clear every year). */
+export async function apiDeleteScholarship(studentId: string, academicYearId?: string): Promise<void> {
+  const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
+  const res = await fetch(`${BASE}/payments/scholarship/${studentId}${qs}`, { method: 'DELETE', headers: authHeader() });
   if (!res.ok) await paymentError(res, 'Failed to delete scholarship');
+}
+
+// --- Fee templates -----------------------------------------------------------
+
+/** GET /payments/fee-templates?programId= — the fee catalogue (Admin/Manager). */
+export async function apiListFeeTemplates(programId?: string): Promise<FeeTemplate[]> {
+  const qs = programId ? `?programId=${encodeURIComponent(programId)}` : '';
+  const res = await fetch(`${BASE}/payments/fee-templates${qs}`, { headers: authHeader() });
+  if (!res.ok) return paymentError(res, 'Failed to load fee templates');
+  return (await res.json()).templates as FeeTemplate[];
+}
+
+/** POST /payments/fee-templates — create a fee template. */
+export async function apiCreateFeeTemplate(input: FeeTemplateInput): Promise<FeeTemplate> {
+  const res = await fetch(`${BASE}/payments/fee-templates`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return paymentError(res, 'Failed to create fee template');
+  return (await res.json()).template as FeeTemplate;
+}
+
+/** PATCH /payments/fee-templates/:id — update a fee template. */
+export async function apiUpdateFeeTemplate(id: string, patch: Partial<FeeTemplateInput>): Promise<FeeTemplate> {
+  const res = await fetch(`${BASE}/payments/fee-templates/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) return paymentError(res, 'Failed to update fee template');
+  return (await res.json()).template as FeeTemplate;
+}
+
+/** DELETE /payments/fee-templates/:id — remove a fee template. */
+export async function apiDeleteFeeTemplate(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/payments/fee-templates/${id}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) await paymentError(res, 'Failed to delete fee template');
+}
+
+/** POST /payments/fee-templates/:id/assign — stamp out one payment per student. */
+export async function apiAssignFeeTemplate(id: string, input: { studentIds: string[]; dueDate: string; academicYearId?: string }): Promise<{ created: number; paymentIds: string[] }> {
+  const res = await fetch(`${BASE}/payments/fee-templates/${id}/assign`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return paymentError(res, 'Failed to assign the fee template');
+  return res.json();
 }
 
 /** Cash report — income (collected fees) minus décaissements (paid expenses). Admin/Manager only. */
