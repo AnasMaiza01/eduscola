@@ -158,7 +158,12 @@ export function AppShell() {
           // "Profil de l'enfant" — Parent only; read-only, built on the already-
           // scoped GET /students a Parent can already reach (see MyChildPage.tsx).
           { to: '/dashboard/my-child', icon: UserRound, label: 'Mon enfant', show: role === 'Parent' },
-          { to: '/dashboard/students', icon: Users, label: mLabel('students'), show: mShow('students') },
+          // Admin/Manager now manage students via Scolarité → Étudiants
+          // (paginated, same page as before merged in) instead of this
+          // standalone list — only Teacher still needs it, for their own
+          // "My Students" roster (already scoped to their own classes). The
+          // route itself stays reachable (ModuleGuard, unchanged) for both.
+          { to: '/dashboard/students', icon: Users, label: mLabel('students'), show: role === 'Teacher' && mShow('students') },
           { to: '/dashboard/students/requests', icon: Inbox, label: 'Student Requests', show: isStaffAdmin && hasFeature('students') },
           { to: '/dashboard/teachers', icon: BookOpen, label: mLabel('teachers'), show: mShow('teachers') },
           { to: '/dashboard/parents', icon: Heart, label: 'Parents', show: isStaffAdmin && hasFeature('parent-portal') },
