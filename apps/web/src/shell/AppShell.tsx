@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, GraduationCap, BookOpen, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSignature, FileSpreadsheet, Wallet, Banknote, PiggyBank, UserPlus, DoorOpen, CalendarRange, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, Heart, BarChart3, BadgeCheck, Target, Newspaper, Inbox, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, AlertTriangle } from 'lucide-react';
+import { LayoutDashboard, Users, GraduationCap, BookOpen, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, Banknote, PiggyBank, UserPlus, DoorOpen, CalendarRange, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, Heart, BarChart3, BadgeCheck, Target, Inbox, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
@@ -112,9 +112,16 @@ export function AppShell() {
   const mShow = (id: ModuleId) => visibleModuleIds.has(id);
 
   /**
-   * Grouped sidebar. `show` gates by subscription feature and/or role; a
-   * section with no visible items disappears entirely. Badges surface counts
-   * (unread messages, overdue payments, pending honoraria).
+   * Consolidated, hierarchical sidebar (was 8 always-expanded flat sections —
+   * 30+ top-level links). Every `to`/`show`/`badge` below is UNCHANGED from
+   * the previous flat sections; this only re-groups them under fewer,
+   * collapsible top-level entries. `show` still gates by subscription
+   * feature and/or role, and a group with no visible children disappears
+   * entirely, same as before. Two access-control changes ride along with the
+   * reorganization: Evaluations is now also reachable by Teacher (see
+   * EvaluationsAccess in App.tsx + the role-based tab split inside
+   * EvaluationsPage.tsx), and Blog is intentionally dropped — it stays on the
+   * public site, just not linked from here anymore.
    */
   interface NavItem {
     to: string;
@@ -125,105 +132,121 @@ export function AppShell() {
     badge?: number;
     badgeCls?: string;
   }
-  const sections: Array<{ label?: string; items: NavItem[] }> = [
+  interface NavGroup {
+    id: string;
+    label: string;
+    icon: typeof LayoutDashboard;
+    items: NavItem[];
+  }
+  type NavEntry = { flat: NavItem[] } | { group: NavGroup };
+
+  const sections: NavEntry[] = [
+    { flat: [{ to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', end: true }] },
     {
-      items: [{ to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', end: true }],
+      group: {
+        id: 'academique',
+        label: 'Académique',
+        icon: GraduationCap,
+        items: [
+          // The merged curriculum surface (Program → Semesters → Units → Modules → Courses)
+          // replaces the standalone Programs/Modules/Courses links; the old routes still work.
+          // A Student/Parent without the programs/modules features sees only their own
+          // courses inside it, so the label mirrors their "My Courses" wording.
+          { to: '/dashboard/academics', icon: Layers, label: role === 'Student' || role === 'Parent' ? mLabel('courses') : 'Academics', show: hasFeature('programs') || hasFeature('modules') || mShow('courses') },
+          { to: '/dashboard/pedagogiques', icon: BookMarked, label: 'Pédagogiques', show: isStaffAdmin && mShow('courses') },
+          { to: '/dashboard/scolarite', icon: GraduationCap, label: 'Scolarité', show: isStaffAdmin && hasFeature('students') },
+          // "Profil de l'enfant" — Parent only; read-only, built on the already-
+          // scoped GET /students a Parent can already reach (see MyChildPage.tsx).
+          { to: '/dashboard/my-child', icon: UserRound, label: 'Mon enfant', show: role === 'Parent' },
+          { to: '/dashboard/students', icon: Users, label: mLabel('students'), show: mShow('students') },
+          { to: '/dashboard/students/requests', icon: Inbox, label: 'Student Requests', show: isStaffAdmin && hasFeature('students') },
+          { to: '/dashboard/teachers', icon: BookOpen, label: mLabel('teachers'), show: mShow('teachers') },
+          { to: '/dashboard/parents', icon: Heart, label: 'Parents', show: isStaffAdmin && hasFeature('parent-portal') },
+          { to: '/dashboard/applicants', icon: UserPlus, label: mLabel('admissions'), show: mShow('admissions') },
+          { to: '/dashboard/internships', icon: Briefcase, label: 'Internships', show: hasFeature('internships') },
+          { to: '/dashboard/stages', icon: FolderKanban, label: 'Stages', show: isStaffAdmin && hasFeature('internships') },
+          { to: '/dashboard/classes', icon: CalendarDays, label: mLabel('classes'), show: mShow('classes') },
+          { to: '/dashboard/grades', icon: ClipboardList, label: mLabel('grades'), show: mShow('grades') },
+          // Unified control panel over the grading lifecycle (formulas, ranking,
+          // PV workflow, retakes, publication, certificates). Admin/Manager get
+          // every tab; a Teacher (permanent or vacataire) also lands here but
+          // EvaluationsPage only renders their own Grade entry/Averages tabs —
+          // "evaluate their own students in their own classes", not administer
+          // the grading lifecycle tenant-wide.
+          { to: '/dashboard/evaluations', icon: ClipboardCheck, label: 'Evaluations', show: (isStaffAdmin || role === 'Teacher') && hasFeature('grades') },
+          { to: '/dashboard/deliberation', icon: Gavel, label: 'Deliberation', show: isStaffAdmin && hasFeature('grades') },
+          { to: '/dashboard/transcripts', icon: FileText, label: 'Transcripts', show: hasFeature('transcripts') && hasFeature('students') },
+          { to: '/dashboard/exams', icon: FileSpreadsheet, label: mLabel('exams'), show: mShow('exams') },
+          { to: '/dashboard/attendance', icon: CalendarCheck, label: mLabel('attendance'), show: mShow('attendance') },
+        ],
+      },
     },
     {
-      label: 'Academics',
-      items: [
-        // The merged curriculum surface (Program → Semesters → Units → Modules → Courses)
-        // replaces the standalone Programs/Modules/Courses links; the old routes still work.
-        // A Student/Parent without the programs/modules features sees only their own
-        // courses inside it, so the label mirrors their "My Courses" wording.
-        { to: '/dashboard/academics', icon: Layers, label: role === 'Student' || role === 'Parent' ? mLabel('courses') : 'Academics', show: hasFeature('programs') || hasFeature('modules') || mShow('courses') },
-        { to: '/dashboard/pedagogiques', icon: BookMarked, label: 'Pédagogiques', show: isStaffAdmin && mShow('courses') },
-        { to: '/dashboard/classes', icon: CalendarDays, label: mLabel('classes'), show: mShow('classes') },
-        { to: '/dashboard/grades', icon: ClipboardList, label: mLabel('grades'), show: mShow('grades') },
-        // Unified control panel over the grading lifecycle (formulas, ranking,
-        // PV workflow, retakes, publication, certificates) — Admin-only, same
-        // gate as Deliberation since it embeds that Admin-only surface.
-        { to: '/dashboard/evaluations', icon: ClipboardCheck, label: 'Evaluations', show: isStaffAdmin && hasFeature('grades') },
-        { to: '/dashboard/deliberation', icon: Gavel, label: 'Deliberation', show: isStaffAdmin && hasFeature('grades') },
-        { to: '/dashboard/transcripts', icon: FileText, label: 'Transcripts', show: hasFeature('transcripts') && hasFeature('students') },
-        { to: '/dashboard/exams', icon: FileSpreadsheet, label: mLabel('exams'), show: mShow('exams') },
-        { to: '/dashboard/attendance', icon: CalendarCheck, label: mLabel('attendance'), show: mShow('attendance') },
-      ],
+      group: {
+        id: 'planning',
+        label: 'Planning',
+        icon: CalendarDays,
+        items: [
+          // Unified staff view over timetable/rooms/daily planning/exams/
+          // supervision. NOT the same gate as 'Rooms'/'Calendar' below (which stay
+          // reachable on their own even without 'timetabling') — this umbrella page
+          // embeds the timetable builder, so it needs the same feature as it does.
+          { to: '/dashboard/planning', icon: CalendarCog, label: 'Planning', show: isStaffAdmin && hasFeature('timetabling') },
+          // Rooms and Calendar manage institution-wide resources: staff only. They
+          // are NOT gated on 'timetabling' — Teacher and Student both hold that key
+          // (they read their own timetable), so it would leave these visible.
+          { to: '/dashboard/rooms', icon: DoorOpen, label: 'Rooms', show: isStaffAdmin },
+          { to: '/dashboard/calendar', icon: CalendarRange, label: 'Calendar', show: isStaffAdmin },
+          { to: '/dashboard/timetable', icon: CalendarClock, label: mLabel('timetable'), show: mShow('timetable') },
+          // Staff planning tool. NOT hasStaffPage('timetabling') — that is
+          // `timetabling && classes`, and Students/Parents now hold BOTH keys
+          // (migration 0027), which silently put this in their sidebar.
+          { to: '/dashboard/daily-planning', icon: CalendarDays, label: 'Daily Planning', show: isStaffAdmin && hasFeature('timetabling') },
+          // Teachers clock their own sessions here, so this is staff + teachers —
+          // 'teacher-portal' is exactly that set (Student/Parent don't hold it).
+          { to: '/dashboard/teacher-sessions', icon: Timer, label: 'Teacher Sessions', show: hasFeature('teacher-portal') },
+        ],
+      },
     },
     {
-      label: 'People',
-      items: [
-        { to: '/dashboard/scolarite', icon: GraduationCap, label: 'Scolarité', show: isStaffAdmin && hasFeature('students') },
-        // "Profil de l'enfant" — Parent only; read-only, built on the already-
-        // scoped GET /students a Parent can already reach (see MyChildPage.tsx).
-        { to: '/dashboard/my-child', icon: UserRound, label: 'Mon enfant', show: role === 'Parent' },
-        { to: '/dashboard/students', icon: Users, label: mLabel('students'), show: mShow('students') },
-        { to: '/dashboard/students/requests', icon: Inbox, label: 'Student Requests', show: isStaffAdmin && hasFeature('students') },
-        { to: '/dashboard/teachers', icon: BookOpen, label: mLabel('teachers'), show: mShow('teachers') },
-        { to: '/dashboard/parents', icon: Heart, label: 'Parents', show: isStaffAdmin && hasFeature('parent-portal') },
-        { to: '/dashboard/applicants', icon: UserPlus, label: mLabel('admissions'), show: mShow('admissions') },
-        { to: '/dashboard/internships', icon: Briefcase, label: 'Internships', show: hasFeature('internships') },
-        { to: '/dashboard/stages', icon: FolderKanban, label: 'Stages', show: isStaffAdmin && hasFeature('internships') },
-      ],
+      group: {
+        id: 'finances',
+        label: 'Finances',
+        icon: Wallet,
+        items: [
+          { to: '/dashboard/finances', icon: PiggyBank, label: 'Finances', show: isStaffAdmin && hasFeature('student-payments') },
+          {
+            to: '/dashboard/payments', icon: Wallet, label: mLabel('payments'), show: mShow('payments'),
+            badge: overdue, badgeCls: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300',
+          },
+          {
+            to: '/dashboard/teacher-payments', icon: Banknote, label: 'Teacher Pay', show: hasFeature('teacher-payments'),
+            badge: pendingTeacher, badgeCls: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+          },
+          { to: '/dashboard/caisse/expenses', icon: CreditCard, label: 'Expenses', show: hasFeature('cash') },
+          { to: '/dashboard/caisse/register', icon: Banknote, label: 'Register', show: hasFeature('cash') },
+          { to: '/dashboard/caisse/installments', icon: CalendarClock, label: 'Installments', show: hasFeature('cash') },
+        ],
+      },
     },
     {
-      label: 'Planning',
-      items: [
-        // Unified staff view over timetable/rooms/daily planning/exams/
-        // supervision. NOT the same gate as 'Rooms'/'Calendar' below (which stay
-        // reachable on their own even without 'timetabling') — this umbrella page
-        // embeds the timetable builder, so it needs the same feature as it does.
-        { to: '/dashboard/planning', icon: CalendarCog, label: 'Planning', show: isStaffAdmin && hasFeature('timetabling') },
-        // Rooms and Calendar manage institution-wide resources: staff only. They
-        // are NOT gated on 'timetabling' — Teacher and Student both hold that key
-        // (they read their own timetable), so it would leave these visible.
-        { to: '/dashboard/rooms', icon: DoorOpen, label: 'Rooms', show: isStaffAdmin },
-        { to: '/dashboard/calendar', icon: CalendarRange, label: 'Calendar', show: isStaffAdmin },
-        { to: '/dashboard/timetable', icon: CalendarClock, label: mLabel('timetable'), show: mShow('timetable') },
-        // Staff planning tool. NOT hasStaffPage('timetabling') — that is
-        // `timetabling && classes`, and Students/Parents now hold BOTH keys
-        // (migration 0027), which silently put this in their sidebar.
-        { to: '/dashboard/daily-planning', icon: CalendarDays, label: 'Daily Planning', show: isStaffAdmin && hasFeature('timetabling') },
-        // Teachers clock their own sessions here, so this is staff + teachers —
-        // 'teacher-portal' is exactly that set (Student/Parent don't hold it).
-        { to: '/dashboard/teacher-sessions', icon: Timer, label: 'Teacher Sessions', show: hasFeature('teacher-portal') },
-      ],
-    },
-    {
-      label: 'Finance',
-      items: [
-        {
-          to: '/dashboard/finances', icon: PiggyBank, label: 'Finances', show: isStaffAdmin && hasFeature('student-payments'),
-        },
-        {
-          to: '/dashboard/payments', icon: Wallet, label: mLabel('payments'), show: mShow('payments'),
-          badge: overdue, badgeCls: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300',
-        },
-        {
-          to: '/dashboard/teacher-payments', icon: Banknote, label: 'Teacher Pay', show: hasFeature('teacher-payments'),
-          badge: pendingTeacher, badgeCls: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
-        },
-        {
-          to: '/dashboard/caisse/expenses', icon: CreditCard, label: 'Expenses', show: hasFeature('cash'),
-        },
-        {
-          to: '/dashboard/caisse/register', icon: Banknote, label: 'Register', show: hasFeature('cash'),
-        },
-        {
-          to: '/dashboard/caisse/installments', icon: CalendarClock, label: 'Installments', show: hasFeature('cash'),
-        },
-      ],
-    },
-    {
-      label: 'Communication',
-      items: [
+      // Flat, top-level utility links — mirrors the new structure's own
+      // Documents/E-Learning/Contacts/Feedback cluster, plus the personal-
+      // messaging items (Messages/Notifications/Announcements/Réclamations)
+      // that the new structure doesn't call out a home for but which must
+      // keep working (old items are never removed, only regrouped).
+      flat: [
         {
           to: '/dashboard/messages', icon: Mail, label: mLabel('messages'),
           badge: unreadMessages, badgeCls: 'bg-brand-100 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300',
         },
         // Staff document catalogue + request queue; a Student requests documents
         // from the "My Documents" tab of their portal instead.
-        { to: '/dashboard/documents', icon: FileSignature, label: mLabel('documents'), show: mShow('documents') },
+        { to: '/dashboard/documents', icon: FileText, label: mLabel('documents'), show: mShow('documents') },
+        // Moodle admin — the gateway's /lms routes are @Roles('Admin').
+        { to: '/dashboard/elearning', icon: MonitorPlay, label: 'E-Learning', show: isAdmin },
+        { to: '/dashboard/contact', icon: Mail, label: 'Contacts', show: isStaffAdmin && hasFeature('contact') },
+        { to: '/dashboard/feedback', icon: MessagesSquare, label: 'Feedback', show: isStaffAdmin },
         // Notifications/Alertes + Annonces générales — Student and Parent per
         // the role-dashboard spec (not Teacher/Admin/Manager, who reach the
         // system-wide broadcast composer some other way or have no portal feed).
@@ -233,42 +256,69 @@ export function AppShell() {
         // spec); the backend doesn't restrict by type, this is purely which
         // teachers see it by default in their sidebar.
         { to: '/dashboard/complaints', icon: AlertTriangle, label: 'Réclamations', show: isPermanentTeacher },
-        // Moodle admin — the gateway's /lms routes are @Roles('Admin').
-        { to: '/dashboard/elearning', icon: MonitorPlay, label: 'E-Learning', show: isAdmin },
       ],
     },
     {
-      label: 'Insights',
-      items: [
-        { to: '/dashboard/analytics', icon: BarChart3, label: 'Analytics', show: hasFeature('ai') },
-        { to: '/dashboard/iso', icon: BadgeCheck, label: mLabel('iso'), show: mShow('iso') },
-        { to: '/dashboard/competencies', icon: Target, label: mLabel('competencies'), show: mShow('competencies') },
-      ],
+      group: {
+        id: 'insights',
+        label: 'Insights',
+        icon: BarChart3,
+        items: [
+          { to: '/dashboard/analytics', icon: BarChart3, label: 'Analytics', show: hasFeature('ai') },
+          { to: '/dashboard/iso', icon: BadgeCheck, label: mLabel('iso'), show: mShow('iso') },
+          { to: '/dashboard/competencies', icon: Target, label: mLabel('competencies'), show: mShow('competencies') },
+        ],
+      },
     },
     {
-      label: 'Website',
-      items: [
-        { to: '/dashboard/blog', icon: Newspaper, label: 'Blog', show: isStaffAdmin && hasFeature('blog') },
-        { to: '/dashboard/contact', icon: Inbox, label: 'Contact Inbox', show: isStaffAdmin && hasFeature('contact') },
-        { to: '/dashboard/feedback', icon: MessagesSquare, label: 'Feedback', show: isStaffAdmin },
-      ],
-    },
-    {
-      label: 'Administration',
-      items: [
-        // Unified umbrella (DB status, users/roles, archive, backup status,
-        // migration) — embeds Users/Roles/Import below rather than replacing
-        // them, same pattern as Planning/Finances.
-        { to: '/dashboard/administration', icon: Database, label: 'Administration', show: isAdmin },
-        { to: '/dashboard/import', icon: FileUp, label: 'Data Import', show: isStaffAdmin },
-        { to: '/dashboard/audit', icon: ScrollText, label: 'Audit & Errors', show: isStaffAdmin },
-        { to: '/dashboard/users', icon: Users, label: 'Users', show: isAdmin },
-        { to: '/dashboard/roles', icon: ShieldCheck, label: 'Roles', show: isAdmin },
-        { to: '/dashboard/subscription', icon: CreditCard, label: 'Subscription', show: isAdmin },
-        { to: '/dashboard/settings', icon: Settings, label: 'Settings', show: isAdmin },
-      ],
+      group: {
+        id: 'administration',
+        label: 'Administration',
+        icon: Settings,
+        items: [
+          // Unified umbrella (DB status, users/roles, archive, backup status,
+          // migration) — embeds Users/Roles/Import below rather than replacing
+          // them, same pattern as Planning/Finances.
+          { to: '/dashboard/administration', icon: Database, label: 'Administration', show: isAdmin },
+          { to: '/dashboard/import', icon: FileUp, label: 'Data Import', show: isStaffAdmin },
+          { to: '/dashboard/audit', icon: ScrollText, label: 'Audit & Errors', show: isStaffAdmin },
+          { to: '/dashboard/users', icon: Users, label: 'Users', show: isAdmin },
+          { to: '/dashboard/roles', icon: ShieldCheck, label: 'Roles', show: isAdmin },
+          { to: '/dashboard/subscription', icon: CreditCard, label: 'Subscription', show: isAdmin },
+          { to: '/dashboard/settings', icon: Settings, label: 'Settings', show: isAdmin },
+        ],
+      },
     },
   ];
+
+  // Collapse state per group, persisted across sessions. Absent from storage
+  // (first visit, or a group added since) = expanded, so nothing regresses
+  // visually the first time a user sees the new structure.
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('eduscola.sidebar.collapsed') ?? '{}');
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem('eduscola.sidebar.collapsed', JSON.stringify(collapsedGroups));
+  }, [collapsedGroups]);
+  function toggleGroup(id: string) {
+    setCollapsedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
+
+  // Breadcrumb: which group (if any) contains the current route, for the
+  // "Group / Page" strip above the page content.
+  const activeCrumb = (() => {
+    for (const section of sections) {
+      if ('group' in section) {
+        const match = section.group.items.find((it) => it.show !== false && (it.end ? pathname === it.to : pathname.startsWith(it.to)));
+        if (match) return { group: t(section.group.label), item: t(match.label) };
+      }
+    }
+    return null;
+  })();
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
     'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ' +
@@ -324,14 +374,11 @@ export function AppShell() {
         </div>
         <nav className="-mr-2 min-h-0 flex-1 space-y-4 overflow-y-auto pb-4 pr-2">
           {sections.map((section, i) => {
-            const items = section.items.filter((item) => item.show !== false);
-            if (!items.length) return null;
-            return (
-              <div key={section.label ?? i}>
-                {section.label && (
-                  <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-surface-400">{t(section.label)}</p>
-                )}
-                <div className="flex flex-col gap-0.5">
+            if ('flat' in section) {
+              const items = section.flat.filter((item) => item.show !== false);
+              if (!items.length) return null;
+              return (
+                <div key={i} className="flex flex-col gap-0.5">
                   {items.map((item) => (
                     <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={navClass}>
                       <item.icon size={18} className="shrink-0" />
@@ -344,6 +391,41 @@ export function AppShell() {
                     </NavLink>
                   ))}
                 </div>
+              );
+            }
+            const { group } = section;
+            const items = group.items.filter((item) => item.show !== false);
+            if (!items.length) return null;
+            // Landing on a route inside a collapsed group (deep link, browser
+            // back/forward) should still reveal it — never hide where you are.
+            const hasActive = items.some((it) => (it.end ? pathname === it.to : pathname.startsWith(it.to)));
+            const expanded = hasActive || !collapsedGroups[group.id];
+            return (
+              <div key={group.id}>
+                <button
+                  onClick={() => toggleGroup(group.id)}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-surface-400 hover:bg-surface-100 hover:text-surface-600 dark:hover:bg-surface-800 dark:hover:text-surface-300"
+                  aria-expanded={expanded}
+                >
+                  <group.icon size={14} className="shrink-0" />
+                  <span className="flex-1 truncate text-left">{t(group.label)}</span>
+                  {expanded ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />}
+                </button>
+                {expanded && (
+                  <div className="mt-0.5 flex flex-col gap-0.5">
+                    {items.map((item) => (
+                      <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={navClass}>
+                        <item.icon size={18} className="shrink-0" />
+                        <span className="flex-1 truncate">{t(item.label)}</span>
+                        {item.badge !== undefined && item.badge > 0 && (
+                          <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${item.badgeCls}`} title={`${item.badge}`}>
+                            {item.badge}
+                          </span>
+                        )}
+                      </NavLink>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -438,6 +520,16 @@ export function AppShell() {
             the whole window being replaced by the root fallback. */}
         <main ref={mainRef} className="flex-1 overflow-auto overscroll-x-none p-4 sm:p-6">
           <MfaReminderBanner isAdmin={user?.role === 'Admin'} />
+          {/* "Académique / Pédagogiques"-style trail for the current page,
+              derived from the same grouped nav tree above — reflects the new
+              hierarchy without every page needing to know its own group. */}
+          {activeCrumb && (
+            <p className="mx-auto mb-4 flex max-w-6xl items-center gap-1.5 text-sm text-surface-500">
+              <span>{activeCrumb.group}</span>
+              <ChevronRight size={14} className="text-surface-300 dark:text-surface-600" />
+              <span className="font-medium text-surface-700 dark:text-surface-300">{activeCrumb.item}</span>
+            </p>
+          )}
           {/*
             The Parent child-selector. It lives in the SHELL rather than being
             copied into each module for two reasons: the choice persists as a

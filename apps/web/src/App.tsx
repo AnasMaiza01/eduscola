@@ -134,6 +134,19 @@ function StaffOnly({ children }: { children: ReactNode }) {
 }
 
 /**
+ * Route gate for Evaluations: Admin, Manager, and Teacher (permanent or
+ * vacataire) — a teacher may evaluate their own students in their own
+ * classes. EvaluationsPage itself only renders the teacher-safe tabs
+ * (grade entry, class averages) for role === 'Teacher'; the
+ * formulas/PV/retakes/publication/documents tabs stay Admin+Manager-only.
+ */
+function EvaluationsAccess({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  const allowed = user?.role === 'Admin' || user?.role === 'Manager' || user?.role === 'Teacher';
+  return allowed ? <>{children}</> : <Navigate to="/dashboard" replace />;
+}
+
+/**
  * Root route ("/"). On the APEX it is the public EduScola marketing site. On a
  * TENANT SUBDOMAIN ({code}.<domain>) there is no marketing to show — that host
  * IS the tenant's ERP — so land the visitor straight on the branded sign-in page.
@@ -362,10 +375,12 @@ export default function App() {
                 <Route path="deliberation" element={<AdminOnly><FeatureGate feature="grades" title="Deliberation"><DeliberationPage /></FeatureGate></AdminOnly>} />
                 {/* Unified Evaluations module: grade entry, formulas, averages/
                     ranking, PV workflow, retakes, publication and transcripts/
-                    certificates — Admin-only (5 of its 7 tabs embed or extend the
-                    Admin-only deliberation surface); Teachers keep entering their
-                    own grades at the standalone /dashboard/grades route. */}
-                <Route path="evaluations" element={<AdminOnly><FeatureGate feature="grades" title="Evaluations"><EvaluationsPage /></FeatureGate></AdminOnly>} />
+                    certificates. Admin/Manager get all 7 tabs; a Teacher
+                    (permanent or vacataire) also reaches this route but
+                    EvaluationsPage renders only its Grade entry/Averages
+                    tabs for them (see EvaluationsAccess above) — 5 of the 7
+                    tabs embed or extend the Admin-only deliberation surface. */}
+                <Route path="evaluations" element={<EvaluationsAccess><FeatureGate feature="grades" title="Evaluations"><EvaluationsPage /></FeatureGate></EvaluationsAccess>} />
                 <Route path="audit" element={<AdminOnly><AuditLogsPage /></AdminOnly>} />
                 <Route path="import" element={<AdminOnly><ImportPage /></AdminOnly>} />
                 {/* Kept unchanged (still Admin-only, still what apps/web/tests/e2e/lms.spec.ts

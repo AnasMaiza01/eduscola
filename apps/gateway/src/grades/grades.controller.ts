@@ -145,10 +145,15 @@ export class GradesController {
   /** Publication state for one class (or all classes when classId is omitted). */
   @Get('publication')
   async publication(@Query('classId') classId?: string) {
-    if (classId) this.scope.assertClass(await this.scope.resolve(), classId);
+    const scope = await this.scope.resolve();
+    if (classId) this.scope.assertClass(scope, classId);
     const res = await this.call('getPublication', { ...(classId ? { classId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'publication lookup failed');
-    return res.payload; // { publications }
+    const publications = ((res.payload as { publications?: Array<{ classId?: unknown }> })?.publications ?? []) as Array<Record<string, unknown>>;
+    // classId already scope-checked above; the "all classes" fetch (Evaluations'
+    // Publication tab) otherwise returned every class tenant-wide even for a
+    // scoped Teacher.
+    return { publications: classId ? publications : this.scope.filterByClassOrStudent(scope, publications, 'classId', 'studentId') };
   }
 
   @Get(':id')

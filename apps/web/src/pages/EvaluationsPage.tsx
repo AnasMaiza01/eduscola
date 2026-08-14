@@ -41,6 +41,7 @@ import {
 import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
+import { useAuth } from '../auth';
 import { GradesPage } from './GradesPage';
 import { DeliberationPage } from './DeliberationPage';
 import { TranscriptsPage } from './TranscriptsPage';
@@ -57,6 +58,17 @@ import { TranscriptsPage } from './TranscriptsPage';
  * time). None of this required backend changes — the one real gap (a single
  * pv_validated boolean instead of a workflow) was closed in the deliberation
  * plugin/DeliberationPage themselves, not duplicated here.
+ *
+ * A Teacher (permanent or vacataire) can also reach this page, but only its
+ * "Saisie des notes" (already teacher-scoped by GradesPage/ScopeService) and
+ * "Moyennes" (classId-scoped, and the class picker itself only ever lists
+ * classes ScopeService already restricts them to) tabs — "evaluate their own
+ * students in their own classes", not administer the grading lifecycle.
+ * Formulas/PV/Retakes/Publication/Documents stay Admin+Manager-only: formulas
+ * change how every student in a class or program is graded, PV and retakes
+ * are the DeliberationController's Admin/Manager-only surface (a teacher
+ * hitting it would just 403), and Documents reaches any student's transcript,
+ * not only a teacher's own.
  */
 
 type Tab = 'entry' | 'formulas' | 'averages' | 'pv' | 'retakes' | 'publication' | 'documents';
@@ -71,19 +83,26 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'documents', label: 'Relevés & attestations', icon: <FileText size={16} /> },
 ];
 
+const TEACHER_TABS: Tab[] = ['entry', 'averages'];
+
 export function EvaluationsPage() {
   const { t } = useI18n();
+  const { user } = useAuth();
+  const isTeacher = user?.role === 'Teacher';
+  const tabs = isTeacher ? TABS.filter((tb) => TEACHER_TABS.includes(tb.key)) : TABS;
   const [tab, setTab] = useState<Tab>('entry');
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t('Evaluations')}</h1>
         <p className="mt-1 text-surface-500">
-          {t('Grade entry, formulas, averages, PVs, retakes, publication and transcripts — in one place.')}
+          {isTeacher
+            ? t('Grade entry and class averages for the classes you teach.')
+            : t('Grade entry, formulas, averages, PVs, retakes, publication and transcripts — in one place.')}
         </p>
       </div>
       <div className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800">
-        {TABS.map((tb) => (
+        {tabs.map((tb) => (
           <button
             key={tb.key}
             onClick={() => setTab(tb.key)}
@@ -94,12 +113,12 @@ export function EvaluationsPage() {
         ))}
       </div>
       {tab === 'entry' && <GradesPage />}
-      {tab === 'formulas' && <FormulasTab />}
       {tab === 'averages' && <AveragesTab />}
-      {tab === 'pv' && <DeliberationPage />}
-      {tab === 'retakes' && <RetakesTab />}
-      {tab === 'publication' && <PublicationTab />}
-      {tab === 'documents' && (
+      {!isTeacher && tab === 'formulas' && <FormulasTab />}
+      {!isTeacher && tab === 'pv' && <DeliberationPage />}
+      {!isTeacher && tab === 'retakes' && <RetakesTab />}
+      {!isTeacher && tab === 'publication' && <PublicationTab />}
+      {!isTeacher && tab === 'documents' && (
         <div className="space-y-6">
           <CertificatesPanel />
           <TranscriptsPage />
