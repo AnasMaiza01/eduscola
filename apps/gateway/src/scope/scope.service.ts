@@ -45,6 +45,8 @@ export interface CallerScope {
   courseIds: Set<string>;
   /** The caller's own teacher id, when the scope is a teacher (else null). */
   teacherId: string | null;
+  /** The caller's own teacher `type` ('permanent'|'vacataire'|'contractuel'), when the scope is a teacher (else null). */
+  teacherType: string | null;
   /** The caller's own student id, when the scope is a student (else null). */
   studentId: string | null;
   /** The caller's own parent id, when the scope is a parent (else null). */
@@ -82,7 +84,7 @@ export class ScopeService {
     return {
       kind, scoped, email,
       classIds: new Set(), studentIds: new Set(), courseIds: new Set(),
-      teacherId: null, studentId: null, parentId: null,
+      teacherId: null, teacherType: null, studentId: null, parentId: null,
     };
   }
   private static unscoped(): CallerScope {
@@ -124,6 +126,12 @@ export class ScopeService {
     if (!t) return ScopeService.empty('teacher', email);
     const scope = ScopeService.base('teacher', true, email);
     scope.teacherId = String(t.id);
+    // `list` is the narrow, widely-reused directory shape (id/name/email/subject)
+    // — `type` (permanent/vacataire/contractuel) lives only on the full record,
+    // so one extra single-row lookup here avoids widening `list` for every other
+    // caller (pickers, other roles' roster reads) that has no use for it.
+    const { teacher } = await this.ask('teachers', 'getById', { id: t.id });
+    scope.teacherType = (teacher as { type?: string | null } | null)?.type ?? null;
     const { classes } = await this.ask('classes', 'getByTeacher', { teacherId: t.id });
     ScopeService.indexClasses(classes as any[], scope.classIds, scope.courseIds);
     for (const classId of scope.classIds) {

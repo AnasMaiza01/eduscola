@@ -169,7 +169,7 @@ function MyGrades({ moduleTitle }: { moduleTitle: string }) {
 function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   // Students/parents never reach this component (see GradesPage above);
   // `canWrite` still gates a read-only staff role such as a restricted Manager.
-  const mayWrite = useSubscription().canWrite('grades');
+  const canWriteFeature = useSubscription().canWrite('grades');
   const { t } = useI18n();
   // Grades are scoped to the header's selected year: the class list, the marks
   // shown per class, the bulk-save and the history modal all carry it.
@@ -177,6 +177,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   const academicYearId = selectedYear ? String(selectedYear.id) : undefined;
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [myTeacherId, setMyTeacherId] = useState<string | null>(null);
+  const [myTeacherType, setMyTeacherType] = useState<string | null>(null);
   const [selected, setSelected] = useState('');
   const [roster, setRoster] = useState<RosterStudent[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
@@ -221,6 +222,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         setClasses(cls);
         const mine = teachers.find((t) => t.email === me.email);
         setMyTeacherId(mine ? mine.id : null);
+        setMyTeacherType(me.teacherType ?? null);
       } catch (e) {
         setError((e as Error).message);
       }
@@ -231,6 +233,12 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
     () => (myTeacherId ? classes.filter((c) => c.teacher_id === myTeacherId) : classes),
     [classes, myTeacherId],
   );
+
+  // "Saisie des notes" (grade entry) is vacataire-only per the role-dashboard
+  // spec — permanent teachers keep full view access (the grid, averages,
+  // history, publication below) but not the entry controls. Admin/Manager
+  // (myTeacherId null, they're not a resolved teacher at all) are unaffected.
+  const mayWrite = canWriteFeature && (!myTeacherId || myTeacherType === 'vacataire');
 
   async function loadClass(classId: string) {
     setSelected(classId);
@@ -448,10 +456,11 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
                     <td className="px-4 py-3 font-semibold">{fmt(weightedAverage(gs))}</td>
                     {/* Only the Save button was gated before, so a read-only
                         caller could type grades into every row and lose the lot
-                        on submit. `mayWrite` is canWrite('grades') — NOT a
-                        staff-role check: entering grades is exactly what a
-                        Teacher is for. It excludes Students/Parents, who do not
-                        hold write on `grades`. */}
+                        on submit. `mayWrite` is canWrite('grades') AND, for a
+                        resolved Teacher, teacherType === 'vacataire' — permanent
+                        teachers keep the full view (grid/averages/history) but
+                        not entry, per the role-dashboard spec. It also excludes
+                        Students/Parents, who do not hold write on `grades`. */}
                     <td className="px-4 py-3">
                       <input
                         className="field h-9 w-20"

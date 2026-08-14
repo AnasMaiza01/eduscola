@@ -24,6 +24,12 @@ export interface AuthMeResponse {
   email: string;
   tenantId: string;
   role: string | null;
+  /**
+   * 'permanent' | 'vacataire' | 'contractuel' | null — resolved server-side
+   * from the teacher record matching this account's email (never client-set).
+   * Drives the Teacher sidebar/feature split; null for every other role.
+   */
+  teacherType?: string | null;
   /** Whether the account's email has been verified (see /auth/verify). */
   emailVerified?: boolean;
   /** Whether TOTP MFA is active for this account (Phase 2). */

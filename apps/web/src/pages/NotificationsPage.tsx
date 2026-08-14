@@ -13,13 +13,16 @@ import { useAuth } from '../auth';
 import { useI18n } from '../i18n';
 
 /**
- * In-app notifications (/dashboard/notifications) — the full list for the
- * caller's portal role (teacher / student / parent). Notifications come from the
- * notifications plugin (exam scheduled, results published, recorded payment,
- * attendance warning) and from Admin/Manager broadcasts. Rows navigate to their
- * linked module when clicked; read/unread + mark-all-read are self-service.
- * Admins/Managers have no portal identity — instead they see the announcement
- * composer: a broadcast reaches every user of the tenant (all portal roles).
+ * In-app notifications — one feed (`notifications__notification`, `kind`
+ * discriminated), rendered as TWO sidebar destinations per the role-dashboard
+ * spec: `/dashboard/notifications` ("Notifications/Alertes" — exam schedules,
+ * payment reminders, absence alerts) and `/dashboard/announcements` ("Annonces
+ * générales" — Admin/Manager broadcasts, `kind === 'announcement'`). Same portal
+ * fetch for both; the split is a client-side filter on `kind`, so no backend
+ * change was needed. Rows navigate to their linked module when clicked;
+ * read/unread + mark-all-read are self-service. Admins/Managers have no portal
+ * identity — instead they see the announcement composer on the Annonces view
+ * (a broadcast reaches every user of the tenant, all portal roles).
  */
 
 const kindIcon = (kind: string) => {
@@ -115,7 +118,7 @@ function AnnouncementComposer() {
   );
 }
 
-export function NotificationsPage() {
+function NotificationsFeed({ mode }: { mode: 'alerts' | 'announcements' }) {
   const { user } = useAuth();
   const { t } = useI18n();
   const navigate = useNavigate();
@@ -130,12 +133,12 @@ export function NotificationsPage() {
       return;
     }
     apiPortalNotifications(portal)
-      .then((r) => setItems(r.notifications))
+      .then((r) => setItems(r.notifications.filter((n) => (mode === 'announcements' ? n.kind === 'announcement' : n.kind !== 'announcement'))))
       .catch((e) => {
         setError((e as Error).message);
         setItems([]);
       });
-  }, [portal]);
+  }, [portal, mode]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -154,11 +157,16 @@ export function NotificationsPage() {
     setItems((prev) => (prev ?? []).map((x) => ({ ...x, read: true })));
   };
 
+  const heading = mode === 'announcements' ? t('Announcements') : t('Notifications');
+  // The composer belongs on the Annonces view — broadcasting IS creating an
+  // announcement, so that's where a staff caller would look for it.
+  const showComposer = isStaff && mode === 'announcements';
+
   if (!portal) {
     return (
       <div className="mx-auto max-w-3xl">
-        <h1 className="mb-4 text-2xl font-bold tracking-tight">{t('Notifications')}</h1>
-        {isStaff && <AnnouncementComposer />}
+        <h1 className="mb-4 text-2xl font-bold tracking-tight">{heading}</h1>
+        {showComposer && <AnnouncementComposer />}
         <div className="card flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-surface-400">
           <Bell size={22} />
           <p>{t('Notifications are available to Teacher, Student and Parent accounts.')}</p>
@@ -172,7 +180,7 @@ export function NotificationsPage() {
   return (
     <div className="mx-auto max-w-3xl">
       <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-bold tracking-tight">{t('Notifications')}</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{heading}</h1>
         {unread > 0 && (
           <button
             onClick={markAll}
@@ -182,7 +190,7 @@ export function NotificationsPage() {
           </button>
         )}
       </div>
-      {isStaff && <AnnouncementComposer />}
+      {showComposer && <AnnouncementComposer />}
 
       {items === null ? (
         <div className="card grid place-items-center py-16 text-surface-400"><Loader2 size={22} className="animate-spin" /></div>
@@ -191,7 +199,7 @@ export function NotificationsPage() {
       ) : items.length === 0 ? (
         <div className="card flex flex-col items-center gap-2 px-4 py-12 text-center text-sm text-surface-400">
           <Bell size={22} />
-          <p>{t('No notifications yet.')}</p>
+          <p>{mode === 'announcements' ? t('No announcements yet.') : t('No notifications yet.')}</p>
         </div>
       ) : (
         <div className="space-y-2">
@@ -217,4 +225,14 @@ export function NotificationsPage() {
       )}
     </div>
   );
+}
+
+/** /dashboard/notifications — exam schedules, payment reminders, absence alerts. */
+export function NotificationsPage() {
+  return <NotificationsFeed mode="alerts" />;
+}
+
+/** /dashboard/announcements — institution-wide broadcasts ("Annonces générales"). */
+export function AnnouncementsPage() {
+  return <NotificationsFeed mode="announcements" />;
 }

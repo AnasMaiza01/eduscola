@@ -24,11 +24,14 @@ const TYPE_META: Record<FeedbackType, { label: string; icon: typeof Bug }> = {
 };
 // Legacy rows may carry older type strings (e.g. 'feature'); render them safely.
 const typeMeta = (t: FeedbackType) => TYPE_META[t] ?? { label: String(t), icon: Wrench };
-// Per the owner's decision, the admin console mirrors the end-user widget: it
-// never surfaces un-triaged (pending) or won't-fix (failed) reports. New reports
-// are triaged/fixed out-of-band (the `fix next feedback` server workflow).
-const HIDDEN_STATUSES: FeedbackStatus[] = ['pending', 'failed'];
-const FILTERS: (FeedbackStatus | 'all')[] = ['all', 'analyzing', 'fixing', 'resolved'];
+// Pending reports were previously hidden entirely (mirroring the end-user
+// widget), but that left a submitted report invisible until the out-of-band
+// `fix next feedback` workflow or the automation watcher happened to pick it
+// up — with no UI signal that anything was waiting. Pending is now visible so
+// an Admin can see a new report as soon as it arrives; "won't-fix" (failed)
+// stays hidden, matching the widget's own submit-only framing.
+const HIDDEN_STATUSES: FeedbackStatus[] = ['failed'];
+const FILTERS: (FeedbackStatus | 'all')[] = ['all', 'pending', 'analyzing', 'fixing', 'resolved'];
 const ACTIVE: FeedbackStatus[] = ['analyzing', 'fixing'];
 
 function formatDate(iso: string): string {
@@ -49,8 +52,8 @@ export function FeedbackAdminPage() {
     setError(null);
     try {
       const list = await apiAdminListFeedback(filter === 'all' ? undefined : filter);
-      // Never show pending/failed here (owner decision); the tabs don't offer them,
-      // but a plain "all" fetch would still include them without this guard.
+      // Never show failed here; "all" doesn't offer it as a tab either, but a
+      // plain "all" fetch would still include it without this guard.
       setItems(list.filter((f) => !HIDDEN_STATUSES.includes(f.status)));
       // Keep the drawer in sync while a fix is running.
       const cur = openRef.current;

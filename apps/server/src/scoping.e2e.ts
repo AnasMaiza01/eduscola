@@ -68,7 +68,8 @@ async function main(): Promise<void> {
   const mint = (email: string, role: string) =>
     jwt.sign({ userId: `u-${email}`, email, tenantId: TENANT, role }, secret, { algorithm: 'HS256', expiresIn: 3600 });
   const admin = mint('admin@scopet.test', 'Admin');
-  const t1 = mint('t1@scopet.test', 'Teacher'); // owns class K1
+  const t1 = mint('t1@scopet.test', 'Teacher'); // owns class K1, made 'vacataire' below
+  const t2 = mint('t2@scopet.test', 'Teacher'); // owns class K2, left 'permanent' (default/untyped)
   const s1 = mint('s1@scopet.test', 'Student'); // enrolled in K1
   const ghost = mint('nobody@scopet.test', 'Teacher'); // no matching teacher record
 
@@ -92,6 +93,9 @@ async function main(): Promise<void> {
   const teacher2 = await send('POST', '/teachers', admin, { name: 'Omar Two', email: 't2@scopet.test', subject: 'Physics' });
   const t1Id = String(teacher1.body.teacher?.id ?? '');
   const t2Id = String(teacher2.body.teacher?.id ?? '');
+  // t1 must be 'vacataire' to exercise the grade-entry write check below
+  // (grade entry is vacataire-only among teachers — see GradesController.assertMayEnterGrades).
+  await send('PATCH', `/teachers/${t1Id}`, admin, { type: 'vacataire' });
   const mkClass = (name: string, teacherId: string) =>
     send('POST', '/classes', admin, { courseId, teacherId, name, startDate: '2026-01-01', endDate: '2026-12-31', room: 'A1', capacity: 30, hoursPerWeek: 3 });
   const k1 = String((await mkClass('K1 (t1)', t1Id)).body.class?.id ?? '');
@@ -131,6 +135,12 @@ async function main(): Promise<void> {
   banner('3. Teacher may write only within their scope');
   check('Teacher POST /grades/bulk for OWN class → 2xx', (await send('POST', '/grades/bulk', t1, { classId: k1, type: 'cc', grades: [{ studentId: s1Id, value: 18 }] })).ok);
   check("Teacher POST /grades/bulk for OTHER class → 404", (await send('POST', '/grades/bulk', t1, { classId: k2, type: 'cc', grades: [{ studentId: s2Id, value: 5 }] })).status === 404);
+  // Grade entry is vacataire-only among teachers: t2 was left 'permanent'
+  // (untyped) and owns k2, so this is a same-class attempt that must still 403.
+  check(
+    'Permanent teacher POST /grades/bulk for OWN class → 403 (vacataire-only)',
+    (await send('POST', '/grades/bulk', t2, { classId: k2, type: 'cc', grades: [{ studentId: s2Id, value: 9 }] })).status === 403,
+  );
 
   // -- Student scoped to self -------------------------------------------------
   banner('4. Student sees only their own records');

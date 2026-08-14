@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, InternalServerErrorException, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, InternalServerErrorException, NotFoundException, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
@@ -49,23 +49,30 @@ export class ComplaintsController {
   async list(@Query('status') status?: string, @Query('type') type?: string) {
     const scope = await this.scope.resolve();
     const payload = await this.call('list', { ...(status ? { status } : {}), ...(type ? { type } : {}) });
-    if (!scope.scoped) return payload; // { complaints }
-    // A scoped Student sees only their own complaints — Teacher is unscoped for
-    // this feature (they answer complaints about THEIR courses, not just their
-    // own), so only tighten the list when the caller is a Student.
-    const own = [...scope.studentIds][0];
-    const complaints = ((payload.complaints as Array<{ studentId: unknown }>) ?? []).filter((c) => String(c.studentId) === own);
-    return { complaints };
+    const complaints = (payload.complaints as Array<Record<string, unknown>>) ?? [];
+    // A Student sees only their own complaints; a Parent sees all their linked
+    // children's; a Teacher sees their WHOLE roster's (scope.studentIds already
+    // spans every class they teach — see ScopeService.resolveTeacher), matching
+    // "they answer complaints about their courses" without a manual first-id
+    // hack that (as filed before this fix) silently narrowed a teacher/parent to
+    // one arbitrary student.
+    return { complaints: this.scope.filterByStudent(scope, complaints, 'studentId') };
   }
 
   @Post()
   async create(@Body() body: Record<string, unknown>) {
     const scope = await this.scope.resolve();
     let studentId = typeof body.studentId === 'string' ? body.studentId : undefined;
-    if (scope.scoped) {
-      const own = [...scope.studentIds][0];
-      if (!own) throw new ForbiddenException('No student record is linked to this account');
-      studentId = own; // a scoped caller may only ever complain as themselves
+    if (scope.kind === 'student') {
+      // A Student may only ever complain as themselves — never a body-supplied id.
+      studentId = scope.studentId ?? undefined;
+      if (!studentId) throw new ForbiddenException('No student record is linked to this account');
+    } else if (scope.scoped) {
+      // Teacher/Parent must name which student the complaint concerns, and it
+      // must be one they may actually see (roster / own children) — silently
+      // defaulting to an arbitrary first student would misattribute it.
+      if (!studentId) throw new BadRequestException('studentId is required');
+      this.scope.assertStudent(scope, studentId);
     }
     if (!studentId) throw new BadRequestException('studentId is required');
     return this.call('create', { ...body, studentId });
@@ -75,6 +82,16 @@ export class ComplaintsController {
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager', 'Teacher')
   async update(@Param('id') id: string, @Body() body: { status?: string; response?: string }, @Req() req: { user?: UserClaims }) {
+    const scope = await this.scope.resolve();
+    if (scope.scoped) {
+      // Only Teacher can reach here (Student/Parent are blocked by @Roles above),
+      // so this is the roster-membership backstop: a teacher may respond only to
+      // complaints filed by one of their own students, never tenant-wide.
+      const existing = await this.call('getById', { id });
+      const complaint = existing.complaint as { studentId?: string } | null;
+      if (!complaint) throw new NotFoundException('complaint not found');
+      this.scope.assertStudent(scope, complaint.studentId);
+    }
     const respondedBy = body.response !== undefined || body.status !== undefined ? req.user?.email ?? null : undefined;
     return this.call('update', { id, ...body, ...(respondedBy ? { respondedBy } : {}) });
   }

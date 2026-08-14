@@ -830,11 +830,17 @@ function ProgramSelector({
   // dropdown's visible value out from under the still-selected program.
   const selected = programs.find((p) => p.id === selectedId);
   const options = selected && !filtered.some((p) => p.id === selected.id) ? [selected, ...filtered] : filtered;
+  const hasFilter = programs.length > 8;
+  // CSS grid, not flex: with a flex row the filter input (flex-1) has to
+  // negotiate its width against the native <select>'s own content-based
+  // sizing, and on a wide viewport most of the row's free space ended up
+  // unclaimed by either. A grid's `1fr` track is not a negotiation — the
+  // filter column always gets exactly the row's remaining width.
   return (
-    <div className="flex w-full flex-wrap items-center gap-3">
-      <label className="shrink-0 text-sm font-medium text-surface-500">{t('Program')}</label>
-      {programs.length > 8 && (
-        <div className="relative min-w-[10rem] flex-1">
+    <div className={`grid w-full items-center gap-3 ${hasFilter ? 'grid-cols-[auto_1fr_auto]' : 'grid-cols-[auto_auto]'}`}>
+      <label className="text-sm font-medium text-surface-500">{t('Program')}</label>
+      {hasFilter && (
+        <div className="relative">
           <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" />
           <input
             value={filter}
@@ -845,7 +851,7 @@ function ProgramSelector({
         </div>
       )}
       <select
-        className="field w-full shrink-0 sm:w-auto sm:max-w-sm"
+        className="field w-auto max-w-sm justify-self-start"
         value={selectedId ?? ''}
         onChange={(e) => onSelect(e.target.value)}
       >
@@ -856,7 +862,7 @@ function ProgramSelector({
         ))}
       </select>
       {fq && (
-        <span className="shrink-0 text-xs text-surface-500">
+        <span className="col-span-full text-xs text-surface-500">
           {filtered.length} / {programs.length}
         </span>
       )}

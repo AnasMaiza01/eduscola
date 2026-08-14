@@ -48,6 +48,10 @@ body,
 body {
   @apply bg-surface-50 text-surface-900 antialiased;
   font-feature-settings: 'cv11', 'ss01';
+  /* AppShell's <main> is the intended scroll region; the body itself should
+     never grow a horizontal scrollbar even if a future child briefly
+     overflows its container. */
+  overflow-x: hidden;
 }
 
 .dark body {

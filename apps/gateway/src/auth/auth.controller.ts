@@ -46,6 +46,7 @@ import { sessionFingerprint, fingerprintingEnabled } from './session-fingerprint
 import { clientIp } from '../client-ip';
 import { AntiSpamService } from '../leads/anti-spam.service';
 import { TenantResolver } from '../tenancy/tenant-resolver.service';
+import { ScopeService } from '../scope/scope.service';
 
 /**
  * The auth doors:
@@ -124,12 +125,18 @@ export class AuthController {
     private readonly mfa: MfaService,
     private readonly sessions: SessionService,
     private readonly tenants: TenantResolver,
+    private readonly scope: ScopeService,
   ) {}
 
-  /** Reject weak passwords per the active policy (no-op on the legacy default). */
+  /**
+   * Reject weak passwords per the active policy (no-op on the legacy default).
+   * Reports every violation at once (not just the first) — under the strict
+   * policy a password can fail length AND multiple character-class checks
+   * simultaneously, and showing only one left the caller unaware of the rest.
+   */
   private enforcePasswordPolicy(password: string): void {
     const { ok, errors } = validatePassword(password);
-    if (!ok) throw new BadRequestException(errors[0]);
+    if (!ok) throw new BadRequestException(errors.join(' '));
   }
 
   /**
@@ -569,16 +576,22 @@ export class AuthController {
 
   @UseGuards(AuthGuard)
   @Get('me')
-  me(@Req() req: { user?: UserClaims }) {
+  async me(@Req() req: { user?: UserClaims }) {
     // AuthGuard guarantees req.user is set by ContextMiddleware from a valid JWT.
     const u = req.user as UserClaims;
     // emailVerified is a token snapshot; tokens minted before this claim existed
     // omit it → treat as verified so old sessions read as fully-verified.
+    // teacherType (permanent/vacataire/contractuel) drives the role-based
+    // sidebar split for Teacher accounts — resolved the same way ScopeService
+    // resolves everything else (JWT email → teacher record), never trusted
+    // from the client. null for every other role.
+    const teacherType = (u.role ?? null) === 'Teacher' ? (await this.scope.resolve()).teacherType : null;
     return {
       userId: u.userId,
       email: u.email,
       tenantId: u.tenantId,
       role: u.role ?? null,
+      teacherType,
       emailVerified: u.emailVerified ?? true,
       mfaEnabled: u.mfaEnabled ?? false,
       // Deadline (epoch secs) by which an MFA-less account must enrol when

@@ -325,6 +325,25 @@ function NationalityChart({ data, loading }: { data: Array<{ nationality: string
   );
 }
 
+/**
+ * Y-axis tick for EnrolmentsByProgram, rendered as plain single-line SVG
+ * text instead of Recharts' default (which auto-wraps a label across
+ * multiple lines to fit the axis `width`) — with only ~34px between rows,
+ * long French program names wrapped into 3-4 lines each and overlapped the
+ * neighbouring rows. Truncating to one line avoids that; the full name is
+ * still available via the bar's tooltip.
+ */
+function renderProgramTick(props: any) {
+  const { x, y, payload } = props;
+  const label = String(payload?.value ?? '');
+  const truncated = label.length > 15 ? `${label.slice(0, 14)}…` : label;
+  return (
+    <text x={x} y={y} dy={4} textAnchor="end" fontSize={11} fill="#94a3b8">
+      {truncated}
+    </text>
+  );
+}
+
 /** Enrolments per program, as a horizontal bar chart — the top 6 programs by headcount. */
 function EnrolmentsByProgram({ data, loading }: { data: Array<{ programId: string; programName: string; count: number }> | null; loading: boolean }) {
   const { t } = useI18n();
@@ -342,7 +361,7 @@ function EnrolmentsByProgram({ data, loading }: { data: Array<{ programId: strin
         <ResponsiveContainer width="100%" height={Math.max(140, top.length * 34)}>
           <BarChart data={top} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 4 }}>
             <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} stroke="#94a3b8" />
-            <YAxis type="category" dataKey="programName" width={110} tick={{ fontSize: 11 }} stroke="#94a3b8" />
+            <YAxis type="category" dataKey="programName" width={110} tick={renderProgramTick} stroke="#94a3b8" />
             <Tooltip />
             <Bar dataKey="count" fill="#4f46e5" radius={[0, 4, 4, 0]} />
           </BarChart>

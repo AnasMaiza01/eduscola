@@ -99,6 +99,9 @@ const ContactInboxPage = lazy(() => import('./pages/ContactInboxPage').then((m) 
 const FeedbackAdminPage = lazy(() => import('./pages/FeedbackAdminPage').then((m) => ({ default: m.FeedbackAdminPage })));
 const MessagesPage = lazy(() => import('./pages/MessagesPage').then((m) => ({ default: m.MessagesPage })));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
+const AnnouncementsPage = lazy(() => import('./pages/NotificationsPage').then((m) => ({ default: m.AnnouncementsPage })));
+const TeacherComplaintsPage = lazy(() => import('./pages/TeacherComplaintsPage').then((m) => ({ default: m.TeacherComplaintsPage })));
+const MyChildPage = lazy(() => import('./pages/MyChildPage').then((m) => ({ default: m.MyChildPage })));
 const InternshipsPage = lazy(() => import('./pages/InternshipsPage').then((m) => ({ default: m.InternshipsPage })));
 const StagesPage = lazy(() => import('./pages/StagesPage').then((m) => ({ default: m.StagesPage })));
 const DocumentsPage = lazy(() => import('./pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })));
@@ -308,6 +311,11 @@ export default function App() {
                 {/* Pédagogiques: curriculum structure, absences, assignments,
                     planning, exams and complaints — staff-only. */}
                 <Route path="pedagogiques" element={<StaffOnly><FeatureGate feature="courses" title="Pédagogiques"><PedagogiquesPage /></FeatureGate></StaffOnly>} />
+                {/* Teacher-facing complaints review (permanent teachers, per
+                    moduleLabels.ts's teacherType split — the sidebar hides this
+                    for vacataire, but the route itself is any-Teacher reachable
+                    since the backend doesn't distinguish by type either). */}
+                <Route path="complaints" element={<FeatureGate feature="complaints" title="Réclamations"><TeacherComplaintsPage /></FeatureGate>} />
                 <Route path="programs" element={<FeatureGate feature="programs" title="Programs"><ProgramsPage /></FeatureGate>} />
                 <Route path="programs/:id" element={<FeatureGate feature="programs" title="Programs"><DashboardProgramDetailPage /></FeatureGate>} />
                 <Route path="modules" element={<FeatureGate feature="modules" title="Modules"><ModulesPage /></FeatureGate>} />
@@ -338,6 +346,7 @@ export default function App() {
                 <Route path="applicants" element={<AdminOnly><FeatureGate feature="admissions" title="Admissions"><ApplicantsPage /></FeatureGate></AdminOnly>} />
                 <Route path="messages" element={<MessagesPage />} />
                 <Route path="notifications" element={<NotificationsPage />} />
+                <Route path="announcements" element={<AnnouncementsPage />} />
                 <Route path="internships" element={<FeatureGate feature="internships" title="Internships"><InternshipsPage /></FeatureGate>} />
                 {/* Unified Stages module: documents overview, encadrement
                     (academic + professional supervisors), companies/offers/
@@ -346,6 +355,9 @@ export default function App() {
                     itself stays at the unchanged /dashboard/internships route. */}
                 <Route path="stages" element={<AdminOnly><FeatureGate feature="internships" title="Stages"><StagesPage /></FeatureGate></AdminOnly>} />
                 <Route path="documents" element={<FeatureGate feature="documents" title="Documents"><DocumentsPage /></FeatureGate>} />
+                {/* "Mon enfant" (Parent) — read-only child profile, built on the
+                    already-scoped GET /students a Parent can already reach. */}
+                <Route path="my-child" element={<MyChildPage />} />
                 <Route path="teacher-sessions" element={<FeatureGate feature="teacher-portal" title="Teacher Sessions"><TeacherSessionsPage /></FeatureGate>} />
                 <Route path="deliberation" element={<AdminOnly><FeatureGate feature="grades" title="Deliberation"><DeliberationPage /></FeatureGate></AdminOnly>} />
                 {/* Unified Evaluations module: grade entry, formulas, averages/

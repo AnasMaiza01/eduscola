@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, GraduationCap, BookOpen, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSignature, FileSpreadsheet, Wallet, Banknote, PiggyBank, UserPlus, DoorOpen, CalendarRange, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, Heart, BarChart3, BadgeCheck, Target, Newspaper, Inbox, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database } from 'lucide-react';
+import { LayoutDashboard, Users, GraduationCap, BookOpen, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSignature, FileSpreadsheet, Wallet, Banknote, PiggyBank, UserPlus, DoorOpen, CalendarRange, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, Heart, BarChart3, BadgeCheck, Target, Newspaper, Inbox, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, AlertTriangle } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
@@ -69,6 +69,12 @@ export function AppShell() {
 
   const role = me?.role ?? user?.role;
   const isAdmin = role === 'Admin';
+  // 'permanent' | 'vacataire' | 'contractuel' | null — resolved server-side
+  // (/auth/me → ScopeService, JWT email → teacher record). Only `me` (the
+  // fresh /auth/me fetch) carries it; the cached SessionUser does not, so
+  // this is null until `me` loads, same as `role` briefly is on first paint.
+  const teacherType = me?.teacherType ?? null;
+  const isPermanentTeacher = role === 'Teacher' && teacherType === 'permanent';
   // The in-app notification bell only makes sense for the portal roles — the
   // notifications plugin addresses users by their teacher/student/parent
   // profile, and Admin/Manager accounts have no such identity.
@@ -148,6 +154,9 @@ export function AppShell() {
       label: 'People',
       items: [
         { to: '/dashboard/scolarite', icon: GraduationCap, label: 'Scolarité', show: isStaffAdmin && hasFeature('students') },
+        // "Profil de l'enfant" — Parent only; read-only, built on the already-
+        // scoped GET /students a Parent can already reach (see MyChildPage.tsx).
+        { to: '/dashboard/my-child', icon: UserRound, label: 'Mon enfant', show: role === 'Parent' },
         { to: '/dashboard/students', icon: Users, label: mLabel('students'), show: mShow('students') },
         { to: '/dashboard/students/requests', icon: Inbox, label: 'Student Requests', show: isStaffAdmin && hasFeature('students') },
         { to: '/dashboard/teachers', icon: BookOpen, label: mLabel('teachers'), show: mShow('teachers') },
@@ -215,6 +224,15 @@ export function AppShell() {
         // Staff document catalogue + request queue; a Student requests documents
         // from the "My Documents" tab of their portal instead.
         { to: '/dashboard/documents', icon: FileSignature, label: mLabel('documents'), show: mShow('documents') },
+        // Notifications/Alertes + Annonces générales — Student and Parent per
+        // the role-dashboard spec (not Teacher/Admin/Manager, who reach the
+        // system-wide broadcast composer some other way or have no portal feed).
+        { to: '/dashboard/notifications', icon: Bell, label: 'Notifications', show: role === 'Student' || role === 'Parent' },
+        { to: '/dashboard/announcements', icon: Megaphone, label: 'Annonces', show: role === 'Student' || role === 'Parent' },
+        // Réclamations — permanent teachers only (vacataire don't get this per
+        // spec); the backend doesn't restrict by type, this is purely which
+        // teachers see it by default in their sidebar.
+        { to: '/dashboard/complaints', icon: AlertTriangle, label: 'Réclamations', show: isPermanentTeacher },
         // Moodle admin — the gateway's /lms routes are @Roles('Admin').
         { to: '/dashboard/elearning', icon: MonitorPlay, label: 'E-Learning', show: isAdmin },
       ],
@@ -418,7 +436,7 @@ export function AppShell() {
             is what keeps navigation inside the shell: lazy page chunks suspend
             just this main area, so the sidebar/header stay mounted instead of
             the whole window being replaced by the root fallback. */}
-        <main ref={mainRef} className="flex-1 overflow-auto p-4 sm:p-6">
+        <main ref={mainRef} className="flex-1 overflow-auto overscroll-x-none p-4 sm:p-6">
           <MfaReminderBanner isAdmin={user?.role === 'Admin'} />
           {/*
             The Parent child-selector. It lives in the SHELL rather than being
