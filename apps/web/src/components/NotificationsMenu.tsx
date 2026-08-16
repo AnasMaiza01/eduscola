@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Banknote, Bell, CheckCircle2, Loader2, Mail, Wallet } from 'lucide-react';
+import { Banknote, CheckCircle2, Inbox, Loader2, Mail, Wallet } from 'lucide-react';
 import { apiInbox, Message } from '../api';
 
 /**
- * Header notifications bell + dropdown. Clicking the bell drops a menu of the
- * things that need the user's attention: recent unread internal messages, plus
- * (when the tenant has those features) overdue student payments and pending
- * teacher payments. Each row navigates to the relevant page. Closes on
- * outside-click, Escape, or navigation.
+ * Header "Alerts" menu + dropdown. Distinct from NotificationBell (portal
+ * academic notifications — exam scheduled, results published, etc.): this one
+ * is unread internal messages plus (when the tenant has those features)
+ * overdue student payments and pending teacher payments. Both used to render
+ * as an identical bell icon side by side in the header with no way to tell
+ * them apart at a glance — reported as "2 notifications buttons" — so this one
+ * uses a different icon/label. Each row navigates to the relevant page.
+ * Closes on outside-click, Escape, or navigation.
  */
 export function NotificationsMenu({
   unreadCount,
@@ -84,11 +87,11 @@ export function NotificationsMenu({
       <button
         onClick={() => setOpen((v) => !v)}
         className="relative grid h-9 w-9 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-        title="Notifications"
+        title="Alerts"
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        <Bell size={18} />
+        <Inbox size={18} />
         {total > 0 && (
           <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
             {total > 9 ? '9+' : total}
@@ -102,7 +105,7 @@ export function NotificationsMenu({
           className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-surface-200 bg-white shadow-elevated dark:border-surface-700 dark:bg-surface-900"
         >
           <div className="flex items-center justify-between border-b border-surface-100 px-4 py-2.5 dark:border-surface-800">
-            <p className="text-sm font-semibold">Notifications</p>
+            <p className="text-sm font-semibold">Alerts</p>
             {total > 0 && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">{total} new</span>}
           </div>
 

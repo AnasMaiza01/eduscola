@@ -22,7 +22,7 @@ import { Roles } from '../auth/roles.decorator';
  */
 @Controller('deliberation')
 @UseGuards(AuthGuard, RolesGuard)
-@Roles('Admin', 'Manager')
+@Roles('Admin')
 export class DeliberationController {
   constructor(
     private readonly bus: EventBus,

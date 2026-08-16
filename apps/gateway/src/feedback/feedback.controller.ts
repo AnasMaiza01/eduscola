@@ -75,7 +75,7 @@ export class FeedbackController {
   // --- admin triage ----------------------------------------------------------
 
   @Get('admin')
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   async listAll(@Query('status') status?: string) {
     const res = await this.call('list', { ...(status ? { status } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
@@ -84,7 +84,7 @@ export class FeedbackController {
 
   /** The AI Fixer watcher's poll target — oldest item queued for a fix. */
   @Get('next-pending')
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   async nextPending(@Query('includePending') includePending?: string) {
     const res = await this.call('nextPending', { includePending: includePending === 'true' });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
@@ -92,7 +92,7 @@ export class FeedbackController {
   }
 
   @Patch(':id/status')
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   async updateStatus(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const res = await this.call('updateStatus', { ...body, id });
     if (!res.ok) return this.fail(res.error?.message ?? 'update failed');
@@ -101,7 +101,7 @@ export class FeedbackController {
 
   /** Manually queue this feedback for an AI fix ("Fix Now"). */
   @Post(':id/fix')
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @HttpCode(200)
   async fix(@Param('id') id: string) {
     const res = await this.call('queueForFix', { id });
@@ -110,7 +110,7 @@ export class FeedbackController {
   }
 
   @Get(':id/log')
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   async resolutionLog(@Param('id') id: string) {
     const res = await this.call('getResolutionLog', { id });
     if (!res.ok) return this.fail(res.error?.message ?? 'log lookup failed');

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, CalendarDays, DoorOpen, FileSpreadsheet, ShieldCheck, AlertTriangle, X, Loader2 } from 'lucide-react';
+import { CalendarClock, CalendarDays, CalendarRange, DoorOpen, FileSpreadsheet, ShieldCheck, Timer, AlertTriangle, X, Loader2 } from 'lucide-react';
 import { apiListExams, apiAssignInvigilators, apiListTeachers, Exam, Teacher } from '../api';
 import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
@@ -7,24 +7,37 @@ import { useToast } from '../toast';
 import { TimetablePage } from './TimetablePage';
 import { DailyPlanningPage } from './DailyPlanningPage';
 import { RoomsPage } from './RoomsPage';
+import { CalendarPage } from './CalendarPage';
+import { TeacherSessionsPage } from './TeacherSessionsPage';
 import { ExamsPage } from './ExamsPage';
 
 /**
- * Planning — a staff-only umbrella page over five already-complete surfaces
- * (Timetable builder, Daily planning, Rooms, Exams) plus one genuinely new
- * one (Surveillance/supervision). The first four tabs embed the existing
- * full pages directly rather than re-implementing them: TimetablePage already
- * has drag-and-drop, auto-generation and iCal/CSV/PDF export; ExamsPage
- * already has seating plans and per-exam absence entry. Duplicating that
- * logic here would only create a second place for it to drift out of sync.
+ * Planning — a staff-only umbrella page over seven already-complete surfaces
+ * (Timetable builder, Daily planning, Rooms, Calendar, Teacher sessions,
+ * Exams) plus one genuinely new one (Surveillance/supervision). Every tab but
+ * Surveillance embeds an existing full page directly rather than
+ * re-implementing it: TimetablePage already has drag-and-drop,
+ * auto-generation and iCal/CSV/PDF export; ExamsPage already has seating
+ * plans and per-exam absence entry. Duplicating that logic here would only
+ * create a second place for it to drift out of sync.
+ *
+ * Rooms/Calendar/Daily Planning have no other audience (their standalone
+ * routes were Admin-only, same as this page), so their sidebar entries were
+ * removed outright in favour of this one. Timetable and Teacher Sessions are
+ * different — Teacher/Student/Parent use them directly for their own
+ * schedule/sessions, unrelated to this staff umbrella — so those two routes
+ * and their sidebar entries stay, just hidden from staff (who now reach the
+ * same pages via the tabs below). See AppShell.tsx.
  */
 
-type Tab = 'timetable' | 'daily' | 'rooms' | 'evaluation' | 'supervision';
+type Tab = 'timetable' | 'daily' | 'rooms' | 'calendar' | 'sessions' | 'evaluation' | 'supervision';
 
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'timetable', label: 'Emplois du temps', icon: <CalendarClock size={16} /> },
   { key: 'daily', label: 'Planning journalier', icon: <CalendarDays size={16} /> },
   { key: 'rooms', label: 'Salles', icon: <DoorOpen size={16} /> },
+  { key: 'calendar', label: 'Calendrier', icon: <CalendarRange size={16} /> },
+  { key: 'sessions', label: 'Séances enseignants', icon: <Timer size={16} /> },
   { key: 'evaluation', label: 'Évaluation', icon: <FileSpreadsheet size={16} /> },
   { key: 'supervision', label: 'Surveillance', icon: <ShieldCheck size={16} /> },
 ];
@@ -36,7 +49,7 @@ export function PlanningPage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t('Planning')}</h1>
-        <p className="mt-1 text-surface-500">{t('Timetables, rooms, daily planning, exams and supervision — in one place.')}</p>
+        <p className="mt-1 text-surface-500">{t('Timetables, rooms, calendar, daily planning, teacher sessions, exams and supervision — in one place.')}</p>
       </div>
       <div className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800">
         {TABS.map((tb) => (
@@ -52,6 +65,8 @@ export function PlanningPage() {
       {tab === 'timetable' && <TimetablePage />}
       {tab === 'daily' && <DailyPlanningPage />}
       {tab === 'rooms' && <RoomsPage />}
+      {tab === 'calendar' && <CalendarPage />}
+      {tab === 'sessions' && <TeacherSessionsPage />}
       {tab === 'evaluation' && <ExamsPage />}
       {tab === 'supervision' && <SupervisionTab />}
     </div>

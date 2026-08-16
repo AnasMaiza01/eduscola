@@ -49,3 +49,17 @@ export function controlUrl(): string {
 export function tenantUrl(): string {
   return get('PRISMA_TENANT_DATABASE_URL') ?? urlForSchema(get('PRISMA_TENANT_SCHEMA') ?? 't_acme');
 }
+
+/**
+ * Scratch schema `prisma migrate diff --from-migrations`/`migrate dev` uses to
+ * replay migration history before diffing — required since Prisma 5+ whenever
+ * a migrations directory (not a live datasource) is one side of the diff.
+ * Prisma creates and drops this schema itself; it is never a real tenant.
+ */
+export function shadowControlUrl(): string {
+  return get('PRISMA_SHADOW_CONTROL_DATABASE_URL') ?? urlForSchema('prisma_shadow_control');
+}
+
+export function shadowTenantUrl(): string {
+  return get('PRISMA_SHADOW_TENANT_DATABASE_URL') ?? urlForSchema('prisma_shadow_tenant');
+}

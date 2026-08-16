@@ -138,6 +138,38 @@ const teacherSessions: PluginModule = {
             DROP COLUMN IF EXISTS replacement_teacher_id,
             DROP COLUMN IF EXISTS class_id;`,
       },
+      {
+        // iteam parity (database-parity-report.md §D). `justified` is a plain
+        // pass/fail flag, distinct from the existing free-text `justification`.
+        id: '0003_attendance_extras',
+        up: `
+          ALTER TABLE teacher_sessions__attendance
+            ADD COLUMN IF NOT EXISTS course_id TEXT,
+            ADD COLUMN IF NOT EXISTS academic_year_id TEXT,
+            ADD COLUMN IF NOT EXISTS duration TEXT,
+            ADD COLUMN IF NOT EXISTS justified BOOLEAN NOT NULL DEFAULT false,
+            ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;`,
+        down: `
+          ALTER TABLE teacher_sessions__attendance
+            DROP COLUMN IF EXISTS deleted_at,
+            DROP COLUMN IF EXISTS justified,
+            DROP COLUMN IF EXISTS duration,
+            DROP COLUMN IF EXISTS academic_year_id,
+            DROP COLUMN IF EXISTS course_id;`,
+      },
+      {
+        // iteam parity (database-parity-report.md §D): link back to the
+        // specific timetable slot / course this session instantiates.
+        id: '0004_session_links',
+        up: `
+          ALTER TABLE teacher_sessions__session
+            ADD COLUMN IF NOT EXISTS schedule_id TEXT,
+            ADD COLUMN IF NOT EXISTS course_id TEXT;`,
+        down: `
+          ALTER TABLE teacher_sessions__session
+            DROP COLUMN IF EXISTS schedule_id,
+            DROP COLUMN IF EXISTS course_id;`,
+      },
     ],
   },
 

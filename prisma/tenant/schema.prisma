@@ -51,6 +51,17 @@ model AdmissionsApplicant {
   notes                String?
   created_at           DateTime  @default(now()) @db.Timestamptz(6)
   updated_at           DateTime  @default(now()) @db.Timestamptz(6)
+  // iteam parity (database-parity-report.md §D). `document_verification` is
+  // the per-document verification status, distinct from the `documents`
+  // checklist above.
+  level                 String?
+  bac_type               String?
+  bac_year                Int?
+  bac_mention             String?
+  document_verification   Json?
+  previous_education       String?
+  academic_year_id         String?
+  deleted_at               DateTime? @db.Timestamptz(6)
 
   @@map("admissions__applicant")
 }
@@ -62,6 +73,10 @@ model AttendanceRecord {
   created_at        DateTime          @default(now()) @db.Timestamptz(6)
   updated_at        DateTime          @default(now()) @db.Timestamptz(6)
   attendanceSession AttendanceSession @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  // iteam parity (database-parity-report.md §D)
+  justified         Boolean           @default(false)
+  notes             String?
+  duration          String?
 
   @@id([session_id, student_id])
   @@map("attendance__record")
@@ -278,6 +293,9 @@ model DocumentsDocumentType {
   pdf_kind           String?
   created_at         DateTime                   @default(now()) @db.Timestamptz(6)
   requests           DocumentsDocumentRequest[]
+  // iteam parity (database-parity-report.md §D)
+  template           String?
+  deleted_at         DateTime?                  @db.Timestamptz(6)
 
   @@map("documents__document_type")
 }
@@ -463,6 +481,23 @@ model InternshipsInternship {
   validated                      Boolean  @default(false)
   created_at                     DateTime @default(now()) @db.Timestamptz(6)
   updated_at                     DateTime @default(now()) @db.Timestamptz(6)
+  // iteam parity (database-parity-report.md §D). iTeam's `title` maps onto
+  // this model's existing `subject` column — not re-added here.
+  company_contact_position       String?
+  duration_weeks                 Int?
+  objectives                     String?
+  tasks                          String?
+  supervisor_comments            String?
+  company_evaluation             String?
+  skills                         String?
+  convention_document            String?
+  report_document                String?
+  evaluation_document            String?
+  attendance_sheet               String?
+  notes                          String?
+  is_remote                      Boolean  @default(false)
+  is_paid                        Boolean  @default(false)
+  salary                         Decimal? @db.Decimal(12, 2)
 
   @@map("internships__internship")
 }
@@ -738,7 +773,14 @@ model ModulesModule {
   id          BigInt   @id @default(autoincrement())
   program_id  String
   name        String
-  code        String   @unique
+  /// iteam parity (database-parity-report.md §E/F): uniqueness is enforced by
+  /// a PARTIAL unique index (WHERE deleted_at IS NULL) so a soft-deleted
+  /// module's code can be reused, matching iTeam's own `code` semantics —
+  /// NOT this plain column-level constraint (Prisma's DSL cannot express the
+  /// WHERE clause; the real definition lives in migration.sql / the modules
+  /// plugin's own runtime migration). `prisma:drift` will always report this
+  /// difference — expected, not a defect.
+  code        String
   semester    Int
   credits     Decimal  @default(0) @db.Decimal
   /// Free-text teaching unit (UE) this module belongs to within its semester
@@ -765,6 +807,7 @@ model ModulesModule {
   academic_year_id         String?
 
   @@index([academic_year_id], map: "idx_modules__module_academic_year")
+  @@index([code], map: "modules__module_code_active_key")
   @@map("modules__module")
 }
 
@@ -881,13 +924,15 @@ model ProgramsProgram {
 }
 
 model SchedulingAcademicYear {
-  id         BigInt   @id @default(autoincrement())
+  id         BigInt    @id @default(autoincrement())
   name       String
-  start_date DateTime @db.Date
-  end_date   DateTime @db.Date
-  is_active  Boolean  @default(false)
-  created_at DateTime @default(now()) @db.Timestamptz(6)
-  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  start_date DateTime  @db.Date
+  end_date   DateTime  @db.Date
+  is_active  Boolean   @default(false)
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at DateTime  @default(now()) @db.Timestamptz(6)
+  // iteam parity (database-parity-report.md §D)
+  deleted_at DateTime? @db.Timestamptz(6)
 
   @@map("scheduling__academic_year")
 }
@@ -930,8 +975,39 @@ model SchedulingRoom {
   floor      Int?
   deleted_at DateTime? @db.Timestamptz(6)
   is_active  Boolean  @default(true)
+  // iteam parity (database-parity-report.md §C.1): normalized equipment
+  // catalogue, in addition to the free-text `equipment` JSON list above.
+  roomEquipment SchedulingRoomEquipment[]
 
   @@map("scheduling__room")
+}
+
+/// Equipment catalogue (iteam parity, database-parity-report.md §C.1).
+/// Normalized alternative/complement to SchedulingRoom.equipment (which stays
+/// as the existing free-text JSON list — kept for back-compat).
+model SchedulingEquipment {
+  id            BigInt                    @id @default(autoincrement())
+  name          String
+  description   String?
+  category      String                    @default("other") // audio_visual | computing | furniture | lab_equipment | other
+  is_available  Boolean                   @default(true)
+  deleted_at    DateTime?                 @db.Timestamptz(6)
+  created_at    DateTime                  @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime                  @default(now()) @db.Timestamptz(6)
+  roomEquipment SchedulingRoomEquipment[]
+
+  @@map("scheduling__equipment")
+}
+
+model SchedulingRoomEquipment {
+  room_id      BigInt
+  equipment_id BigInt
+  created_at   DateTime            @default(now()) @db.Timestamptz(6)
+  room         SchedulingRoom      @relation(fields: [room_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  equipment    SchedulingEquipment @relation(fields: [equipment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([room_id, equipment_id])
+  @@map("scheduling__room_equipment")
 }
 
 model SchedulingTimetableSlot {
@@ -968,6 +1044,12 @@ model SchedulingTimetableSlot {
 model StudentsStudent {
   id           BigInt   @id @default(autoincrement())
   name         String
+  /// iteam parity (database-parity-report.md §D/F): iTeam enforces uniqueness
+  /// via a PARTIAL unique index (WHERE deleted_at IS NULL), applied by hand
+  /// against its own live DB — no plain @unique here for the same reason.
+  /// The real definition lives in migration.sql / the students plugin's own
+  /// runtime migration; see the `@@index` below (Prisma's DSL cannot express
+  /// the WHERE clause).
   email        String
   created_at   DateTime @default(now()) @db.Timestamptz(6)
   program_id   String?
@@ -1024,6 +1106,7 @@ model StudentsStudent {
 
   @@index([academic_year_id], map: "idx_students__student_academic_year")
   @@index([status], map: "idx_students__student_status")
+  @@index([email], map: "students__student_email_active_key")
   @@map("students__student")
 }
 
@@ -1062,6 +1145,8 @@ model TeacherPaymentsPayment {
   academic_year_id BigInt?
   created_at     DateTime  @default(now()) @db.Timestamptz(6)
   updated_at     DateTime  @default(now()) @db.Timestamptz(6)
+  // iteam parity (database-parity-report.md §D): salary | hourly | bonus | fixed
+  type           String    @default("salary")
 
   @@index([academic_year_id], map: "idx_teacher_payments__payment_academic_year")
   /// Really a PARTIAL UNIQUE index (WHERE invoice_number IS NOT NULL) — same
@@ -1083,6 +1168,28 @@ model TeacherPaymentsRate {
   @@map("teacher_payments__rate")
 }
 
+/// Reusable named fee templates (iteam parity, database-parity-report.md
+/// §C.3) — richer than TeacherPaymentsRate's plain per-teacher rate history:
+/// a calculation-type template optionally scoped by qualification/teacher-type.
+model TeacherPaymentsFeeConfiguration {
+  id                BigInt    @id @default(autoincrement())
+  name              String
+  description       String?
+  calculation_type  String    @default("hourly") // hourly | monthly | fixed
+  qualification     String?
+  teacher_type      String?
+  hourly_rate       Decimal?  @db.Decimal(10, 2)
+  monthly_salary    Decimal?  @db.Decimal(10, 2)
+  fixed_amount      Decimal?  @db.Decimal(10, 2)
+  academic_year_id  String?
+  is_active         Boolean   @default(true)
+  deleted_at        DateTime? @db.Timestamptz(6)
+  created_at        DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("teacher_payments__fee_configuration")
+}
+
 model TeacherSessionsSession {
   id            BigInt    @id @default(autoincrement())
   teacher_id    String
@@ -1098,20 +1205,31 @@ model TeacherSessionsSession {
   notes         String?
   created_at    DateTime  @default(now()) @db.Timestamptz(6)
   updated_at    DateTime  @default(now()) @db.Timestamptz(6)
+  // iteam parity (database-parity-report.md §D): link back to the specific
+  // timetable slot / course this session instantiates.
+  schedule_id   String?
+  course_id     String?
 
   @@map("teacher_sessions__session")
 }
 
 model TeacherSessionsAttendance {
-  id                     BigInt   @id @default(autoincrement())
+  id                     BigInt    @id @default(autoincrement())
   teacher_id             String
-  date                   DateTime @db.Date
-  status                 String   @default("present")
+  date                   DateTime  @db.Date
+  status                 String    @default("present")
   justification          String?
   class_id               String?
   replacement_teacher_id String?
-  created_at             DateTime @default(now()) @db.Timestamptz(6)
-  updated_at             DateTime @default(now()) @db.Timestamptz(6)
+  created_at             DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime  @default(now()) @db.Timestamptz(6)
+  // iteam parity (database-parity-report.md §D). `justified` is a plain
+  // pass/fail flag, distinct from the free-text `justification` above.
+  course_id              String?
+  academic_year_id       String?
+  duration               String?
+  justified              Boolean   @default(false)
+  deleted_at             DateTime? @db.Timestamptz(6)
 
   @@unique([teacher_id, date])
   @@map("teacher_sessions__attendance")
@@ -1192,7 +1310,10 @@ model ClassesClassCourseTeacher {
   cc_formula String?
   semester   String?
   created_at DateTime @default(now()) @db.Timestamptz(6)
+  // iteam parity (database-parity-report.md §D): one teacher per course per class
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
 
+  @@unique([class_id, course_id])
   @@map("classes__class_course_teacher")
 }
 
@@ -1203,6 +1324,18 @@ model CoursesModuleCourse {
 
   @@id([module_id, course_id])
   @@map("courses__module_course")
+}
+
+/// iteam parity (database-parity-report.md §C.2): a course may have several
+/// teachers, independent of any class. Cross-plugin reference (teachers is a
+/// different plugin) — plain scalar columns, no formal Prisma relation,
+/// matching CoursesModuleCourse's convention above.
+model CoursesCourseTeacher {
+  course_id  String
+  teacher_id String
+
+  @@id([course_id, teacher_id])
+  @@map("courses__course_teacher")
 }
 
 model TestPingPingLog {
@@ -1222,4 +1355,129 @@ model TranscriptsTranscript {
   updated_at   DateTime @default(now()) @db.Timestamptz(6)
 
   @@map("transcripts__transcript")
+}
+
+// --- import: AI-assisted CSV/XLSX staging pipeline (iteam parity) ----------
+//
+// database-parity-report.md §C.4-8 — schema structure only, ported at LOW
+// priority. iTeam's own review flagged this 5-table subsystem as likely
+// unused scaffolding, and EduScola's actual import feature (gateway's
+// ImportController) is a simpler stateless analyze-then-execute flow with no
+// persistence layer. These tables exist so a future staged-review import UX
+// has somewhere to land; the owning `plugins/import` package declares the
+// matching runtime migration but is NOT yet wired into the running app
+// (mirrors plugins/test-ping, which also exists unregistered) — no RPC
+// handlers or UI were added in this pass.
+
+model ImportFile {
+  id               BigInt    @id @default(autoincrement())
+  original_name    String
+  stored_name      String    @unique
+  file_path        String
+  mime_type        String
+  file_size        BigInt
+  file_format      String // csv | xlsx | xls | json | txt | pdf | doc | docx
+  academic_year_id String
+  entity_type      String? // student | teacher | course | class | grade | attendance | payment | room | program | schedule
+  tags             Json      @default("[]")
+  description      String?
+  status           String    @default("pending") // pending | processing | processed | error
+  import_result    Json?
+  uploaded_by_id   String?
+  deleted_at       DateTime? @db.Timestamptz(6)
+  created_at       DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime  @default(now()) @db.Timestamptz(6)
+
+  stagedEntities     ImportStagedEntity[]
+  stagedFileImports  ImportStagedFileImport[]
+
+  @@map("import__file")
+}
+
+model ImportScript {
+  id             BigInt    @id @default(autoincrement())
+  name           String
+  description    String?
+  file_format    String // csv | xlsx | json | txt
+  target_entity  String
+  config         Json // ImportScriptConfig: mappings, dedup/merge rules, batching
+  sample_data    Json?
+  source_columns Json?
+  usage_count    Int       @default(0)
+  last_used_at   DateTime? @db.Timestamptz(6)
+  is_active      Boolean   @default(true)
+  created_at     DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("import__script")
+}
+
+model ImportStagingWorkspace {
+  id               BigInt    @id @default(autoincrement())
+  name             String
+  description      String?
+  academic_year_id String
+  status           String    @default("building") // building | reviewing | validated | importing | completed | cancelled
+  statistics       Json      @default("{}")
+  import_result    Json?
+  created_by_id    String?
+  created_at       DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime  @default(now()) @db.Timestamptz(6)
+
+  stagedEntities    ImportStagedEntity[]
+  stagedFileImports ImportStagedFileImport[]
+
+  @@map("import__staging_workspace")
+}
+
+model ImportStagedEntity {
+  id                    BigInt    @id @default(autoincrement())
+  workspace_id          BigInt
+  entity_type           String
+  fingerprint           String
+  display_name          String?
+  data                  Json
+  source_data           Json?
+  source_file_id        BigInt?
+  source_row_number     Int?
+  status                String    @default("pending") // pending | valid | invalid | conflict | merged | skipped | imported
+  errors                Json      @default("[]")
+  warnings              Json      @default("[]")
+  ai_suggestions        Json      @default("[]")
+  merge_history         Json      @default("[]")
+  staged_relations      Json      @default("{}")
+  imported_entity_id    BigInt?
+  is_manually_modified  Boolean   @default(false)
+  is_reviewed           Boolean   @default(false)
+  conflict_with_id      BigInt?
+  created_at            DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime  @default(now()) @db.Timestamptz(6)
+
+  workspace  ImportStagingWorkspace @relation(fields: [workspace_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sourceFile ImportFile?            @relation(fields: [source_file_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([workspace_id, entity_type])
+  @@index([workspace_id, entity_type, status])
+  @@index([workspace_id, fingerprint])
+  @@map("import__staged_entity")
+}
+
+model ImportStagedFileImport {
+  id                  BigInt    @id @default(autoincrement())
+  workspace_id        BigInt
+  import_file_id      BigInt
+  primary_entity_type String?
+  config              Json
+  ai_confidence       Decimal?  @db.Decimal(3, 2)
+  ai_warnings         Json      @default("[]")
+  result              Json?
+  merge_decisions     Json      @default("[]")
+  status              String    @default("pending") // pending | analyzing | staging | completed | error
+  error_message       String?
+  created_at          DateTime  @default(now()) @db.Timestamptz(6)
+
+  workspace  ImportStagingWorkspace @relation(fields: [workspace_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  importFile ImportFile             @relation(fields: [import_file_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("import__staged_file_import")
 }

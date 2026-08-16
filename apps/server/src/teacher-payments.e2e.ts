@@ -78,7 +78,7 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    for (const tbl of ['teacher_payments__payment', 'teacher_payments__rate', 'classes__class_student', 'classes__class', 'courses__course', 'teachers__teacher']) {
+    for (const tbl of ['teacher_payments__payment', 'teacher_payments__rate', 'teacher_payments__fee_configuration', 'classes__class_student', 'classes__class', 'courses__course', 'teachers__teacher']) {
       await db.tenantQuery(t, `DELETE FROM ${tbl}`);
     }
   }
@@ -225,6 +225,31 @@ async function main(): Promise<void> {
   check('payslip PDF → 200 application/pdf', psRes.status === 200 && String(psRes.headers.get('content-type')).includes('application/pdf'));
   check('payslip PDF starts with %PDF + has content', psBytes.subarray(0, 4).toString() === '%PDF' && psBytes.length > 1024);
   check('payslip PDF without paymentId → 400', (await send('GET', '/documents/pdf/teacher-payslip', acme)).status === 400);
+
+  // ==========================================================================
+  banner('6c. Fee configurations (reusable named pay-rate templates)');
+  const fc1 = await send('POST', '/teacher-payments/fee-configurations', acme, {
+    name: 'Vacataire — Doctorat', calculationType: 'hourly', hourlyRate: 45, qualification: 'Docteur', teacherType: 'vacataire',
+  });
+  check('create fee config → 2xx + hourlyRate stored', fc1.ok && fc1.body.feeConfiguration.hourlyRate === 45 && fc1.body.feeConfiguration.calculationType === 'hourly');
+  check('create fee config defaults isActive true', fc1.body.feeConfiguration.isActive === true);
+  check('missing rate field for calculationType → 400', (await send('POST', '/teacher-payments/fee-configurations', acme, { name: 'Bad config', calculationType: 'monthly' })).status === 400);
+  const fc2 = (await send('POST', '/teacher-payments/fee-configurations', acme, { name: 'Permanent — Fixe', calculationType: 'fixed', fixedAmount: 1200 })).body.feeConfiguration;
+  const fcList = (await send('GET', '/teacher-payments/fee-configurations', acme)).body.feeConfigurations as any[];
+  check('list returns both configs', fcList.length === 2 && fcList.some((c) => c.id === fc1.body.feeConfiguration.id) && fcList.some((c) => c.id === fc2.id));
+  const fcUpd = await send('PATCH', `/teacher-payments/fee-configurations/${fc2.id}`, acme, { fixedAmount: 1500, isActive: false });
+  check('update patches fixedAmount + isActive', fcUpd.ok && fcUpd.body.feeConfiguration.fixedAmount === 1500 && fcUpd.body.feeConfiguration.isActive === false);
+  check('update unknown id → 404', (await send('PATCH', '/teacher-payments/fee-configurations/999999', acme, { fixedAmount: 1 })).status === 404);
+  check('delete → 2xx', (await send('DELETE', `/teacher-payments/fee-configurations/${fc2.id}`, acme)).ok);
+  const fcListAfterDel = (await send('GET', '/teacher-payments/fee-configurations', acme)).body.feeConfigurations as any[];
+  check('deleted config hidden from list', !fcListAfterDel.some((c) => c.id === fc2.id));
+  check('POST /teacher-payments/fee-configurations without token → 401', (await send('POST', '/teacher-payments/fee-configurations', undefined, { name: 'x', calculationType: 'hourly', hourlyRate: 1 })).status === 401);
+  // BIGSERIAL ids restart per schema, so globex's fresh config can share an id
+  // with an acme one despite proper isolation — assert by NAME, not id (same
+  // caveat the rate-isolation check above already documents).
+  const gFc = await send('POST', '/teacher-payments/fee-configurations', globex, { name: 'Globex config', calculationType: 'hourly', hourlyRate: 77 });
+  const acmeFcAfterGlobex = (await send('GET', '/teacher-payments/fee-configurations', acme)).body.feeConfigurations as any[];
+  check('fee configurations isolated per tenant', gFc.ok && !acmeFcAfterGlobex.some((c) => c.name === 'Globex config'));
 
   // ==========================================================================
   banner('7. Authentication (AuthGuard on every route)');

@@ -164,6 +164,18 @@ const documents: PluginModule = {
         up: `ALTER TABLE documents__document_request ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;`,
         down: `ALTER TABLE documents__document_request DROP COLUMN IF EXISTS archived_at;`,
       },
+      {
+        // iteam parity (database-parity-report.md §D).
+        id: '0004_document_type_extras',
+        up: `
+          ALTER TABLE documents__document_type
+            ADD COLUMN IF NOT EXISTS template VARCHAR,
+            ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;`,
+        down: `
+          ALTER TABLE documents__document_type
+            DROP COLUMN IF EXISTS template,
+            DROP COLUMN IF EXISTS deleted_at;`,
+      },
     ],
   },
 

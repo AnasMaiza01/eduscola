@@ -1,29 +1,31 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Users, GraduationCap, UserPlus, ClipboardList, CalendarClock, FileText, Inbox,
+  Users, GraduationCap, UserPlus, ClipboardList, CalendarClock, FileText, Inbox, Heart,
   Search, X, Loader2, CheckCircle2, XCircle, Download, Trash2, Printer,
-  ChevronRight, RefreshCw, Briefcase, KeyRound, Pencil, AlertTriangle,
+  ChevronRight, ChevronLeft, RefreshCw, Briefcase, KeyRound, Pencil, AlertTriangle,
 } from 'lucide-react';
 import {
   apiListStudents, Student, StudentDetail, STUDENT_STATUSES, STUDENT_STATUS_LABELS, StudentStatus,
   apiRegisterStudent, apiBatchReEnroll, apiCreateStudent, apiExportStudents, apiDeleteStudent, apiAdminSetPassword,
   apiListPrograms, Program, apiListClasses, ClassItem, apiListAcademicYears, AcademicYear, apiListCohorts, Cohort,
-  apiListTeachers, apiCreateTeacher, Teacher, apiUpdateClass, apiUpdateCourse, apiListCourses, Course,
+  apiListTeachers, apiCreateTeacher, apiUpdateTeacher, apiDeleteTeacher, apiExportTeachers,
+  Teacher, TeacherDetail, TeacherListQuery, apiUpdateClass, apiUpdateCourse, apiListCourses, Course,
   apiTeacherHoursSummary,
   apiListStudentRequests, apiUpdateStudentRequest, StudentRequest, StudentRequestStatus,
   apiOpenDocumentPdf, apiDownloadDocumentPdf, DocumentPdfKind, AdditionalPdfKind,
   apiListExams, Exam, apiListPayments, Payment,
 } from '../api';
+import { downloadCsv } from '../utils/exportCsv';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { useAcademicYear } from '../academic-year';
 import { useSubscription } from '../subscription';
 import { Skeleton } from '../components/Skeleton';
 import { SetPasswordModal } from '../components/SetPasswordModal';
-import { downloadCsv } from '../utils/exportCsv';
+import { ParentsPage } from './ParentsPage';
 
-type Tab = 'overview' | 'students' | 'pre-enrollments' | 're-enrollments' | 'teachers' | 'documents' | 'requests';
+type Tab = 'overview' | 'students' | 'pre-enrollments' | 're-enrollments' | 'teachers' | 'parents' | 'documents' | 'requests';
 
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'overview', label: 'Tableau de bord', icon: <ClipboardList size={16} /> },
@@ -31,6 +33,7 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'pre-enrollments', label: 'Pré-inscriptions', icon: <UserPlus size={16} /> },
   { key: 're-enrollments', label: 'Réinscriptions', icon: <RefreshCw size={16} /> },
   { key: 'teachers', label: 'Enseignants', icon: <GraduationCap size={16} /> },
+  { key: 'parents', label: 'Parents', icon: <Heart size={16} /> },
   { key: 'documents', label: 'Documents administratifs', icon: <FileText size={16} /> },
   { key: 'requests', label: 'Demandes', icon: <Inbox size={16} /> },
 ];
@@ -59,7 +62,24 @@ function StatusBadge({ status }: { status?: StudentStatus | string | null }) {
 
 export function ScolaritePage() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<Tab>('overview');
+  const { hasFeature } = useSubscription();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab') as Tab | null;
+  const [tab, setTabState] = useState<Tab>(requestedTab && TABS.some((tb) => tb.key === requestedTab) ? requestedTab : 'overview');
+
+  // Kept in the URL (?tab=teachers) so old bookmarks/links to the standalone
+  // Teachers page (now redirected here) and in-app "Teachers" shortcuts can
+  // deep-link straight to this tab, not just the overview. Same pattern for
+  // ?tab=parents, redirected from the former /dashboard/parents.
+  function setTab(next: Tab) {
+    setTabState(next);
+    setSearchParams(next === 'overview' ? {} : { tab: next }, { replace: true });
+  }
+
+  // Parents is the one tab with its own tier feature ('parent-portal', unlike
+  // the rest of this page which only needs 'students') — hide it rather than
+  // show a tab whose API calls would 403 for a tenant/role without it.
+  const visibleTabs = TABS.filter((tb) => tb.key !== 'parents' || hasFeature('parent-portal'));
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -69,7 +89,7 @@ export function ScolaritePage() {
       </div>
 
       <div className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800">
-        {TABS.map((tb) => (
+        {visibleTabs.map((tb) => (
           <button
             key={tb.key}
             onClick={() => setTab(tb.key)}
@@ -88,6 +108,7 @@ export function ScolaritePage() {
       {tab === 'pre-enrollments' && <PreEnrollmentsTab />}
       {tab === 're-enrollments' && <ReEnrollmentTab />}
       {tab === 'teachers' && <TeachersTab />}
+      {tab === 'parents' && <ParentsPage />}
       {tab === 'documents' && <DocumentsAdminTab />}
       {tab === 'requests' && <RequestsTab />}
     </div>
@@ -790,82 +811,344 @@ function ReEnrollmentTab() {
 
 /** ============================== Enseignants ============================== */
 
+const TEACHERS_PAGE_SIZE = 5;
+const TEACHER_TYPES = ['permanent', 'vacataire', 'contractuel'] as const;
+
+/**
+ * Merged from the old standalone /dashboard/teachers page (TeachersPage.tsx,
+ * now removed — the route redirects here). Same feature set: search, server-
+ * side type/specialization/active filters, pagination, CSV export, create
+ * (with an optional login), edit, password set/reset, delete — plus this
+ * tab's own Workload and Assign (class/course) actions, which the standalone
+ * page never had. Row click opens the full record at /dashboard/teachers/:id
+ * (TeacherDetailPage), unchanged.
+ */
 function TeachersTab() {
   const { t } = useI18n();
-  const toast = useToast();
-  const [teachers, setTeachers] = useState<Teacher[] | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({ name: '', email: '', subject: '' });
+  const navigate = useNavigate();
+  const mayWrite = useSubscription().canWrite('teachers');
+
+  const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [filters, setFilters] = useState<TeacherListQuery>({});
+
+  const [editing, setEditing] = useState<{ teacher: Teacher | null } | null>(null);
+  const [pwTarget, setPwTarget] = useState<Teacher | null>(null);
+  const [deleting, setDeleting] = useState<Teacher | null>(null);
   const [assigning, setAssigning] = useState<Teacher | null>(null);
   const [workloadFor, setWorkloadFor] = useState<Teacher | null>(null);
 
-  async function reload() {
-    try { setTeachers(await apiListTeachers()); } catch { setTeachers([]); }
-  }
-  useEffect(() => { reload(); }, []);
-
-  async function onCreate(e: FormEvent) {
-    e.preventDefault();
+  async function reload(f?: TeacherListQuery) {
+    setLoading(true);
+    setError(null);
     try {
-      await apiCreateTeacher(form.name.trim(), form.email.trim(), form.subject.trim());
-      toast(t('Teacher created'), 'success');
-      setForm({ name: '', email: '', subject: '' });
-      setCreating(false);
+      setTeachers(await apiListTeachers(f ?? filters));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => {
+    setPage(1);
+    reload(filters);
+  }, [filters.type, filters.specialization, filters.isActive]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const hasFilters = !!(filters.type || filters.specialization || filters.isActive !== undefined);
+  function clearFilters() {
+    setFilters({});
+    setQuery('');
+    setPage(1);
+  }
+
+  async function exportCsv() {
+    setExporting(true);
+    setError(null);
+    try {
+      const rows: TeacherDetail[] = await apiExportTeachers();
+      downloadCsv('teachers', rows, [
+        { header: 'ID', value: (r) => r.id },
+        { header: 'Name', value: (r) => r.name },
+        { header: 'First name', value: (r) => r.first_name },
+        { header: 'Last name', value: (r) => r.last_name },
+        { header: 'Email', value: (r) => r.email },
+        { header: 'Pro email', value: (r) => r.email_pro },
+        { header: 'Phone', value: (r) => r.phone },
+        { header: 'Subject', value: (r) => r.subject },
+        { header: 'Specialization', value: (r) => r.specialization },
+        { header: 'Qualification', value: (r) => r.qualification },
+        { header: 'Title', value: (r) => r.title },
+        { header: 'Type', value: (r) => r.type },
+        { header: 'Program ID', value: (r) => r.program_id },
+        { header: 'Active', value: (r) => (r.is_active === null ? '' : r.is_active ? 'yes' : 'no') },
+      ]);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return teachers;
+    return teachers.filter(
+      (tc) => (tc.name ?? '').toLowerCase().includes(q) || (tc.email ?? '').toLowerCase().includes(q) || (tc.subject ?? '').toLowerCase().includes(q),
+    );
+  }, [teachers, query]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / TEACHERS_PAGE_SIZE));
+  const current = useMemo(() => filtered.slice((page - 1) * TEACHERS_PAGE_SIZE, page * TEACHERS_PAGE_SIZE), [filtered, page]);
+  useEffect(() => { if (page > pageCount) setPage(pageCount); }, [page, pageCount]);
+
+  async function onDeleteConfirmed() {
+    if (!deleting) return;
+    try {
+      await apiDeleteTeacher(deleting.id);
+      setDeleting(null);
       await reload();
-    } catch (err) {
-      toast((err as Error).message, 'error');
+    } catch (e) {
+      setError((e as Error).message);
+      setDeleting(null);
     }
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
-        <button className="btn-primary" onClick={() => setCreating((v) => !v)}><UserPlus size={16} className="mr-1.5" /> {t('New teacher')}</button>
-      </div>
-      {creating && (
-        <form onSubmit={onCreate} className="card grid gap-3 sm:grid-cols-4">
-          <input className="field" placeholder={t('Name')} value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required />
-          <input type="email" className="field" placeholder={t('Email')} value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} required />
-          <input className="field" placeholder={t('Subject')} value={form.subject} onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))} />
-          <button type="submit" className="btn-primary justify-center">{t('Create')}</button>
-        </form>
-      )}
-      <div className="card overflow-hidden p-0">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">{t('Name')}</th>
-                <th className="px-4 py-3 font-medium">{t('Email')}</th>
-                <th className="px-4 py-3 font-medium">{t('Subject')}</th>
-                <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {teachers === null ? (
-                <tr><td colSpan={4} className="px-4 py-8 text-center text-surface-400"><Loader2 size={18} className="mx-auto animate-spin" /></td></tr>
-              ) : teachers.length === 0 ? (
-                <tr><td colSpan={4} className="px-4 py-8 text-center text-surface-400">{t('No teachers yet.')}</td></tr>
-              ) : teachers.map((tch) => (
-                <tr key={tch.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                  <td className="px-4 py-3 font-medium">{tch.name}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{tch.email}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{tch.subject ?? '—'}</td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex justify-end gap-2">
-                      <button onClick={() => setWorkloadFor(tch)} className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800"><CalendarClock size={13} className="mr-1 inline" /> {t('Workload')}</button>
-                      <button onClick={() => setAssigning(tch)} className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"><Briefcase size={13} className="mr-1 inline" /> {t('Assign')}</button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[12rem] flex-1">
+            <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" />
+            <input className="field w-full py-1.5 pl-8" placeholder={t('Search teachers by name, email or subject…')} value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} />
+          </div>
+          <select className="field w-auto py-1.5" value={filters.type ?? ''} onChange={(e) => setFilters((p) => ({ ...p, type: (e.target.value || undefined) as TeacherListQuery['type'] }))}>
+            <option value="">{t('All contract types')}</option>
+            {TEACHER_TYPES.map((tp) => (<option key={tp} value={tp}>{tp}</option>))}
+          </select>
+          <input className="field w-auto py-1.5" value={filters.specialization ?? ''} onChange={(e) => setFilters((p) => ({ ...p, specialization: e.target.value || undefined }))} placeholder={t('Specialization…')} />
+          <select className="field w-auto py-1.5" value={filters.isActive === undefined ? '' : String(filters.isActive)} onChange={(e) => setFilters((p) => ({ ...p, isActive: e.target.value === '' ? undefined : e.target.value === 'true' }))}>
+            <option value="">{t('All statuses')}</option>
+            <option value="true">{t('Active')}</option>
+            <option value="false">{t('Inactive')}</option>
+          </select>
+          {hasFilters && (
+            <button className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-500/10" onClick={clearFilters}>
+              <X size={13} /> {t('Clear filters')}
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <button className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800" onClick={exportCsv} disabled={exporting || loading}>
+            {exporting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Download size={16} className="mr-1.5" />} {t('Export')}
+          </button>
+          {mayWrite && (
+            <button className="btn-primary" onClick={() => setEditing({ teacher: null })}>
+              <UserPlus size={16} className="mr-1.5" /> {t('New teacher')}
+            </button>
+          )}
         </div>
       </div>
+
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+
+      <div className="card overflow-hidden p-0">
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
+        ) : teachers.length === 0 && hasFilters ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center">
+            <GraduationCap size={26} className="text-surface-400" />
+            <p className="text-sm text-surface-500">{t('No teachers match these filters.')}</p>
+            <button className="text-sm font-medium text-brand-600 hover:underline" onClick={clearFilters}>{t('Clear filters')}</button>
+          </div>
+        ) : teachers.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center">
+            <GraduationCap size={26} className="text-surface-400" />
+            <p className="text-sm text-surface-500">{t('No teachers yet.')}</p>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center">
+            <GraduationCap size={26} className="text-surface-400" />
+            <p className="text-sm text-surface-500">{t('No teachers match “{q}”.').replace('{q}', query.trim())}</p>
+            <button className="text-sm font-medium text-brand-600 hover:underline" onClick={() => setQuery('')}>{t('Clear search')}</button>
+          </div>
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                    <th className="px-4 py-3 font-medium">{t('Name')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Email')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Subject')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {current.map((tch) => (
+                    <tr
+                      key={tch.id}
+                      onClick={() => navigate(`/dashboard/teachers/${tch.id}`)}
+                      className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 dark:border-surface-800/60 dark:hover:bg-surface-800/40"
+                    >
+                      <td className="px-4 py-3 font-medium">
+                        <span className="inline-flex items-center gap-1.5">{tch.name} <ChevronRight size={13} className="text-surface-300 dark:text-surface-600" /></span>
+                      </td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{tch.email}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{tch.subject ?? '—'}</td>
+                      <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-1">
+                          <button onClick={() => setWorkloadFor(tch)} className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title={t('Workload')}>
+                            <CalendarClock size={15} />
+                          </button>
+                          {mayWrite ? (
+                            <>
+                              <button onClick={() => setAssigning(tch)} className="grid h-8 w-8 place-items-center rounded-lg text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" title={t('Assign')}>
+                                <Briefcase size={15} />
+                              </button>
+                              <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" title={tch.email ? t('Set or reset password') : t('No email on this record')} onClick={() => setPwTarget(tch)} disabled={!tch.email}>
+                                <KeyRound size={15} />
+                              </button>
+                              <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title={t('Edit')} onClick={() => setEditing({ teacher: tch })}>
+                                <Pencil size={15} />
+                              </button>
+                              <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title={t('Delete')} onClick={() => setDeleting(tch)}>
+                                <Trash2 size={15} />
+                              </button>
+                            </>
+                          ) : (
+                            <span className="text-xs text-surface-400">—</span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
+              <span>
+                {filtered.length} {filtered.length === 1 ? t('teacher') : t('teachers')}
+                {query.trim() && ` (${t('filtered from')} ${teachers.length})`} · {t('page')} {page} {t('of')} {pageCount}
+              </span>
+              <div className="flex items-center gap-1">
+                <button className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                  <ChevronLeft size={16} />
+                </button>
+                <button className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" disabled={page >= pageCount} onClick={() => setPage((p) => Math.min(pageCount, p + 1))}>
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {pwTarget && <SetPasswordModal person={pwTarget} role="Teacher" onClose={() => setPwTarget(null)} />}
+
+      {editing && (
+        <TeacherModal
+          teacher={editing.teacher}
+          onClose={() => setEditing(null)}
+          onSaved={async () => { setEditing(null); await reload(); }}
+        />
+      )}
+
+      {deleting && (
+        <Overlay onClose={() => setDeleting(null)}>
+          <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
+            <h2 className="flex items-center gap-2 text-lg font-semibold"><AlertTriangle size={18} className="text-red-500" /> {t('Delete teacher?')}</h2>
+            <p className="text-sm text-surface-600 dark:text-surface-300">
+              {t('This permanently removes')} <span className="font-medium">{deleting.name}</span> ({deleting.email}). {t('This cannot be undone.')}
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setDeleting(null)}>{t('Cancel')}</button>
+              <button className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700" onClick={onDeleteConfirmed}>
+                <Trash2 size={16} className="mr-1.5" /> {t('Delete')}
+              </button>
+            </div>
+          </div>
+        </Overlay>
+      )}
+
       {assigning && <TeacherAssignmentModal teacher={assigning} onClose={() => setAssigning(null)} />}
       {workloadFor && <TeacherWorkloadModal teacher={workloadFor} onClose={() => setWorkloadFor(null)} />}
     </div>
+  );
+}
+
+/** Create (teacher=null) or edit (teacher set) modal — full parity with the old standalone page. */
+function TeacherModal({ teacher, onClose, onSaved }: { teacher: Teacher | null; onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const { t } = useI18n();
+  const [name, setName] = useState(teacher?.name ?? '');
+  const [email, setEmail] = useState(teacher?.email ?? '');
+  const [subject, setSubject] = useState(teacher?.subject ?? '');
+  const [password, setPassword] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      if (teacher) {
+        await apiUpdateTeacher(teacher.id, { name: name.trim(), email: email.trim(), subject: subject.trim() || null });
+      } else {
+        await apiCreateTeacher(name.trim(), email.trim(), subject.trim());
+        try {
+          await apiAdminSetPassword(email.trim(), password, 'Teacher', name.trim());
+        } catch (pwErr) {
+          setError(`${t('Teacher created, but the login could not be set:')} ${(pwErr as Error).message}`);
+        }
+      }
+      await onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Overlay onClose={onClose}>
+      <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">{teacher ? t('Edit teacher') : t('Add teacher')}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Name')}</label>
+          <input className="field" value={name} onChange={(e) => setName(e.target.value)} required />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Email')}</label>
+          <input className="field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Subject')} <span className="text-surface-400">({t('optional')})</span></label>
+          <input className="field" value={subject} onChange={(e) => setSubject(e.target.value)} />
+        </div>
+        {!teacher && (
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Password')}</label>
+            <input className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={8} required placeholder={t('At least 8 characters, with letters and numbers')} />
+            <p className="mt-1 text-xs text-surface-400">{t("Creates the teacher's login and emails it to them.")}</p>
+          </div>
+        )}
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>{t('Cancel')}</button>
+          <button type="submit" className="btn-primary" disabled={saving}>
+            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
+            {saving ? t('Saving…') : teacher ? t('Save changes') : t('Create teacher')}
+          </button>
+        </div>
+      </form>
+    </Overlay>
   );
 }
 

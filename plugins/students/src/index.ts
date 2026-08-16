@@ -322,6 +322,17 @@ const students: PluginModule = {
             DROP COLUMN IF EXISTS is_international,
             DROP COLUMN IF EXISTS status;`,
       },
+      {
+        // iteam parity (database-parity-report.md §D/F): iTeam enforces email
+        // uniqueness via a PARTIAL unique index (WHERE deleted_at IS NULL) so
+        // a soft-deleted student's email can be reused — not a plain UNIQUE
+        // constraint, which this table never had at all until now.
+        id: '0009_email_active_unique_index',
+        up: `
+          CREATE UNIQUE INDEX IF NOT EXISTS students__student_email_active_key
+            ON students__student (email) WHERE deleted_at IS NULL;`,
+        down: `DROP INDEX IF EXISTS students__student_email_active_key;`,
+      },
     ],
   },
 

@@ -63,14 +63,31 @@ export function normalizeRolePermissions(raw: unknown): RolePermissions | null {
 
 /**
  * Sensible starting view/write grants for the non-privileged system roles. Admin
- * and Manager are intentionally absent → they stay unrestricted (`null`). These
- * are a CEILING within the tenant's tier: a role can only reach features its plan
- * also unlocks. Applied at provisioning and backfilled by migration 0023 (which
- * mirrors these lists in SQL — keep the two in sync).
+ * is intentionally absent → it stays unrestricted (`null`), the Director's role.
+ * Manager is an operational (finance/HR/admissions) role, not a second Admin: it
+ * gets full CRUD on students/teachers/parents/admissions/internships/payments/
+ * cash, read-only on the curriculum (classes/programs/modules/courses), and no
+ * access at all to grades/exams/attendance/transcripts/deliberation or any
+ * system-administration surface. These are a CEILING within the tenant's tier: a
+ * role can only reach features its plan also unlocks. Applied at provisioning and
+ * backfilled by migration 0023 (Teacher/Student/Parent) and 0039 (Manager) —
+ * mirror these lists in SQL when changing them, keep the two in sync.
  */
 export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = {
   Admin: null,
-  Manager: null,
+  Manager: {
+    view: [
+      'students', 'teachers', 'parent-portal', 'admissions', 'internships',
+      'student-payments', 'teacher-payments', 'cash',
+      // Curriculum structure is read-only for Manager — useful context for
+      // billing/HR/planning, but editing it is an academic-admin decision.
+      'classes', 'programs', 'modules', 'courses',
+    ],
+    write: [
+      'students', 'teachers', 'parent-portal', 'admissions', 'internships',
+      'student-payments', 'teacher-payments', 'cash',
+    ],
+  },
   Teacher: {
     view: [
       'students', 'teachers', 'classes', 'courses', 'programs', 'modules',

@@ -54,7 +54,7 @@ function BackLink() {
   const navigate = useNavigate();
   return (
     <button
-      onClick={() => navigate('/dashboard/teachers')}
+      onClick={() => navigate('/dashboard/scolarite?tab=teachers')}
       className="inline-flex items-center gap-1.5 text-sm font-medium text-surface-500 hover:text-surface-800 dark:hover:text-surface-200"
     >
       <ArrowLeft size={15} /> Back to teachers

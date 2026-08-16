@@ -85,7 +85,7 @@ export class ElearningController {
   // -------------------------------------------------------- Dashboard -----
 
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Get('dashboard')
   async dashboard() {
     const { dashboard } = await this.call('getDashboardStats');
@@ -105,21 +105,21 @@ export class ElearningController {
   // -------------------------------------------------------- Courses -------
 
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Get('courses')
   listCourses(@Query('status') status?: string) {
     return this.call('listCourseMappings', status ? { status } : {}); // { courseMappings }
   }
 
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Get('courses/pending')
   pendingCourses() {
     return this.call('pendingCourses'); // { pending }
   }
 
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Post('courses/mapping/:id/delete')
   async deleteCourseMapping(@Param('id') id: string) {
     return this.call('deleteCourseMapping', { id });
@@ -131,7 +131,7 @@ export class ElearningController {
    * are recorded per class, never thrown — mirrors LmsController.sync().
    */
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Post('sync/courses')
   async syncCourses() {
     if (!this.moodle.configured) throw new BadRequestException('Moodle is not configured (set MOODLE_URL and MOODLE_WS_TOKEN)');
@@ -179,7 +179,7 @@ export class ElearningController {
   // ---------------------------------------------------- Enrollments -------
 
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Get('courses/:classId/enrollments')
   listEnrollments(@Param('classId') classId: string) {
     return this.call('listEnrollmentMappings', { classId }); // { enrollmentMappings }
@@ -193,7 +193,7 @@ export class ElearningController {
    * failures rather than aborting the whole batch.
    */
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Post('sync/enrollments/:classId')
   async syncEnrollments(@Param('classId') classId: string) {
     if (!this.moodle.configured) throw new BadRequestException('Moodle is not configured (set MOODLE_URL and MOODLE_WS_TOKEN)');
@@ -271,7 +271,7 @@ export class ElearningController {
    * re-running this only imports items not already synced.
    */
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Post('sync/grades/:classId')
   async syncGrades(@Param('classId') classId: string) {
     if (!this.moodle.configured) throw new BadRequestException('Moodle is not configured (set MOODLE_URL and MOODLE_WS_TOKEN)');

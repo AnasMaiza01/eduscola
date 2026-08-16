@@ -169,3 +169,69 @@ export interface TeacherPaymentSummaryResponse {
   totalPaid: number;
   pendingCount: number;
 }
+
+// --- fee configurations -------------------------------------------------
+//
+// A reusable, NAMED pay-rate template (iteam parity, database-parity-report.md
+// §C.3) — distinct from the per-teacher rate history above. An Admin defines
+// e.g. "Vacataire — Doctorat" once (hourly, a rate, optionally matched by
+// qualification/teacherType) and reuses it across many teachers, instead of
+// setting each teacher's rate individually.
+
+export const FEE_CALCULATION_TYPES = ['hourly', 'monthly', 'fixed'] as const;
+export type FeeCalculationType = (typeof FEE_CALCULATION_TYPES)[number];
+
+export const CreateTeacherFeeConfigurationSchema = z
+  .object({
+    name: z.string().min(1),
+    description: z.string().min(1).optional(),
+    calculationType: z.enum(FEE_CALCULATION_TYPES).default('hourly'),
+    qualification: z.string().min(1).optional(),
+    teacherType: z.string().min(1).optional(),
+    hourlyRate: z.number().positive().optional(),
+    monthlySalary: z.number().positive().optional(),
+    fixedAmount: z.number().positive().optional(),
+    academicYearId: z.string().min(1).optional(),
+    isActive: z.boolean().default(true),
+  })
+  .refine(
+    (v) =>
+      (v.calculationType === 'hourly' && v.hourlyRate != null) ||
+      (v.calculationType === 'monthly' && v.monthlySalary != null) ||
+      (v.calculationType === 'fixed' && v.fixedAmount != null),
+    { message: 'the rate matching calculationType (hourlyRate / monthlySalary / fixedAmount) is required' },
+  );
+export type CreateTeacherFeeConfigurationDto = z.infer<typeof CreateTeacherFeeConfigurationSchema>;
+
+export const UpdateTeacherFeeConfigurationSchema = z
+  .object({
+    name: z.string().min(1).optional(),
+    description: z.string().min(1).nullable().optional(),
+    calculationType: z.enum(FEE_CALCULATION_TYPES).optional(),
+    qualification: z.string().min(1).nullable().optional(),
+    teacherType: z.string().min(1).nullable().optional(),
+    hourlyRate: z.number().positive().nullable().optional(),
+    monthlySalary: z.number().positive().nullable().optional(),
+    fixedAmount: z.number().positive().nullable().optional(),
+    academicYearId: z.string().min(1).nullable().optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' });
+export type UpdateTeacherFeeConfigurationDto = z.infer<typeof UpdateTeacherFeeConfigurationSchema>;
+
+export interface TeacherFeeConfigurationResponse {
+  id: string;
+  name: string;
+  description: string | null;
+  calculationType: FeeCalculationType;
+  qualification: string | null;
+  teacherType: string | null;
+  hourlyRate: number | null;
+  monthlySalary: number | null;
+  fixedAmount: number | null;
+  academicYearId: string | null;
+  isActive: boolean;
+  deletedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}

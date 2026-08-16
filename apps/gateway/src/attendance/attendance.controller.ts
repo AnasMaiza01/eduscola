@@ -164,9 +164,13 @@ export class AttendanceController {
   }
 
   @Patch('sessions/:id/records/:studentId')
-  async updateRecord(@Param('id') id: string, @Param('studentId') studentId: string, @Body() body: { status?: string }) {
+  async updateRecord(
+    @Param('id') id: string,
+    @Param('studentId') studentId: string,
+    @Body() body: { status?: string; justified?: boolean; notes?: string | null; duration?: string | null },
+  ) {
     await this.assertOwnsSession(id);
-    const res = await this.call('updateRecord', { sessionId: id, studentId, status: body.status });
+    const res = await this.call('updateRecord', { sessionId: id, studentId, ...body });
     if (!res.ok) {
       const msg = res.error?.message ?? 'update failed';
       if (msg.includes('not found')) throw new NotFoundException(msg);
@@ -175,12 +179,64 @@ export class AttendanceController {
     return res.payload; // { session }
   }
 
+  /**
+   * The searchable absence log — record-shaped, spans classes/dates, defaults
+   * to absences. A scoped Teacher sees only their own classes' entries (same
+   * narrowing as listSessions); Student/Parent have no business here at all
+   * (they already have getByStudent/getByChild for their own record) and are
+   * refused outright rather than silently narrowed to nothing.
+   */
+  @Get('history')
+  async history(
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('classId') classId?: string,
+    @Query('search') search?: string,
+    @Query('justified') justified?: string,
+  ) {
+    const scope = await this.scope.resolve();
+    if (scope.scoped && scope.kind !== 'teacher') throw new BadRequestException('Attendance history is not available to this role');
+    if (classId) this.scope.assertClass(scope, classId);
+    const res = await this.call('getHistory', {
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+      ...(classId ? { classId } : {}),
+      ...(search ? { search } : {}),
+      ...(justified !== undefined ? { justified: justified === 'true' } : {}),
+    });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'history failed');
+    const entries = this.scope.filterByClass(scope, ((res.payload as any)?.entries ?? []) as any[]);
+    return { entries };
+  }
+
   @Get('students/:studentId')
   async byStudent(@Param('studentId') studentId: string, @Query('from') from?: string, @Query('to') to?: string, @Query('academicYearId') academicYearId?: string) {
     this.scope.assertStudent(await this.scope.resolve(), studentId);
     const res = await this.call('getByStudent', { studentId, ...(from ? { from } : {}), ...(to ? { to } : {}), ...(academicYearId ? { academicYearId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'history failed');
     return res.payload; // { sessions: [...] }
+  }
+
+  /**
+   * Institution-wide attendance analytics (trend, distribution, breakdowns,
+   * at-risk/perfect-attendance leaderboards) — a management dashboard, staff
+   * only (matches iTeam's own placement under its admin section). Unlike
+   * `history` above, a Teacher is refused entirely rather than narrowed: the
+   * aggregates (monthly trend, day-of-week, at-risk list) mix data across
+   * every class, and there is no clean per-teacher slice of that without
+   * misleadingly labelling institution-wide numbers as "yours".
+   */
+  @Get('stats')
+  async stats(@Query('from') from?: string, @Query('to') to?: string, @Query('classId') classId?: string, @Query('academicYearId') academicYearId?: string) {
+    this.scope.assertNotScoped(await this.scope.resolve());
+    const res = await this.call('getStats', {
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+      ...(classId ? { classId } : {}),
+      ...(academicYearId ? { academicYearId } : {}),
+    });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'stats failed');
+    return res.payload; // { stats }
   }
 
   /** For scoped roles: load the session and 403 unless it belongs to their class. */

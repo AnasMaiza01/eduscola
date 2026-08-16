@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import {
-  Banknote, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, CheckCircle2, AlertTriangle, Calculator, History, Wallet, Download,
+  Banknote, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, CheckCircle2, AlertTriangle, Calculator, History, Wallet, Download, Settings2,
 } from 'lucide-react';
 import {
   apiListTeacherPayments, apiCreateTeacherPayment, apiUpdateTeacherPayment, apiDeleteTeacherPayment,
   apiMarkTeacherPaymentPaid, apiTeacherPaymentSummary, apiCalculateTeacherPayment, apiCalculateTeacherPaymentFromSessions,
   apiSetTeacherRate, apiTeacherCurrentRate, apiTeacherRateHistory,
+  apiListFeeConfigurations, apiCreateFeeConfiguration, apiUpdateFeeConfiguration, apiDeleteFeeConfiguration,
   apiListTeachers, apiOpenDocumentPdf,
   TeacherPayment, TeacherPaymentInput, TeacherPaymentStatus, TeacherPaymentSummary, TeacherRate, Teacher,
+  TeacherFeeConfiguration, TeacherFeeConfigurationInput, FeeCalculationType, FEE_CALCULATION_TYPES,
   PaymentMethod, PAYMENT_METHODS,
 } from '../api';
 import { useAcademicYear } from '../academic-year';
@@ -15,6 +17,8 @@ import { useAcademicYear } from '../academic-year';
 const PAGE_SIZE = 8;
 const money = (n: number) => `${n.toFixed(2)} DT`;
 const today = () => new Date().toISOString().slice(0, 10);
+const TEACHER_TYPES = ['permanent', 'vacataire', 'contractuel'] as const;
+const CALC_TYPE_LABEL: Record<FeeCalculationType, string> = { hourly: 'Hourly', monthly: 'Monthly', fixed: 'Fixed' };
 
 const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
   cash: 'Cash',
@@ -34,7 +38,7 @@ const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
  *   • Rates: each teacher's current hourly rate, with set-rate + rate-history.
  */
 export function TeacherPaymentsPage() {
-  const [tab, setTab] = useState<'payments' | 'rates'>('payments');
+  const [tab, setTab] = useState<'payments' | 'rates' | 'fee-configs'>('payments');
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
@@ -44,8 +48,9 @@ export function TeacherPaymentsPage() {
       <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
         <TabButton active={tab === 'payments'} onClick={() => setTab('payments')} icon={<Wallet size={16} />} label="Payments" />
         <TabButton active={tab === 'rates'} onClick={() => setTab('rates')} icon={<Banknote size={16} />} label="Rates" />
+        <TabButton active={tab === 'fee-configs'} onClick={() => setTab('fee-configs')} icon={<Settings2 size={16} />} label="Fee Configs" />
       </div>
-      {tab === 'payments' ? <PaymentsTab /> : <RatesTab />}
+      {tab === 'payments' ? <PaymentsTab /> : tab === 'rates' ? <RatesTab /> : <FeeConfigsTab />}
     </div>
   );
 }
@@ -582,6 +587,252 @@ function RateHistoryModal({ teacher, onClose }: { teacher: Teacher; onClose: () 
           </ul>
         )}
       </div>
+    </Overlay>
+  );
+}
+
+/* ======================== Fee Configurations tab ======================== */
+
+/**
+ * Reusable, named pay-rate templates (e.g. "Vacataire — Doctorat", hourly,
+ * a rate) — distinct from the Rates tab's per-teacher rate history. iteam
+ * parity (database-parity-report.md §C.3).
+ */
+function FeeConfigsTab() {
+  const [configs, setConfigs] = useState<TeacherFeeConfiguration[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ config: TeacherFeeConfiguration | null } | null>(null);
+  const [deleting, setDeleting] = useState<TeacherFeeConfiguration | null>(null);
+
+  async function reload() {
+    setLoading(true);
+    setError(null);
+    try {
+      setConfigs(await apiListFeeConfigurations());
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => { reload(); }, []);
+
+  async function onDeleteConfirmed() {
+    if (!deleting) return;
+    try {
+      await apiDeleteFeeConfiguration(deleting.id);
+      setDeleting(null);
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+      setDeleting(null);
+    }
+  }
+
+  function rateOf(c: TeacherFeeConfiguration): string {
+    const v = c.calculationType === 'hourly' ? c.hourlyRate : c.calculationType === 'monthly' ? c.monthlySalary : c.fixedAmount;
+    return v != null ? `${money(v)}${c.calculationType === 'hourly' ? '/h' : c.calculationType === 'monthly' ? '/mo' : ''}` : '—';
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-end">
+        <button className="btn-primary" onClick={() => setEditing({ config: null })}>
+          <Plus size={16} className="mr-1.5" /> New configuration
+        </button>
+      </div>
+
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+
+      <div className="card p-0 overflow-hidden">
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+        ) : configs.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center">
+            <Settings2 size={26} className="text-surface-400" />
+            <p className="text-sm text-surface-500">No fee configurations yet.</p>
+            <p className="text-xs text-surface-400">Define reusable pay-rate templates by qualification or teacher type.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">Name</th>
+                  <th className="px-4 py-3 font-medium">Type</th>
+                  <th className="px-4 py-3 font-medium">Rate</th>
+                  <th className="px-4 py-3 font-medium">Matches</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {configs.map((c) => (
+                  <tr key={c.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                    <td className="px-4 py-3 font-medium">
+                      {c.name}
+                      {c.description && <span className="block text-xs font-normal text-surface-400">{c.description}</span>}
+                    </td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{CALC_TYPE_LABEL[c.calculationType]}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{rateOf(c)}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                      {[c.qualification, c.teacherType].filter(Boolean).join(' · ') || <span className="text-surface-400">Any</span>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${c.isActive ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-400'}`}>
+                        {c.isActive ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1">
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ config: c })}>
+                          <Pencil size={15} />
+                        </button>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(c)}>
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {editing && <FeeConfigModal config={editing.config} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
+      {deleting && (
+        <Overlay onClose={() => setDeleting(null)}>
+          <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+            <h2 className="flex items-center gap-2 text-lg font-semibold"><AlertTriangle size={18} className="text-red-500" /> Delete configuration?</h2>
+            <p className="text-sm text-surface-600 dark:text-surface-300">
+              This removes <span className="font-medium">{deleting.name}</span>. Teacher payments already recorded are unaffected.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setDeleting(null)}>Cancel</button>
+              <button className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700" onClick={onDeleteConfirmed}>
+                <Trash2 size={16} className="mr-1.5" /> Delete
+              </button>
+            </div>
+          </div>
+        </Overlay>
+      )}
+    </div>
+  );
+}
+
+function FeeConfigModal({ config, onClose, onSaved }: { config: TeacherFeeConfiguration | null; onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const [form, setForm] = useState<TeacherFeeConfigurationInput>({
+    name: config?.name ?? '',
+    description: config?.description ?? '',
+    calculationType: config?.calculationType ?? 'hourly',
+    qualification: config?.qualification ?? '',
+    teacherType: config?.teacherType ?? '',
+    hourlyRate: config?.hourlyRate ?? null,
+    monthlySalary: config?.monthlySalary ?? null,
+    fixedAmount: config?.fixedAmount ?? null,
+    isActive: config?.isActive ?? true,
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = <K extends keyof TeacherFeeConfigurationInput>(k: K, v: TeacherFeeConfigurationInput[K]) => setForm((f) => ({ ...f, [k]: v }));
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      if (!form.name.trim()) throw new Error('Name is required');
+      const rateField = form.calculationType === 'hourly' ? form.hourlyRate : form.calculationType === 'monthly' ? form.monthlySalary : form.fixedAmount;
+      if (!(Number(rateField) > 0)) throw new Error(`Enter a ${CALC_TYPE_LABEL[form.calculationType].toLowerCase()} rate greater than 0`);
+      const payload: TeacherFeeConfigurationInput = {
+        name: form.name.trim(),
+        description: (form.description ?? '').toString().trim() || null,
+        calculationType: form.calculationType,
+        qualification: (form.qualification ?? '').toString().trim() || null,
+        teacherType: (form.teacherType ?? '').toString().trim() || null,
+        hourlyRate: form.calculationType === 'hourly' ? Number(form.hourlyRate) : null,
+        monthlySalary: form.calculationType === 'monthly' ? Number(form.monthlySalary) : null,
+        fixedAmount: form.calculationType === 'fixed' ? Number(form.fixedAmount) : null,
+        isActive: form.isActive,
+      };
+      if (config) await apiUpdateFeeConfiguration(config.id, payload);
+      else await apiCreateFeeConfiguration(payload);
+      await onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Overlay onClose={onClose}>
+      <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">{config ? 'Edit configuration' : 'New fee configuration'}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
+            <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Vacataire — Doctorat" required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Calculation type</label>
+            <select className="field" value={form.calculationType} onChange={(e) => set('calculationType', e.target.value as FeeCalculationType)}>
+              {FEE_CALCULATION_TYPES.map((t) => (<option key={t} value={t}>{CALC_TYPE_LABEL[t]}</option>))}
+            </select>
+          </div>
+          {form.calculationType === 'hourly' && (
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Rate / hour (DT)</label>
+              <input className="field" type="number" min={0.01} step="0.01" value={form.hourlyRate ?? ''} onChange={(e) => set('hourlyRate', Number(e.target.value))} required />
+            </div>
+          )}
+          {form.calculationType === 'monthly' && (
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Monthly salary (DT)</label>
+              <input className="field" type="number" min={0.01} step="0.01" value={form.monthlySalary ?? ''} onChange={(e) => set('monthlySalary', Number(e.target.value))} required />
+            </div>
+          )}
+          {form.calculationType === 'fixed' && (
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Fixed amount (DT)</label>
+              <input className="field" type="number" min={0.01} step="0.01" value={form.fixedAmount ?? ''} onChange={(e) => set('fixedAmount', Number(e.target.value))} required />
+            </div>
+          )}
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Teacher type <span className="text-surface-400">(optional)</span></label>
+            <select className="field" value={form.teacherType ?? ''} onChange={(e) => set('teacherType', e.target.value)}>
+              <option value="">Any</option>
+              {TEACHER_TYPES.map((t) => (<option key={t} value={t} className="capitalize">{t}</option>))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Qualification <span className="text-surface-400">(optional)</span></label>
+            <input className="field" value={form.qualification ?? ''} onChange={(e) => set('qualification', e.target.value)} placeholder="e.g. Docteur" />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Description <span className="text-surface-400">(optional)</span></label>
+            <input className="field" value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} />
+          </div>
+          <label className="flex items-center gap-2 text-sm text-surface-700 dark:text-surface-300">
+            <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={form.isActive ?? true} onChange={(e) => set('isActive', e.target.checked)} />
+            Active
+          </label>
+        </div>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={saving}>
+            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
+            {saving ? 'Saving…' : config ? 'Save changes' : 'Create configuration'}
+          </button>
+        </div>
+      </form>
     </Overlay>
   );
 }

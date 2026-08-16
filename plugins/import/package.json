@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-import",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Database structure for the AI-assisted CSV/XLSX import-staging pipeline (iteam parity, database-parity-report.md §C.4-8). Schema only — no RPC handlers or UI yet, and not part of LOADED_PLUGINS in the running app (mirrors @eduscola/plugin-test-ping's unregistered status).",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}

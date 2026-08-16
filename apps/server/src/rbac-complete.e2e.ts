@@ -140,29 +140,33 @@ async function main(): Promise<void> {
   const status = async (method: string, path: string, tok: string, body?: unknown) =>
     (await send(method, path, tok, body)).status;
 
-  // -- 2. Manager sees everything (unscoped, like Admin) ---------------------
-  banner('2. Manager has the SAME data reach as Admin');
-  check('Manager /students → all', (await list('/students', manager, 'students')).length === 2);
-  check('Manager /teachers → all', (await list('/teachers', manager, 'teachers')).length === 2);
-  check('Manager /classes → all', (await list('/classes', manager, 'classes')).length === 2);
-  check('Manager /grades → all', (await list('/grades', manager, 'grades')).length === 2);
-  check('Manager /courses → all', (await list('/courses', manager, 'courses')).length === 1);
+  // -- 2. Manager's unscoped reach — but only on its GRANTED modules ---------
+  // Manager was an Admin-equivalent role; it is now a scoped operational role
+  // (finance/HR/admissions/internships, full CRUD; curriculum, read-only; no
+  // academics/system-admin at all). "Unscoped" (no row-level filtering, unlike
+  // Teacher/Student/Parent) still holds for whatever it IS granted.
+  banner("2. Manager's unscoped reach on granted modules — not everything, unlike Admin");
+  check('Manager /students → all (unscoped)', (await list('/students', manager, 'students')).length === 2);
+  check('Manager /teachers → all (unscoped)', (await list('/teachers', manager, 'teachers')).length === 2);
+  check('Manager /classes → all (unscoped, read-only)', (await list('/classes', manager, 'classes')).length === 2);
+  check('Manager /courses → all (unscoped, read-only)', (await list('/courses', manager, 'courses')).length === 1);
+  check('Manager CANNOT reach /grades → 403', (await status('GET', '/grades', manager)) === 403);
 
-  // -- 3. Manager CRUD on institutional modules ------------------------------
-  banner('3. Manager may manage institutional modules');
+  // -- 3. Manager CRUD on its operational modules; read-only on curriculum ---
+  banner('3. Manager may manage its operational modules; curriculum stays read-only');
   const mStudent = await send('POST', '/students', manager, { name: 'Mgr Made', email: 'mgr-made@rc.test' });
   check('Manager CAN create a student', mStudent.ok);
-  // NOTE: the gateway exposes students as create+list ONLY (no PATCH/DELETE
-  // route exists), so full-CRUD is asserted on courses, which has both.
-  const mCourse = await send('POST', '/courses', manager, { name: 'Mgr Course', code: 'MGR1', credits: 2 });
-  check('Manager CAN create a course', mCourse.ok);
-  check('Manager CAN update a course', (await send('PATCH', `/courses/${mCourse.body.course?.id}`, manager, { name: 'Mgr Course 2' })).ok);
-  check('Manager CAN enter grades', (await send('POST', '/grades/bulk', manager, { classId: k1, type: 'cc', grades: [{ studentId: s1, value: 19 }] })).ok);
+  // Courses/classes are READ-ONLY for Manager now (curriculum edits stay an
+  // academic-admin decision) — probe write-denial against a course Admin made.
+  const roCourse = await send('POST', '/courses', admin, { name: 'RO Course', code: 'ROC1', credits: 2 });
+  check('Manager CANNOT create a course → 403', (await status('POST', '/courses', manager, { name: 'Mgr Course', code: 'MGR1', credits: 2 })) === 403);
+  check('Manager CANNOT update a course → 403', (await status('PATCH', `/courses/${roCourse.body.course?.id}`, manager, { name: 'Mgr Course 2' })) === 403);
+  check('Manager CANNOT delete a course → 403', (await status('DELETE', `/courses/${roCourse.body.course?.id}`, manager)) === 403);
+  check('Manager CANNOT enter grades → 403', (await status('POST', '/grades/bulk', manager, { classId: k1, type: 'cc', grades: [{ studentId: s1, value: 19 }] })) === 403);
   check('Manager CAN reach admissions', (await status('GET', '/applicants', manager)) !== 403);
   check('Manager CAN reach the parents module', (await status('GET', '/parents', manager)) !== 403);
-  check('Manager CAN read the audit trail', (await status('GET', '/audit', manager)) !== 403);
-  check('Manager CAN triage feedback', (await status('GET', '/feedback/admin', manager)) !== 403);
-  check('Manager CAN delete a course', (await status('DELETE', `/courses/${mCourse.body.course?.id}`, manager)) < 400);
+  check('Manager CANNOT read the audit trail → 403', (await status('GET', '/audit', manager)) === 403);
+  check('Manager CANNOT triage feedback → 403', (await status('GET', '/feedback/admin', manager)) === 403);
 
   // -- 4. Manager is BLOCKED from system-level surface ------------------------
   banner('4. Manager is blocked from system-level endpoints (Admin only)');

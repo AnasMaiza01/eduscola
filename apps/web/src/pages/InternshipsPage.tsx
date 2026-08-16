@@ -35,6 +35,13 @@ import { useSubscription } from '../subscription';
  * Internships administration (/dashboard/internships) — track student
  * internships/stages: company, subject, supervising teacher, period, status,
  * report submission and final evaluation (grade /20 + validation).
+ *
+ * `InternshipsList` is the actual content (stats, filters, table, modals).
+ * Both this component and StagesPage (its Overview tab) render it — App.tsx's
+ * `InternshipsRoute` picks which one to mount at /dashboard/internships based
+ * on role (Admin/Manager → StagesPage; everyone else → this page, their own
+ * scoped internships via ScopeService, unchanged) — one URL, no duplicated
+ * code between the two.
  */
 
 const STATUSES: InternshipStatus[] = ['planned', 'in-progress', 'completed', 'cancelled'];
@@ -46,6 +53,10 @@ const STATUS_CLS: Record<InternshipStatus, string> = {
 };
 
 export function InternshipsPage() {
+  return <InternshipsList />;
+}
+
+export function InternshipsList() {
   const [internships, setInternships] = useState<Internship[]>([]);
   const [stats, setStats] = useState<InternshipStats | null>(null);
   const [filter, setFilter] = useState<InternshipStatus | 'all'>('all');

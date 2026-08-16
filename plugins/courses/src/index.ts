@@ -252,6 +252,20 @@ const courses: PluginModule = {
             DROP COLUMN IF EXISTS level,
             DROP COLUMN IF EXISTS semester;`,
       },
+      {
+        // iteam parity (database-parity-report.md §C.2): a course may have
+        // several teachers, independent of any class. Cross-plugin reference
+        // (teachers is a different plugin) — plain columns, no FK, matching
+        // this schema's convention for cross-plugin references.
+        id: '0007_course_teacher',
+        up: `
+          CREATE TABLE IF NOT EXISTS courses__course_teacher (
+            course_id  TEXT NOT NULL,
+            teacher_id TEXT NOT NULL,
+            PRIMARY KEY (course_id, teacher_id)
+          );`,
+        down: `DROP TABLE IF EXISTS courses__course_teacher;`,
+      },
     ],
   },
 

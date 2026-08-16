@@ -37,6 +37,8 @@ test.describe('parents administration', () => {
 
   test('Admin sees the seeded parent, links a second child, then unlinks one', async ({ adminPage, seedData }) => {
     await adminPage.goto('/dashboard/parents');
+    // Parents is now the "Parents" tab of Scolarité, not its own route.
+    await expect(adminPage).toHaveURL(/\/dashboard\/scolarite\?tab=parents$/);
     await expect(adminPage.getByRole('heading', { name: 'Parents', level: 1 })).toBeVisible();
 
     const row = adminPage.locator('tr', { hasText: seedData.parent.email });
@@ -70,14 +72,12 @@ test.describe('parents administration', () => {
     await expect(adminPage.getByText(secondChild.name)).toHaveCount(0);
   });
 
-  test('a Manager is redirected away from /dashboard/parents (AdminOnly, despite the module appearing in their nav)', async ({ managerPage }) => {
-    await managerPage.goto('/dashboard');
-    // moduleLabels.ts's ROLE_MODULES gives Manager the same module set as Admin,
-    // so the sidebar DOES show the link — but the route itself is AdminOnly
-    // (literally role === 'Admin'), so following it bounces back to /dashboard.
-    await expect(managerPage.getByRole('link', { name: 'Parents' })).toBeVisible();
+  test('a Manager reaches Parents via Scolarité (StaffOnly, same as Admin)', async ({ managerPage }) => {
+    // Parents is a tab of Scolarité now, not its own sidebar link — Manager
+    // reaches it exactly like Admin does, via /dashboard/scolarite.
     await managerPage.goto('/dashboard/parents');
-    await expect(managerPage).toHaveURL(/\/dashboard$/);
+    await expect(managerPage).toHaveURL(/\/dashboard\/scolarite\?tab=parents$/);
+    await expect(managerPage.getByRole('heading', { name: 'Parents', level: 1 })).toBeVisible();
   });
 
   test('the Parent portal shows only the linked child\'s data, across every module', async ({ parentPage, seedData }) => {

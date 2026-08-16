@@ -17,6 +17,7 @@ import {
   PaymentSummary,
   Student,
 } from '../api';
+import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
@@ -55,6 +56,12 @@ export function PaymentsPage() {
   // Students/parents reach this page read-only: the API filters their rows,
   // and `canWrite` hides every mutating control (the backend enforces too).
   const mayWrite = useSubscription().canWrite('student-payments');
+  // A Student only ever has ONE student to filter by (themselves) — the
+  // "which student" picker is a staff/parent concept (a parent has a real
+  // choice among their children); showing it to a Student is just confusing
+  // clutter, even though the API already scopes the list to their own rows.
+  const { user } = useAuth();
+  const showStudentFilter = user?.role !== 'Student';
   // Payments are scoped to the header's selected year.
   const { selected } = useAcademicYear();
   const academicYearId = selected ? String(selected.id) : undefined;
@@ -181,17 +188,19 @@ export function PaymentsPage() {
       </div>
 
       <div className="card flex flex-wrap items-end gap-4">
-        <div className="min-w-[200px] flex-1">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Student</label>
-          <select className="field" value={filterStudent} onChange={(e) => setFilterStudent(e.target.value)}>
-            <option value="">All students</option>
-            {students.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        {showStudentFilter && (
+          <div className="min-w-[200px] flex-1">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Student</label>
+            <select className="field" value={filterStudent} onChange={(e) => setFilterStudent(e.target.value)}>
+              <option value="">All students</option>
+              {students.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="min-w-[160px]">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
           <select className="field" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value as '' | PaymentStatus)}>

@@ -68,21 +68,21 @@ export class DocumentsController {
   }
 
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Post('types')
   createType(@Body() body: Record<string, unknown>) {
     return this.call('documents', 'createType', body);
   }
 
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Patch('types/:id')
   updateType(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.call('documents', 'updateType', { ...body, id });
   }
 
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Delete('types/:id')
   deleteType(@Param('id') id: string) {
     return this.call('documents', 'deleteType', { id });
@@ -115,7 +115,7 @@ export class DocumentsController {
 
   /** The archive — delivered/rejected requests an Admin moved out of the active ledger. */
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Get('requests/archive')
   listArchived() {
     return this.call('documents', 'listArchived', {});
@@ -129,7 +129,7 @@ export class DocumentsController {
   }
 
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Patch('requests/:id/status')
   updateStatus(@Param('id') id: string, @Body() body: { status?: string }) {
     return this.call('documents', 'updateStatus', { id, status: body?.status });
@@ -138,7 +138,7 @@ export class DocumentsController {
   // ------------------------------------------------------- request archive --
   /** Archive a delivered/rejected request (kept as the school's record, hidden from active lists). */
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Post('requests/:id/archive')
   archiveRequest(@Param('id') id: string) {
     return this.call('documents', 'archive', { id });
@@ -146,7 +146,7 @@ export class DocumentsController {
 
   /** Restore an archived request to the active ledger. */
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Post('requests/:id/restore')
   restoreRequest(@Param('id') id: string) {
     return this.call('documents', 'restore', { id });
@@ -205,7 +205,7 @@ export class DocumentsController {
   /** Remove a stored file. Deleting a record is a staff action — mirror the
    *  document-request write gate (Admin/Manager). */
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   @Delete('student/files/:id')
   deleteStudentFile(@Param('id') id: string) {
     return this.call('documents', 'deleteStudentDocument', { id });

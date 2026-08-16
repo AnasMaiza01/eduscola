@@ -234,6 +234,21 @@ const modules: PluginModule = {
           END $$;`,
         down: `ALTER TABLE modules__module DROP COLUMN IF EXISTS unit;`,
       },
+      {
+        // iteam parity (database-parity-report.md §D/F): iTeam enforces code
+        // uniqueness via a PARTIAL unique index (WHERE deleted_at IS NULL) so
+        // a soft-deleted module's code can be reused — replaces the plain
+        // column-level UNIQUE from 0001_module, which blocked that reuse.
+        id: '0005_code_active_unique_index',
+        up: `
+          ALTER TABLE modules__module DROP CONSTRAINT IF EXISTS modules__module_code_key;
+          DROP INDEX IF EXISTS modules__module_code_key;
+          CREATE UNIQUE INDEX IF NOT EXISTS modules__module_code_active_key
+            ON modules__module (code) WHERE deleted_at IS NULL;`,
+        down: `
+          DROP INDEX IF EXISTS modules__module_code_active_key;
+          ALTER TABLE modules__module ADD CONSTRAINT modules__module_code_key UNIQUE (code);`,
+      },
     ],
   },
 

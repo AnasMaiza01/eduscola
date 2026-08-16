@@ -191,6 +191,8 @@ const classes: PluginModule = {
       { type: 'classes.class.deleted', version: 1 },
       { type: 'classes.class.enrolled', version: 1 },
       { type: 'classes.class.unenrolled', version: 1 },
+      { type: 'classes.course-teacher.assigned', version: 1 },
+      { type: 'classes.course-teacher.removed', version: 1 },
     ],
     subscribes: ['classes.class.created.v1'],
     rpc: [
@@ -208,6 +210,9 @@ const classes: PluginModule = {
       { operation: 'listCohorts', version: 1 },
       { operation: 'getGradingFormula', version: 1 },
       { operation: 'setGradingFormula', version: 1 },
+      { operation: 'listCourseTeachers', version: 1 },
+      { operation: 'assignCourseTeacher', version: 1 },
+      { operation: 'removeCourseTeacher', version: 1 },
     ],
     entitlement: 'classes',
     migrations: [
@@ -293,6 +298,29 @@ const classes: PluginModule = {
         // Year-scoped cohort lists filter on academic_year_id.
         id: '0005_cohort_academic_year_index',
         up: `CREATE INDEX IF NOT EXISTS idx_classes__cohort_academic_year ON classes__cohort (academic_year_id);`,
+      },
+      {
+        // iteam parity (database-parity-report.md §D): class_course_teacher previously
+        // existed only via the Prisma baseline, never via a runtime migration — this
+        // backfills its creation for runtime-provisioned tenants too, plus the missing
+        // updated_at column and the one-teacher-per-course-per-class uniqueness iTeam enforces.
+        id: '0006_class_course_teacher_integrity',
+        up: `
+          CREATE TABLE IF NOT EXISTS classes__class_course_teacher (
+            id         BIGINT PRIMARY KEY,
+            class_id   TEXT,
+            course_id  TEXT,
+            teacher_id TEXT,
+            cc_formula TEXT,
+            semester   TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          ALTER TABLE classes__class_course_teacher ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+          CREATE UNIQUE INDEX IF NOT EXISTS classes__class_course_teacher_class_course_key
+            ON classes__class_course_teacher (class_id, course_id);`,
+        down: `
+          DROP INDEX IF EXISTS classes__class_course_teacher_class_course_key;
+          ALTER TABLE classes__class_course_teacher DROP COLUMN IF EXISTS updated_at;`,
       },
     ],
   },
@@ -470,6 +498,121 @@ const classes: PluginModule = {
       if (a.length === 0 && b.length === 0) throw new Error('class not found');
       ctx.logger.info('class grading formula set', { id, cc, exam });
       return { ccWeight: cc, examWeight: exam };
+    });
+
+    /**
+     * Course-teacher assignments (iteam parity, database-parity-report.md
+     * §C's classes__class_course_teacher gap) — who teaches which course for
+     * a class/cohort, plus an optional per-course CC-average formula and
+     * semester override. Most useful for COHORTS: a cohort has no single
+     * course/teacher of its own (see cohortToResponse above), so this is how
+     * "L1 Info A takes Algorithms with Ada and Databases with Alan" gets
+     * expressed. class_id is a plain string — no FK — because it may point
+     * at either classes__class or classes__cohort (independent id spaces,
+     * same convention as getGradingFormula/setGradingFormula above).
+     *
+     * `id` on this table has NO auto-increment default (it doubles as an
+     * iteam-import id-preservation column, like classes__cohort's own id) —
+     * so new rows compute their own next id here rather than via a DB
+     * sequence. A rare concurrent-insert collision surfaces as a normal
+     * "already exists" error (id is the primary key) rather than corrupting
+     * data; this table sees low-frequency admin writes, so no retry loop.
+     */
+    reg.onRequest('listCourseTeachers', 1, async (payload, ctx) => {
+      const classId = String((payload as { classId?: unknown }).classId ?? '').trim();
+      if (!classId) throw new Error('classId is required');
+      const rows = await ctx.db.query<{
+        id: string; class_id: string; course_id: string; teacher_id: string; cc_formula: string | null; semester: string | null; created_at: string; updated_at: string;
+      }>(
+        `SELECT id, class_id, course_id, teacher_id, cc_formula, semester, created_at, updated_at
+           FROM classes__class_course_teacher WHERE class_id = $1 ORDER BY id ASC`,
+        [classId],
+      );
+      const assignments = await Promise.all(
+        rows.map(async (r) => ({
+          id: r.id,
+          classId: r.class_id,
+          courseId: r.course_id,
+          courseName: await resolveName(ctx, 'courses', r.course_id, 'course'),
+          teacherId: r.teacher_id,
+          teacherName: await resolveName(ctx, 'teachers', r.teacher_id, 'teacher'),
+          ccFormula: r.cc_formula,
+          semester: r.semester,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        })),
+      );
+      return { assignments };
+    });
+
+    reg.onRequest('assignCourseTeacher', 1, async (payload, ctx) => {
+      const p = (payload ?? {}) as { classId?: unknown; courseId?: unknown; teacherId?: unknown; ccFormula?: unknown; semester?: unknown };
+      const classId = String(p.classId ?? '').trim();
+      const courseId = String(p.courseId ?? '').trim();
+      const teacherId = String(p.teacherId ?? '').trim();
+      if (!classId || !courseId || !teacherId) throw new Error('classId, courseId and teacherId are required');
+      const ccFormula = p.ccFormula == null ? null : String(p.ccFormula).trim() || null;
+      const semester = p.semester == null ? null : String(p.semester).trim() || null;
+      const id = await ctx.tx(async (t) => {
+        // One teacher per course per class: upsert on (class_id, course_id).
+        const existing = await t.query<{ id: string }>(
+          `SELECT id FROM classes__class_course_teacher WHERE class_id = $1 AND course_id = $2`,
+          [classId, courseId],
+        );
+        if (existing[0]) {
+          await t.query(
+            `UPDATE classes__class_course_teacher
+                SET teacher_id = $2, cc_formula = $3, semester = $4, updated_at = now()
+              WHERE id = $1`,
+            [existing[0].id, teacherId, ccFormula, semester],
+          );
+          t.emit('classes.course-teacher.assigned', 1, { id: existing[0].id, classId, courseId, teacherId });
+          return existing[0].id;
+        }
+        const inserted = await t.query<{ id: string }>(
+          `INSERT INTO classes__class_course_teacher (id, class_id, course_id, teacher_id, cc_formula, semester, created_at, updated_at)
+           SELECT COALESCE(MAX(id), 0) + 1, $1, $2, $3, $4, $5, now(), now() FROM classes__class_course_teacher
+           RETURNING id`,
+          [classId, courseId, teacherId, ccFormula, semester],
+        );
+        t.emit('classes.course-teacher.assigned', 1, { id: inserted[0].id, classId, courseId, teacherId });
+        return inserted[0].id;
+      });
+      const row = (await ctx.db.query<{
+        id: string; class_id: string; course_id: string; teacher_id: string; cc_formula: string | null; semester: string | null; created_at: string; updated_at: string;
+      }>(`SELECT id, class_id, course_id, teacher_id, cc_formula, semester, created_at, updated_at FROM classes__class_course_teacher WHERE id = $1`, [id]))[0];
+      ctx.logger.info('course-teacher assigned', { id, classId, courseId, teacherId });
+      return {
+        assignment: {
+          id: row.id,
+          classId: row.class_id,
+          courseId: row.course_id,
+          courseName: await resolveName(ctx, 'courses', row.course_id, 'course'),
+          teacherId: row.teacher_id,
+          teacherName: await resolveName(ctx, 'teachers', row.teacher_id, 'teacher'),
+          ccFormula: row.cc_formula,
+          semester: row.semester,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        },
+      };
+    });
+
+    reg.onRequest('removeCourseTeacher', 1, async (payload, ctx) => {
+      const classId = String((payload as { classId?: unknown }).classId ?? '').trim();
+      const courseId = String((payload as { courseId?: unknown }).courseId ?? '').trim();
+      if (!classId || !courseId) throw new Error('classId and courseId are required');
+      const deleted = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `DELETE FROM classes__class_course_teacher WHERE class_id = $1 AND course_id = $2 RETURNING id`,
+          [classId, courseId],
+        );
+        if (!rows[0]) throw new Error('assignment not found');
+        t.emit('classes.course-teacher.removed', 1, { id: rows[0].id, classId, courseId });
+        return rows[0].id;
+      });
+      ctx.logger.info('course-teacher assignment removed', { id: deleted, classId, courseId });
+      return { id: deleted, deleted: true };
     });
 
     reg.onRequest('update', 1, async (payload, ctx) => {

@@ -1,5 +1,6 @@
 import { useEffect, useState, FormEvent } from 'react';
 import {
+  Award,
   FileText,
   Users,
   Briefcase,
@@ -54,22 +55,33 @@ import {
   ApplicationStatus,
   InternshipDashboard,
 } from '../api';
+import { InternshipsList } from './InternshipsPage';
 import { useToast } from '../toast';
 
 /**
- * Stages — a staff-only umbrella page over the internship lifecycle.
- * Internship CRUD/report/evaluation already lives at /dashboard/internships
- * (unchanged, still the direct editing surface); this page adds the four
- * genuinely new/reorganized surfaces the spec asks for: a documents overview
- * across every internship (reusing the same generate/upload/sign endpoints
- * InternshipsPage's modal already calls), structured academic+professional
- * supervisor assignment with an explicit validation step, a full
- * companies/offers/applications pipeline (net new — nothing like this existed
- * before), and a dashboard tying it all together.
+ * StagesPage — the single staff entry point for the internship lifecycle,
+ * DISPLAYED as "Internships" (not the French "Stages" — see the `raw`
+ * sidebar entry and `data-no-translate` h1) even though the component/file
+ * keep the "Stages" name internally (formerly two sidebar items: this page's
+ * documents/encadrement/offers/dashboard tabs, plus a separate "Internships"
+ * link for the list itself). The "Overview" tab renders `InternshipsList` —
+ * the exact same stats/filters/table/modals as the standalone
+ * /dashboard/internships route that Teacher/Student/Parent still use for
+ * their own scoped internships — so staff get everything from one place with
+ * no duplicated code. The other four tabs are what this page originally
+ * added: a documents overview across every internship (reusing the same
+ * generate/upload/sign endpoints InternshipsList's modal already calls),
+ * structured academic+professional supervisor assignment with an explicit
+ * validation step, a full companies/offers/applications pipeline, and a
+ * dashboard tying it all together.
  */
 
-type Tab = 'documents' | 'encadrement' | 'offers' | 'dashboard';
+type Tab = 'internships' | 'documents' | 'encadrement' | 'offers' | 'dashboard';
+// Tab label is "Overview" (not "Internships") — the page itself is already
+// titled "Internships" (see the h1 below), so the first tab would otherwise
+// duplicate the page name.
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
+  { key: 'internships', label: 'Overview', icon: <Award size={16} /> },
   { key: 'documents', label: 'Documents', icon: <FileText size={16} /> },
   { key: 'encadrement', label: 'Encadrement', icon: <Users size={16} /> },
   { key: 'offers', label: 'Offres & Candidatures', icon: <Briefcase size={16} /> },
@@ -77,11 +89,14 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
 ];
 
 export function StagesPage() {
-  const [tab, setTab] = useState<Tab>('documents');
+  const [tab, setTab] = useState<Tab>('internships');
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Stages</h1>
+        {/* data-no-translate: named "Internships" deliberately in every
+            language, not machine-translated to "Stages" when lang=fr (see
+            the matching `raw: true` sidebar entry in AppShell.tsx). */}
+        <h1 className="text-2xl font-bold tracking-tight" data-no-translate>Internships</h1>
         <p className="mt-1 text-surface-500">Documents, encadrement, offres & candidatures — the internship lifecycle in one place.</p>
       </div>
       <div className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800">
@@ -95,6 +110,7 @@ export function StagesPage() {
           </button>
         ))}
       </div>
+      {tab === 'internships' && <InternshipsList />}
       {tab === 'documents' && <DocumentsTab />}
       {tab === 'encadrement' && <SupervisionTab />}
       {tab === 'offers' && <OffersTab />}

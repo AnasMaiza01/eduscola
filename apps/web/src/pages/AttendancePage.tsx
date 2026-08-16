@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarCheck, Loader2, Plus, CheckCircle2, XCircle, X, Sun } from 'lucide-react';
+import { CalendarCheck, Loader2, Plus, CheckCircle2, XCircle, X, Sun, History, Search, ShieldCheck, BarChart3, TrendingUp, AlertTriangle, Award } from 'lucide-react';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, LineChart, Line, CartesianGrid } from 'recharts';
 import {
   apiListClasses,
   apiListTeachers,
@@ -12,9 +13,14 @@ import {
   apiGetClassStudents,
   apiStudentAttendance,
   apiParentChildAttendance,
+  apiAttendanceHistory,
+  apiUpdateRecord,
+  apiAttendanceStats,
   ClassItem,
   AttendanceSession,
   RosterStudent,
+  AttendanceHistoryEntry,
+  AttendanceStats,
 } from '../api';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
@@ -158,6 +164,43 @@ const STATUS_TONE: Record<string, string> = {
 };
 
 function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
+  const { user } = useAuth();
+  // Analytics aggregates across every class/teacher — the backend refuses a
+  // scoped Teacher outright (see attendance.controller.ts), so the tab is
+  // hidden for them rather than showing a dead end.
+  const canSeeAnalytics = user?.role === 'Admin' || user?.role === 'Manager';
+  const [tab, setTab] = useState<'sessions' | 'history' | 'analytics'>('sessions');
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
+        <p className="mt-1 text-surface-500">Hold a session per class date, then mark who's present.</p>
+      </div>
+      <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
+        <TabButton active={tab === 'sessions'} onClick={() => setTab('sessions')} icon={<CalendarCheck size={16} />} label="Sessions" />
+        <TabButton active={tab === 'history'} onClick={() => setTab('history')} icon={<History size={16} />} label="History" />
+        {canSeeAnalytics && <TabButton active={tab === 'analytics'} onClick={() => setTab('analytics')} icon={<BarChart3 size={16} />} label="Analytics" />}
+      </div>
+      {tab === 'sessions' ? <SessionsTab /> : tab === 'history' ? <HistoryTab /> : <AnalyticsTab />}
+    </div>
+  );
+}
+
+function TabButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
+  return (
+    <button
+      onClick={onClick}
+      className={
+        'flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium transition ' +
+        (active ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')
+      }
+    >
+      {icon} {label}
+    </button>
+  );
+}
+
+function SessionsTab() {
   // Students/parents never reach this component (see AttendancePage above);
   // `canWrite` still gates a read-only staff role such as a restricted Manager.
   const mayWrite = useSubscription().canWrite('attendance');
@@ -244,12 +287,7 @@ function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
-        <p className="mt-1 text-surface-500">Hold a session per class date, then mark who's present.</p>
-      </div>
-
+    <div className="space-y-6">
       {/* Teacher view — today's sessions */}
       <div className="card">
         <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-surface-700 dark:text-surface-300">
@@ -478,6 +516,459 @@ function TakeAttendance({ session, onClose, onSaved }: { session: AttendanceSess
           <button className="btn-primary" onClick={save} disabled={saving || loading}>
             {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
             Save attendance
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The searchable absence log (iteam parity): a flat, filterable list of
+ * absences across classes/dates, grouped by date for readability, with an
+ * inline "Justify" action so a note (e.g. a doctor's certificate) can be
+ * attached after the fact — attendance is marked quickly in class, then
+ * annotated later, which is why this lives in its own tab rather than the
+ * quick-marking flow above.
+ */
+function HistoryTab() {
+  const mayWrite = useSubscription().canWrite('attendance');
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [entries, setEntries] = useState<AttendanceHistoryEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [classId, setClassId] = useState('');
+  const [search, setSearch] = useState('');
+  const [justified, setJustified] = useState<'' | 'true' | 'false'>('');
+  const [justifying, setJustifying] = useState<AttendanceHistoryEntry | null>(null);
+
+  useEffect(() => { apiListClasses().then(setClasses).catch(() => setClasses([])); }, []);
+
+  async function reload() {
+    setError(null);
+    try {
+      setEntries(
+        await apiAttendanceHistory({
+          from: from || undefined,
+          to: to || undefined,
+          classId: classId || undefined,
+          search: search || undefined,
+          justified: justified === '' ? undefined : justified === 'true',
+        }),
+      );
+    } catch (e) {
+      setError((e as Error).message);
+      setEntries([]);
+    }
+  }
+  useEffect(() => { reload(); }, [from, to, classId, justified]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const stats = useMemo(() => {
+    const rows = entries ?? [];
+    const justifiedCount = rows.filter((e) => e.justified).length;
+    return {
+      total: rows.length,
+      justified: justifiedCount,
+      unjustified: rows.length - justifiedCount,
+      students: new Set(rows.map((e) => e.studentId)).size,
+    };
+  }, [entries]);
+
+  // Grouped by date for readability — the API already sorts date DESC.
+  const grouped = useMemo(() => {
+    const groups: Array<{ date: string; rows: AttendanceHistoryEntry[] }> = [];
+    for (const e of entries ?? []) {
+      const last = groups[groups.length - 1];
+      if (last && last.date === e.date) last.rows.push(e);
+      else groups.push({ date: e.date, rows: [e] });
+    }
+    return groups;
+  }, [entries]);
+
+  return (
+    <div className="space-y-6">
+      <div className="card flex flex-wrap items-end gap-4">
+        <div className="w-40">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">From</label>
+          <input className="field" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+        </div>
+        <div className="w-40">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">To</label>
+          <input className="field" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+        </div>
+        <div className="min-w-[180px]">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Class</label>
+          <select className="field" value={classId} onChange={(e) => setClassId(e.target.value)}>
+            <option value="">All classes</option>
+            {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+          </select>
+        </div>
+        <div className="min-w-[180px]">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Justified</label>
+          <select className="field" value={justified} onChange={(e) => setJustified(e.target.value as '' | 'true' | 'false')}>
+            <option value="">All</option>
+            <option value="true">Justified</option>
+            <option value="false">Unjustified</option>
+          </select>
+        </div>
+        <div className="min-w-[200px] flex-1">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Search student</label>
+          <div className="relative">
+            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
+            <input
+              className="field pl-9"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') reload(); }}
+              placeholder="Student name…"
+            />
+          </div>
+        </div>
+        <button className="rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-medium hover:bg-surface-50 dark:border-surface-800 dark:hover:bg-surface-800" onClick={reload}>
+          Search
+        </button>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-4">
+        <StatCard label="Absences" value={stats.total} />
+        <StatCard label="Justified" value={stats.justified} tone="green" />
+        <StatCard label="Unjustified" value={stats.unjustified} tone="red" />
+        <StatCard label="Students affected" value={stats.students} />
+      </div>
+
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+
+      <div className="card p-0 overflow-hidden">
+        {entries === null ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+        ) : entries.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center">
+            <History size={26} className="text-surface-400" />
+            <p className="text-sm text-surface-500">No absences match these filters.</p>
+          </div>
+        ) : (
+          <div className="divide-y divide-surface-100 dark:divide-surface-800">
+            {grouped.map((g) => (
+              <div key={g.date}>
+                <div className="bg-surface-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-surface-500 dark:bg-surface-800/60">
+                  {new Date(g.date).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
+                </div>
+                <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+                  {g.rows.map((e) => (
+                    <li key={`${e.sessionId}-${e.studentId}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{e.studentName ?? `#${e.studentId}`}</p>
+                        <p className="truncate text-xs text-surface-500">
+                          {e.className ?? '—'}{e.time ? ` · ${e.time}` : ''}
+                          {e.notes ? ` · ${e.notes}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${e.justified ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-300'}`}>
+                          {e.justified ? 'Justified' : 'Unjustified'}
+                        </span>
+                        {mayWrite && (
+                          <button
+                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                            onClick={() => setJustifying(e)}
+                          >
+                            <ShieldCheck size={13} /> {e.justified ? 'Edit' : 'Justify'}
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {justifying && (
+        <JustifyModal
+          entry={justifying}
+          onClose={() => setJustifying(null)}
+          onSaved={async () => { setJustifying(null); await reload(); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function StatCard({ label, value, tone }: { label: string; value: number | string; tone?: 'green' | 'red' }) {
+  const cls = tone === 'green' ? 'text-emerald-600 dark:text-emerald-400' : tone === 'red' ? 'text-red-600 dark:text-red-400' : 'text-surface-800 dark:text-surface-100';
+  return (
+    <div className="card">
+      <p className="text-xs font-medium uppercase tracking-wide text-surface-400">{label}</p>
+      <p className={`mt-1 text-2xl font-bold ${cls}`}>{value}</p>
+    </div>
+  );
+}
+
+const DOW_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const rateTone = (rate: number | null) => (rate === null ? 'bg-surface-300' : rate >= 0.85 ? 'bg-emerald-500' : rate >= 0.6 ? 'bg-amber-500' : 'bg-red-500');
+const pct = (rate: number | null) => (rate === null ? '—' : `${Math.round(rate * 100)}%`);
+
+/**
+ * Institution-wide attendance analytics (iteam parity): trend, status
+ * distribution, day-of-week and per-class/course breakdowns, plus at-risk
+ * (≥20% absence) and perfect-attendance leaderboards. Admin/Manager only.
+ */
+function AnalyticsTab() {
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [stats, setStats] = useState<AttendanceStats | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [classId, setClassId] = useState('');
+
+  useEffect(() => { apiListClasses().then(setClasses).catch(() => setClasses([])); }, []);
+
+  async function reload() {
+    setError(null);
+    try {
+      setStats(await apiAttendanceStats({ from: from || undefined, to: to || undefined, classId: classId || undefined }));
+    } catch (e) {
+      setError((e as Error).message);
+      setStats(null);
+    }
+  }
+  useEffect(() => { reload(); }, [from, to, classId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const trendData = useMemo(
+    () => (stats?.monthlyTrend ?? []).map((m) => ({ ...m, label: new Date(`${m.month}-01`).toLocaleDateString(undefined, { month: 'short', year: '2-digit' }) })),
+    [stats],
+  );
+  const dowData = useMemo(() => {
+    const byDow = new Map(stats?.dayOfWeekBreakdown.map((d) => [d.dow, d]));
+    return Array.from({ length: 7 }, (_, dow) => {
+      const d = byDow.get(dow);
+      return { dow, label: DOW_LABELS[dow], present: d?.present ?? 0, absent: d?.absent ?? 0 };
+    });
+  }, [stats]);
+  const pieData = useMemo(
+    () => (stats ? [{ name: 'Present', value: stats.statusDistribution.present, fill: '#10b981' }, { name: 'Absent', value: stats.statusDistribution.absent, fill: '#ef4444' }] : []),
+    [stats],
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="card flex flex-wrap items-end gap-4">
+        <div className="w-40">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">From</label>
+          <input className="field" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+        </div>
+        <div className="w-40">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">To</label>
+          <input className="field" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+        </div>
+        <div className="min-w-[180px]">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Class</label>
+          <select className="field" value={classId} onChange={(e) => setClassId(e.target.value)}>
+            <option value="">All classes</option>
+            {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+          </select>
+        </div>
+      </div>
+
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+
+      {!stats ? (
+        <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+      ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-4">
+            <StatCard label="Sessions" value={stats.totalSessions} />
+            <StatCard label="Overall rate" value={stats.overallRate === null ? '—' : `${Math.round(stats.overallRate * 100)}%`} />
+            <StatCard label="At risk (≥20% absent)" value={stats.atRisk.length} tone="red" />
+            <StatCard label="Perfect attendance" value={stats.perfectAttendance.length} tone="green" />
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="card">
+              <p className="mb-3 flex items-center gap-1.5 text-sm font-medium text-surface-700 dark:text-surface-300"><TrendingUp size={16} /> Monthly trend</p>
+              {trendData.length === 0 ? (
+                <div className="grid h-[180px] place-items-center text-sm text-surface-400">No data yet</div>
+              ) : (
+                <ResponsiveContainer width="100%" height={220}>
+                  <LineChart data={trendData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                    <XAxis dataKey="label" tick={{ fontSize: 11 }} stroke="#94a3b8" />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} stroke="#94a3b8" />
+                    <Tooltip />
+                    <Line type="monotone" dataKey="present" name="Present" stroke="#10b981" strokeWidth={2} dot={false} />
+                    <Line type="monotone" dataKey="absent" name="Absent" stroke="#ef4444" strokeWidth={2} dot={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+
+            <div className="card">
+              <p className="mb-3 text-sm font-medium text-surface-700 dark:text-surface-300">Status distribution</p>
+              {stats.totalRecords === 0 ? (
+                <div className="grid h-[180px] place-items-center text-sm text-surface-400">No data yet</div>
+              ) : (
+                <div className="flex items-center gap-4">
+                  <ResponsiveContainer width="55%" height={180}>
+                    <PieChart>
+                      <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={40} outerRadius={70} paddingAngle={2}>
+                        {pieData.map((d) => (<Cell key={d.name} fill={d.fill} />))}
+                      </Pie>
+                      <Tooltip />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <ul className="flex-1 space-y-1.5 text-sm">
+                    {pieData.map((d) => (
+                      <li key={d.name} className="flex items-center gap-2">
+                        <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: d.fill }} />
+                        <span className="font-medium">{d.name}</span>
+                        <span className="ml-auto text-surface-500">{d.value} ({stats.totalRecords ? Math.round((d.value / stats.totalRecords) * 100) : 0}%)</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            <div className="card">
+              <p className="mb-3 text-sm font-medium text-surface-700 dark:text-surface-300">By day of week</p>
+              <ResponsiveContainer width="100%" height={200}>
+                <BarChart data={dowData}>
+                  <XAxis dataKey="label" tick={{ fontSize: 11 }} stroke="#94a3b8" />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11 }} stroke="#94a3b8" />
+                  <Tooltip />
+                  <Bar dataKey="present" name="Present" fill="#10b981" radius={[3, 3, 0, 0]} />
+                  <Bar dataKey="absent" name="Absent" fill="#ef4444" radius={[3, 3, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="card">
+              <p className="mb-3 text-sm font-medium text-surface-700 dark:text-surface-300">By course</p>
+              {stats.byCourse.length === 0 ? (
+                <div className="grid h-[180px] place-items-center text-sm text-surface-400">No data yet</div>
+              ) : (
+                <ul className="space-y-2.5">
+                  {stats.byCourse.slice(0, 8).map((c) => (
+                    <li key={c.courseName}>
+                      <div className="mb-1 flex items-center justify-between text-sm">
+                        <span className="truncate text-surface-600 dark:text-surface-300">{c.courseName}</span>
+                        <span className="text-surface-500">{pct(c.rate)}</span>
+                      </div>
+                      <div className="h-1.5 overflow-hidden rounded-full bg-surface-100 dark:bg-surface-800">
+                        <div className={`h-full rounded-full ${rateTone(c.rate)}`} style={{ width: `${(c.rate ?? 0) * 100}%` }} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          <div className="card">
+            <p className="mb-3 text-sm font-medium text-surface-700 dark:text-surface-300">By class</p>
+            {stats.byClass.length === 0 ? (
+              <p className="py-6 text-center text-sm text-surface-400">No data yet</p>
+            ) : (
+              <ul className="space-y-2.5">
+                {stats.byClass.map((c) => (
+                  <li key={c.classId}>
+                    <div className="mb-1 flex items-center justify-between text-sm">
+                      <span className="truncate text-surface-600 dark:text-surface-300">{c.className ?? `Class ${c.classId}`}</span>
+                      <span className="text-surface-500">{pct(c.rate)} ({c.present}/{c.present + c.absent})</span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-surface-100 dark:bg-surface-800">
+                      <div className={`h-full rounded-full ${rateTone(c.rate)}`} style={{ width: `${(c.rate ?? 0) * 100}%` }} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="card">
+              <p className="mb-3 flex items-center gap-1.5 text-sm font-medium text-red-600 dark:text-red-400"><AlertTriangle size={16} /> At-risk students (≥20% absent)</p>
+              {stats.atRisk.length === 0 ? (
+                <p className="py-6 text-center text-sm text-surface-400">No students currently at risk.</p>
+              ) : (
+                <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+                  {stats.atRisk.map((s) => (
+                    <li key={s.studentId} className="flex items-center justify-between py-2 text-sm">
+                      <span className="font-medium">{s.studentName ?? `#${s.studentId}`}</span>
+                      <span className="text-red-600 dark:text-red-400">{s.absentCount}/{s.totalCount} absent ({Math.round(s.rate * 100)}%)</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="card">
+              <p className="mb-3 flex items-center gap-1.5 text-sm font-medium text-emerald-600 dark:text-emerald-400"><Award size={16} /> Perfect attendance</p>
+              {stats.perfectAttendance.length === 0 ? (
+                <p className="py-6 text-center text-sm text-surface-400">No one qualifies yet.</p>
+              ) : (
+                <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+                  {stats.perfectAttendance.map((s) => (
+                    <li key={s.studentId} className="flex items-center justify-between py-2 text-sm">
+                      <span className="font-medium">{s.studentName ?? `#${s.studentId}`}</span>
+                      <span className="text-emerald-600 dark:text-emerald-400">{s.totalCount} sessions</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function JustifyModal({ entry, onClose, onSaved }: { entry: AttendanceHistoryEntry; onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const [justifiedFlag, setJustifiedFlag] = useState(entry.justified);
+  const [notes, setNotes] = useState(entry.notes ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      await apiUpdateRecord(entry.sessionId, entry.studentId, { justified: justifiedFlag, notes: notes.trim() || null });
+      await onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">{entry.studentName ?? `#${entry.studentId}`}</h2>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+        </div>
+        <p className="text-xs text-surface-500">
+          {entry.className ?? '—'} · {new Date(entry.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+        </p>
+        <label className="flex items-center gap-2 text-sm text-surface-700 dark:text-surface-300">
+          <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={justifiedFlag} onChange={(e) => setJustifiedFlag(e.target.checked)} />
+          Justified absence
+        </label>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Notes <span className="text-surface-400">(optional)</span></label>
+          <textarea className="field" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Doctor's certificate provided" />
+        </div>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Cancel</button>
+          <button className="btn-primary" onClick={save} disabled={saving}>
+            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
+            {saving ? 'Saving…' : 'Save'}
           </button>
         </div>
       </div>

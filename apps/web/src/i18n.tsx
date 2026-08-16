@@ -92,6 +92,15 @@ export const FR: Record<string, string> = {
   'View full calendar': 'Voir le calendrier complet',
   'Previous month': 'Mois précédent',
   'Next month': 'Mois suivant',
+  // Student dashboard widgets
+  "Today's Classes": 'Cours du jour',
+  'No classes today.': 'Aucun cours aujourd’hui.',
+  'Recent Grades': 'Notes récentes',
+  'No grades available.': 'Aucune note disponible.',
+  'Recent Absences': 'Absences récentes',
+  'No absences recorded.': 'Aucune absence enregistrée.',
+  'No unread messages.': 'Aucun message non lu.',
+  'Grade': 'Note',
   // Grades page
   'Select a class, then enter a grade for each student and save them all at once.':
     'Sélectionnez une classe, puis saisissez une note pour chaque étudiant et enregistrez-les toutes en une fois.',
@@ -461,6 +470,11 @@ export const FR: Record<string, string> = {
   'Grade distribution': 'Distribution des notes',
   'Grade formula': 'Formule de note',
   'Grading formula': 'Formule de notation',
+  'Course assignments': 'Affectations de cours',
+  'CC formula': 'Formule CC',
+  'No course assignments yet.': 'Aucune affectation de cours pour le moment.',
+  'Assign': 'Affecter',
+  'Semester': 'Semestre',
   'Hours / week': 'Heures / semaine',
   'Installment plan created': 'Plan d\'échéancier créé',
   'Internal mail between staff, teachers, students and parents.': 'Messagerie interne entre le personnel, les enseignants, les étudiants et les parents.',

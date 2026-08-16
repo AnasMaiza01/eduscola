@@ -1,8 +1,8 @@
 import { defineConfig } from 'prisma/config';
-import { controlUrl } from '../env';
+import { controlUrl, shadowControlUrl } from '../env';
 
 export default defineConfig({
   schema: 'schema.prisma',
   migrations: { path: 'migrations' },
-  datasource: { url: controlUrl() },
+  datasource: { url: controlUrl(), shadowDatabaseUrl: shadowControlUrl() },
 });

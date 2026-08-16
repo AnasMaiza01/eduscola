@@ -11,6 +11,8 @@ import {
   GetSessionsByClassSchema,
   GetSessionsByStudentSchema,
   GetTodaySessionsSchema,
+  GetAttendanceHistorySchema,
+  GetAttendanceStatsSchema,
 } from '@eduscola/contracts';
 
 /**
@@ -38,6 +40,9 @@ interface RecordRow {
   session_id: string;
   student_id: string;
   status: AttendanceStatus;
+  justified: boolean;
+  notes: string | null;
+  duration: string | null;
 }
 
 const SESSION_COLS = `id, class_id, date::text AS date, to_char(time, 'HH24:MI') AS time, teacher_id, academic_year_id::text AS academic_year_id, created_at, updated_at`;
@@ -76,6 +81,9 @@ async function resolveSessions(
       studentId: r.student_id,
       studentName: studentNames.get(String(r.student_id)) ?? null,
       status: r.status,
+      justified: r.justified,
+      notes: r.notes,
+      duration: r.duration,
     }));
     const info = classInfo.get(s.class_id);
     return {
@@ -115,6 +123,8 @@ const attendance: PluginModule = {
       { operation: 'getById', version: 1 },
       { operation: 'getByStudent', version: 1 },
       { operation: 'getToday', version: 1 },
+      { operation: 'getHistory', version: 1 },
+      { operation: 'getStats', version: 1 },
     ],
     entitlement: 'attendance',
     migrations: [
@@ -150,6 +160,23 @@ const attendance: PluginModule = {
           CREATE INDEX IF NOT EXISTS idx_attendance__session_academic_year ON attendance__session (academic_year_id);`,
         down: `ALTER TABLE attendance__session DROP COLUMN IF EXISTS academic_year_id;`,
       },
+      {
+        // iteam parity (database-parity-report.md §D). `justified` is a plain
+        // pass/fail flag, `notes`/`duration` are free text — the status enum
+        // itself (present/absent/late/excused) needs no schema change, the
+        // column is already free-text.
+        id: '0003_record_details',
+        up: `
+          ALTER TABLE attendance__record
+            ADD COLUMN IF NOT EXISTS justified BOOLEAN NOT NULL DEFAULT false,
+            ADD COLUMN IF NOT EXISTS notes VARCHAR,
+            ADD COLUMN IF NOT EXISTS duration VARCHAR;`,
+        down: `
+          ALTER TABLE attendance__record
+            DROP COLUMN IF EXISTS justified,
+            DROP COLUMN IF EXISTS notes,
+            DROP COLUMN IF EXISTS duration;`,
+      },
     ],
   },
 
@@ -161,7 +188,7 @@ const attendance: PluginModule = {
       const m = new Map<string, RecordRow[]>();
       if (sessionIds.length === 0) return m;
       const rows = await ctx.db.query<RecordRow>(
-        'SELECT session_id, student_id, status FROM attendance__record WHERE session_id = ANY($1::bigint[]) ORDER BY student_id',
+        'SELECT session_id, student_id, status, justified, notes, duration FROM attendance__record WHERE session_id = ANY($1::bigint[]) ORDER BY student_id',
         [sessionIds],
       );
       for (const r of rows) {
@@ -230,20 +257,227 @@ const attendance: PluginModule = {
 
     reg.onRequest('updateRecord', 1, async (payload, ctx) => {
       const parsed = UpdateAttendanceSchema.safeParse(payload);
-      if (!parsed.success) throw new Error('sessionId, studentId and status (present|absent) are required');
-      const { sessionId, studentId, status } = parsed.data;
+      if (!parsed.success) throw new Error('sessionId and studentId are required, plus at least one of status/justified/notes/duration');
+      const { sessionId, studentId, status, justified, notes, duration } = parsed.data;
       const session = await fetchSession(ctx, sessionId);
       if (!session) throw new Error('session not found');
       await ctx.tx(async (t) => {
+        // The row may not exist yet (a student added to the roster after the
+        // session was first marked) — insert with the given fields, defaulting
+        // status to 'absent' like the bulk-mark path does.
         await t.query(
-          `INSERT INTO attendance__record (session_id, student_id, status) VALUES ($1, $2, $3)
-           ON CONFLICT (session_id, student_id) DO UPDATE SET status = EXCLUDED.status, updated_at = now()`,
-          [sessionId, studentId, status],
+          `INSERT INTO attendance__record (session_id, student_id, status, justified, notes, duration)
+           VALUES ($1, $2, COALESCE($3, 'absent'), COALESCE($4, false), $5, $6)
+           ON CONFLICT (session_id, student_id) DO UPDATE SET
+             status     = COALESCE($3, attendance__record.status),
+             justified  = COALESCE($4, attendance__record.justified),
+             notes      = CASE WHEN $7::boolean THEN $5 ELSE attendance__record.notes END,
+             duration   = CASE WHEN $8::boolean THEN $6 ELSE attendance__record.duration END,
+             updated_at = now()`,
+          [sessionId, studentId, status ?? null, justified ?? null, notes ?? null, duration ?? null, notes !== undefined, duration !== undefined],
         );
-        t.emit('attendance.record.updated', 1, { sessionId, studentId, status });
+        t.emit('attendance.record.updated', 1, { sessionId, studentId, status, justified });
       });
-      ctx.logger.info('attendance record updated', { sessionId, studentId, status });
+      ctx.logger.info('attendance record updated', { sessionId, studentId, status, justified });
       return { session: await oneResolved(ctx, sessionId) };
+    });
+
+    /** The searchable absence log: record-shaped, defaults to absences, across classes/dates. */
+    reg.onRequest('getHistory', 1, async (payload, ctx) => {
+      const parsed = GetAttendanceHistorySchema.safeParse(payload ?? {});
+      const f = parsed.success ? parsed.data : {};
+      const where: string[] = [`r.status = 'absent'`];
+      const params: unknown[] = [];
+      if (f.classId) { params.push(f.classId); where.push(`s.class_id = $${params.length}`); }
+      if (f.from) { params.push(f.from); where.push(`s.date >= $${params.length}::date`); }
+      if (f.to) { params.push(f.to); where.push(`s.date <= $${params.length}::date`); }
+      if (f.justified !== undefined) { params.push(f.justified); where.push(`r.justified = $${params.length}`); }
+      const rows = await ctx.db.query<{
+        session_id: string; student_id: string; status: AttendanceStatus; justified: boolean; notes: string | null; duration: string | null;
+        class_id: string; date: string; time: string | null;
+      }>(
+        `SELECT r.session_id, r.student_id, r.status, r.justified, r.notes, r.duration,
+                s.class_id, s.date::text AS date, to_char(s.time, 'HH24:MI') AS time
+           FROM attendance__record r
+           JOIN attendance__session s ON s.id = r.session_id
+          WHERE ${where.join(' AND ')}
+          ORDER BY s.date DESC, r.session_id DESC`,
+        params,
+      );
+
+      const classNames = new Map<string, string | null>();
+      for (const cid of new Set(rows.map((r) => r.class_id))) {
+        const res = await ctx.request('classes', 'getById', 1, { id: cid });
+        classNames.set(cid, res.ok ? ((res.payload as { class?: { name?: string } }).class?.name ?? null) : null);
+      }
+      const studentNames = new Map<string, string>();
+      const sres = await ctx.request('students', 'list', 1, {});
+      if (sres.ok) {
+        for (const s of (sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []) {
+          studentNames.set(String(s.id), s.name);
+        }
+      }
+
+      let entries = rows.map((r) => ({
+        sessionId: r.session_id,
+        studentId: r.student_id,
+        studentName: studentNames.get(String(r.student_id)) ?? null,
+        classId: r.class_id,
+        className: classNames.get(r.class_id) ?? null,
+        date: r.date,
+        time: r.time,
+        status: r.status,
+        justified: r.justified,
+        notes: r.notes,
+        duration: r.duration,
+      }));
+      if (f.search) {
+        const needle = f.search.trim().toLowerCase();
+        entries = entries.filter((e) => (e.studentName ?? '').toLowerCase().includes(needle));
+      }
+      return { entries };
+    });
+
+    /**
+     * Attendance analytics: trend, status distribution, day-of-week and
+     * per-class/course breakdowns, at-risk + perfect-attendance leaderboards.
+     * All aggregation happens in SQL over this plugin's OWN tables; class and
+     * student names are resolved over the bus, same as everywhere else here —
+     * no cross-plugin DB access.
+     */
+    reg.onRequest('getStats', 1, async (payload, ctx) => {
+      const parsed = GetAttendanceStatsSchema.safeParse(payload ?? {});
+      const f = parsed.success ? parsed.data : {};
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (f.classId) { params.push(f.classId); where.push(`s.class_id = $${params.length}`); }
+      if (f.academicYearId) { params.push(f.academicYearId); where.push(`s.academic_year_id = $${params.length}`); }
+      if (f.from) { params.push(f.from); where.push(`s.date >= $${params.length}::date`); }
+      if (f.to) { params.push(f.to); where.push(`s.date <= $${params.length}::date`); }
+      const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+      const join = `FROM attendance__record r JOIN attendance__session s ON s.id = r.session_id ${whereSql}`;
+
+      const totalSessionsRow = await ctx.db.query<{ c: number }>(
+        `SELECT count(*)::int AS c FROM attendance__session s ${whereSql}`,
+        params,
+      );
+
+      const statusRows = await ctx.db.query<{ status: AttendanceStatus; c: number }>(
+        `SELECT r.status, count(*)::int AS c ${join} GROUP BY r.status`,
+        params,
+      );
+      const statusDistribution = { present: 0, absent: 0 };
+      let totalRecords = 0;
+      for (const row of statusRows) {
+        statusDistribution[row.status] = row.c;
+        totalRecords += row.c;
+      }
+      const overallRate = totalRecords > 0 ? statusDistribution.present / totalRecords : null;
+
+      const monthlyRows = await ctx.db.query<{ month: string; status: AttendanceStatus; c: number }>(
+        `SELECT to_char(date_trunc('month', s.date), 'YYYY-MM') AS month, r.status, count(*)::int AS c
+           ${join} GROUP BY month, r.status ORDER BY month`,
+        params,
+      );
+      const monthlyMap = new Map<string, { present: number; absent: number }>();
+      for (const row of monthlyRows) {
+        const m = monthlyMap.get(row.month) ?? { present: 0, absent: 0 };
+        m[row.status] = row.c;
+        monthlyMap.set(row.month, m);
+      }
+      const monthlyTrend = [...monthlyMap.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, v]) => ({ month, ...v }));
+
+      const dowRows = await ctx.db.query<{ dow: number; status: AttendanceStatus; c: number }>(
+        `SELECT EXTRACT(DOW FROM s.date)::int AS dow, r.status, count(*)::int AS c
+           ${join} GROUP BY dow, r.status ORDER BY dow`,
+        params,
+      );
+      const dowMap = new Map<number, { present: number; absent: number }>();
+      for (const row of dowRows) {
+        const d = dowMap.get(row.dow) ?? { present: 0, absent: 0 };
+        d[row.status] = row.c;
+        dowMap.set(row.dow, d);
+      }
+      const dayOfWeekBreakdown = [...dowMap.entries()].sort(([a], [b]) => a - b).map(([dow, v]) => ({ dow, ...v }));
+
+      const classRows = await ctx.db.query<{ class_id: string; status: AttendanceStatus; c: number }>(
+        `SELECT s.class_id, r.status, count(*)::int AS c ${join} GROUP BY s.class_id, r.status`,
+        params,
+      );
+      const classMap = new Map<string, { present: number; absent: number }>();
+      for (const row of classRows) {
+        const c = classMap.get(row.class_id) ?? { present: 0, absent: 0 };
+        c[row.status] = row.c;
+        classMap.set(row.class_id, c);
+      }
+      const classInfo = new Map<string, { className: string | null; courseName: string | null }>();
+      for (const cid of classMap.keys()) {
+        const res = await ctx.request('classes', 'getById', 1, { id: cid });
+        const cls = res.ok ? (res.payload as { class?: { name?: string; course_name?: string | null } }).class : null;
+        classInfo.set(cid, { className: cls?.name ?? null, courseName: cls?.course_name ?? null });
+      }
+      const byClass = [...classMap.entries()].map(([classId, v]) => ({
+        classId,
+        className: classInfo.get(classId)?.className ?? null,
+        present: v.present,
+        absent: v.absent,
+        rate: v.present + v.absent > 0 ? v.present / (v.present + v.absent) : null,
+      }));
+      const courseMap = new Map<string, { present: number; absent: number }>();
+      for (const [classId, v] of classMap) {
+        const courseName = classInfo.get(classId)?.courseName ?? 'Unassigned';
+        const c = courseMap.get(courseName) ?? { present: 0, absent: 0 };
+        c.present += v.present;
+        c.absent += v.absent;
+        courseMap.set(courseName, c);
+      }
+      const byCourse = [...courseMap.entries()].map(([courseName, v]) => ({
+        courseName,
+        present: v.present,
+        absent: v.absent,
+        rate: v.present + v.absent > 0 ? v.present / (v.present + v.absent) : null,
+      }));
+
+      const studentRows = await ctx.db.query<{ student_id: string; absent_count: number; total_count: number }>(
+        `SELECT r.student_id, count(*) FILTER (WHERE r.status = 'absent')::int AS absent_count, count(*)::int AS total_count
+           ${join} GROUP BY r.student_id HAVING count(*) >= 3`,
+        params,
+      );
+      const studentNames = new Map<string, string>();
+      const sres = await ctx.request('students', 'list', 1, {});
+      if (sres.ok) {
+        for (const s of (sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []) {
+          studentNames.set(String(s.id), s.name);
+        }
+      }
+      const withRate = studentRows.map((r) => ({
+        studentId: r.student_id,
+        studentName: studentNames.get(String(r.student_id)) ?? null,
+        absentCount: r.absent_count,
+        totalCount: r.total_count,
+        rate: r.absent_count / r.total_count,
+      }));
+      const atRisk = withRate.filter((s) => s.rate >= 0.2).sort((a, b) => b.rate - a.rate).slice(0, 10);
+      const perfectAttendance = withRate
+        .filter((s) => s.absentCount === 0)
+        .map((s) => ({ studentId: s.studentId, studentName: s.studentName, totalCount: s.totalCount }))
+        .sort((a, b) => b.totalCount - a.totalCount)
+        .slice(0, 10);
+
+      return {
+        stats: {
+          totalSessions: totalSessionsRow[0]?.c ?? 0,
+          totalRecords,
+          overallRate,
+          statusDistribution,
+          monthlyTrend,
+          dayOfWeekBreakdown,
+          byClass,
+          byCourse,
+          atRisk,
+          perfectAttendance,
+        },
+      };
     });
 
     reg.onRequest('listSessions', 1, async (payload, ctx) => {

@@ -115,10 +115,15 @@ async function main(): Promise<void> {
   const adminRole = acmeRoles.find((r) => r.name === 'Admin');
   const managerRole = acmeRoles.find((r) => r.name === 'Manager');
 
-  // View/write presets: Admin & Manager stay unrestricted (null); Teacher/Parent
-  // get sensible view/write grants where write ⊆ view.
+  // View/write presets: Admin stays unrestricted (null); Manager/Teacher/Parent
+  // get sensible view/write grants where write ⊆ view. Manager is an
+  // operational finance/HR role (full CRUD on students/teachers/payments/cash/
+  // admissions/internships, read-only on classes), NOT a second Admin.
   check('Admin role is unrestricted (permissions null)', adminRole?.permissions === null);
-  check('Manager role is unrestricted (permissions null)', managerRole?.permissions === null);
+  check('Manager preset can VIEW+WRITE students', managerRole?.permissions?.view?.includes('students') === true && managerRole?.permissions?.write?.includes('students') === true);
+  check('Manager preset can VIEW but not WRITE classes (read-only)', managerRole?.permissions?.view?.includes('classes') === true && managerRole?.permissions?.write?.includes('classes') === false);
+  check('Manager preset cannot VIEW grades', managerRole?.permissions?.view?.includes('grades') === false);
+  check('Manager write ⊆ view', (managerRole?.permissions?.write ?? []).every((f: string) => managerRole.permissions.view.includes(f)));
   check('Teacher preset can VIEW students', teacherRole?.permissions?.view?.includes('students') === true);
   check('Teacher preset can WRITE grades', teacherRole?.permissions?.write?.includes('grades') === true);
   check('Teacher preset is read-only on students (no write)', teacherRole?.permissions?.write?.includes('students') === false);

@@ -5,6 +5,8 @@ import {
   TeacherRateResponse,
   TeacherPaymentResponse,
   TeacherPaymentStatus,
+  TeacherFeeConfigurationResponse,
+  FeeCalculationType,
   CreateTeacherRateSchema,
   GetCurrentRateSchema,
   CalculatePaymentSchema,
@@ -13,6 +15,8 @@ import {
   MarkTeacherPaymentSchema,
   GetTeacherPaymentsByPeriodSchema,
   GetTeacherPaymentSummarySchema,
+  CreateTeacherFeeConfigurationSchema,
+  UpdateTeacherFeeConfigurationSchema,
 } from '@eduscola/contracts';
 
 /**
@@ -45,6 +49,22 @@ interface RateRow {
   created_at: string;
   updated_at: string;
 }
+interface FeeConfigurationRow {
+  id: string;
+  name: string;
+  description: string | null;
+  calculation_type: FeeCalculationType;
+  qualification: string | null;
+  teacher_type: string | null;
+  hourly_rate: number | null;
+  monthly_salary: number | null;
+  fixed_amount: number | null;
+  academic_year_id: string | null;
+  is_active: boolean;
+  deleted_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
 interface PaymentRow {
   id: string;
   teacher_id: string;
@@ -66,6 +86,9 @@ interface PaymentRow {
 
 const RATE_COLUMNS = `id, teacher_id, rate_per_hour::float8 AS rate_per_hour,
   effective_date::text AS effective_date, created_at, updated_at`;
+const FEE_CONFIG_COLUMNS = `id, name, description, calculation_type, qualification, teacher_type,
+  hourly_rate::float8 AS hourly_rate, monthly_salary::float8 AS monthly_salary, fixed_amount::float8 AS fixed_amount,
+  academic_year_id, is_active, deleted_at::text AS deleted_at, created_at, updated_at`;
 const PAYMENT_COLUMNS = `id, teacher_id, amount::float8 AS amount,
   period_start::text AS period_start, period_end::text AS period_end,
   total_hours::float8 AS total_hours, description, status, payment_method,
@@ -97,6 +120,25 @@ async function resolveRates(ctx: PluginExecutionContext, rows: RateRow[]): Promi
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }));
+}
+
+function resolveFeeConfig(r: FeeConfigurationRow): TeacherFeeConfigurationResponse {
+  return {
+    id: r.id,
+    name: r.name,
+    description: r.description,
+    calculationType: r.calculation_type,
+    qualification: r.qualification,
+    teacherType: r.teacher_type,
+    hourlyRate: r.hourly_rate,
+    monthlySalary: r.monthly_salary,
+    fixedAmount: r.fixed_amount,
+    academicYearId: r.academic_year_id,
+    isActive: r.is_active,
+    deletedAt: r.deleted_at,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
 }
 
 async function resolvePayments(ctx: PluginExecutionContext, rows: PaymentRow[]): Promise<TeacherPaymentResponse[]> {
@@ -141,6 +183,9 @@ const teacherPayments: PluginModule = {
       { type: 'teacher-payments.payment.created', version: 1 },
       { type: 'teacher-payments.payment.updated', version: 1 },
       { type: 'teacher-payments.payment.marked-paid', version: 1 },
+      { type: 'teacher-payments.fee-configuration.created', version: 1 },
+      { type: 'teacher-payments.fee-configuration.updated', version: 1 },
+      { type: 'teacher-payments.fee-configuration.deleted', version: 1 },
     ],
     subscribes: ['teacher-payments.payment.created.v1'],
     rpc: [
@@ -158,6 +203,10 @@ const teacherPayments: PluginModule = {
       { operation: 'getPending', version: 1 },
       { operation: 'getByPeriod', version: 1 },
       { operation: 'getSummary', version: 1 },
+      { operation: 'listFeeConfigurations', version: 1 },
+      { operation: 'createFeeConfiguration', version: 1 },
+      { operation: 'updateFeeConfiguration', version: 1 },
+      { operation: 'deleteFeeConfiguration', version: 1 },
     ],
     entitlement: 'teacher-payments',
     migrations: [
@@ -233,6 +282,35 @@ const teacherPayments: PluginModule = {
           CREATE UNIQUE INDEX IF NOT EXISTS uniq_teacher_payments__payment_invoice_number
             ON teacher_payments__payment (invoice_number) WHERE invoice_number IS NOT NULL;`,
         down: `DROP INDEX IF EXISTS uniq_teacher_payments__payment_invoice_number;`,
+      },
+      {
+        // iteam parity (database-parity-report.md §D): salary | hourly | bonus | fixed
+        id: '0005_payment_type',
+        up: `ALTER TABLE teacher_payments__payment ADD COLUMN IF NOT EXISTS type TEXT NOT NULL DEFAULT 'salary';`,
+        down: `ALTER TABLE teacher_payments__payment DROP COLUMN IF EXISTS type;`,
+      },
+      {
+        // iteam parity (database-parity-report.md §C.3): reusable named fee
+        // templates, richer than teacher_payments__rate's plain rate history.
+        id: '0006_fee_configuration',
+        up: `
+          CREATE TABLE IF NOT EXISTS teacher_payments__fee_configuration (
+            id                BIGSERIAL PRIMARY KEY,
+            name              TEXT NOT NULL,
+            description       TEXT,
+            calculation_type  TEXT NOT NULL DEFAULT 'hourly',
+            qualification     TEXT,
+            teacher_type      TEXT,
+            hourly_rate       NUMERIC(10, 2),
+            monthly_salary    NUMERIC(10, 2),
+            fixed_amount      NUMERIC(10, 2),
+            academic_year_id  TEXT,
+            is_active         BOOLEAN NOT NULL DEFAULT true,
+            deleted_at        TIMESTAMPTZ,
+            created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+          );`,
+        down: `DROP TABLE IF EXISTS teacher_payments__fee_configuration;`,
       },
     ],
   },
@@ -542,6 +620,115 @@ const teacherPayments: PluginModule = {
 
     reg.onEvent('teacher-payments.payment.created', 1, async (payload, ctx) => {
       ctx.logger.info('event received: teacher-payment.created', { id: (payload as { id?: unknown }).id });
+    });
+
+    // --- fee configurations ----------------------------------------------
+
+    reg.onRequest('listFeeConfigurations', 1, async (payload, ctx) => {
+      const activeOnly = (payload as { activeOnly?: unknown }).activeOnly === true;
+      const where = [LIVE, ...(activeOnly ? ['is_active = true'] : [])];
+      const rows = await ctx.db.query<FeeConfigurationRow>(
+        `SELECT ${FEE_CONFIG_COLUMNS} FROM teacher_payments__fee_configuration
+          WHERE ${where.join(' AND ')} ORDER BY name ASC`,
+      );
+      return { feeConfigurations: rows.map(resolveFeeConfig) };
+    });
+
+    reg.onRequest('createFeeConfiguration', 1, async (payload, ctx) => {
+      const parsed = CreateTeacherFeeConfigurationSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('name, calculationType and the matching rate field are required');
+      const c = parsed.data;
+      const id = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO teacher_payments__fee_configuration
+             (name, description, calculation_type, qualification, teacher_type, hourly_rate, monthly_salary, fixed_amount, academic_year_id, is_active)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+          [
+            c.name,
+            c.description?.trim() ?? null,
+            c.calculationType,
+            c.qualification?.trim() ?? null,
+            c.teacherType?.trim() ?? null,
+            c.hourlyRate ?? null,
+            c.monthlySalary ?? null,
+            c.fixedAmount ?? null,
+            c.academicYearId ?? null,
+            c.isActive,
+          ],
+        );
+        t.emit('teacher-payments.fee-configuration.created', 1, { id: rows[0].id, name: c.name });
+        return rows[0].id;
+      });
+      const row = (await ctx.db.query<FeeConfigurationRow>(`SELECT ${FEE_CONFIG_COLUMNS} FROM teacher_payments__fee_configuration WHERE id = $1`, [id]))[0];
+      ctx.logger.info('teacher fee configuration created', { id, name: c.name });
+      return { feeConfiguration: resolveFeeConfig(row) };
+    });
+
+    reg.onRequest('updateFeeConfiguration', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const parsed = UpdateTeacherFeeConfigurationSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('at least one field is required');
+      const c = parsed.data;
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE teacher_payments__fee_configuration
+              SET name             = COALESCE($2, name),
+                  description      = CASE WHEN $3::boolean THEN $4 ELSE description END,
+                  calculation_type = COALESCE($5, calculation_type),
+                  qualification    = CASE WHEN $6::boolean THEN $7 ELSE qualification END,
+                  teacher_type     = CASE WHEN $8::boolean THEN $9 ELSE teacher_type END,
+                  hourly_rate      = CASE WHEN $10::boolean THEN $11 ELSE hourly_rate END,
+                  monthly_salary   = CASE WHEN $12::boolean THEN $13 ELSE monthly_salary END,
+                  fixed_amount     = CASE WHEN $14::boolean THEN $15 ELSE fixed_amount END,
+                  academic_year_id = CASE WHEN $16::boolean THEN $17 ELSE academic_year_id END,
+                  is_active        = COALESCE($18, is_active),
+                  updated_at       = now()
+            WHERE id = $1 AND ${LIVE}
+            RETURNING id`,
+          [
+            id,
+            c.name ?? null,
+            c.description !== undefined,
+            c.description ?? null,
+            c.calculationType ?? null,
+            c.qualification !== undefined,
+            c.qualification ?? null,
+            c.teacherType !== undefined,
+            c.teacherType ?? null,
+            c.hourlyRate !== undefined,
+            c.hourlyRate ?? null,
+            c.monthlySalary !== undefined,
+            c.monthlySalary ?? null,
+            c.fixedAmount !== undefined,
+            c.fixedAmount ?? null,
+            c.academicYearId !== undefined,
+            c.academicYearId ?? null,
+            c.isActive ?? null,
+          ],
+        );
+        if (!rows[0]) throw new Error('fee configuration not found');
+        t.emit('teacher-payments.fee-configuration.updated', 1, { id });
+      });
+      const row = (await ctx.db.query<FeeConfigurationRow>(`SELECT ${FEE_CONFIG_COLUMNS} FROM teacher_payments__fee_configuration WHERE id = $1`, [id]))[0];
+      ctx.logger.info('teacher fee configuration updated', { id });
+      return { feeConfiguration: resolveFeeConfig(row) };
+    });
+
+    reg.onRequest('deleteFeeConfiguration', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const deletedId = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE teacher_payments__fee_configuration SET deleted_at = now(), updated_at = now() WHERE id = $1 AND ${LIVE} RETURNING id`,
+          [id],
+        );
+        if (!rows[0]) throw new Error('fee configuration not found');
+        t.emit('teacher-payments.fee-configuration.deleted', 1, { id: rows[0].id });
+        return rows[0].id;
+      });
+      ctx.logger.info('teacher fee configuration deleted', { id: deletedId });
+      return { id: deletedId, deleted: true };
     });
   },
 };

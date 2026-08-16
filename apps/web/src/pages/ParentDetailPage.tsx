@@ -115,7 +115,7 @@ export function ParentDetailPage() {
   if (error && !parent) {
     return (
       <div className="mx-auto max-w-3xl space-y-4">
-        <button onClick={() => navigate('/dashboard/parents')} className="text-sm font-medium text-surface-500 hover:text-surface-800">← Back to parents</button>
+        <button onClick={() => navigate('/dashboard/scolarite?tab=parents')} className="text-sm font-medium text-surface-500 hover:text-surface-800">← Back to parents</button>
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
       </div>
     );
@@ -128,7 +128,7 @@ export function ParentDetailPage() {
       sections={SECTIONS}
       mayWrite={mayWrite}
       editLabel="Edit parent"
-      backTo="/dashboard/parents"
+      backTo="/dashboard/scolarite?tab=parents"
       backLabel="Back to parents"
       icon={<Users size={18} />}
       title={parent.name}

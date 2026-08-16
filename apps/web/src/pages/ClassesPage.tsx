@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { CalendarDays, Plus, Loader2, Pencil, Trash2, Users, ChevronLeft, ChevronRight, X, UserPlus } from 'lucide-react';
+import { CalendarDays, Plus, Loader2, Pencil, Trash2, Users, ChevronLeft, ChevronRight, X, UserPlus, BookOpen } from 'lucide-react';
 import {
   apiListClasses,
   apiCreateClass,
@@ -11,6 +11,9 @@ import {
   apiListCourses,
   apiGetGradingFormula,
   apiSetGradingFormula,
+  apiListCourseTeachers,
+  apiAssignCourseTeacher,
+  apiRemoveCourseTeacher,
   apiListTeachers,
   apiListStudents,
   ClassItem,
@@ -19,6 +22,7 @@ import {
   Course,
   Teacher,
   Student,
+  CourseTeacherAssignment,
 } from '../api';
 import { useI18n } from '../i18n';
 import { useSubscription } from '../subscription';
@@ -51,6 +55,7 @@ export function ClassesPage() {
 
   const [editing, setEditing] = useState<{ item: ClassItem | null } | null>(null);
   const [roster, setRoster] = useState<ClassItem | null>(null);
+  const [assigning, setAssigning] = useState<ClassItem | null>(null);
   const [deleting, setDeleting] = useState<ClassItem | null>(null);
 
   async function reload() {
@@ -151,6 +156,13 @@ export function ClassesPage() {
                             </button>
                             <button
                               className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                              title={t('Course assignments')}
+                              onClick={() => setAssigning(c)}
+                            >
+                              <BookOpen size={15} />
+                            </button>
+                            <button
+                              className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
                               title={t('Edit')}
                               onClick={() => setEditing({ item: c })}
                             >
@@ -214,6 +226,14 @@ export function ClassesPage() {
           klass={roster}
           onClose={() => setRoster(null)}
           onChanged={reload}
+          academicYearId={academicYearId}
+        />
+      )}
+
+      {assigning && (
+        <CourseTeachersModal
+          klass={assigning}
+          onClose={() => setAssigning(null)}
           academicYearId={academicYearId}
         />
       )}
@@ -565,6 +585,162 @@ function RosterModal({ klass, onClose, onChanged, academicYearId }: { klass: Cla
             </ul>
           )}
         </div>
+      </div>
+    </Overlay>
+  );
+}
+
+/**
+ * Course-teacher assignments (iteam parity): who teaches which course for
+ * this class/cohort, with an optional per-course CC formula + semester
+ * override — most useful on a cohort, which has no single course/teacher of
+ * its own (its course_id/teacher_id come back empty from the fallback).
+ */
+function CourseTeachersModal({ klass, onClose, academicYearId }: { klass: ClassItem; onClose: () => void; academicYearId?: string }) {
+  const { t } = useI18n();
+  const [assignments, setAssignments] = useState<CourseTeacherAssignment[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [courseId, setCourseId] = useState('');
+  const [teacherId, setTeacherId] = useState('');
+  const [ccFormula, setCcFormula] = useState('');
+  const [semester, setSemester] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  async function reloadAssignments() {
+    setError(null);
+    try {
+      setAssignments(await apiListCourseTeachers(klass.id));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  useEffect(() => {
+    setLoading(true);
+    Promise.all([
+      reloadAssignments(),
+      apiListCourses({ academicYearId }).then(setCourses).catch(() => setCourses([])),
+      apiListTeachers().then(setTeachers).catch(() => setTeachers([])),
+    ]).finally(() => setLoading(false));
+  }, [klass.id, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function assign() {
+    if (!courseId || !teacherId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiAssignCourseTeacher(klass.id, {
+        courseId,
+        teacherId,
+        ccFormula: ccFormula.trim() || null,
+        semester: semester.trim() || null,
+      });
+      setCourseId('');
+      setTeacherId('');
+      setCcFormula('');
+      setSemester('');
+      await reloadAssignments();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(assignmentCourseId: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await apiRemoveCourseTeacher(klass.id, assignmentCourseId);
+      await reloadAssignments();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Overlay onClose={onClose}>
+      <div className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">{klass.name} — {t('course assignments')}</h2>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+        </div>
+        <p className="text-xs text-surface-500">
+          {t('Assign a teacher to each course this class/cohort takes, with an optional CC-average formula and semester override.')}
+        </p>
+
+        <div className="grid gap-3 rounded-lg border border-surface-200 p-3 dark:border-surface-800 sm:grid-cols-2">
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Course')}</label>
+            <select className="field" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+              <option value="">{t('Select a course…')}</option>
+              {courses.map((c) => (<option key={c.id} value={c.id}>{c.code} — {c.name}</option>))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Teacher')}</label>
+            <select className="field" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
+              <option value="">{t('Select a teacher…')}</option>
+              {teachers.map((tc) => (<option key={tc.id} value={tc.id}>{tc.name}</option>))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+              {t('CC formula')} <span className="text-surface-400">({t('optional')})</span>
+            </label>
+            <input className="field" value={ccFormula} onChange={(e) => setCcFormula(e.target.value)} placeholder={t('e.g. Best 3 of 4 DS')} />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+              {t('Semester')} <span className="text-surface-400">({t('optional')})</span>
+            </label>
+            <input className="field" value={semester} onChange={(e) => setSemester(e.target.value)} placeholder="S1" />
+          </div>
+          <div className="sm:col-span-2">
+            <button
+              className="btn-primary w-full justify-center"
+              onClick={assign}
+              disabled={busy || !courseId || !teacherId}
+            >
+              {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <UserPlus size={16} className="mr-1.5" />} {t('Assign')}
+            </button>
+          </div>
+        </div>
+
+        {error && <p className="text-sm text-red-600">{error}</p>}
+
+        {loading ? (
+          <div className="flex items-center gap-2 py-6 text-surface-500"><Loader2 size={16} className="animate-spin" /> {t('Loading…')}</div>
+        ) : assignments.length === 0 ? (
+          <p className="py-6 text-center text-sm text-surface-500">{t('No course assignments yet.')}</p>
+        ) : (
+          <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+            {assignments.map((a) => (
+              <li key={a.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                <div className="min-w-0">
+                  <p className="truncate font-medium">{a.courseName ?? a.courseId}</p>
+                  <p className="truncate text-xs text-surface-500">
+                    {a.teacherName ?? a.teacherId}
+                    {a.ccFormula ? ` · ${a.ccFormula}` : ''}
+                    {a.semester ? ` · ${a.semester}` : ''}
+                  </p>
+                </div>
+                <button
+                  className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10"
+                  onClick={() => remove(a.courseId)}
+                  disabled={busy}
+                >
+                  {t('Remove')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </Overlay>
   );

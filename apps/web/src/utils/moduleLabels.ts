@@ -121,7 +121,12 @@ export const MODULES: readonly ModuleDef[] = [
     },
   },
   {
-    id: 'payments', path: 'payments', feature: 'payments', group: 'finance',
+    // feature is 'student-payments' — the real @Feature() key on
+    // payments.controller.ts (and the only 'payments'-ish key registered in
+    // FEATURES_MAP/MANAGEABLE_FEATURES). A bare 'payments' key doesn't exist
+    // anywhere in the tier/permission system, so using it here left this nav
+    // item unreachable via hasFeature() for every staff role.
+    id: 'payments', path: 'payments', feature: 'student-payments', group: 'finance',
     labels: {
       default: 'Payments', Student: 'My Payments', Parent: "My Children's Payments",
     },
@@ -206,14 +211,8 @@ export function moduleLabel(id: ModuleId, role: string | null | undefined): stri
   return def.labels.default;
 }
 
-/**
- * The permission key to check for this module AND role. Payments is the one
- * module whose key differs by audience: staff read the tenant-wide `payments`
- * feature, while a Student/Parent reads `student-payments` (their own fees).
- * Getting this wrong shows a nav item that 403s on click.
- */
-export function moduleFeature(id: ModuleId, role: string | null | undefined): string | null {
-  if (id === 'payments' && (role === 'Student' || role === 'Parent')) return 'student-payments';
+/** The permission key to check for this module. */
+export function moduleFeature(id: ModuleId, _role?: string | null): string | null {
   return BY_ID.get(id)?.feature ?? null;
 }
 

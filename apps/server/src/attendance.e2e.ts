@@ -172,6 +172,58 @@ async function main(): Promise<void> {
   check('getToday for a different teacher → none', todayOther.length === 0);
 
   // ==========================================================================
+  banner('5b. Attendance history (searchable absence log) + justify');
+  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const s2 = (await send('POST', '/attendance/sessions', acme, { classId: klass.id, date: tomorrow, teacherId: teacher.id })).body.session;
+  await send('POST', `/attendance/sessions/${s2.id}/mark`, acme, { presentStudentIds: [stu[0].id] }); // stu[1], stu[2] absent
+
+  const hist1 = (await send('GET', '/attendance/history', acme)).body.entries as any[];
+  check('history defaults to absences only, across sessions', hist1.length === 2 && hist1.every((e) => e.status === 'absent'));
+  check('history entries resolve studentName + className, start unjustified', hist1.every((e) => e.className === 'CS101 Fall') && hist1.every((e) => !e.justified));
+
+  const histByClass = (await send('GET', `/attendance/history?classId=${klass.id}`, acme)).body.entries as any[];
+  check('history filters by classId', histByClass.length === 2);
+  const histByDate = (await send('GET', `/attendance/history?from=${tomorrow}&to=${tomorrow}`, acme)).body.entries as any[];
+  check('history filters by date range', histByDate.length === 2 && histByDate.every((e) => e.date === tomorrow));
+  const histSearch = (await send('GET', `/attendance/history?search=${encodeURIComponent('Stu 2')}`, acme)).body.entries as any[];
+  check('history filters by student-name search', histSearch.length === 1 && histSearch[0].studentName === 'Stu 2');
+
+  const justify = await send('PATCH', `/attendance/sessions/${s2.id}/records/${stu[1].id}`, acme, { justified: true, notes: "Doctor's note" });
+  check('justify sets justified=true + notes, without touching status', justify.ok && justify.body.session.records.find((r: any) => String(r.studentId) === String(stu[1].id))?.status === 'absent');
+  const histAfterJustify = (await send('GET', '/attendance/history?justified=true', acme)).body.entries as any[];
+  check('history?justified=true → only the justified one, with notes', histAfterJustify.length === 1 && histAfterJustify[0].studentId === String(stu[1].id) && histAfterJustify[0].notes === "Doctor's note");
+  const histUnjustified = (await send('GET', '/attendance/history?justified=false', acme)).body.entries as any[];
+  check('history?justified=false → the other one', histUnjustified.length === 1 && histUnjustified[0].studentId === String(stu[2].id));
+  check('update with no fields → 400', (await send('PATCH', `/attendance/sessions/${s2.id}/records/${stu[1].id}`, acme, {})).status === 400);
+  check('GET /attendance/history without token → 401', (await send('GET', '/attendance/history')).status === 401);
+
+  // ==========================================================================
+  banner('5c. Attendance analytics (getStats)');
+  // A third session so students cross the >=3-session floor for at-risk/perfect.
+  const dayAfter = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const s3 = (await send('POST', '/attendance/sessions', acme, { classId: klass.id, date: dayAfter, teacherId: teacher.id })).body.session;
+  await send('POST', `/attendance/sessions/${s3.id}/mark`, acme, { presentStudentIds: [stu[0].id, stu[2].id] }); // stu[1] absent again
+
+  const stats = (await send('GET', '/attendance/stats', acme)).body.stats;
+  // session1: 3P/0A · session2: 1P/2A · session3: 2P/1A → totals 6P/3A over 9 records, 3 sessions.
+  check('stats totals: 3 sessions, 9 records, overallRate 6/9', stats.totalSessions === 3 && stats.totalRecords === 9 && Math.abs(stats.overallRate - 6 / 9) < 1e-9);
+  check('statusDistribution sums to present+absent', stats.statusDistribution.present === 6 && stats.statusDistribution.absent === 3);
+  check('monthlyTrend has at least one month bucket summing to the totals', stats.monthlyTrend.reduce((s: number, m: any) => s + m.present, 0) === 6 && stats.monthlyTrend.reduce((s: number, m: any) => s + m.absent, 0) === 3);
+  check('dayOfWeekBreakdown covers the 3 session dates', stats.dayOfWeekBreakdown.reduce((s: number, d: any) => s + d.present + d.absent, 0) === 9);
+  check('byClass resolves className for klass', stats.byClass.some((c: any) => c.classId === String(klass.id) && c.className === 'CS101 Fall' && c.present === 6 && c.absent === 3));
+  check('byCourse aggregates under the resolved course name', stats.byCourse.some((c: any) => c.courseName === 'Algorithms' && c.present === 6 && c.absent === 3));
+  check('perfectAttendance includes stu[0] (3/3 present)', stats.perfectAttendance.some((p: any) => p.studentId === String(stu[0].id) && p.totalCount === 3));
+  check('atRisk includes stu[1] (2/3 absent = 66%)', stats.atRisk.some((a: any) => a.studentId === String(stu[1].id) && a.absentCount === 2 && a.totalCount === 3));
+  check('atRisk is sorted by rate descending', stats.atRisk.length < 2 || stats.atRisk[0].rate >= stats.atRisk[1].rate);
+
+  const statsByClass = (await send('GET', `/attendance/stats?classId=${klass.id}`, acme)).body.stats;
+  check('stats?classId= narrows to that class only', statsByClass.totalSessions === 3);
+  const statsRange = (await send('GET', `/attendance/stats?from=${dayAfter}&to=${dayAfter}`, acme)).body.stats;
+  check('stats date-range filters down to the one session', statsRange.totalSessions === 1 && statsRange.totalRecords === 3);
+
+  check('GET /attendance/stats without token → 401', (await send('GET', '/attendance/stats')).status === 401);
+
+  // ==========================================================================
   banner('6. Tenant isolation (acme ↔ globex)');
   const gTeacher = (await send('POST', '/teachers', globex, { name: 'Grace', email: 'grace@globex.test' })).body.teacher;
   const gCourse = (await send('POST', '/courses', globex, { name: 'GX', code: 'G1', credits: 1 })).body.course;
@@ -179,10 +231,11 @@ async function main(): Promise<void> {
   await send('POST', '/attendance/sessions', globex, { classId: gClass.id, date: today });
   const acmeSessions = (await send('GET', '/attendance/sessions', acme)).body.sessions as any[];
   const globexSessions = (await send('GET', '/attendance/sessions', globex)).body.sessions as any[];
-  check('each tenant sees only its own sessions', acmeSessions.length === 1 && globexSessions.length === 1 && !acmeSessions.some((s) => s.className === 'GX Class'));
+  // acme now has 3 sessions (today's + sections 5b/5c's extra ones).
+  check('each tenant sees only its own sessions', acmeSessions.length === 3 && globexSessions.length === 1 && !acmeSessions.some((s) => s.className === 'GX Class'));
   const acmeDb = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM attendance__session'))[0]?.c);
   const globexDb = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM attendance__session'))[0]?.c);
-  check('row counts isolated per schema (t_acme=1, t_globex=1)', acmeDb === 1 && globexDb === 1);
+  check('row counts isolated per schema (t_acme=3, t_globex=1)', acmeDb === 3 && globexDb === 1);
 
   // ==========================================================================
   banner('7. Authentication (AuthGuard on every /attendance route)');

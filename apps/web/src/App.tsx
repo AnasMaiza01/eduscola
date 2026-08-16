@@ -57,7 +57,6 @@ const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ 
 const StudentsPage = lazy(() => import('./pages/StudentsPage').then((m) => ({ default: m.StudentsPage })));
 const StudentDetailPage = lazy(() => import('./pages/StudentDetailPage').then((m) => ({ default: m.StudentDetailPage })));
 const StudentRequestsPage = lazy(() => import('./pages/StudentRequestsPage').then((m) => ({ default: m.StudentRequestsPage })));
-const TeachersPage = lazy(() => import('./pages/TeachersPage').then((m) => ({ default: m.TeachersPage })));
 const TeacherDetailPage = lazy(() => import('./pages/TeacherDetailPage').then((m) => ({ default: m.TeacherDetailPage })));
 const CoursesPage = lazy(() => import('./pages/CoursesPage').then((m) => ({ default: m.CoursesPage })));
 const CourseDetailPage = lazy(() => import('./pages/CourseDetailPage').then((m) => ({ default: m.CourseDetailPage })));
@@ -83,13 +82,10 @@ const CashRegisterPage = lazy(() => import('./pages/dashboard/caisse/RegisterPag
 const InstallmentsPage = lazy(() => import('./pages/dashboard/caisse/InstallmentsPage').then((m) => ({ default: m.InstallmentsPage })));
 const FinancesPage = lazy(() => import('./pages/FinancesPage').then((m) => ({ default: m.FinancesPage })));
 const ApplicantsPage = lazy(() => import('./pages/ApplicantsPage').then((m) => ({ default: m.ApplicantsPage })));
-const RoomsPage = lazy(() => import('./pages/RoomsPage').then((m) => ({ default: m.RoomsPage })));
-const CalendarPage = lazy(() => import('./pages/CalendarPage').then((m) => ({ default: m.CalendarPage })));
 const TimetablePage = lazy(() => import('./pages/TimetablePage').then((m) => ({ default: m.TimetablePage })));
 const PlanningPage = lazy(() => import('./pages/PlanningPage').then((m) => ({ default: m.PlanningPage })));
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const SubscriptionPage = lazy(() => import('./pages/SubscriptionPage').then((m) => ({ default: m.SubscriptionPage })));
-const ParentsPage = lazy(() => import('./pages/ParentsPage').then((m) => ({ default: m.ParentsPage })));
 const ParentDetailPage = lazy(() => import('./pages/ParentDetailPage').then((m) => ({ default: m.ParentDetailPage })));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
 const IsoPage = lazy(() => import('./pages/IsoPage').then((m) => ({ default: m.IsoPage })));
@@ -110,7 +106,6 @@ const DeliberationPage = lazy(() => import('./pages/DeliberationPage').then((m) 
 const EvaluationsPage = lazy(() => import('./pages/EvaluationsPage').then((m) => ({ default: m.EvaluationsPage })));
 const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage })));
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
-const DailyPlanningPage = lazy(() => import('./pages/DailyPlanningPage').then((m) => ({ default: m.DailyPlanningPage })));
 const LmsPage = lazy(() => import('./pages/LmsPage').then((m) => ({ default: m.LmsPage })));
 const ElearningPage = lazy(() => import('./pages/ElearningPage').then((m) => ({ default: m.ElearningPage })));
 const AdministrationPage = lazy(() => import('./pages/AdministrationPage').then((m) => ({ default: m.AdministrationPage })));
@@ -144,6 +139,18 @@ function EvaluationsAccess({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const allowed = user?.role === 'Admin' || user?.role === 'Manager' || user?.role === 'Teacher';
   return allowed ? <>{children}</> : <Navigate to="/dashboard" replace />;
+}
+
+/**
+ * /dashboard/internships content, branched by role instead of by route:
+ * Admin/Manager get the merged Stages surface (its own StaffOnly-equivalent
+ * check is this ternary itself); everyone else gets their own scoped
+ * internship list, unchanged.
+ */
+function InternshipsRoute() {
+  const { user } = useAuth();
+  const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
+  return isStaff ? <StagesPage /> : <InternshipsPage />;
 }
 
 /**
@@ -277,7 +284,12 @@ export default function App() {
                 {/* Full record incl. ID documents, address, parent contacts and
                     fees — staff only, mirroring GET /students/:id. */}
                 <Route path="students/:id" element={<StaffOnly><StudentDetailPage /></StaffOnly>} />
-                <Route path="teachers" element={<ModuleGuard module="teachers"><TeachersPage /></ModuleGuard>} />
+                {/* Teacher management moved into Scolarité → Enseignants (a tab,
+                    not a route param — see ScolaritePage's ?tab= handling); this
+                    redirect keeps old links/bookmarks working. teachers/:id stays
+                    a real route below, unchanged — it's still linked from the
+                    merged tab's row click AND from CourseDetailPage. */}
+                <Route path="teachers" element={<Navigate to="/dashboard/scolarite?tab=teachers" replace />} />
                 {/* NOT StaffOnly, unlike students/:id — GET /teachers/:id is
                     scoped with assertTeacher, so a Teacher may open their OWN
                     record here and this doubles as their profile page. */}
@@ -301,16 +313,27 @@ export default function App() {
                 <Route path="caisse/installments" element={<FeatureGate feature="cash" title="Cash"><InstallmentsPage /></FeatureGate>} />
                 {/* Unified Finances module: fee templates, payments, invoices/
                     receipts, scholarships, reports, payroll and expenses —
-                    Admin-only (fee templates/reports/scholarships are tenant-
-                    wide financial configuration); students/parents/teachers
-                    keep using the standalone /dashboard/payments route. */}
-                <Route path="finances" element={<AdminOnly><FeatureGate feature="student-payments" title="Finances"><FinancesPage /></FeatureGate></AdminOnly>} />
-                <Route path="rooms" element={<StaffOnly><RoomsPage /></StaffOnly>} />
-                <Route path="calendar" element={<StaffOnly><CalendarPage /></StaffOnly>} />
+                    staff-only, Admin+Manager (Manager's finance/HR remit
+                    covers this); students/parents/teachers keep using the
+                    standalone /dashboard/payments route. */}
+                <Route path="finances" element={<StaffOnly><FeatureGate feature="student-payments" title="Finances"><FinancesPage /></FeatureGate></StaffOnly>} />
+                {/* Rooms/Calendar/Daily Planning had no audience besides
+                    staff (same StaffOnly gate as Planning itself), so they're
+                    folded entirely into the Planning tabs below rather than
+                    kept as separate routes — these three just redirect. */}
+                <Route path="rooms" element={<Navigate to="/dashboard/planning" replace />} />
+                <Route path="calendar" element={<Navigate to="/dashboard/planning" replace />} />
+                <Route path="daily-planning" element={<Navigate to="/dashboard/planning" replace />} />
+                {/* Timetable stays a real route — Teacher/Student/Parent use
+                    it directly for their own schedule, unrelated to the
+                    staff Planning umbrella below (which also embeds it, for
+                    staff, as one of its tabs). */}
                 <Route path="timetable" element={<FeatureGate feature={withClasses('timetabling')} title="Timetable"><TimetablePage /></FeatureGate>} />
-                <Route path="daily-planning" element={<StaffOnly><FeatureGate feature={withClasses('timetabling')} title="Daily Planning"><DailyPlanningPage /></FeatureGate></StaffOnly>} />
-                {/* Unified Planning module: timetable, daily planning, rooms,
-                    exams and supervision — staff-only, embeds the pages above. */}
+                {/* Unified Planning module: timetable, rooms, calendar, daily
+                    planning, teacher sessions, exams and supervision —
+                    staff-only, embeds the pages above (RoomsPage/CalendarPage/
+                    DailyPlanningPage/TimetablePage/TeacherSessionsPage
+                    directly, not reimplemented). */}
                 <Route path="planning" element={<StaffOnly><FeatureGate feature={withClasses('timetabling')} title="Planning"><PlanningPage /></FeatureGate></StaffOnly>} />
                 {/* The merged curriculum surface: Program → Semesters → Units → Modules → Courses.
                     The page gates its own sections by the caller's view/write permissions, so the
@@ -348,25 +371,41 @@ export default function App() {
                 <Route path="teacher" element={<Navigate to="/dashboard" replace />} />
                 <Route path="student" element={<Navigate to="/dashboard" replace />} />
                 <Route path="parent" element={<Navigate to="/dashboard" replace />} />
-                <Route path="parents" element={<AdminOnly><FeatureGate feature="parent-portal" title="Parents"><ParentsPage /></FeatureGate></AdminOnly>} />
-                <Route path="parents/:id" element={<AdminOnly><FeatureGate feature="parent-portal" title="Parents"><ParentDetailPage /></FeatureGate></AdminOnly>} />
+                {/* The Parents list is now the "Parents" tab of Scolarité
+                    (ScolaritePage.tsx, ?tab=parents) — same audience
+                    (StaffOnly) as Scolarité itself, so nothing else needed
+                    it as a standalone route. The detail page stays its own
+                    route, same pattern as students/:id — linked from the
+                    tab's rows. */}
+                <Route path="parents" element={<Navigate to="/dashboard/scolarite?tab=parents" replace />} />
+                <Route path="parents/:id" element={<StaffOnly><FeatureGate feature="parent-portal" title="Parents"><ParentDetailPage /></FeatureGate></StaffOnly>} />
                 <Route path="blog" element={<AdminOnly><FeatureGate feature="blog" title="Blog"><BlogAdminPage /></FeatureGate></AdminOnly>} />
                 <Route path="contact" element={<AdminOnly><FeatureGate feature="contact" title="Contact"><ContactInboxPage /></FeatureGate></AdminOnly>} />
                 <Route path="feedback" element={<AdminOnly><FeedbackAdminPage /></AdminOnly>} />
                 <Route path="roles" element={<AdminOnly><RolesPage /></AdminOnly>} />
                 <Route path="users" element={<AdminOnly><UsersPage /></AdminOnly>} />
                 <Route path="profile" element={<ProfilePage />} />
-                <Route path="applicants" element={<AdminOnly><FeatureGate feature="admissions" title="Admissions"><ApplicantsPage /></FeatureGate></AdminOnly>} />
+                <Route path="applicants" element={<StaffOnly><FeatureGate feature="admissions" title="Admissions"><ApplicantsPage /></FeatureGate></StaffOnly>} />
                 <Route path="messages" element={<MessagesPage />} />
                 <Route path="notifications" element={<NotificationsPage />} />
                 <Route path="announcements" element={<AnnouncementsPage />} />
-                <Route path="internships" element={<FeatureGate feature="internships" title="Internships"><InternshipsPage /></FeatureGate>} />
-                {/* Unified Stages module: documents overview, encadrement
-                    (academic + professional supervisors), companies/offers/
-                    applications pipeline, dashboard — Admin-only (tenant-wide
-                    configuration); the internship CRUD/report/evaluation
-                    itself stays at the unchanged /dashboard/internships route. */}
-                <Route path="stages" element={<AdminOnly><FeatureGate feature="internships" title="Stages"><StagesPage /></FeatureGate></AdminOnly>} />
+                {/* One route for everyone, branched INTERNALLY by role (same
+                    pattern as the other merged modules — see moduleLabels.ts:
+                    "Pages that differ by role branch internally... before
+                    staff-only effects run"): Admin/Manager get StagesPage
+                    (Overview/Documents/Encadrement/Offers/Dashboard tabs —
+                    Overview renders the exact same InternshipsList as
+                    everyone else, via InternshipsRoute below); Teacher/
+                    Student/Parent get their own scoped InternshipsPage, same
+                    as always. This used to be two routes (/dashboard/stages
+                    for staff, /dashboard/internships for everyone else) with
+                    two sidebar entries for staff — now there's one URL, one
+                    sidebar entry per audience (AppShell.tsx). */}
+                <Route path="internships" element={<FeatureGate feature="internships" title="Internships"><InternshipsRoute /></FeatureGate>} />
+                {/* /dashboard/stages existed briefly under the old two-route
+                    split and may already be bookmarked/linked — redirect
+                    rather than 404. */}
+                <Route path="stages" element={<Navigate to="/dashboard/internships" replace />} />
                 <Route path="documents" element={<FeatureGate feature="documents" title="Documents"><DocumentsPage /></FeatureGate>} />
                 {/* "Mon enfant" (Parent) — read-only child profile, built on the
                     already-scoped GET /students a Parent can already reach. */}

@@ -171,6 +171,36 @@ export class ClassesController {
     return res.payload; // { id, deleted: true }
   }
 
+  // --- course-teacher assignments ---------------------------------------
+  //
+  // Who teaches which course for this class/cohort, plus a per-course CC
+  // formula and semester override — mirrors getGradingFormula/setGradingFormula's
+  // read-vs-write scoping (enrolled may READ, class AUTHORITY required to WRITE).
+
+  @Get(':id/course-teachers')
+  async listCourseTeachers(@Param('id') id: string) {
+    this.scope.assertEnrolledClass(await this.scope.resolve(), id);
+    const res = await this.call('listCourseTeachers', { classId: id });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
+    return res.payload; // { assignments }
+  }
+
+  @Post(':id/course-teachers')
+  async assignCourseTeacher(@Param('id') id: string, @Body() body: { courseId?: string; teacherId?: string; ccFormula?: string | null; semester?: string | null }) {
+    this.scope.assertClass(await this.scope.resolve(), id);
+    const res = await this.call('assignCourseTeacher', { classId: id, ...body });
+    if (!res.ok) return this.fail(res.error?.message ?? 'assign failed');
+    return res.payload; // { assignment }
+  }
+
+  @Delete(':id/course-teachers/:courseId')
+  async removeCourseTeacher(@Param('id') id: string, @Param('courseId') courseId: string) {
+    this.scope.assertClass(await this.scope.resolve(), id);
+    const res = await this.call('removeCourseTeacher', { classId: id, courseId });
+    if (!res.ok) return this.fail(res.error?.message ?? 'remove failed');
+    return res.payload; // { id, deleted: true }
+  }
+
   // --- roster ---------------------------------------------------------------
 
   @Get(':id/students')

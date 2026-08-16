@@ -364,6 +364,45 @@ const internships: PluginModule = {
           ALTER TABLE internships__application ADD CONSTRAINT internships__application_internship_id_fkey
             FOREIGN KEY (internship_id) REFERENCES internships__internship(id);`,
       },
+      {
+        // iteam parity (database-parity-report.md §D). iTeam's `title` maps
+        // onto this table's existing `subject` column — not re-added here.
+        id: '0009_internship_details',
+        up: `
+          ALTER TABLE internships__internship
+            ADD COLUMN IF NOT EXISTS company_contact_position VARCHAR,
+            ADD COLUMN IF NOT EXISTS duration_weeks INTEGER,
+            ADD COLUMN IF NOT EXISTS objectives VARCHAR,
+            ADD COLUMN IF NOT EXISTS tasks VARCHAR,
+            ADD COLUMN IF NOT EXISTS supervisor_comments VARCHAR,
+            ADD COLUMN IF NOT EXISTS company_evaluation VARCHAR,
+            ADD COLUMN IF NOT EXISTS skills VARCHAR,
+            ADD COLUMN IF NOT EXISTS convention_document VARCHAR,
+            ADD COLUMN IF NOT EXISTS report_document VARCHAR,
+            ADD COLUMN IF NOT EXISTS evaluation_document VARCHAR,
+            ADD COLUMN IF NOT EXISTS attendance_sheet VARCHAR,
+            ADD COLUMN IF NOT EXISTS notes VARCHAR,
+            ADD COLUMN IF NOT EXISTS is_remote BOOLEAN NOT NULL DEFAULT false,
+            ADD COLUMN IF NOT EXISTS is_paid BOOLEAN NOT NULL DEFAULT false,
+            ADD COLUMN IF NOT EXISTS salary NUMERIC(12, 2);`,
+        down: `
+          ALTER TABLE internships__internship
+            DROP COLUMN IF EXISTS company_contact_position,
+            DROP COLUMN IF EXISTS duration_weeks,
+            DROP COLUMN IF EXISTS objectives,
+            DROP COLUMN IF EXISTS tasks,
+            DROP COLUMN IF EXISTS supervisor_comments,
+            DROP COLUMN IF EXISTS company_evaluation,
+            DROP COLUMN IF EXISTS skills,
+            DROP COLUMN IF EXISTS convention_document,
+            DROP COLUMN IF EXISTS report_document,
+            DROP COLUMN IF EXISTS evaluation_document,
+            DROP COLUMN IF EXISTS attendance_sheet,
+            DROP COLUMN IF EXISTS notes,
+            DROP COLUMN IF EXISTS is_remote,
+            DROP COLUMN IF EXISTS is_paid,
+            DROP COLUMN IF EXISTS salary;`,
+      },
     ],
   },
 

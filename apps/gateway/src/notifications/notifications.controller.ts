@@ -11,13 +11,15 @@ import { CoreClient } from '../core-client.service';
  *
  * Portal-scoped reads (list / unread / mark-read) live on the portal controllers
  * (they resolve the recipient by the caller's own JWT email). This controller is
- * the ONE staff-side write: an Admin/Manager broadcasts an announcement to every
- * user of the tenant. The recipient list is resolved from the control plane
- * (CoreClient.listUsers) and shipped to the notifications plugin over the bus.
+ * the ONE staff-side write: an Admin broadcasts an announcement to every
+ * user of the tenant (Manager is an operational finance/HR role now, not a
+ * second Admin — system-wide broadcasts aren't in its remit).
+ * The recipient list is resolved from the control plane (CoreClient.listUsers)
+ * and shipped to the notifications plugin over the bus.
  */
 @Controller('notifications')
 @UseGuards(AuthGuard, RolesGuard)
-@Roles('Admin', 'Manager')
+@Roles('Admin')
 export class NotificationsController {
   constructor(
     private readonly core: CoreClient,

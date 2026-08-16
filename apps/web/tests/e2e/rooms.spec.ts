@@ -2,10 +2,11 @@ import { test, expect } from '../fixtures/auth';
 import { fieldByLabel } from '../utils/ui';
 
 /**
- * Rooms — physical locations classes take place in. Read is open to everyone,
- * writes are Admin/Manager only (RoomsPage.tsx `canManage`); the route itself
- * has no StaffOnly wrapper at the router level (App.tsx: `rooms` is StaffOnly),
- * so a Student is bounced before the page ever renders.
+ * Rooms — physical locations classes take place in, now a tab of the merged
+ * Planning page (/dashboard/rooms redirects to /dashboard/planning, App.tsx)
+ * rather than its own route. Read is open to everyone, writes are Admin/
+ * Manager only (RoomsPage.tsx `canManage`); Planning itself is StaffOnly, so
+ * a Student is bounced before the page ever renders.
  */
 const stamp = () => `${Date.now()}`.slice(-6);
 const OVERLAY = 'div.fixed.inset-0.z-50';
@@ -13,6 +14,8 @@ const OVERLAY = 'div.fixed.inset-0.z-50';
 test.describe('rooms', () => {
   test('the seeded room is listed, and a new one can be created, edited and deleted', async ({ adminPage, seedData }) => {
     await adminPage.goto('/dashboard/rooms');
+    await expect(adminPage).toHaveURL(/\/dashboard\/planning$/);
+    await adminPage.getByRole('button', { name: 'Salles' }).click();
     await expect(adminPage.getByRole('heading', { name: 'Rooms', level: 1 })).toBeVisible();
     await expect(adminPage.getByRole('cell', { name: seedData.room.name })).toBeVisible();
     await expect(adminPage.getByText(seedData.room.code)).toBeVisible();
@@ -51,9 +54,10 @@ test.describe('rooms', () => {
     await expect(adminPage.locator('tr', { hasText: code })).toHaveCount(0);
   });
 
-  test('a Student cannot reach the Rooms page', async ({ studentPage }) => {
+  test('a Student cannot reach the Rooms tab', async ({ studentPage }) => {
     await studentPage.goto('/dashboard/rooms');
-    // StaffOnly (App.tsx) bounces to the dashboard index.
+    // Redirects to /dashboard/planning, then StaffOnly (App.tsx) bounces to
+    // the dashboard index.
     await expect(studentPage).toHaveURL(/\/dashboard$/);
   });
 });

@@ -116,6 +116,44 @@ export class TeacherPaymentsController {
     return res.payload; // { rates: [...] }
   }
 
+  // --- fee configurations -----------------------------------------------
+  //
+  // Named pay-rate templates (calculation type × qualification/teacher-type
+  // → rate) — a payroll-admin-only catalogue, not a per-teacher row, so no
+  // ScopeService narrowing applies (unlike rates/payments).
+
+  @Get('fee-configurations')
+  async listFeeConfigurations() {
+    await this.assertPayrollAdmin();
+    const res = await this.call('listFeeConfigurations', {});
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'listFeeConfigurations failed');
+    return res.payload; // { feeConfigurations }
+  }
+
+  @Post('fee-configurations')
+  async createFeeConfiguration(@Body() body: Record<string, unknown>) {
+    await this.assertPayrollAdmin();
+    const res = await this.call('createFeeConfiguration', { ...body });
+    if (!res.ok) return this.fail(res.error?.message ?? 'createFeeConfiguration failed');
+    return res.payload; // { feeConfiguration }
+  }
+
+  @Patch('fee-configurations/:id')
+  async updateFeeConfiguration(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    await this.assertPayrollAdmin();
+    const res = await this.call('updateFeeConfiguration', { ...body, id });
+    if (!res.ok) return this.fail(res.error?.message ?? 'updateFeeConfiguration failed');
+    return res.payload; // { feeConfiguration }
+  }
+
+  @Delete('fee-configurations/:id')
+  async deleteFeeConfiguration(@Param('id') id: string) {
+    await this.assertPayrollAdmin();
+    const res = await this.call('deleteFeeConfiguration', { id });
+    if (!res.ok) return this.fail(res.error?.message ?? 'deleteFeeConfiguration failed');
+    return res.payload; // { id, deleted: true }
+  }
+
   // --- calculation ----------------------------------------------------------
 
   @Post('calculate')

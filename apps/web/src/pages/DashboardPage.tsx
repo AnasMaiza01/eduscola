@@ -1,20 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Users, BookOpen, CalendarDays, Mail, ClipboardList, CalendarClock, DoorOpen,
+  Users, BookOpen, CalendarDays, Mail, ClipboardList, CalendarClock,
   BookMarked, FileSignature, Wallet, CalendarRange, ChevronLeft, ChevronRight,
   GraduationCap, CalendarCheck, Heart, FileSpreadsheet, Briefcase,
-  TrendingUp, Globe2, Send, X, Loader2, CheckCircle2,
+  TrendingUp, Globe2, Send, X, Loader2, CheckCircle2, Clock, CalendarOff,
+  CreditCard, Banknote, UserPlus,
 } from 'lucide-react';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, BarChart, Bar, XAxis, YAxis } from 'recharts';
 import {
   apiAuthMe, apiUnreadCount, AuthMeResponse,
   apiTeacherClasses, apiTeacherStudents, apiStudentClasses, apiStudentGrades, apiStudentAttendance,
+  apiStudentSchedule, apiInbox, Grade, AttendanceSession, Message,
   apiParentPortalChildren, weightedAverage,
-  apiTeacherDashboard, apiStudentDashboard, apiParentDashboard,
+  apiTeacherDashboard, apiParentDashboard,
   apiMyInternships,
   apiGetDashboardStats, apiGetDashboardUpcomingEvents, DashboardStats, DashboardUpcomingEvent,
   apiListExams, apiListClasses, apiSendConvocation, Exam, ClassItem, ConvocationTarget, SendConvocationResult,
+  apiPaymentSummary, apiExpenseSummary, apiCashBalance, apiListStudents, apiInternshipStats,
 } from '../api';
 import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
@@ -25,6 +28,11 @@ import { useAcademicYear } from '../academic-year';
 
 /** BCP-47 locale for date/time formatting, following the app language. */
 const localeFor = (lang: string) => (lang === 'fr' ? 'fr-FR' : 'en-US');
+
+/** Amounts are tracked in Tunisian dinar (matches PaymentsPage/TeacherPaymentsPage). */
+function money(n: number): string {
+  return `${n.toFixed(2)} DT`;
+}
 
 /**
  * The dashboard: an at-a-glance home. A greeting + live clock, quick-stat tiles
@@ -39,14 +47,6 @@ function greetingKey(hour: number): string {
   if (hour < 18) return 'Good afternoon';
   return 'Good evening';
 }
-
-/** Short label for an internship status — used by the dashboard status tile. */
-const INTERN_STATUS_LABEL: Record<string, string> = {
-  planned: 'Planned',
-  'in-progress': 'In progress',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-};
 
 /** Live greeting + clock — updates every second, purely client-side. */
 function GreetingClock({ name, school }: { name: string | null; school: string | undefined }) {
@@ -204,12 +204,11 @@ function QuickActions() {
   const { hasFeature } = useSubscription();
   const actions: Array<{ label: string; icon: React.ReactNode; to: string; show?: boolean }> = [
     { label: 'Students', icon: <Users size={18} />, to: '/dashboard/students' },
-    { label: 'Teachers', icon: <BookOpen size={18} />, to: '/dashboard/teachers' },
+    { label: 'Teachers', icon: <BookOpen size={18} />, to: '/dashboard/scolarite?tab=teachers' },
     { label: 'Academics', icon: <BookMarked size={18} />, to: '/dashboard/academics' },
     { label: 'Classes', icon: <CalendarDays size={18} />, to: '/dashboard/classes' },
     { label: 'Grades', icon: <ClipboardList size={18} />, to: '/dashboard/grades', show: hasFeature('grades') },
-    { label: 'Timetable', icon: <CalendarClock size={18} />, to: '/dashboard/timetable', show: hasFeature('timetabling') },
-    { label: 'Rooms', icon: <DoorOpen size={18} />, to: '/dashboard/rooms' },
+    { label: 'Planning', icon: <CalendarClock size={18} />, to: '/dashboard/planning', show: hasFeature('timetabling') },
     { label: 'Documents', icon: <FileSignature size={18} />, to: '/dashboard/documents' },
     { label: 'Payments', icon: <Wallet size={18} />, to: '/dashboard/payments', show: hasFeature('student-payments') },
     { label: 'Messages', icon: <Mail size={18} />, to: '/dashboard/messages' },
@@ -254,7 +253,7 @@ function CalendarWidget({ events, loading }: { events: DashboardUpcomingEvent[] 
         <p className="flex items-center gap-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">
           <CalendarRange size={16} /> {t('University Calendar')}
         </p>
-        <button onClick={() => navigate('/dashboard/calendar')} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('View all')}</button>
+        <button onClick={() => navigate('/dashboard/planning')} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('View all')}</button>
       </div>
       {loading ? (
         <div className="space-y-2.5">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
@@ -603,7 +602,7 @@ function AdminDashboard() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <StatTile icon={<Users size={22} />} label={t('Students')} value={usage?.studentCount ?? '—'} loading={!usage} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/students')} />
-        <StatTile icon={<BookOpen size={22} />} label={t('Teachers')} value={usage?.teacherCount ?? '—'} loading={!usage} tone="bg-accent-50 text-accent-600 dark:bg-accent-500/10" onClick={() => navigate('/dashboard/teachers')} />
+        <StatTile icon={<BookOpen size={22} />} label={t('Teachers')} value={usage?.teacherCount ?? '—'} loading={!usage} tone="bg-accent-50 text-accent-600 dark:bg-accent-500/10" onClick={() => navigate('/dashboard/scolarite?tab=teachers')} />
         <StatTile icon={<CalendarDays size={22} />} label={t('Classes')} value={usage?.classCount ?? '—'} loading={!usage} tone="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10" onClick={() => navigate('/dashboard/classes')} />
         <StatTile icon={<TrendingUp size={22} />} label={t('Success rate')} value={stats ? `${Math.round(stats.successRate.rate * 100)}%` : '—'} loading={!stats} tone="bg-violet-50 text-violet-600 dark:bg-violet-500/10" onClick={() => navigate('/dashboard/grades')} />
         <StatTile icon={<Mail size={22} />} label={t('Unread messages')} value={unread ?? '—'} loading={unread === null} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" onClick={() => navigate('/dashboard/messages')} />
@@ -737,6 +736,62 @@ function formatDay(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+/**
+ * Manager home: an operational finance/HR view, not the academic one Admin
+ * gets (AdminDashboard's success-rate/exam-convocation widgets are outside a
+ * Manager's remit). Built entirely from endpoints Manager already has full
+ * access to (payments, cash, students, internships) — no new backend surface.
+ */
+function ManagerDashboard() {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const paymentSummary = useScopedValue(() => apiPaymentSummary());
+  const expenseSummary = useScopedValue(() => apiExpenseSummary());
+  const cashBalance = useScopedValue(() => apiCashBalance());
+  const recentStudents = useScopedValue(() => apiListStudents());
+  const internshipStats = useScopedValue(() => apiInternshipStats());
+
+  const recentEnrolments = useMemo(() => {
+    if (!recentStudents) return [];
+    return [...recentStudents]
+      .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+      .slice(0, 5)
+      .map((s) => ({
+        icon: <Users size={16} />,
+        text: s.name,
+        meta: formatDay(s.created_at),
+        to: `/dashboard/students/${s.id}`,
+      }));
+  }, [recentStudents]);
+
+  // "Pending validations" = internships not yet validated (total − validated);
+  // InternshipStats has no dedicated field for it.
+  const pendingValidations = internshipStats ? Math.max(0, internshipStats.total - internshipStats.validated) : null;
+
+  return (
+    <RoleDashboardShell
+      tiles={
+        <>
+          <StatTile icon={<Wallet size={22} />} label={t('Overdue payments')} value={paymentSummary?.overdueCount ?? '—'} loading={paymentSummary === null} tone="bg-red-50 text-red-600 dark:bg-red-500/10" onClick={() => navigate('/dashboard/payments')} />
+          <StatTile icon={<CreditCard size={22} />} label={t('Pending expenses')} value={expenseSummary?.pending ?? '—'} loading={expenseSummary === null} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" onClick={() => navigate('/dashboard/caisse/expenses')} />
+          <StatTile icon={<Banknote size={22} />} label={t('Cash balance')} value={cashBalance ? money(cashBalance.balance) : '—'} loading={cashBalance === null} tone="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10" onClick={() => navigate('/dashboard/caisse/register')} />
+          <StatTile icon={<Users size={22} />} label={t('Students')} value={recentStudents?.length ?? '—'} loading={recentStudents === null} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/scolarite')} />
+          <StatTile icon={<Briefcase size={22} />} label={t('Pending internship validations')} value={pendingValidations ?? '—'} loading={internshipStats === null} tone="bg-violet-50 text-violet-600 dark:bg-violet-500/10" onClick={() => navigate('/dashboard/internships')} />
+        </>
+      }
+      strip={<UpcomingStrip title={t('Recent enrolments')} items={recentEnrolments} />}
+      actions={[
+        { label: 'Students', icon: <Users size={18} />, to: '/dashboard/scolarite' },
+        { label: 'Payments', icon: <Wallet size={18} />, to: '/dashboard/payments' },
+        { label: 'Expenses', icon: <CreditCard size={18} />, to: '/dashboard/caisse/expenses' },
+        { label: 'Admissions', icon: <UserPlus size={18} />, to: '/dashboard/applicants' },
+        { label: 'Internships', icon: <Briefcase size={18} />, to: '/dashboard/internships' },
+        { label: 'Parents', icon: <Heart size={18} />, to: '/dashboard/scolarite?tab=parents' },
+      ]}
+    />
+  );
+}
+
 function TeacherDashboard() {
   const { t } = useI18n();
   const navigate = useNavigate();
@@ -788,66 +843,256 @@ function TeacherDashboard() {
   );
 }
 
-function StudentDashboard() {
+/**
+ * Intranet-style greeting header for the Student dashboard: live clock, the
+ * student's own class/cohort label (instead of the generic "signed in to
+ * <school>" line other roles get — a student already knows their school, not
+ * which class they're in), and a row of quick-link buttons to the pages a
+ * student actually uses day to day.
+ */
+function StudentHeader({ name, classLabel, school }: { name: string | null; classLabel: string | null; school: string | undefined }) {
+  const { t, lang } = useI18n();
+  const navigate = useNavigate();
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const locale = localeFor(lang);
+  const time = now.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  const date = now.toLocaleDateString(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  const links: Array<{ label: string; icon: React.ReactNode; to: string }> = [
+    { label: 'My Classes', icon: <BookMarked size={16} />, to: '/dashboard/classes' },
+    { label: 'My Schedule', icon: <CalendarClock size={16} />, to: '/dashboard/timetable' },
+    { label: 'My Grades', icon: <ClipboardList size={16} />, to: '/dashboard/grades' },
+    { label: 'My Payments', icon: <Wallet size={16} />, to: '/dashboard/payments' },
+    { label: 'Messages', icon: <Mail size={16} />, to: '/dashboard/messages' },
+  ];
+  return (
+    <div className="card">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight">
+            {t(greetingKey(now.getHours()))}{name ? `, ${name}` : ''} 👋
+          </h1>
+          <p className="mt-1 truncate text-sm text-surface-500">
+            {classLabel ?? <>{t('You are signed in to')} <span className="font-medium text-surface-700 dark:text-surface-300">{school ?? '—'}</span>.</>}
+          </p>
+        </div>
+        <div className="shrink-0 text-left sm:text-right">
+          <p className="font-mono text-2xl font-bold tabular-nums tracking-tight text-brand-700 dark:text-brand-300">{time}</p>
+          <p className="text-xs text-surface-500">{date}</p>
+        </div>
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2 border-t border-surface-100 pt-4 dark:border-surface-800">
+        {links.map((l) => (
+          <button
+            key={l.to}
+            onClick={() => navigate(l.to)}
+            className="flex items-center gap-1.5 rounded-lg border border-surface-200 px-3 py-2 text-sm font-medium text-surface-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 dark:border-surface-700 dark:text-surface-300 dark:hover:border-brand-500/40 dark:hover:bg-brand-500/10 dark:hover:text-brand-300"
+          >
+            <span className="text-brand-600 dark:text-brand-400">{l.icon}</span>
+            {t(l.label)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Today's timetable slots, from the student portal schedule endpoint. */
+function TodayScheduleWidget() {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const slots = useScopedValue(() => apiStudentSchedule().then((r) => r.slots));
+  const today = useMemo(() => {
+    if (!slots) return null;
+    // TimetableSlot.dayOfWeek is Monday=0…Sunday=6 — the opposite convention
+    // from JS Date.getDay() (Sunday=0) — so it needs converting, not comparing directly.
+    const todayDow = (new Date().getDay() + 6) % 7;
+    return slots.filter((s) => s.dayOfWeek === todayDow).sort((a, b) => a.startTime.localeCompare(b.startTime));
+  }, [slots]);
+  return (
+    <div className="card">
+      <div className="mb-3 flex items-center justify-between">
+        <p className="flex items-center gap-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">
+          <Clock size={16} /> {t("Today's Classes")}
+        </p>
+        <button onClick={() => navigate('/dashboard/timetable')} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('View all')}</button>
+      </div>
+      {today === null ? (
+        <div className="space-y-2.5">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+      ) : today.length === 0 ? (
+        <p className="py-8 text-center text-sm text-surface-400">{t('No classes today.')}</p>
+      ) : (
+        <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+          {today.map((s) => (
+            <li key={s.id} className="flex items-center gap-3 py-2.5">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10"><Clock size={16} /></span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-surface-700 dark:text-surface-300">{s.courseName ?? s.className ?? t('Class')}</p>
+                <p className="truncate text-xs text-surface-400">{s.startTime}–{s.endTime}{s.roomName ? ` · ${s.roomName}` : ''}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Last 5 grades, most recent first, with the running weighted average as a subtitle. */
+function RecentGradesWidget({ grades }: { grades: Grade[] | null }) {
+  const { t, lang } = useI18n();
+  const navigate = useNavigate();
+  const recent = useMemo(() => (grades ? [...grades].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5) : null), [grades]);
+  const average = grades ? weightedAverage(grades) : null;
+  return (
+    <div className="card">
+      <div className="mb-3 flex items-center justify-between">
+        <p className="flex items-center gap-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">
+          <ClipboardList size={16} /> {t('Recent Grades')}
+        </p>
+        <button onClick={() => navigate('/dashboard/grades')} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('View all')}</button>
+      </div>
+      {average !== null && (
+        <p className="mb-3 text-xs text-surface-500">{t('Overall average')}: <span className="font-semibold text-surface-700 dark:text-surface-300">{average.toFixed(2)}/20</span></p>
+      )}
+      {recent === null ? (
+        <div className="space-y-2.5">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+      ) : recent.length === 0 ? (
+        <p className="py-8 text-center text-sm text-surface-400">{t('No grades available.')}</p>
+      ) : (
+        <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+          {recent.map((g) => (
+            <li key={g.id} className="flex items-center gap-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-surface-700 dark:text-surface-300">{g.course_name ?? t('Grade')}</p>
+                <p className="truncate text-xs text-surface-400">{new Date(g.date).toLocaleDateString(localeFor(lang), { month: 'short', day: 'numeric' })}</p>
+              </div>
+              <span className="shrink-0 rounded-md bg-accent-50 px-2 py-0.5 text-sm font-semibold text-accent-700 dark:bg-accent-500/10 dark:text-accent-300">{g.value}/20</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Last 5 absence-marked attendance sessions, most recent first. */
+function RecentAbsencesWidget({ sessions }: { sessions: AttendanceSession[] | null }) {
+  const { t, lang } = useI18n();
+  const navigate = useNavigate();
+  const absences = useMemo(() => {
+    if (!sessions) return null;
+    return sessions
+      .filter((s) => s.records.some((r) => r.status === 'absent'))
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, 5);
+  }, [sessions]);
+  return (
+    <div className="card">
+      <div className="mb-3 flex items-center justify-between">
+        <p className="flex items-center gap-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">
+          <CalendarOff size={16} /> {t('Recent Absences')}
+        </p>
+        <button onClick={() => navigate('/dashboard/attendance')} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('View all')}</button>
+      </div>
+      {absences === null ? (
+        <div className="space-y-2.5">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+      ) : absences.length === 0 ? (
+        <p className="py-8 text-center text-sm text-surface-400">{t('No absences recorded.')}</p>
+      ) : (
+        <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+          {absences.map((s) => (
+            <li key={s.id} className="flex items-center gap-3 py-2.5">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400"><CalendarOff size={16} /></span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-surface-700 dark:text-surface-300">{s.courseName ?? s.className ?? t('Class')}</p>
+                <p className="truncate text-xs text-surface-400">{new Date(s.date).toLocaleDateString(localeFor(lang), { month: 'short', day: 'numeric' })}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Unread inbox preview (sender + subject), most recent first. */
+function UnreadMessagesWidget() {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const messages = useScopedValue<Message[]>(() => apiInbox('inbox'));
+  const unread = useMemo(() => (messages ? messages.filter((m) => !m.isRead) : null), [messages]);
+  const preview = unread?.slice(0, 3) ?? null;
+  return (
+    <div className="card">
+      <div className="mb-3 flex items-center justify-between">
+        <p className="flex items-center gap-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">
+          <Mail size={16} /> {t('Unread messages')}
+          {unread && unread.length > 0 && (
+            <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">{unread.length}</span>
+          )}
+        </p>
+        <button onClick={() => navigate('/dashboard/messages')} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('View all')}</button>
+      </div>
+      {preview === null ? (
+        <div className="space-y-2.5">{Array.from({ length: 2 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
+      ) : preview.length === 0 ? (
+        <p className="py-8 text-center text-sm text-surface-400">{t('No unread messages.')}</p>
+      ) : (
+        <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+          {preview.map((m) => (
+            <li key={m.id}>
+              <button onClick={() => navigate('/dashboard/messages')} className="block w-full py-2.5 text-left">
+                <p className="truncate text-sm font-semibold text-surface-700 dark:text-surface-300">{m.senderName ?? m.senderEmail}</p>
+                <p className="truncate text-xs text-surface-500">{m.subject}</p>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The Student home: a modern-intranet layout — a greeting header with the
+ * student's class and quick links, followed by a responsive card grid of the
+ * four things a student checks most: today's timetable, recent grades,
+ * recent absences and unread messages. Each widget fetches its own portal
+ * data independently (via useScopedValue, which degrades to null/loading on
+ * a locked or absent feature) so one slow or failing widget never blocks
+ * the others.
+ */
+function StudentDashboard() {
+  const { user } = useAuth();
   const { selected } = useAcademicYear();
   const academicYearId = selected ? String(selected.id) : undefined;
+  const [identity, setIdentity] = useState<AuthMeResponse | null>(null);
+  useEffect(() => { apiAuthMe().then(setIdentity).catch(() => undefined); }, []);
+  const displayName = useMemo(() => {
+    const email = identity?.email;
+    if (!email) return null;
+    return email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  }, [identity]);
+
   const classes = useScopedValue(() => apiStudentClasses().then((r) => r.classes));
   const grades = useScopedValue(() => apiStudentGrades(academicYearId).then((r) => r.grades), [academicYearId]);
   const sessions = useScopedValue(() => apiStudentAttendance(academicYearId).then((r) => r.sessions), [academicYearId]);
-  // Aggregated summary: upcoming exams + slots, attendance rate, fees.
-  const summary = useScopedValue(() => apiStudentDashboard());
-  const internships = useScopedValue(() => apiMyInternships('student'));
-  const [unread, setUnread] = useState<number | null>(null);
-  useEffect(() => { apiUnreadCount().then(setUnread).catch(() => undefined); }, []);
-
-  const average = grades ? weightedAverage(grades) : null;
-  const internshipTile = useMemo(() => {
-    const latest = internships?.[0];
-    if (!latest) return '—';
-    if (latest.validated && latest.evaluationGrade !== null) return `${latest.evaluationGrade}/20 ✓`;
-    return INTERN_STATUS_LABEL[latest.status] ?? latest.status;
-  }, [internships]);
-  // Attendance rate across the sessions the portal returns for this student.
-  const rate = useMemo(() => {
-    if (!sessions || sessions.length === 0) return null;
-    const records = sessions.flatMap((s) => (s as { records?: Array<{ status?: string }> }).records ?? []);
-    if (records.length === 0) return null;
-    return Math.round((records.filter((r) => r.status === 'present').length / records.length) * 100);
-  }, [sessions]);
-
-  const strip = useMemo(
-    () =>
-      (summary?.upcomingEvents ?? []).map((ev) => ({
-        icon: ev.kind === 'exam' ? <FileSpreadsheet size={16} /> : <CalendarClock size={16} />,
-        text: ev.title,
-        meta: `${formatDay(ev.date)}${ev.time ? ` · ${ev.time}` : ''}${ev.className ? ` · ${ev.className}` : ''}`,
-        to: (ev.kind === 'exam' ? '/dashboard/exams' : '/dashboard/timetable') as string | undefined,
-      })),
-    [summary],
-  );
+  const classLabel = classes && classes.length > 0 ? classes.map((c) => c.name).join(', ') : null;
 
   return (
-    <RoleDashboardShell
-      tiles={
-        <>
-          <StatTile icon={<BookMarked size={22} />} label={t('My classes')} value={classes?.length ?? '—'} loading={classes === null} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/classes')} />
-          <StatTile icon={<ClipboardList size={22} />} label={t('My average')} value={average !== null ? `${average.toFixed(2)}/20` : '—'} loading={grades === null} tone="bg-accent-50 text-accent-600 dark:bg-accent-500/10" onClick={() => navigate('/dashboard/grades')} />
-          <StatTile icon={<CalendarCheck size={22} />} label={t('Attendance')} value={rate !== null ? `${rate}%` : '—'} loading={sessions === null} tone="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10" onClick={() => navigate('/dashboard/attendance')} />
-          <StatTile icon={<Briefcase size={22} />} label={t('Internship')} value={internshipTile} loading={internships === null} tone="bg-violet-50 text-violet-600 dark:bg-violet-500/10" />
-          <StatTile icon={<Mail size={22} />} label={t('Unread messages')} value={unread ?? '—'} loading={unread === null} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" onClick={() => navigate('/dashboard/messages')} />
-        </>
-      }
-      strip={<UpcomingStrip title={t('Upcoming')} items={strip} />}
-      actions={[
-        { label: 'My Grades', icon: <BookOpen size={18} />, to: '/dashboard/grades' },
-        { label: 'My Documents', icon: <FileSignature size={18} />, to: '/dashboard/documents' },
-        { label: 'My Schedule', icon: <CalendarClock size={18} />, to: '/dashboard/timetable' },
-        { label: 'My Payments', icon: <Wallet size={18} />, to: '/dashboard/payments' },
-        { label: 'Messages', icon: <Mail size={18} />, to: '/dashboard/messages' },
-      ]}
-    />
+    <div className="mx-auto max-w-6xl space-y-6">
+      <StudentHeader name={displayName} classLabel={classLabel} school={user?.school} />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <TodayScheduleWidget />
+        <RecentGradesWidget grades={grades} />
+        <RecentAbsencesWidget sessions={sessions} />
+        <UnreadMessagesWidget />
+      </div>
+    </div>
   );
 }
 
@@ -913,6 +1158,7 @@ function ParentDashboard() {
 export function DashboardPage() {
   const { user } = useAuth();
   switch (user?.role) {
+    case 'Manager': return <ManagerDashboard />;
     case 'Teacher': return <TeacherDashboard />;
     case 'Student': return <StudentDashboard />;
     case 'Parent': return <ParentDashboard />;

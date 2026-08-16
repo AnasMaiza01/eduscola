@@ -112,6 +112,32 @@ const admissions: PluginModule = {
                UNIQUE (email)
              );`,
       },
+      {
+        // iteam parity (database-parity-report.md §D): `document_verification`
+        // is the per-document verification status, distinct from `documents`
+        // above (that checklist already exists).
+        id: '0002_applicant_details',
+        up: `
+          ALTER TABLE admissions__applicant
+            ADD COLUMN IF NOT EXISTS level VARCHAR,
+            ADD COLUMN IF NOT EXISTS bac_type VARCHAR,
+            ADD COLUMN IF NOT EXISTS bac_year INTEGER,
+            ADD COLUMN IF NOT EXISTS bac_mention VARCHAR,
+            ADD COLUMN IF NOT EXISTS document_verification JSONB,
+            ADD COLUMN IF NOT EXISTS previous_education VARCHAR,
+            ADD COLUMN IF NOT EXISTS academic_year_id VARCHAR,
+            ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;`,
+        down: `
+          ALTER TABLE admissions__applicant
+            DROP COLUMN IF EXISTS level,
+            DROP COLUMN IF EXISTS bac_type,
+            DROP COLUMN IF EXISTS bac_year,
+            DROP COLUMN IF EXISTS bac_mention,
+            DROP COLUMN IF EXISTS document_verification,
+            DROP COLUMN IF EXISTS previous_education,
+            DROP COLUMN IF EXISTS academic_year_id,
+            DROP COLUMN IF EXISTS deleted_at;`,
+      },
     ],
   },
 

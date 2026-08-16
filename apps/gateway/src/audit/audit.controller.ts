@@ -44,7 +44,7 @@ abstract class AuditBase {
 /** Audit trail viewer — Admin-only (records are written by the interceptor). */
 @Controller('audit')
 @UseGuards(AuthGuard, RolesGuard)
-@Roles('Admin', 'Manager')
+@Roles('Admin')
 export class AuditController extends AuditBase {
   constructor(bus: EventBus, context: RequestContextService) {
     super(bus, context);
@@ -93,7 +93,7 @@ export class ErrorsController extends AuditBase {
 
   @Get()
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   list(@Query('severity') severity?: string, @Query('limit') limit?: string, @Query('offset') offset?: string) {
     return this.call('listErrors', {
       ...(severity ? { severity } : {}),
@@ -104,7 +104,7 @@ export class ErrorsController extends AuditBase {
 
   @Get('stats')
   @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
+  @Roles('Admin')
   stats() {
     return this.call('errorStats', {}); // { stats }
   }

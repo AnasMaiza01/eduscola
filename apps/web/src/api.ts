@@ -1456,6 +1456,45 @@ export async function apiUnenrollStudent(id: string, studentId: string): Promise
   if (!res.ok) await classError(res, 'Failed to unenroll student');
 }
 
+// Course-teacher assignments — who teaches which course for a class/cohort,
+// with an optional per-course CC formula + semester override.
+export interface CourseTeacherAssignment {
+  id: string;
+  classId: string;
+  courseId: string;
+  courseName: string | null;
+  teacherId: string;
+  teacherName: string | null;
+  ccFormula: string | null;
+  semester: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** GET /classes/:id/course-teachers — this class/cohort's course-teacher assignments. */
+export async function apiListCourseTeachers(id: string): Promise<CourseTeacherAssignment[]> {
+  const res = await fetch(`${BASE}/classes/${id}/course-teachers`, { headers: authHeader() });
+  if (!res.ok) return classError(res, 'Failed to load course assignments');
+  return (await res.json()).assignments as CourseTeacherAssignment[];
+}
+
+/** POST /classes/:id/course-teachers — assign (or reassign) a teacher to a course for this class. */
+export async function apiAssignCourseTeacher(id: string, input: { courseId: string; teacherId: string; ccFormula?: string | null; semester?: string | null }): Promise<CourseTeacherAssignment> {
+  const res = await fetch(`${BASE}/classes/${id}/course-teachers`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return classError(res, 'Failed to assign teacher');
+  return (await res.json()).assignment as CourseTeacherAssignment;
+}
+
+/** DELETE /classes/:id/course-teachers/:courseId — remove a course-teacher assignment. */
+export async function apiRemoveCourseTeacher(id: string, courseId: string): Promise<void> {
+  const res = await fetch(`${BASE}/classes/${id}/course-teachers/${courseId}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) await classError(res, 'Failed to remove assignment');
+}
+
 // --- Grades -----------------------------------------------------------------
 
 export type GradeCategory = 'cc' | 'tp' | 'exam' | 'rattrapage' | 'project';
@@ -1753,6 +1792,23 @@ export interface AttendanceRecordEntry {
   studentId: string;
   studentName: string | null;
   status: AttendanceStatus;
+  justified: boolean;
+  notes: string | null;
+  duration: string | null;
+}
+
+export interface AttendanceHistoryEntry {
+  sessionId: string;
+  studentId: string;
+  studentName: string | null;
+  classId: string;
+  className: string | null;
+  date: string;
+  time: string | null;
+  status: AttendanceStatus;
+  justified: boolean;
+  notes: string | null;
+  duration: string | null;
 }
 export interface AttendanceSession {
   id: string;
@@ -1828,12 +1884,16 @@ export async function apiMarkAttendance(id: string, presentStudentIds: string[])
   return (await res.json()).session as AttendanceSession;
 }
 
-/** PATCH /attendance/sessions/:id/records/:studentId — change one student's status. */
-export async function apiUpdateRecord(id: string, studentId: string, status: AttendanceStatus): Promise<AttendanceSession> {
+/** PATCH /attendance/sessions/:id/records/:studentId — change status and/or annotate (justified/notes/duration). */
+export async function apiUpdateRecord(
+  id: string,
+  studentId: string,
+  patch: { status?: AttendanceStatus; justified?: boolean; notes?: string | null; duration?: string | null },
+): Promise<AttendanceSession> {
   const res = await fetch(`${BASE}/attendance/sessions/${id}/records/${studentId}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify({ status }),
+    body: JSON.stringify(patch),
   });
   if (!res.ok) return attendanceError(res, 'Failed to update record');
   return (await res.json()).session as AttendanceSession;
@@ -1847,6 +1907,46 @@ export async function apiAttendanceByStudent(studentId: string, filters?: { acad
   const res = await fetch(`${BASE}/attendance/students/${studentId}${q ? `?${q}` : ''}`, { headers: authHeader() });
   if (!res.ok) return attendanceError(res, 'Failed to load history');
   return (await res.json()).sessions as AttendanceSession[];
+}
+
+export interface AttendanceStats {
+  totalSessions: number;
+  totalRecords: number;
+  overallRate: number | null;
+  statusDistribution: { present: number; absent: number };
+  monthlyTrend: Array<{ month: string; present: number; absent: number }>;
+  dayOfWeekBreakdown: Array<{ dow: number; present: number; absent: number }>;
+  byClass: Array<{ classId: string; className: string | null; present: number; absent: number; rate: number | null }>;
+  byCourse: Array<{ courseName: string; present: number; absent: number; rate: number | null }>;
+  atRisk: Array<{ studentId: string; studentName: string | null; absentCount: number; totalCount: number; rate: number }>;
+  perfectAttendance: Array<{ studentId: string; studentName: string | null; totalCount: number }>;
+}
+
+/** GET /attendance/stats — institution-wide attendance analytics (staff only). */
+export async function apiAttendanceStats(filters?: { from?: string; to?: string; classId?: string; academicYearId?: string }): Promise<AttendanceStats> {
+  const qs = new URLSearchParams();
+  if (filters?.from) qs.set('from', filters.from);
+  if (filters?.to) qs.set('to', filters.to);
+  if (filters?.classId) qs.set('classId', filters.classId);
+  if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
+  const q = qs.toString();
+  const res = await fetch(`${BASE}/attendance/stats${q ? `?${q}` : ''}`, { headers: authHeader() });
+  if (!res.ok) return attendanceError(res, 'Failed to load attendance analytics');
+  return (await res.json()).stats as AttendanceStats;
+}
+
+/** GET /attendance/history — the searchable absence log (defaults to absences, across classes/dates). */
+export async function apiAttendanceHistory(filters?: { from?: string; to?: string; classId?: string; search?: string; justified?: boolean }): Promise<AttendanceHistoryEntry[]> {
+  const qs = new URLSearchParams();
+  if (filters?.from) qs.set('from', filters.from);
+  if (filters?.to) qs.set('to', filters.to);
+  if (filters?.classId) qs.set('classId', filters.classId);
+  if (filters?.search) qs.set('search', filters.search);
+  if (filters?.justified !== undefined) qs.set('justified', String(filters.justified));
+  const q = qs.toString();
+  const res = await fetch(`${BASE}/attendance/history${q ? `?${q}` : ''}`, { headers: authHeader() });
+  if (!res.ok) return attendanceError(res, 'Failed to load attendance history');
+  return (await res.json()).entries as AttendanceHistoryEntry[];
 }
 
 // --- Exams ------------------------------------------------------------------
@@ -3241,6 +3341,74 @@ export async function apiMarkTeacherPaymentPaid(id: string, paymentDate?: string
 export async function apiDeleteTeacherPayment(id: string): Promise<void> {
   const res = await fetch(`${BASE}/teacher-payments/${id}`, { method: 'DELETE', headers: authHeader() });
   if (!res.ok) await tpError(res, 'Failed to delete payment');
+}
+
+// Fee configurations — reusable named pay-rate templates.
+export type FeeCalculationType = 'hourly' | 'monthly' | 'fixed';
+export const FEE_CALCULATION_TYPES: FeeCalculationType[] = ['hourly', 'monthly', 'fixed'];
+
+export interface TeacherFeeConfiguration {
+  id: string;
+  name: string;
+  description: string | null;
+  calculationType: FeeCalculationType;
+  qualification: string | null;
+  teacherType: string | null;
+  hourlyRate: number | null;
+  monthlySalary: number | null;
+  fixedAmount: number | null;
+  academicYearId: string | null;
+  isActive: boolean;
+  deletedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TeacherFeeConfigurationInput {
+  name: string;
+  description?: string | null;
+  calculationType: FeeCalculationType;
+  qualification?: string | null;
+  teacherType?: string | null;
+  hourlyRate?: number | null;
+  monthlySalary?: number | null;
+  fixedAmount?: number | null;
+  isActive?: boolean;
+}
+
+/** GET /teacher-payments/fee-configurations — the pay-rate template catalogue. */
+export async function apiListFeeConfigurations(): Promise<TeacherFeeConfiguration[]> {
+  const res = await fetch(`${BASE}/teacher-payments/fee-configurations`, { headers: authHeader() });
+  if (!res.ok) return tpError(res, 'Failed to load fee configurations');
+  return (await res.json()).feeConfigurations as TeacherFeeConfiguration[];
+}
+
+/** POST /teacher-payments/fee-configurations — create a fee configuration template. */
+export async function apiCreateFeeConfiguration(input: TeacherFeeConfigurationInput): Promise<TeacherFeeConfiguration> {
+  const res = await fetch(`${BASE}/teacher-payments/fee-configurations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return tpError(res, 'Failed to create fee configuration');
+  return (await res.json()).feeConfiguration as TeacherFeeConfiguration;
+}
+
+/** PATCH /teacher-payments/fee-configurations/:id — update a fee configuration template. */
+export async function apiUpdateFeeConfiguration(id: string, patch: Partial<TeacherFeeConfigurationInput>): Promise<TeacherFeeConfiguration> {
+  const res = await fetch(`${BASE}/teacher-payments/fee-configurations/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) return tpError(res, 'Failed to update fee configuration');
+  return (await res.json()).feeConfiguration as TeacherFeeConfiguration;
+}
+
+/** DELETE /teacher-payments/fee-configurations/:id — remove a fee configuration template. */
+export async function apiDeleteFeeConfiguration(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/teacher-payments/fee-configurations/${id}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) await tpError(res, 'Failed to delete fee configuration');
 }
 
 // --- Admissions -------------------------------------------------------------

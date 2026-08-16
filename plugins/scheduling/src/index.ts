@@ -511,6 +511,36 @@ const scheduling: PluginModule = {
           CREATE INDEX IF NOT EXISTS idx_scheduling__timetable_slot_day ON scheduling__timetable_slot (day_of_week, start_time);`,
         down: `ALTER TABLE scheduling__timetable_slot DROP COLUMN IF EXISTS course_id, DROP COLUMN IF EXISTS teacher_id, DROP COLUMN IF EXISTS specific_date, DROP COLUMN IF EXISTS schedule_type, DROP COLUMN IF EXISTS valid_from, DROP COLUMN IF EXISTS valid_to;`,
       },
+      {
+        // iteam parity (database-parity-report.md §D): soft-delete on academic years.
+        id: '0008_academic_year_soft_delete',
+        up: `ALTER TABLE scheduling__academic_year ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;`,
+        down: `ALTER TABLE scheduling__academic_year DROP COLUMN IF EXISTS deleted_at;`,
+      },
+      {
+        // iteam parity (database-parity-report.md §C.1): equipment catalogue + room links.
+        id: '0009_equipment',
+        up: `
+          CREATE TABLE IF NOT EXISTS scheduling__equipment (
+            id           BIGSERIAL PRIMARY KEY,
+            name         TEXT NOT NULL,
+            description  TEXT,
+            category     TEXT NOT NULL DEFAULT 'other',
+            is_available BOOLEAN NOT NULL DEFAULT true,
+            deleted_at   TIMESTAMPTZ,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE TABLE IF NOT EXISTS scheduling__room_equipment (
+            room_id      BIGINT NOT NULL REFERENCES scheduling__room(id) ON DELETE CASCADE,
+            equipment_id BIGINT NOT NULL REFERENCES scheduling__equipment(id) ON DELETE CASCADE,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (room_id, equipment_id)
+          );`,
+        down: `
+          DROP TABLE IF EXISTS scheduling__room_equipment;
+          DROP TABLE IF EXISTS scheduling__equipment;`,
+      },
     ],
   },
 

@@ -76,6 +76,7 @@ async function main(): Promise<void> {
       await runtime.enableForTenant(t, p.manifest.id);
     }
     await db.tenantQuery(t, 'DELETE FROM classes__class_student');
+    await db.tenantQuery(t, 'DELETE FROM classes__class_course_teacher');
     await db.tenantQuery(t, 'DELETE FROM classes__class');
     await db.tenantQuery(t, 'DELETE FROM courses__course');
     await db.tenantQuery(t, 'DELETE FROM teachers__teacher');
@@ -89,6 +90,8 @@ async function main(): Promise<void> {
     'classes.class.deleted',
     'classes.class.enrolled',
     'classes.class.unenrolled',
+    'classes.course-teacher.assigned',
+    'classes.course-teacher.removed',
   ]) {
     await bus.subscribe(eventSubscriptionSubject(type, 1), async (env) => {
       events.push(env);
@@ -171,6 +174,36 @@ async function main(): Promise<void> {
   check('unenroll non-enrolled student → 404', unenrollMissing.status === 404);
 
   // ==========================================================================
+  banner('2b. Course-teacher assignments (cc_formula + semester override)');
+  const teacher2 = (await send('POST', '/teachers', acme, { name: 'Alan Turing', email: 'alan@acme.test' })).body.teacher;
+  const course2 = (await send('POST', '/courses', acme, { name: 'Databases', code: 'CS102', credits: 3 })).body.course;
+
+  const asn1 = await send('POST', `/classes/${classId}/course-teachers`, acme, {
+    courseId: course.id, teacherId: teacher.id, ccFormula: 'Best 3 of 4 DS', semester: 'S1',
+  });
+  check('assign → 2xx + course/teacher names resolved', asn1.ok && asn1.body.assignment.courseName === 'Algorithms' && asn1.body.assignment.teacherName === 'Ada Lovelace');
+  check('assign stores ccFormula + semester', asn1.body.assignment.ccFormula === 'Best 3 of 4 DS' && asn1.body.assignment.semester === 'S1');
+
+  const asn2 = await send('POST', `/classes/${classId}/course-teachers`, acme, { courseId: course2.id, teacherId: teacher2.id });
+  check('a second course/teacher on the same class → 2xx, no formula/semester = null', asn2.ok && asn2.body.assignment.ccFormula === null && asn2.body.assignment.semester === null);
+
+  const listAsn = (await send('GET', `/classes/${classId}/course-teachers`, acme)).body.assignments as any[];
+  check('list returns both assignments', listAsn.length === 2 && listAsn.some((a: any) => a.courseId === String(course.id)) && listAsn.some((a: any) => a.courseId === String(course2.id)));
+
+  // Assigning the SAME course again reassigns the teacher rather than duplicating.
+  const reassign = await send('POST', `/classes/${classId}/course-teachers`, acme, { courseId: course.id, teacherId: teacher2.id, semester: 'S2' });
+  check('reassigning the same course upserts (same assignment id, new teacher)', reassign.ok && reassign.body.assignment.id === asn1.body.assignment.id && reassign.body.assignment.teacherName === 'Alan Turing');
+  const listAfterReassign = (await send('GET', `/classes/${classId}/course-teachers`, acme)).body.assignments as any[];
+  check('upsert did not create a 3rd row', listAfterReassign.length === 2);
+
+  check('assign missing teacherId → 400', (await send('POST', `/classes/${classId}/course-teachers`, acme, { courseId: course.id })).status === 400);
+  check('remove → 2xx', (await send('DELETE', `/classes/${classId}/course-teachers/${course2.id}`, acme)).ok);
+  const listAfterRemove = (await send('GET', `/classes/${classId}/course-teachers`, acme)).body.assignments as any[];
+  check('removed assignment gone, the other remains', listAfterRemove.length === 1 && listAfterRemove[0].courseId === String(course.id));
+  check('remove unknown assignment → 404', (await send('DELETE', `/classes/${classId}/course-teachers/999999`, acme)).status === 404);
+  check('POST .../course-teachers without token → 401', (await send('POST', `/classes/${classId}/course-teachers`, undefined, { courseId: course.id, teacherId: teacher.id })).status === 401);
+
+  // ==========================================================================
   banner('3. Tenant isolation (acme ↔ globex)');
   const gTeacher = (await send('POST', '/teachers', globex, { name: 'Grace Globex', email: 'grace@globex.test' })).body.teacher;
   const gCourse = (await send('POST', '/courses', globex, { name: 'Globex Course', code: 'G1', credits: 2 })).body.course;
@@ -211,6 +244,10 @@ async function main(): Promise<void> {
       events.some((e) => e.type === 'classes.class.updated') &&
       events.some((e) => e.type === 'classes.class.enrolled') &&
       events.some((e) => e.type === 'classes.class.unenrolled'),
+  );
+  check(
+    'course-teacher assigned + removed both published',
+    events.some((e) => e.type === 'classes.course-teacher.assigned') && events.some((e) => e.type === 'classes.course-teacher.removed'),
   );
   // delete emits too
   await send('DELETE', `/classes/${classId}`, acme);

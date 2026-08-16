@@ -919,4 +919,26 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
          AND jsonb_typeof(permissions->'write') = 'array'
          AND NOT (permissions->'write' @> '["complaints"]');`,
   },
+  {
+    /**
+     * Manager was an unrestricted (Admin-equivalent) role by default. It is now
+     * a scoped operational role: full CRUD on students/teachers/parents/
+     * admissions/internships/payments/cash, read-only on the curriculum
+     * (classes/programs/modules/courses), no access to grades/exams/attendance/
+     * transcripts/deliberation or any system-administration surface. MIRRORS
+     * DEFAULT_ROLE_PERMISSIONS.Manager in @eduscola/contracts — keep in sync.
+     *
+     * Same guard shape as 0023: `permissions IS NULL` only — a tenant Admin who
+     * already customised their Manager role's permissions is untouched.
+     */
+    id: '0039_manager_default_permissions',
+    up: `
+      UPDATE roles SET permissions =
+        '{"view":["students","teachers","parent-portal","admissions","internships",
+                  "student-payments","teacher-payments","cash",
+                  "classes","programs","modules","courses"],
+          "write":["students","teachers","parent-portal","admissions","internships",
+                   "student-payments","teacher-payments","cash"]}'::jsonb
+       WHERE name = 'Manager' AND is_default = true AND permissions IS NULL;`,
+  },
 ];
