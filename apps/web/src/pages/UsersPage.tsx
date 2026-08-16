@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
-import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, Search, UserPlus, X, Wand2, Link2, UserMinus, ShieldOff, ShieldCheck } from 'lucide-react';
+import { useEffect, useState, FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, Search, UserPlus, X, Wand2, Link2, UserMinus, ShieldOff, ShieldCheck, KeyRound, Eye, EyeOff } from 'lucide-react';
 import {
   apiListUsers, apiListRoles, apiCreateUser, apiAddExistingUser, apiRemoveUserFromSchool,
-  apiRetryTeamsProvisioning, apiSyncAllTeams, apiSuspendUser, apiUnsuspendUser, Role, UserAccount,
+  apiRetryTeamsProvisioning, apiSyncAllTeams, apiSuspendUser, apiUnsuspendUser, apiAdminResetPassword, Role, UserAccount,
 } from '../api';
 import { generatePassword } from '../utils/generatePassword';
 import { useToast } from '../toast';
@@ -34,6 +35,7 @@ export function UsersPage() {
   const [addForm, setAddForm] = useState({ email: '', roleId: '' });
   const [removing, setRemoving] = useState<string | null>(null);
   const [suspending, setSuspending] = useState<string | null>(null);
+  const [resetting, setResetting] = useState<UserAccount | null>(null);
   const toast = useToast();
   const { user: me } = useAuth();
 
@@ -343,7 +345,7 @@ export function UsersPage() {
                   <tr key={u.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-medium">{u.fullName ?? u.email}</span>
+                        <Link to={`/dashboard/profile/${u.id}`} className="font-medium hover:underline">{u.fullName ?? u.email}</Link>
                         {/* Their account lives at another school — say so, because
                             "Remove" here un-enrols rather than deletes, and their
                             name and password are not this school's to edit. */}
@@ -415,6 +417,20 @@ export function UsersPage() {
                             Remove from school
                           </button>
                         )}
+                        {/* Home-school-only, like Suspend/Unsuspend: an added
+                            (guest) account's password belongs to its home
+                            school, and self-service password changes go
+                            through the normal "change my password" flow, not
+                            this admin action. */}
+                        {!u.isGuest && u.id !== me?.userId && (
+                          <button
+                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800"
+                            onClick={() => setResetting(u)}
+                            title="Reset password"
+                          >
+                            <KeyRound size={13} /> Reset password
+                          </button>
+                        )}
                         {!u.isGuest && u.id !== me?.userId && (
                           u.isSuspended ? (
                             <button
@@ -447,6 +463,14 @@ export function UsersPage() {
           </div>
         )}
       </div>
+
+      {resetting && (
+        <ResetPasswordModal
+          user={resetting}
+          onClose={() => setResetting(null)}
+          onDone={() => setResetting(null)}
+        />
+      )}
 
       {showAdd && (
         <div
@@ -604,6 +628,147 @@ export function UsersPage() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Reset an existing account's password from the Users list itself, instead of
+ * sending the admin to Settings → "Reset a user's password" and having them
+ * retype the email by hand. Reuses the same admin/reset-password endpoint that
+ * page already calls — this account is known to already have a login (it's in
+ * this list), so there is nothing to "create", unlike SetPasswordModal's
+ * create-or-reset flow for bulk-imported students/teachers/parents.
+ */
+export function ResetPasswordModal({
+  user,
+  onClose,
+  onDone,
+}: {
+  user: UserAccount;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const toast = useToast();
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [reveal, setReveal] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<{ emailed: boolean } | null>(null);
+
+  function generate() {
+    const pw = generatePassword();
+    setPassword(pw);
+    setConfirm(pw);
+    setReveal(true);
+  }
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (password !== confirm) return setError('The two passwords do not match.');
+    setBusy(true);
+    try {
+      const result = await apiAdminResetPassword(user.email, password);
+      setDone(result);
+      toast(`Password reset for ${user.email}`, 'success');
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) (done ? onDone() : onClose());
+      }}
+    >
+      <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="mb-4 flex items-start justify-between">
+          <div>
+            <h2 className="flex items-center gap-2 text-xl font-bold tracking-tight">
+              <KeyRound size={18} /> Reset password
+            </h2>
+            <p className="text-sm text-surface-500">
+              {user.fullName || user.email}
+              {user.fullName && <span className="block text-xs text-surface-400">{user.email}</span>}
+            </p>
+          </div>
+          <button onClick={() => (done ? onDone() : onClose())} className="text-surface-400 hover:text-surface-600">
+            <X size={18} />
+          </button>
+        </div>
+
+        {done ? (
+          <div className="space-y-3">
+            <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+              Password updated.{done.emailed ? ' The new password was emailed to them.' : ' (Email was not sent — check the mail settings.)'}
+            </p>
+            <button className="btn-primary w-full justify-center" onClick={onDone}>
+              Done
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={onSubmit} className="space-y-4">
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="block text-sm font-medium text-surface-700 dark:text-surface-300">New password</label>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setReveal((v) => !v)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-surface-500 hover:text-surface-700 dark:hover:text-surface-300"
+                  >
+                    {reveal ? <EyeOff size={12} /> : <Eye size={12} />} {reveal ? 'Hide' : 'Show'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={generate}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline dark:text-brand-300"
+                  >
+                    <Wand2 size={12} /> Generate
+                  </button>
+                </div>
+              </div>
+              <input
+                className="field font-mono"
+                type={reveal ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password"
+                required
+                minLength={8}
+                placeholder="At least 8 characters, with letters and numbers"
+                autoFocus
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Confirm password</label>
+              <input
+                className="field font-mono"
+                type={reveal ? 'text' : 'password'}
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                autoComplete="new-password"
+                required
+                minLength={8}
+              />
+            </div>
+            {error && (
+              <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
+            )}
+            <p className="text-xs text-surface-400">Any existing sessions for this account are signed out immediately.</p>
+            <button type="submit" className="btn-primary w-full justify-center" disabled={busy}>
+              {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <KeyRound size={16} className="mr-1.5" />}
+              {busy ? 'Saving…' : 'Reset password'}
+            </button>
+          </form>
+        )}
+      </div>
     </div>
   );
 }

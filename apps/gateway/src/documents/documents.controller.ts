@@ -88,6 +88,47 @@ export class DocumentsController {
     return this.call('documents', 'deleteType', { id });
   }
 
+  // A type's OWN uploaded template file (e.g. the school's own "attestation"
+  // letterhead) — store-and-attach only, same 5MB cap as student document
+  // uploads. Mirrored in the plugin.
+  private readonly MAX_TEMPLATE_BYTES = 5 * 1024 * 1024;
+
+  /** Body is { originalName, mimeType?, dataBase64 } — raw bytes travel base64. */
+  @UseGuards(RolesGuard)
+  @Roles('Admin')
+  @Post('types/:id/template')
+  uploadTypeTemplate(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const originalName = String(body?.originalName ?? '').trim();
+    const data = String(body?.dataBase64 ?? '').replace(/\s+/g, '');
+    if (!originalName || !data) throw new BadRequestException('originalName and dataBase64 are required');
+    const buf = Buffer.from(data, 'base64');
+    if (!buf.length) throw new BadRequestException('data does not contain any file bytes');
+    if (buf.length > this.MAX_TEMPLATE_BYTES) throw new BadRequestException('file is larger than 5MB');
+    return this.call('documents', 'uploadTypeTemplate', {
+      id,
+      originalName,
+      ...(typeof body?.mimeType === 'string' && body.mimeType.trim() ? { mimeType: body.mimeType.trim() } : {}),
+      data,
+    }); // { type }
+  }
+
+  /** Download a type's template file — open to any authenticated caller,
+   *  matching GET /documents/types (unrestricted reads, Admin-only writes). */
+  @Get('types/:id/template')
+  async downloadTypeTemplate(@Param('id') id: string, @Res() res: any) {
+    const { template } = await this.call('documents', 'getTypeTemplateFile', { id });
+    res.setHeader('Content-Type', template.mimeType ?? 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${String(template.filename ?? 'template').replace(/[^\w.\- ]/g, '')}"`);
+    res.end(Buffer.from(template.dataBase64, 'base64'));
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin')
+  @Delete('types/:id/template')
+  deleteTypeTemplate(@Param('id') id: string) {
+    return this.call('documents', 'deleteTypeTemplate', { id }); // { type }
+  }
+
   // --------------------------------------------------------- requests ------
   @Get('requests')
   async listRequests(@Query('status') status?: string, @Query('studentId') studentId?: string) {

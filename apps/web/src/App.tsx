@@ -75,6 +75,7 @@ const ModuleDetailPage = lazy(() => import('./pages/ModuleDetailPage').then((m) 
 const RolesPage = lazy(() => import('./pages/RolesPage').then((m) => ({ default: m.RolesPage })));
 const UsersPage = lazy(() => import('./pages/UsersPage').then((m) => ({ default: m.UsersPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
+const UserProfilePage = lazy(() => import('./pages/UserProfilePage').then((m) => ({ default: m.UserProfilePage })));
 const PaymentsPage = lazy(() => import('./pages/PaymentsPage').then((m) => ({ default: m.PaymentsPage })));
 const TeacherPaymentsPage = lazy(() => import('./pages/TeacherPaymentsPage').then((m) => ({ default: m.TeacherPaymentsPage })));
 const ExpensesPage = lazy(() => import('./pages/dashboard/caisse/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
@@ -151,6 +152,21 @@ function InternshipsRoute() {
   const { user } = useAuth();
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
   return isStaff ? <StagesPage /> : <InternshipsPage />;
+}
+
+/**
+ * /dashboard/exams content, branched by role: Admin now manages exams from
+ * Pédagogiques → "Examens/DS" (same StaffExams component, just embedded as a
+ * tab there), so an Admin visiting the old URL lands there instead. Manager
+ * has no `exams` permission (outside its finance/HR remit) and never reached
+ * this page. Teacher keeps managing exams here directly — Pédagogiques is
+ * Admin/Manager-only (StaffOnly) and would lock a Teacher out — and
+ * Student/Parent keep their own read-only view; ExamsPage's internal
+ * learner/staff branch is unchanged for both.
+ */
+function ExamsRoute() {
+  const { user } = useAuth();
+  return user?.role === 'Admin' ? <Navigate to="/dashboard/pedagogiques?tab=exams" replace /> : <ExamsPage />;
 }
 
 /**
@@ -305,7 +321,7 @@ export default function App() {
                 <Route path="grades" element={<FeatureGate feature={withClasses('grades')} title="Grades"><GradesPage /></FeatureGate>} />
                 <Route path="transcripts" element={<FeatureGate feature={['transcripts', 'students']} title="Transcripts"><TranscriptsPage /></FeatureGate>} />
                 <Route path="attendance" element={<FeatureGate feature={withClasses('attendance')} title="Attendance"><AttendancePage /></FeatureGate>} />
-                <Route path="exams" element={<FeatureGate feature={withClasses('exams')} title="Exams"><ExamsPage /></FeatureGate>} />
+                <Route path="exams" element={<FeatureGate feature={withClasses('exams')} title="Exams"><ExamsRoute /></FeatureGate>} />
                 <Route path="payments" element={<FeatureGate feature="student-payments" title="Student Payments"><PaymentsPage /></FeatureGate>} />
                 <Route path="teacher-payments" element={<FeatureGate feature="teacher-payments" title="Teacher Payments"><TeacherPaymentsPage /></FeatureGate>} />
                 <Route path="caisse/expenses" element={<FeatureGate feature="cash" title="Cash"><ExpensesPage /></FeatureGate>} />
@@ -385,6 +401,11 @@ export default function App() {
                 <Route path="roles" element={<AdminOnly><RolesPage /></AdminOnly>} />
                 <Route path="users" element={<AdminOnly><UsersPage /></AdminOnly>} />
                 <Route path="profile" element={<ProfilePage />} />
+                {/* Every /dashboard/users row links here — one detail view for any
+                    account regardless of role, since Admin/Manager had none and
+                    Teacher/Student/Parent each had their own separate route.
+                    Admin-only, mirroring UsersController's guard. */}
+                <Route path="profile/:id" element={<AdminOnly><UserProfilePage /></AdminOnly>} />
                 <Route path="applicants" element={<StaffOnly><FeatureGate feature="admissions" title="Admissions"><ApplicantsPage /></FeatureGate></StaffOnly>} />
                 <Route path="messages" element={<MessagesPage />} />
                 <Route path="notifications" element={<NotificationsPage />} />

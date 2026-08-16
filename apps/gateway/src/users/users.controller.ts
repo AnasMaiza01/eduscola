@@ -104,6 +104,29 @@ export class UsersController {
   }
 
   /**
+   * One account, as seen from THIS school — powers /dashboard/profile/:id, the
+   * Users list's detail view. getUserForTenant is the same fail-closed,
+   * membership-scoped read every other route in this controller already uses
+   * (create/attachMember/detachMember above); it returns null for an id that
+   * isn't a member here, which becomes 404 rather than leaking whether the id
+   * exists at all on the platform. A single-segment GET here is safe to add
+   * without reordering: it can't shadow 'teams/config' (two segments) above.
+   */
+  @Get(':userId')
+  async getOne(@Param('userId') userId: string): Promise<{ user: UserResponse }> {
+    let member: UserRecord | null;
+    try {
+      member = await this.core.getUserForTenant(userId, this.tenant());
+    } catch (e) {
+      // A malformed (non-uuid) id reaches the repo's uuid-typed column and
+      // throws a raw Postgres error — surface it as a 400, not a bare 500.
+      throw new BadRequestException((e as Error).message);
+    }
+    if (!member) throw new NotFoundException('user not found');
+    return { user: this.toResponse(member) };
+  }
+
+  /**
    * Create a brand-new user in the caller's tenant with ANY role — including
    * Admin. This is the deliberate admin-creates-admin path (unlike
    * /auth/admin/set-password, which forbids Admin). Admin-only + same-tenant:

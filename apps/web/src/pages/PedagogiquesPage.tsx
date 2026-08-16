@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BookMarked, Layers, CalendarCheck, Users2, CalendarClock, CalendarRange, FileSpreadsheet, MessageSquareWarning,
-  ChevronDown, ChevronRight, Plus, X, Loader2, CheckCircle2, Printer, AlertTriangle, Trash2, Send,
+  ChevronDown, ChevronRight, Plus, X, Loader2, CheckCircle2, Printer, AlertTriangle,
 } from 'lucide-react';
 import {
   apiListPrograms, Program, apiListModules, Module, apiListCourses, Course,
@@ -13,10 +13,11 @@ import {
   apiAssignStudentsBatch,
   apiListTimetable, apiCheckConflicts, TimetableSlot, ConflictCheck,
   apiListCalendarEvents, CalendarEvent,
-  apiListExams, Exam, apiCreateExam, apiPlanExams, apiDeleteExam,
   apiListComplaints, apiUpdateComplaint, Complaint, ComplaintStatus,
   apiOpenDocumentPdf,
 } from '../api';
+import { StaffExams } from './ExamsPage';
+import { useModuleLabel } from '../hooks/useModuleLabel';
 import { ProgramModal } from '../components/ProgramModal';
 import { ModuleModal } from '../components/ModuleModal';
 import { CourseModal } from '../components/CourseModal';
@@ -48,7 +49,16 @@ function Overlay({ children, onClose }: { children: React.ReactNode; onClose: ()
 
 export function PedagogiquesPage() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<Tab>('structure');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab') as Tab | null;
+  const [tab, setTabState] = useState<Tab>(requestedTab && TABS.some((tb) => tb.key === requestedTab) ? requestedTab : 'structure');
+
+  // ?tab=exams — deep link from the old standalone /dashboard/exams page,
+  // redirected here for Admin (see ExamsRoute in App.tsx).
+  function setTab(next: Tab) {
+    setTabState(next);
+    setSearchParams(next === 'structure' ? {} : { tab: next }, { replace: true });
+  }
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
@@ -72,7 +82,7 @@ export function PedagogiquesPage() {
       {tab === 'affectation' && <AffectationTab />}
       {tab === 'planning' && <PlanningTab />}
       {tab === 'calendar' && <CalendarTab />}
-      {tab === 'exams' && <ExamsTab />}
+      {tab === 'exams' && <ExamsTabContent />}
       {tab === 'complaints' && <ComplaintsTab />}
     </div>
   );
@@ -856,167 +866,15 @@ function CalendarTab() {
 
 /* ======================== 7. Examens/DS ======================== */
 
-function ExamsTab() {
-  const { t } = useI18n();
-  const toast = useToast();
-  const { selected } = useAcademicYear();
-  const academicYearId = selected ? String(selected.id) : undefined;
-  const [exams, setExams] = useState<Exam[] | null>(null);
-  const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [creating, setCreating] = useState(false);
-  const [planning, setPlanning] = useState(false);
-  const [form, setForm] = useState({ classId: '', name: '', date: '', startTime: '09:00', endTime: '10:30', room: '' });
-
-  async function reload() {
-    try { setExams(await apiListExams({}, academicYearId)); } catch { setExams([]); }
-  }
-  useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => undefined); reload(); }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function onCreate(e: FormEvent) {
-    e.preventDefault();
-    try {
-      await apiCreateExam({ classId: form.classId, name: form.name, date: form.date, startTime: form.startTime, endTime: form.endTime, room: form.room || undefined, academicYearId });
-      toast(t('Exam created'), 'success');
-      setCreating(false);
-      setForm({ classId: '', name: '', date: '', startTime: '09:00', endTime: '10:30', room: '' });
-      await reload();
-    } catch (err) {
-      toast((err as Error).message, 'error');
-    }
-  }
-
-  async function onDelete(id: string) {
-    try { await apiDeleteExam(id); await reload(); } catch (err) { toast((err as Error).message, 'error'); }
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-end gap-2">
-        <button className="rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800" onClick={() => setPlanning(true)}>{t('Batch generate')}</button>
-        <button className="btn-primary" onClick={() => setCreating((v) => !v)}><Plus size={16} className="mr-1.5" /> {t('New exam')}</button>
-      </div>
-      {creating && (
-        <form onSubmit={onCreate} className="card grid gap-3 sm:grid-cols-3">
-          <select className="field" value={form.classId} onChange={(e) => setForm((f) => ({ ...f, classId: e.target.value }))} required>
-            <option value="">{t('Class')}</option>
-            {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
-          </select>
-          <input className="field" placeholder={t('Name')} value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required />
-          <input type="date" className="field" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} required />
-          <input type="time" className="field" value={form.startTime} onChange={(e) => setForm((f) => ({ ...f, startTime: e.target.value }))} required />
-          <input type="time" className="field" value={form.endTime} onChange={(e) => setForm((f) => ({ ...f, endTime: e.target.value }))} required />
-          <input className="field" placeholder={t('Room (optional)')} value={form.room} onChange={(e) => setForm((f) => ({ ...f, room: e.target.value }))} />
-          <button type="submit" className="btn-primary sm:col-span-3 justify-center">{t('Create')}</button>
-        </form>
-      )}
-      <div className="card overflow-hidden p-0">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">{t('Exam')}</th>
-                <th className="px-4 py-3 font-medium">{t('Class')}</th>
-                <th className="px-4 py-3 font-medium">{t('Date')}</th>
-                <th className="px-4 py-3 font-medium">{t('Time')}</th>
-                <th className="px-4 py-3 font-medium">{t('Room')}</th>
-                <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {exams === null ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-surface-400"><Loader2 size={18} className="mx-auto animate-spin" /></td></tr>
-              ) : exams.length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-surface-400">{t('No exams yet.')}</td></tr>
-              ) : exams.slice(0, 30).map((ex) => (
-                <tr key={ex.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                  <td className="px-4 py-3 font-medium">{ex.name}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{ex.className ?? '—'}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{ex.date}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{ex.startTime}–{ex.endTime}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{ex.room ?? ex.roomName ?? '—'}</td>
-                  <td className="px-4 py-3 text-right"><button onClick={() => onDelete(ex.id)} className="rounded-lg p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"><Trash2 size={15} /></button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      {planning && <BatchExamModal classes={classes} academicYearId={academicYearId} onClose={() => setPlanning(false)} onSaved={async () => { setPlanning(false); await reload(); }} />}
-    </div>
-  );
+// Reuses the full standalone Exams page's staff view (filters, pagination,
+// CSV export, edit, seating plan + convocations, absence ledger, room-
+// conflict advisory) — same component the /dashboard/exams route rendered
+// for Admin before that route redirected here (see ExamsRoute in App.tsx).
+function ExamsTabContent() {
+  const moduleTitle = useModuleLabel('exams');
+  return <StaffExams moduleTitle={moduleTitle} />;
 }
 
-function BatchExamModal({ classes, academicYearId, onClose, onSaved }: { classes: ClassItem[]; academicYearId?: string; onClose: () => void; onSaved: () => void }) {
-  const { t } = useI18n();
-  const toast = useToast();
-  const [selectedClasses, setSelectedClasses] = useState<Set<string>>(new Set());
-  const [shared, setShared] = useState({ name: '', date: '', startTime: '09:00', endTime: '10:30', room: '' });
-  const [saving, setSaving] = useState(false);
-  const [result, setResult] = useState<{ succeeded: number; failed: number; results: Array<{ index: number; ok: boolean; error?: string }> } | null>(null);
-
-  function toggle(id: string) { setSelectedClasses((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; }); }
-
-  async function onSubmit() {
-    if (selectedClasses.size === 0 || !shared.name || !shared.date) return;
-    setSaving(true);
-    try {
-      const items = [...selectedClasses].map((classId) => ({
-        classId, name: shared.name, date: shared.date, startTime: shared.startTime, endTime: shared.endTime,
-        room: shared.room || undefined, academicYearId,
-      }));
-      const res = await apiPlanExams(items);
-      setResult(res);
-      if (res.succeeded > 0) toast(t('Planned {n} exam(s)').replace('{n}', String(res.succeeded)), 'success');
-    } catch (err) {
-      toast((err as Error).message, 'error');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Overlay onClose={onClose}>
-      <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{t('Batch generate exams')}</h2>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
-        </div>
-        {result ? (
-          <div className="space-y-3">
-            <p className="text-sm">{t('Done')}: {result.succeeded} {t('succeeded')}{result.failed > 0 ? `, ${result.failed} ${t('failed')}` : ''}.</p>
-            {result.results.filter((r) => !r.ok).length > 0 && (
-              <ul className="max-h-32 space-y-1 overflow-y-auto text-xs text-red-600 dark:text-red-400">
-                {result.results.filter((r) => !r.ok).map((r) => (<li key={r.index}>#{r.index + 1}: {r.error}</li>))}
-              </ul>
-            )}
-            <button onClick={onSaved} className="btn-primary w-full justify-center">{t('Done')}</button>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <p className="text-xs text-surface-400">{t('Same name/date/time/room applied to every selected class — each still runs the normal overlap check.')}</p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <input className="field" placeholder={t('Exam name')} value={shared.name} onChange={(e) => setShared((f) => ({ ...f, name: e.target.value }))} />
-              <input type="date" className="field" value={shared.date} onChange={(e) => setShared((f) => ({ ...f, date: e.target.value }))} />
-              <input type="time" className="field" value={shared.startTime} onChange={(e) => setShared((f) => ({ ...f, startTime: e.target.value }))} />
-              <input type="time" className="field" value={shared.endTime} onChange={(e) => setShared((f) => ({ ...f, endTime: e.target.value }))} />
-              <input className="field sm:col-span-2" placeholder={t('Room (optional)')} value={shared.room} onChange={(e) => setShared((f) => ({ ...f, room: e.target.value }))} />
-            </div>
-            <div className="max-h-40 overflow-y-auto rounded-lg border border-surface-200 dark:border-surface-700">
-              {classes.map((c) => (
-                <label key={c.id} className="flex items-center gap-2 border-b border-surface-100 px-3 py-2 text-sm last:border-0 dark:border-surface-800">
-                  <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={selectedClasses.has(c.id)} onChange={() => toggle(c.id)} /> {c.name}
-                </label>
-              ))}
-            </div>
-            <button onClick={onSubmit} className="btn-primary w-full justify-center" disabled={saving || selectedClasses.size === 0 || !shared.name || !shared.date}>
-              {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Send size={16} className="mr-1.5" />} {t('Generate')} ({selectedClasses.size})
-            </button>
-          </div>
-        )}
-      </div>
-    </Overlay>
-  );
-}
 
 /* ======================== 8. Réclamations ======================== */
 

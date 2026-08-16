@@ -10,6 +10,13 @@ import { fieldByLabel, selectByText } from '../utils/ui';
  * fully staff-side (assertOwnsExam scope, per CLAUDE.md's Phase 21 notes), so
  * this only verifies the student sees the SCHEDULE (date/time/room), not a
  * seat number that the product does not show them on this page.
+ *
+ * An Admin now manages exams from Pédagogiques → "Examens/DS" instead of this
+ * standalone route: /dashboard/exams redirects an Admin to
+ * /dashboard/pedagogiques?tab=exams (ExamsRoute, App.tsx), which renders the
+ * SAME StaffExams component embedded as a tab. Teacher (no Pédagogiques
+ * access — that route is Admin/Manager-only) and Student/Parent keep using
+ * this page directly, unchanged.
  */
 const OVERLAY = 'div.fixed.inset-0.z-50';
 
@@ -20,6 +27,7 @@ test.describe('exams', () => {
     const futureDate = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
 
     await adminPage.goto('/dashboard/exams');
+    await expect(adminPage).toHaveURL(/\/dashboard\/pedagogiques\?tab=exams$/);
     await expect(adminPage.getByRole('heading', { name: 'Exams', level: 1 })).toBeVisible();
     await adminPage.getByRole('button', { name: 'Schedule Exam' }).click();
 

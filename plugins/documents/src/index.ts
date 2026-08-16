@@ -12,6 +12,7 @@ import {
   UpdateDocumentRequestStatusSchema,
   ArchiveDocumentRequestSchema,
   UploadStudentDocumentSchema,
+  UploadDocumentTypeTemplateSchema,
 } from '@eduscola/contracts';
 
 /**
@@ -39,6 +40,10 @@ interface TypeRow {
   requires_signature: boolean;
   pdf_kind: DocumentPdfKind | null;
   created_at: string;
+  template: string | null;
+  template_mime_type: string | null;
+  template_size_bytes: number;
+  template_uploaded_at: string | null;
 }
 interface RequestRow {
   id: string;
@@ -60,6 +65,11 @@ const REQUEST_COLUMNS = `r.id, r.student_id, r.type_id, t.name AS type_name, t.p
   r.status, r.notes, r.requires_signature, r.signed_by, r.signed_at, r.archived_at, r.created_at, r.updated_at`;
 const REQUEST_FROM = `FROM documents__document_request r JOIN documents__document_type t ON t.id = r.type_id`;
 
+/** Excludes template_data (BYTEA) — list/CRUD responses stay light; the file's
+ *  bytes are only fetched by the dedicated getTypeTemplateFile operation. */
+const TYPE_COLUMNS = `id, name, description, requires_signature, pdf_kind, created_at,
+  template, template_mime_type, template_size_bytes, template_uploaded_at`;
+
 const toType = (r: TypeRow): DocumentTypeResponse => ({
   id: r.id,
   name: r.name,
@@ -67,6 +77,10 @@ const toType = (r: TypeRow): DocumentTypeResponse => ({
   requiresSignature: r.requires_signature,
   pdfKind: r.pdf_kind,
   createdAt: r.created_at,
+  templateFilename: r.template,
+  templateMimeType: r.template_mime_type,
+  templateSizeBytes: r.template_size_bytes ?? 0,
+  templateUploadedAt: r.template_uploaded_at,
 });
 
 /** Allowed lifecycle transitions (same status is a no-op and allowed). */
@@ -100,6 +114,9 @@ const documents: PluginModule = {
       { operation: 'listTypes', version: 1 },
       { operation: 'updateType', version: 1 },
       { operation: 'deleteType', version: 1 },
+      { operation: 'uploadTypeTemplate', version: 1 },
+      { operation: 'getTypeTemplateFile', version: 1 },
+      { operation: 'deleteTypeTemplate', version: 1 },
       { operation: 'request', version: 1 },
       { operation: 'listRequests', version: 1 },
       { operation: 'getRequestById', version: 1 },
@@ -176,6 +193,26 @@ const documents: PluginModule = {
             DROP COLUMN IF EXISTS template,
             DROP COLUMN IF EXISTS deleted_at;`,
       },
+      {
+        // Completes 0004's `template` column (added but never wired up) into
+        // an actual stored file — same shape as documents__student_document
+        // (mime_type/size_bytes/data BYTEA). `template` itself is reused as
+        // the ORIGINAL FILENAME (matches iTeam's naming; was an empty VARCHAR
+        // with no reader/writer anywhere, so repurposing it is safe).
+        id: '0005_document_type_template_file',
+        up: `
+          ALTER TABLE documents__document_type
+            ADD COLUMN IF NOT EXISTS template_mime_type TEXT,
+            ADD COLUMN IF NOT EXISTS template_size_bytes INTEGER NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS template_data BYTEA,
+            ADD COLUMN IF NOT EXISTS template_uploaded_at TIMESTAMPTZ;`,
+        down: `
+          ALTER TABLE documents__document_type
+            DROP COLUMN IF EXISTS template_mime_type,
+            DROP COLUMN IF EXISTS template_size_bytes,
+            DROP COLUMN IF EXISTS template_data,
+            DROP COLUMN IF EXISTS template_uploaded_at;`,
+      },
     ],
   },
 
@@ -235,12 +272,12 @@ const documents: PluginModule = {
         return rows[0].id;
       });
       ctx.logger.info('document type created', { id });
-      const row = (await ctx.db.query<TypeRow>('SELECT * FROM documents__document_type WHERE id = $1', [id]))[0];
+      const row = (await ctx.db.query<TypeRow>(`SELECT ${TYPE_COLUMNS} FROM documents__document_type WHERE id = $1`, [id]))[0];
       return { type: toType(row) };
     });
 
     reg.onRequest('listTypes', 1, async (_payload, ctx) => {
-      const rows = await ctx.db.query<TypeRow>('SELECT * FROM documents__document_type ORDER BY id');
+      const rows = await ctx.db.query<TypeRow>(`SELECT ${TYPE_COLUMNS} FROM documents__document_type ORDER BY id`);
       return { types: rows.map(toType) };
     });
 
@@ -268,7 +305,7 @@ const documents: PluginModule = {
         if (!rows[0]) throw new Error('document type not found');
         t.emit('documents.type.updated', 1, { id });
       });
-      const row = (await ctx.db.query<TypeRow>('SELECT * FROM documents__document_type WHERE id = $1', [id]))[0];
+      const row = (await ctx.db.query<TypeRow>(`SELECT ${TYPE_COLUMNS} FROM documents__document_type WHERE id = $1`, [id]))[0];
       return { type: toType(row) };
     });
 
@@ -281,6 +318,68 @@ const documents: PluginModule = {
         t.emit('documents.type.deleted', 1, { id });
       });
       return { id, deleted: true };
+    });
+
+    // A type's OWN uploaded template file (e.g. the school's own "attestation"
+    // letterhead) — store-and-attach only, no placeholder/merge engine. Same
+    // 5MB cap and base64-over-the-bus approach as student document uploads.
+    const MAX_TEMPLATE_BYTES = 5 * 1024 * 1024;
+
+    reg.onRequest('uploadTypeTemplate', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const parsed = UploadDocumentTypeTemplateSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('originalName and data are required');
+      const p = parsed.data;
+      const base64 = p.data.replace(/\s+/g, '');
+      const buf = Buffer.from(base64, 'base64');
+      if (!buf.length) throw new Error('data does not contain any file bytes');
+      if (buf.length > MAX_TEMPLATE_BYTES) throw new Error('file is larger than 5MB');
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE documents__document_type
+              SET template = $2, template_mime_type = $3, template_size_bytes = $4,
+                  template_data = $5, template_uploaded_at = now()
+            WHERE id = $1
+          RETURNING id`,
+          [id, p.originalName.slice(0, 255), p.mimeType ?? null, buf.length, buf],
+        );
+        if (!rows[0]) throw new Error('document type not found');
+        t.emit('documents.type.updated', 1, { id });
+      });
+      ctx.logger.info('document type template uploaded', { id, bytes: buf.length });
+      const row = (await ctx.db.query<TypeRow>(`SELECT ${TYPE_COLUMNS} FROM documents__document_type WHERE id = $1`, [id]))[0];
+      return { type: toType(row) };
+    });
+
+    reg.onRequest('getTypeTemplateFile', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const row = (await ctx.db.query<{ template: string | null; template_mime_type: string | null; template_data: Buffer | null }>(
+        'SELECT template, template_mime_type, template_data FROM documents__document_type WHERE id = $1',
+        [id],
+      ))[0];
+      if (!row || !row.template_data) throw new Error('template not found');
+      return { template: { filename: row.template, mimeType: row.template_mime_type, dataBase64: row.template_data.toString('base64') } };
+    });
+
+    reg.onRequest('deleteTypeTemplate', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE documents__document_type
+              SET template = NULL, template_mime_type = NULL, template_size_bytes = 0,
+                  template_data = NULL, template_uploaded_at = NULL
+            WHERE id = $1
+          RETURNING id`,
+          [id],
+        );
+        if (!rows[0]) throw new Error('document type not found');
+        t.emit('documents.type.updated', 1, { id });
+      });
+      const row = (await ctx.db.query<TypeRow>(`SELECT ${TYPE_COLUMNS} FROM documents__document_type WHERE id = $1`, [id]))[0];
+      return { type: toType(row) };
     });
 
     // -------------------------------------------------------- requests -----

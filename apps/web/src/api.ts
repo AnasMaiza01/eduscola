@@ -532,7 +532,7 @@ export async function apiAdminSetPassword(
   return res.json();
 }
 
-export async function apiAdminResetPassword(email: string, newPassword: string): Promise<void> {
+export async function apiAdminResetPassword(email: string, newPassword: string): Promise<{ emailed: boolean }> {
   let res: Response;
   try {
     res = await fetch(`${BASE}/auth/admin/reset-password`, {
@@ -547,6 +547,8 @@ export async function apiAdminResetPassword(email: string, newPassword: string):
     const body = (await res.json().catch(() => ({}))) as { message?: string };
     throw new Error(body.message ?? `Reset failed (${res.status})`);
   }
+  const body = (await res.json().catch(() => ({}))) as { emailed?: boolean };
+  return { emailed: !!body.emailed };
 }
 
 /** GET /me — the protected endpoint; proves the token works. */
@@ -2599,6 +2601,20 @@ export async function apiListUsers(): Promise<{ users: UserAccount[]; teamsConfi
   if (!res.ok) return roleError(res, 'Failed to load users');
   const body = (await res.json()) as { users: UserAccount[]; teamsConfigured: boolean };
   return { users: body.users ?? [], teamsConfigured: Boolean(body.teamsConfigured) };
+}
+
+/** GET /users/teams/config — whether the platform's Teams integration is configured, without loading the whole user list. */
+export async function apiTeamsConfig(): Promise<boolean> {
+  const res = await fetch(`${BASE}/users/teams/config`, { headers: authHeader() });
+  if (!res.ok) return roleError(res, 'Failed to load Teams configuration');
+  return Boolean(((await res.json()) as { configured: boolean }).configured);
+}
+
+/** GET /users/:userId — one account as seen from this school. Powers /dashboard/profile/:id. */
+export async function apiGetUser(userId: string): Promise<UserAccount> {
+  const res = await fetch(`${BASE}/users/${userId}`, { headers: authHeader() });
+  if (!res.ok) return roleError(res, 'Failed to load this user');
+  return ((await res.json()) as { user: UserAccount }).user;
 }
 
 /**
@@ -5480,6 +5496,10 @@ export interface DocumentType {
   requiresSignature: boolean;
   pdfKind: DocumentPdfKind | null;
   createdAt: string;
+  templateFilename: string | null;
+  templateMimeType: string | null;
+  templateSizeBytes: number;
+  templateUploadedAt: string | null;
 }
 export interface DocumentRequest {
   id: string;
@@ -5523,6 +5543,25 @@ export async function apiUpdateDocumentType(id: string, patch: { name?: string; 
 export async function apiDeleteDocumentType(id: string): Promise<void> {
   const res = await fetch(`${BASE}/documents/types/${id}`, { method: 'DELETE', headers: authHeader() });
   if (!res.ok) await documentError(res, 'Failed to delete document type');
+}
+/** Upload/replace a document type's own template file (e.g. a custom "attestation" letterhead). Store-and-attach only. */
+export async function apiUploadDocumentTypeTemplate(id: string, input: { originalName: string; mimeType?: string; dataBase64: string }): Promise<DocumentType> {
+  const res = await fetch(`${BASE}/documents/types/${id}/template`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
+  if (!res.ok) return documentError(res, 'Failed to upload the template');
+  return (await res.json()).type as DocumentType;
+}
+export async function apiDownloadDocumentTypeTemplate(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/documents/types/${id}/template`, { headers: authHeader() });
+  if (!res.ok) return documentError(res, 'Failed to download the template');
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+export async function apiDeleteDocumentTypeTemplate(id: string): Promise<DocumentType> {
+  const res = await fetch(`${BASE}/documents/types/${id}/template`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) return documentError(res, 'Failed to remove the template');
+  return (await res.json()).type as DocumentType;
 }
 export async function apiListDocumentRequests(filters?: { status?: DocumentRequestStatus; studentId?: string }): Promise<DocumentRequest[]> {
   const params = new URLSearchParams();

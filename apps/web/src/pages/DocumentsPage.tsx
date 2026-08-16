@@ -1,5 +1,5 @@
 import { useEffect, useState, FormEvent } from 'react';
-import { Archive, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, X , Download } from 'lucide-react';
+import { Archive, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useStaffWrite } from '../hooks/useStaffWrite';
 import { downloadCsv } from '../utils/exportCsv';
@@ -8,6 +8,8 @@ import {
   apiArchiveDocumentRequest,
   apiCreateDocumentType,
   apiDeleteDocumentType,
+  apiDeleteDocumentTypeTemplate,
+  apiDownloadDocumentTypeTemplate,
   apiListArchivedDocumentRequests,
   apiListDocumentRequests,
   apiListDocumentTypes,
@@ -17,12 +19,26 @@ import {
   apiRestoreDocumentRequest,
   apiUpdateDocumentRequestStatus,
   apiUpdateDocumentType,
+  apiUploadDocumentTypeTemplate,
   DocumentPdfKind,
   DocumentRequest,
   DocumentRequestStatus,
   DocumentType,
   Student,
 } from '../api';
+
+/** Reads a File as base64 (strips the data: URL prefix). */
+function readAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result ?? '');
+      resolve(result.includes(',') ? result.split(',')[1] : result);
+    };
+    reader.onerror = () => reject(new Error('Failed to read file'));
+    reader.readAsDataURL(file);
+  });
+}
 
 /**
  * Documents administration (/dashboard/documents) — two tabs:
@@ -394,6 +410,8 @@ function TypesTab() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<DocumentType | null>(null);
   const [creating, setCreating] = useState(false);
+  // Which type's template upload is in flight (disables that row's control only).
+  const [uploadingId, setUploadingId] = useState<string | null>(null);
 
   async function reload() {
     setLoading(true);
@@ -414,6 +432,31 @@ function TypesTab() {
     if (!window.confirm(`Delete document type "${t.name}"? Its requests will be removed too.`)) return;
     try {
       await apiDeleteDocumentType(t.id);
+      reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function onUploadTemplate(t: DocumentType, file: File | undefined) {
+    if (!file) return;
+    setUploadingId(t.id);
+    setError(null);
+    try {
+      const dataBase64 = await readAsBase64(file);
+      await apiUploadDocumentTypeTemplate(t.id, { originalName: file.name, mimeType: file.type || undefined, dataBase64 });
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setUploadingId(null);
+    }
+  }
+
+  async function onRemoveTemplate(t: DocumentType) {
+    if (!window.confirm(`Remove the uploaded template for "${t.name}"?`)) return;
+    try {
+      await apiDeleteDocumentTypeTemplate(t.id);
       reload();
     } catch (e) {
       setError((e as Error).message);
@@ -443,6 +486,7 @@ function TypesTab() {
                 <th className="px-4 py-3">Description</th>
                 <th className="px-4 py-3">Signature</th>
                 <th className="px-4 py-3">PDF template</th>
+                <th className="px-4 py-3">Custom template</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
@@ -453,6 +497,36 @@ function TypesTab() {
                   <td className="px-4 py-3 text-surface-500">{t.description ?? '—'}</td>
                   <td className="px-4 py-3 text-xs">{t.requiresSignature ? 'parent signature required' : '—'}</td>
                   <td className="px-4 py-3 text-xs">{t.pdfKind ?? 'manual'}</td>
+                  <td className="px-4 py-3">
+                    {t.templateFilename ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => apiDownloadDocumentTypeTemplate(t.id).catch((e) => setError((e as Error).message))}
+                          title={t.templateFilename}
+                          className="flex max-w-[10rem] items-center gap-1 truncate text-xs font-medium text-brand-600 hover:underline"
+                        >
+                          <Download size={12} className="shrink-0" /> <span className="truncate">{t.templateFilename}</span>
+                        </button>
+                        {mayManage && (
+                          <button onClick={() => onRemoveTemplate(t)} title="Remove template" className="rounded-lg p-1 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10">
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
+                    ) : mayManage ? (
+                      <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-brand-600 hover:underline">
+                        {uploadingId === t.id ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} Upload
+                        <input
+                          type="file"
+                          className="hidden"
+                          disabled={uploadingId === t.id}
+                          onChange={(e) => { onUploadTemplate(t, e.target.files?.[0]); e.target.value = ''; }}
+                        />
+                      </label>
+                    ) : (
+                      <span className="text-xs text-surface-400">—</span>
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">
                       {mayManage ? (<>

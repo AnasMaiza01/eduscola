@@ -137,7 +137,7 @@ function MyExams({ moduleTitle }: { moduleTitle: string }) {
   );
 }
 
-function StaffExams({ moduleTitle }: { moduleTitle: string }) {
+export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
   // Students/parents never reach this component (see ExamsPage above);
   // `canWrite` still gates a read-only staff role such as a restricted Manager.
   const mayWrite = useSubscription().canWrite('exams');

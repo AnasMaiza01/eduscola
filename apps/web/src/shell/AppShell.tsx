@@ -160,7 +160,9 @@ export function AppShell() {
             // exams/complaints — exam/attendance-adjacent admin tooling that's
             // outside Manager's finance/HR remit, so this is Admin-only (not
             // isStaffAdmin): mShow('courses') alone wouldn't exclude Manager,
-            // since courses stays granted to it (read-only) elsewhere.
+            // since courses stays granted to it (read-only) elsewhere. Its
+            // "Examens/DS" tab is now Admin's only path to exam management —
+            // see the exams entry below, hidden from Admin for the same reason.
             to: '/dashboard/pedagogiques', icon: BookMarked, label: 'Pédagogiques', show: isAdmin && mShow('courses'),
           },
           { to: '/dashboard/scolarite', icon: GraduationCap, label: 'Scolarité', show: isStaffAdmin && hasFeature('students') },
@@ -205,7 +207,10 @@ export function AppShell() {
           { to: '/dashboard/evaluations', icon: ClipboardCheck, label: 'Evaluations', show: (isStaffAdmin || role === 'Teacher') && hasFeature('grades') },
           { to: '/dashboard/deliberation', icon: Gavel, label: 'Deliberation', show: isStaffAdmin && hasFeature('grades') },
           { to: '/dashboard/transcripts', icon: FileText, label: 'Transcripts', show: hasFeature('transcripts') && hasFeature('students') },
-          { to: '/dashboard/exams', icon: FileSpreadsheet, label: mLabel('exams'), show: mShow('exams') },
+          // Admin manages exams via the Pédagogiques → "Examens/DS" tab
+          // instead (old /dashboard/exams now redirects Admin there, see
+          // ExamsRoute in App.tsx); Teacher/Student/Parent keep this entry.
+          { to: '/dashboard/exams', icon: FileSpreadsheet, label: mLabel('exams'), show: mShow('exams') && !isAdmin },
           { to: '/dashboard/attendance', icon: CalendarCheck, label: mLabel('attendance'), show: mShow('attendance') },
         ],
       },

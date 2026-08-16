@@ -293,9 +293,15 @@ model DocumentsDocumentType {
   pdf_kind           String?
   created_at         DateTime                   @default(now()) @db.Timestamptz(6)
   requests           DocumentsDocumentRequest[]
-  // iteam parity (database-parity-report.md §D)
-  template           String?
-  deleted_at         DateTime?                  @db.Timestamptz(6)
+  // iteam parity (database-parity-report.md §D). `template` is the uploaded
+  // template file's ORIGINAL FILENAME; the bytes/mime/size/timestamp below
+  // complete it into an actual stored file (0005_document_type_template_file).
+  template             String?
+  deleted_at           DateTime?                  @db.Timestamptz(6)
+  template_mime_type   String?
+  template_size_bytes  Int                         @default(0)
+  template_data        Bytes?
+  template_uploaded_at DateTime?                   @db.Timestamptz(6)
 
   @@map("documents__document_type")
 }

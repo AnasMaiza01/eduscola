@@ -512,7 +512,7 @@ function ExamConvocations() {
         <p className="flex items-center gap-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">
           <FileSpreadsheet size={16} /> {t('Exam Convocations')}
         </p>
-        <button onClick={() => navigate('/dashboard/exams')} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('View all exams')}</button>
+        <button onClick={() => navigate('/dashboard/pedagogiques?tab=exams')} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('View all exams')}</button>
       </div>
       {error && <p className="mb-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
       {exams === null ? (

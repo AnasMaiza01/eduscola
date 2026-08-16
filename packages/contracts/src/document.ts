@@ -83,6 +83,21 @@ export interface StudentDocumentResponse {
   dataBase64?: string;
 }
 
+/**
+ * A document type's own uploaded template file (e.g. the school's own
+ * "attestation" letterhead) — separate from `pdfKind`, which points to a
+ * fixed, code-generated layout. This is store-and-attach only: staff
+ * reference/download it when fulfilling a request, there is no
+ * placeholder/merge engine.
+ */
+export const UploadDocumentTypeTemplateSchema = z.object({
+  originalName: z.string().min(1),
+  mimeType: z.string().optional(),
+  /** Raw file bytes as base64 (the outbox is JSONB; no binary on the bus). */
+  data: z.string().min(1),
+});
+export type UploadDocumentTypeTemplateDto = z.infer<typeof UploadDocumentTypeTemplateSchema>;
+
 export interface DocumentTypeResponse {
   id: string;
   name: string;
@@ -90,6 +105,10 @@ export interface DocumentTypeResponse {
   requiresSignature: boolean;
   pdfKind: DocumentPdfKind | null;
   createdAt: string;
+  templateFilename: string | null;
+  templateMimeType: string | null;
+  templateSizeBytes: number;
+  templateUploadedAt: string | null;
 }
 
 export interface DocumentRequestResponse {
