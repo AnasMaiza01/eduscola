@@ -14,7 +14,6 @@ import { InternshipDocumentKind } from '@eduscola/contracts';
 
 export interface PdfSchoolHeader {
   schoolName: string;
-  tenantId: string;
 }
 
 @Injectable()
@@ -29,8 +28,6 @@ export class PdfService {
     });
 
     doc.fontSize(18).font('Helvetica-Bold').text(header.schoolName, { align: 'center' });
-    doc.moveDown(0.3);
-    doc.fontSize(10).font('Helvetica').fillColor('#666666').text(`Établissement — ${header.tenantId}`, { align: 'center' });
     doc.moveDown(1.2);
     doc.fillColor('#000000').fontSize(15).font('Helvetica-Bold').text(title, { align: 'center', underline: true });
     doc.moveDown(1.2);

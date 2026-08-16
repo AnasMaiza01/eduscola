@@ -274,7 +274,7 @@ export class DocumentsController {
   ) {
     const ctx = this.context.get();
     const tenant = await this.core.getTenantBranding(ctx.tenantId).catch(() => null);
-    const header = { schoolName: (tenant as any)?.name ?? ctx.tenantId, tenantId: ctx.tenantId };
+    const header = { schoolName: (tenant as any)?.name ?? ctx.tenantId };
 
     // EVERY pdf kind renders one student's record (certificate, transcript,
     // receipt, attendance). Authorise BEFORE rendering: this endpoint used to

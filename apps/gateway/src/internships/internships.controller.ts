@@ -318,7 +318,7 @@ export class InternshipsController {
 
     const ctx = this.context.get();
     const tenant = await this.core.getTenantBranding(ctx.tenantId).catch(() => null);
-    const header = { schoolName: (tenant as any)?.name ?? ctx.tenantId, tenantId: ctx.tenantId };
+    const header = { schoolName: (tenant as any)?.name ?? ctx.tenantId };
 
     const buffer = await this.pdf.internshipDocument(header, kind as any, {
       studentName: internship.studentName ?? '…',
