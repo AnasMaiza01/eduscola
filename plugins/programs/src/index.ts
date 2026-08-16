@@ -274,6 +274,7 @@ const programs: PluginModule = {
                   cc_grade_formula = CASE WHEN $14::boolean THEN $15 ELSE cc_grade_formula END,
                   price_eur        = CASE WHEN $16::boolean THEN $17 ELSE price_eur END,
                   registration_fee = CASE WHEN $18::boolean THEN $19 ELSE registration_fee END,
+                  academic_year_id = CASE WHEN $20::boolean THEN $21 ELSE academic_year_id END,
                   updated_at     = now()
             WHERE id = $1
           RETURNING id`,
@@ -297,6 +298,8 @@ const programs: PluginModule = {
             p.priceEur ?? null,
             p.registrationFee !== undefined,
             p.registrationFee ?? null,
+            p.academicYearId !== undefined,
+            p.academicYearId ?? null,
           ],
         );
         if (!rows[0]) throw new Error('program not found');

@@ -50,6 +50,13 @@ export const UpdateProgramSchema = z
     ccGradeFormula: z.string().min(1).nullable().optional(),
     priceEur: z.number().nonnegative().nullable().optional(),
     registrationFee: z.number().nonnegative().nullable().optional(),
+    /**
+     * Move a programme to another academic year. Create already accepts this;
+     * update did not, so a programme pinned to the wrong year could not be
+     * corrected from anywhere in the app. `null` un-scopes it (= every year),
+     * which is what most rows already are.
+     */
+    academicYearId: z.string().min(1).nullable().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: 'at least one field is required',

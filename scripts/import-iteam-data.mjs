@@ -217,6 +217,27 @@ async function importTeachers() {
 }
 
 /**
+ * Workbook filière name → the name it ALREADY has in the tenant.
+ *
+ * Both of these looked "missing" on an exact-name match and were reported as
+ * conflicts, but each is really an existing live programme under a slightly
+ * different spelling — creating them would have produced a DUPLICATE of a
+ * programme that already has students, fees and a curriculum:
+ *
+ *   the workbook swaps the two halves of the parcours and writes "et" for "&";
+ *   and writes "Master … parcour" where the tenant has "Mastère … parcours".
+ *
+ * (A third row, an exact-name twin of the first, exists but is soft-deleted —
+ * an older duplicate. It stays deleted; the live row below is the real one.)
+ */
+const PROGRAM_ALIASES = new Map([
+  ["diplôme national d'ingénieur en informatique parcours big data et business intelligence",
+   "Diplôme National d'Ingénieur en Informatique Parcours Business Intelligence & Big Data"],
+  ['master professionnel en informatique parcour big data',
+   'Mastère Professionnel en Informatique parcours Big Data'],
+]);
+
+/**
  * "=30%Note CC+70%Note Examen" → CC_30_EX_70, the shape gradeFormula enforces.
  * Anything that is not that exact two-weight mixte shape returns null and is
  * kept verbatim in ccGradeFormula instead — see the plugin migration comment.
@@ -248,7 +269,7 @@ async function importPrograms() {
 
   for (const [key, r] of byFiliere) {
     const name = clean(r['Filiere']);
-    const hit = byName.get(key);
+    const hit = byName.get(key) ?? byName.get(norm(PROGRAM_ALIASES.get(key)));
     if (!hit) {
       // A filière in the workbook with no programme row. Reported, not
       // auto-created: the existing 25 were curated during the Audexy import
@@ -307,7 +328,7 @@ async function importFees() {
   for (const r of fees) {
     const filiere = clean(r['Filiere']);
     const level = clean(r['Niveau']);
-    const prog = byName.get(norm(filiere));
+    const prog = byName.get(norm(filiere)) ?? byName.get(norm(PROGRAM_ALIASES.get(norm(filiere))));
     if (!prog) {
       CONFLICTS.push(`fees for "${filiere}" (${level}): no such programme in the tenant — skipped`);
       t.skipped++;
@@ -412,7 +433,7 @@ async function importStudents() {
     if ([cin, emailPro, emailPerso].some((v) => v && ids.has(norm(v)))) { t.skipped++; continue; }
 
     const name = clean(r['Nom & Prénom']);
-    const prog = progByName.get(norm(r['Filiere']));
+    const prog = progByName.get(norm(r['Filiere'])) ?? progByName.get(norm(PROGRAM_ALIASES.get(norm(r['Filiere']))));
     // A student with no address at all cannot be created (the plugin requires
     // one) and must not be silently dropped either — report and move on.
     const email = emailPro ?? emailPerso;
