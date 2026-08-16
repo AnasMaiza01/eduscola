@@ -941,4 +941,18 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
                    "student-payments","teacher-payments","cash"]}'::jsonb
        WHERE name = 'Manager' AND is_default = true AND permissions IS NULL;`,
   },
+  {
+    // Additive grant, not a preset overwrite (0023's WHERE permissions IS NULL
+    // pattern doesn't fit here — Student's permissions are already a real
+    // object, not null). jsonb `||` appends 'students' to whatever view/write
+    // arrays a tenant's default Student role already has, so a tenant that
+    // customised it keeps every other grant/removal intact.
+    id: '0040_student_self_service_requests',
+    up: `
+      UPDATE roles SET permissions = jsonb_set(
+        jsonb_set(permissions, '{view}', (permissions->'view') || '["students"]'::jsonb, true),
+        '{write}', (permissions->'write') || '["students"]'::jsonb, true)
+       WHERE name = 'Student' AND is_default = true AND permissions IS NOT NULL
+         AND NOT (permissions->'view' ? 'students');`,
+  },
 ];

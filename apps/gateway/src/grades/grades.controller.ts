@@ -159,7 +159,12 @@ export class GradesController {
   @Get(':id')
   async getById(@Param('id') id: string) {
     const res = await this.call('getById', { id });
-    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
+    if (!res.ok) {
+      // A malformed (non-numeric) id reaches the plugin's typed column and
+      // throws a raw Postgres error ("invalid input syntax for type ...") —
+      // surface it as a clean 400, not a 500 that leaks DB internals.
+      throw new BadRequestException('invalid id');
+    }
     const grade = (res.payload as { grade?: { class_id?: unknown; student_id?: unknown } }).grade;
     if (!grade) throw new NotFoundException('grade not found');
     this.scope.assertClassOrStudent(await this.scope.resolve(), grade.class_id, grade.student_id);

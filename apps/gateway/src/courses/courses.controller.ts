@@ -73,7 +73,12 @@ export class CoursesController {
   async getById(@Param('id') id: string) {
     this.scope.assertCourse(await this.scope.resolve(), id);
     const res = await this.call('getById', { id });
-    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
+    if (!res.ok) {
+      // A malformed (non-numeric) id reaches the plugin's typed column and
+      // throws a raw Postgres error ("invalid input syntax for type ...") —
+      // surface it as a clean 400, not a 500 that leaks DB internals.
+      throw new BadRequestException('invalid id');
+    }
     if (!(res.payload as { course?: unknown }).course) throw new NotFoundException('course not found');
     return res.payload; // { course }
   }

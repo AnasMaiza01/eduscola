@@ -144,9 +144,18 @@ async function main(): Promise<void> {
 
   // -- Student scoped to self -------------------------------------------------
   banner('4. Student sees only their own records');
-  // The Student role preset grants VIEW on grades but NOT on the students
-  // directory — feature-level denial layers on top of identity scoping.
-  check("Student GET /students → 403 (feature not granted to Student role)", (await send('GET', '/students', s1)).status === 403);
+  // The Student role preset now grants VIEW on `students` too (0040) — solely
+  // so GET/POST /students/:id/requests (self-service requests) can pass
+  // FeatureGuard before ScopeService's own ownership check runs; every other
+  // route on this controller stays Admin/Manager-gated regardless. GET
+  // /students itself is scope-filtered (filterByStudent), so a Student now
+  // gets 200 with EXACTLY their own row — never a classmate's — not a 403.
+  {
+    const studentsRes = await send('GET', '/students', s1);
+    check('Student GET /students → 200 (feature granted; scope-filtered)', studentsRes.status === 200);
+    const rows = (studentsRes.body?.students ?? []) as Array<{ id: unknown }>;
+    check('Student GET /students → exactly their own row, never a classmate', rows.length === 1 && String(rows[0]?.id) === s1Id);
+  }
 
   /**
    * Classes and exams are MEMBERSHIP-scoped for a student (migration 0027 grants

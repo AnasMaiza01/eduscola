@@ -115,7 +115,12 @@ export class AdmissionsController {
   @Get(':id')
   async getById(@Param('id') id: string) {
     const res = await this.call('getById', { id });
-    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
+    if (!res.ok) {
+      // A malformed (non-numeric) id reaches the plugin's typed column and
+      // throws a raw Postgres error ("invalid input syntax for type ...") —
+      // surface it as a clean 400, not a 500 that leaks DB internals.
+      throw new BadRequestException('invalid id');
+    }
     if (!(res.payload as { applicant?: unknown }).applicant) throw new NotFoundException('applicant not found');
     return res.payload; // { applicant }
   }

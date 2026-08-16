@@ -260,7 +260,7 @@ const modules: PluginModule = {
 
     const codeTaken = async (t: PluginTransaction, code: string, excludeId?: string): Promise<boolean> => {
       const rows = await t.query(
-        `SELECT 1 FROM modules__module WHERE code = $1 ${excludeId ? 'AND id <> $2' : ''}`,
+        `SELECT 1 FROM modules__module WHERE code = $1 AND deleted_at IS NULL ${excludeId ? 'AND id <> $2' : ''}`,
         excludeId ? [code, excludeId] : [code],
       );
       return rows.length > 0;
@@ -459,7 +459,7 @@ const modules: PluginModule = {
                   regime      = CASE WHEN $19::boolean THEN $20 ELSE regime END,
                   prerequisites = CASE WHEN $21::boolean THEN $22 ELSE prerequisites END,
                   updated_at  = now()
-            WHERE id = $1
+            WHERE id = $1 AND deleted_at IS NULL
           RETURNING id`,
           [
             id,

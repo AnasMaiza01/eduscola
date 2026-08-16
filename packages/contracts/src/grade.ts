@@ -8,6 +8,15 @@ export const GRADE_SEMESTERS = ['S1', 'S2'] as const;
 export type GradeSemester = (typeof GRADE_SEMESTERS)[number];
 
 /**
+ * The scale every mark in this app is on — every printable (deliberation PV,
+ * evaluation grids, transcripts) prints "/20", so a value outside it is not a
+ * different-but-valid scale, it's bad data (a typo, or a raw /100 percentage
+ * pasted into a bulk import). Shared so entry, bulk entry and import all
+ * refuse the same way instead of drifting.
+ */
+export const gradeValueSchema = z.number().min(0, 'grade must be at least 0').max(20, 'grade must be at most 20 (this platform grades on /20)');
+
+/**
  * Grade contracts — a grade is a numeric mark for one student in one class.
  *
  * class_id / student_id / teacher_id are cross-plugin references stored as plain
@@ -49,7 +58,7 @@ export function parseGradeFormula(formula: string | null | undefined): GradeForm
 export const CreateGradeSchema = z.object({
   classId: z.string().min(1),
   studentId: z.string().min(1),
-  value: z.number(),
+  value: gradeValueSchema,
   type: z.string().min(1).optional(),
   category: z.enum(GRADE_CATEGORIES).optional(),
   coefficient: z.number().positive().optional(),
@@ -71,7 +80,7 @@ export const UpdateGradeSchema = z
   .object({
     classId: z.string().min(1).optional(),
     studentId: z.string().min(1).optional(),
-    value: z.number().optional(),
+    value: gradeValueSchema.optional(),
     type: z.string().min(1).nullable().optional(),
     category: z.enum(GRADE_CATEGORIES).optional(),
     coefficient: z.number().positive().optional(),
@@ -103,7 +112,7 @@ export const BulkGradeSchema = z.object({
     .array(
       z.object({
         studentId: z.string().min(1),
-        value: z.number(),
+        value: gradeValueSchema,
         coefficient: z.number().positive().optional(),
       }),
     )

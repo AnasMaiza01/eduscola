@@ -149,16 +149,22 @@ export class StudentsController {
     }
 
     const { credentials, ...fields } = body ?? {};
-    // The plugin accepts both casings; pass the raw field set straight through.
-    const student = await this.call('students', 'create', fields);
-
-    let credentialResult: { created: boolean; emailed: boolean } | null = null;
+    // Checked BEFORE the student row is created (was checked after — a
+    // Manager's 403 on "Only an Admin may create a login" still left the
+    // student row behind, and retrying then hit a duplicate-email 500).
     const cred = (credentials ?? {}) as { sendEmail?: boolean; password?: string };
     if (cred.sendEmail) {
       const caller = req.user as UserClaims | undefined;
       if (caller?.role !== 'Admin') {
         throw new ForbiddenException('Only an Admin may create a student login');
       }
+    }
+
+    // The plugin accepts both casings; pass the raw field set straight through.
+    const student = await this.call('students', 'create', fields);
+
+    let credentialResult: { created: boolean; emailed: boolean } | null = null;
+    if (cred.sendEmail) {
       const email = String(fields.email ?? '').trim().toLowerCase();
       const newPassword = typeof cred.password === 'string' && cred.password.trim() ? cred.password.trim() : generateTemporaryPassword();
       credentialResult = await this.provisionStudentCredentials(ctx.tenantId, email, newPassword, String(fields.name ?? ''));

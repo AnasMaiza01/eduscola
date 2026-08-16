@@ -169,6 +169,21 @@ const programs: PluginModule = {
                  DROP COLUMN IF EXISTS price_eur,
                  DROP COLUMN IF EXISTS registration_fee;`,
       },
+      {
+        // A plain UNIQUE(code) (0001) blocks a soft-deleted program's code
+        // forever, with no restore path — reusing it hits this constraint
+        // even after codeTaken() itself is fixed to ignore deleted rows.
+        // Mirrors modules' own 0005_code_active_unique_index exactly.
+        id: '0006_code_active_unique_index',
+        up: `
+          ALTER TABLE programs__program DROP CONSTRAINT IF EXISTS programs__program_code_key;
+          DROP INDEX IF EXISTS programs__program_code_key;
+          CREATE UNIQUE INDEX IF NOT EXISTS programs__program_code_active_key
+            ON programs__program (code) WHERE deleted_at IS NULL;`,
+        down: `
+          DROP INDEX IF EXISTS programs__program_code_active_key;
+          ALTER TABLE programs__program ADD CONSTRAINT programs__program_code_key UNIQUE (code);`,
+      },
     ],
   },
 
@@ -180,7 +195,7 @@ const programs: PluginModule = {
 
     const codeTaken = async (t: PluginTransaction, code: string, excludeId?: string): Promise<boolean> => {
       const rows = await t.query(
-        `SELECT 1 FROM programs__program WHERE code = $1 ${excludeId ? 'AND id <> $2' : ''}`,
+        `SELECT 1 FROM programs__program WHERE code = $1 AND deleted_at IS NULL ${excludeId ? 'AND id <> $2' : ''}`,
         excludeId ? [code, excludeId] : [code],
       );
       return rows.length > 0;
@@ -276,7 +291,7 @@ const programs: PluginModule = {
                   registration_fee = CASE WHEN $18::boolean THEN $19 ELSE registration_fee END,
                   academic_year_id = CASE WHEN $20::boolean THEN $21 ELSE academic_year_id END,
                   updated_at     = now()
-            WHERE id = $1
+            WHERE id = $1 AND deleted_at IS NULL
           RETURNING id`,
           [
             id,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ClipboardList, Loader2, Save, History, X, Download } from 'lucide-react';
+import { ClipboardList, Loader2, Save, History, X, Download, Upload, FileUp, CheckCircle2, XCircle } from 'lucide-react';
 import {
   apiListClasses,
   apiGetClassStudents,
@@ -13,6 +13,8 @@ import {
   apiClassAverage,
   apiPublishResults,
   apiGetPublication,
+  apiAnalyzeImport,
+  apiExecuteImport,
   gradeReportPdfUrl,
   weightedAverage,
   ClassItem,
@@ -21,6 +23,8 @@ import {
   GradeCategory,
   ClassAverage,
   Publication,
+  ImportAnalysis,
+  ImportResult,
 } from '../api';
 import { useI18n } from '../i18n';
 import { useSubscription } from '../subscription';
@@ -171,6 +175,10 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   // `canWrite` still gates a read-only staff role such as a restricted Manager.
   const canWriteFeature = useSubscription().canWrite('grades');
   const { t } = useI18n();
+  // Bulk import hits the backend's generic ImportController, which is
+  // Admin-only (@Roles('Admin')) — the button mirrors that instead of 403ing.
+  const { user } = useAuth();
+  const [showImport, setShowImport] = useState(false);
   // Grades are scoped to the header's selected year: the class list, the marks
   // shown per class, the bulk-save and the history modal all carry it.
   const { selected: selectedYear } = useAcademicYear();
@@ -238,7 +246,10 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   // spec — permanent teachers keep full view access (the grid, averages,
   // history, publication below) but not the entry controls. Admin/Manager
   // (myTeacherId null, they're not a resolved teacher at all) are unaffected.
-  const mayWrite = canWriteFeature && (!myTeacherId || myTeacherType === 'vacataire');
+  // Lowercased for the same reason as AppShell's isPermanentTeacher: imported
+  // teacher rows carry 'Vacataire' (capitalized); an exact-match compare
+  // silently blocked every imported vacataire teacher from entering grades.
+  const mayWrite = canWriteFeature && (!myTeacherId || myTeacherType?.toLowerCase() === 'vacataire');
 
   async function loadClass(classId: string) {
     setSelected(classId);
@@ -393,6 +404,15 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
           >
             <Download size={16} className="mr-1.5" /> {t('Export')}
           </button>
+          {user?.role === 'Admin' && (
+            <button
+              className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
+              onClick={() => setShowImport(true)}
+              title="Bulk-import grades from a CSV/Excel file"
+            >
+              <Upload size={16} className="mr-1.5" /> {t('Import Grades')}
+            </button>
+          )}
           {mayWrite && (
             <button className="btn-primary" onClick={saveAll} disabled={!selected || saving}>
               {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={16} className="mr-1.5" />}
@@ -504,6 +524,14 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
       </div>
 
       {history && <StudentHistory student={history} onClose={() => setHistory(null)} academicYearId={academicYearId} />}
+      {showImport && (
+        <GradeImportModal
+          onClose={() => setShowImport(false)}
+          onImported={() => {
+            if (selected) loadClass(selected);
+          }}
+        />
+      )}
 
       {selected && (
         <div className="card space-y-3">
@@ -569,6 +597,209 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Bulk grade import: upload a CSV/XLSX, review the auto-detected column
+ * mapping + a row preview, then execute. Reuses the same generic
+ * /import/analyze + /import/execute endpoints as the Data Import page
+ * (`ImportPage.tsx`), locked to `entityType: 'grades'` so there is no entity
+ * picker — a teacher's marks sheet does not need to know the import system
+ * also handles students/teachers/courses.
+ */
+function GradeImportModal({ onClose, onImported }: { onClose: () => void; onImported: () => void }) {
+  const { t } = useI18n();
+  const [file, setFile] = useState<{ name: string; base64: string } | null>(null);
+  const [analysis, setAnalysis] = useState<ImportAnalysis | null>(null);
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [result, setResult] = useState<ImportResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function onPickFile(f: File | null) {
+    if (!f) return;
+    setError(null);
+    setAnalysis(null);
+    setResult(null);
+    if (f.size > 3 * 1024 * 1024) {
+      setError('File too large (max 3MB)');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const base64 = String(reader.result).split(',')[1] ?? '';
+      setFile({ name: f.name, base64 });
+      setBusy(true);
+      try {
+        const a = await apiAnalyzeImport(f.name, base64, 'grades');
+        setAnalysis(a);
+        setMapping(a.suggestion?.mapping ?? {});
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    reader.readAsDataURL(f);
+  }
+
+  async function execute() {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await apiExecuteImport({ filename: file.name, contentBase64: file.base64, entityType: 'grades', mapping, mode: 'create' });
+      setResult(r);
+      if (r.created > 0) onImported();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const fields = analysis?.entities.grades ?? [];
+  const input = 'field';
+
+  return (
+    <Overlay onClose={onClose}>
+      <div className="w-full max-w-2xl space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-semibold">{t('Import Grades')}</h2>
+            <p className="text-sm text-surface-500">{t('Upload a CSV or Excel file — one row per grade (student, class, value).')}</p>
+          </div>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600">
+            <X size={18} />
+          </button>
+        </div>
+
+        {!analysis && (
+          <div
+            className="grid place-items-center rounded-xl border-2 border-dashed border-surface-300 bg-white p-8 dark:border-surface-700 dark:bg-surface-900"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              onPickFile(e.dataTransfer.files?.[0] ?? null);
+            }}
+          >
+            <div className="flex flex-col items-center gap-2 text-center">
+              <FileUp size={26} className="text-surface-400" />
+              <p className="text-sm text-surface-500">{file ? file.name : t('Drop a CSV/XLSX file here, or')}</p>
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+                <Upload size={15} /> {t('Choose a file')}
+                <input type="file" accept=".csv,.xlsx,.xls" hidden onChange={(e) => onPickFile(e.target.files?.[0] ?? null)} />
+              </label>
+            </div>
+          </div>
+        )}
+
+        {busy && (
+          <div className="flex items-center gap-2 text-sm text-surface-400">
+            <Loader2 size={16} className="animate-spin" /> {t('Working…')}
+          </div>
+        )}
+        {error && <p className="text-sm text-red-600">{error}</p>}
+
+        {analysis && !result && (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm">
+              <span className="font-semibold">{analysis.rowCount}</span> {t('rows')} · {t('columns')}: {analysis.headers.join(', ')}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {fields.map((f) => (
+                <label key={f.field} className="text-sm font-medium">
+                  {f.field} {f.required && <span className="text-red-500">*</span>}
+                  <select
+                    value={mapping[f.field] ?? ''}
+                    onChange={(e) => setMapping({ ...mapping, [f.field]: e.target.value })}
+                    className={`mt-1 block w-full ${input}`}
+                  >
+                    <option value="">— {t('not mapped')} —</option>
+                    {analysis.headers.map((h) => (
+                      <option key={h} value={h}>
+                        {h}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+
+            {analysis.sample.length > 0 && (
+              <div className="overflow-x-auto rounded-lg border border-surface-100 dark:border-surface-800">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-surface-100 text-left text-surface-400 dark:border-surface-800">
+                      {analysis.headers.map((h) => (
+                        <th key={h} className="px-3 py-2 font-medium">
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-surface-50 dark:divide-surface-800/50">
+                    {analysis.sample.map((row, i) => (
+                      <tr key={i}>
+                        {analysis.headers.map((h) => (
+                          <td key={h} className="px-3 py-1.5">
+                            {String(row[h] ?? '')}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button onClick={execute} disabled={busy} className="btn-primary">
+                {busy ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <Upload size={15} className="mr-1.5" />}
+                {t('Import')} {analysis.rowCount} {t('rows')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {result && (
+          <div className="rounded-xl border border-surface-200 p-4 dark:border-surface-800">
+            <p className="flex items-center gap-2 text-sm font-semibold">
+              {result.failed.length === 0 ? <CheckCircle2 size={16} className="text-emerald-600" /> : <XCircle size={16} className="text-amber-600" />}
+              {t('Imported')} {result.created} {t('of')} {result.total} {t('grades')}
+            </p>
+            {result.failed.length > 0 && (
+              <ul className="mt-2 max-h-48 list-inside list-disc overflow-y-auto text-xs text-red-600">
+                {result.failed.map((f, i) => (
+                  <li key={i}>
+                    {t('Row')} {f.row}: {f.error}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="mt-4 flex justify-end">
+              <button onClick={onClose} className="btn-primary">
+                {t('Close')}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </Overlay>
+  );
+}
+
+function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      {children}
     </div>
   );
 }

@@ -3920,7 +3920,7 @@ export async function apiGetRoomAvailability(
 }
 
 /** GET /timetable/export/:scope/:id — download the weekly timetable as a file. */
-export async function apiExportTimetable(kind: 'class' | 'teacher' | 'room', id: string, format: 'ical' | 'csv' | 'pdf'): Promise<void> {
+export async function apiExportTimetable(kind: 'class' | 'teacher' | 'room', id: string, format: 'ical' | 'csv' | 'pdf' | 'xlsx'): Promise<void> {
   const suffix = format === 'pdf' ? '/pdf' : `?format=${format}`;
   const res = await fetch(`${BASE}/timetable/export/${kind}/${id}${suffix}`, { headers: authHeader() });
   if (!res.ok) return schedulingError(res, 'Failed to export timetable');
@@ -3928,7 +3928,7 @@ export async function apiExportTimetable(kind: 'class' | 'teacher' | 'room', id:
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `timetable-${kind}-${id}.${format === 'pdf' ? 'pdf' : format}`;
+  a.download = `timetable-${kind}-${id}.${format}`;
   document.body.appendChild(a);
   a.click();
   a.remove();

@@ -535,14 +535,14 @@ export function TimetablePage() {
         {!learner && view !== 'all' && viewId && (
           <div className="flex items-center gap-1.5 pb-2">
             <Download size={15} className="text-surface-400" />
-            {(['ical', 'csv', 'pdf'] as const).map((fmt) => (
+            {(['ical', 'csv', 'xlsx', 'pdf'] as const).map((fmt) => (
               <button key={fmt} disabled={exporting} onClick={async () => {
                 setExporting(true);
                 try { await apiExportTimetable(view, viewId, fmt); }
                 catch (e) { setError((e as Error).message); }
                 finally { setExporting(false); }
               }} className="rounded-md border border-surface-200 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-surface-600 hover:bg-surface-100 disabled:opacity-40 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800">
-                {fmt === 'ical' ? 'iCal' : fmt}
+                {fmt === 'ical' ? 'iCal' : fmt === 'xlsx' ? 'Excel' : fmt}
               </button>
             ))}
           </div>

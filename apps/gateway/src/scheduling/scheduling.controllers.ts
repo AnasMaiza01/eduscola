@@ -14,6 +14,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import * as XLSX from 'xlsx';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { ResponseEnvelope, TIMETABLE_DAYS } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
@@ -402,7 +403,7 @@ export class TimetableController extends SchedulingBase {
     @Query('format') format?: string,
     @Query('from') from?: string,
   ) {
-    const fmt = format === 'csv' ? 'csv' : 'ical';
+    const fmt = format === 'csv' ? 'csv' : format === 'xlsx' ? 'xlsx' : 'ical';
     const scoped = await this.scope.resolve();
     let slots: ExportedSlot[];
     let days: string[] = [...TIMETABLE_DAYS];
@@ -422,6 +423,13 @@ export class TimetableController extends SchedulingBase {
       slots = (r.payload as { slots: ExportedSlot[] }).slots;
     } else {
       throw new BadRequestException('scope must be one of: class, teacher, room');
+    }
+    if (fmt === 'xlsx') {
+      const buffer = this.toXlsx(slots, days);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="timetable-${scope}-${id}.xlsx"`);
+      res.end(buffer);
+      return;
     }
     const body = fmt === 'csv' ? this.toCsv(slots, days) : this.toIcal(slots, from);
     res.setHeader('Content-Type', fmt === 'csv' ? 'text/csv; charset=utf-8' : 'text/calendar; charset=utf-8');
@@ -602,5 +610,24 @@ export class TimetableController extends SchedulingBase {
       ].join(','),
     );
     return [header, ...rows].join('\n');
+  }
+
+  /** Same columns/order as {@link toCsv}, as a real .xlsx workbook (one "Timetable" sheet). */
+  private toXlsx(slots: ExportedSlot[], days: string[]): Buffer {
+    const header = ['Day', 'Start', 'End', 'Class', 'Course', 'Teacher', 'Room', 'Type'];
+    const rows = slots.map((s) => [
+      days[s.dayOfWeek] ?? String(s.dayOfWeek),
+      s.startTime,
+      s.endTime,
+      s.className ?? '',
+      s.courseName ?? '',
+      s.teacherName ?? '',
+      s.roomName ?? '',
+      s.scheduleType ?? 'regular',
+    ]);
+    const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, sheet, 'Timetable');
+    return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
   }
 }

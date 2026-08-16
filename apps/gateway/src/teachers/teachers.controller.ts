@@ -62,7 +62,11 @@ export class TeachersController {
     if (query.specialization?.trim()) payload.specialization = query.specialization.trim();
     if (query.isActive === 'true' || query.isActive === 'false') payload.isActive = query.isActive === 'true';
     const res = await this.call('list', payload);
-    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
+    // An out-of-enum `type` (or any other bad filter) is a client input
+    // error, not a server fault — was 500, which also used to be moot
+    // because the plugin silently dropped every filter on a parse failure
+    // instead of refusing (fixed in the plugin too).
+    if (!res.ok) throw new BadRequestException(res.error?.message ?? 'invalid filter');
     const scope = await this.scope.resolve();
     // A teacher sees only their own directory row; a student/parent sees none.
     return { teachers: this.scope.filterTeachers(scope, ((res.payload as any)?.teachers ?? []) as any[]) };

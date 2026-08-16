@@ -203,12 +203,17 @@ const cash: PluginModule = {
       if (!id) throw new Error('id is required');
       const row = await fetchExpense(ctx, id);
       if (!row) throw new Error('expense not found');
+      // Was unconditional (WHERE id=$1 alone), so a double-click or a retried
+      // request re-ran the UPDATE *and* inserted a SECOND debit transaction —
+      // the register silently double-counted the same expense. The added
+      // `AND status != 'paid'` makes a second pay attempt refuse instead.
+      if (row.status === 'paid') throw new Error('expense is already paid');
       await ctx.tx(async (t) => {
         const r = await t.query<{ id: string }>(
-          'UPDATE cash__expense SET status=$2, paid_at=now(), paid_by=$3, updated_at=now() WHERE id=$1 RETURNING id',
+          "UPDATE cash__expense SET status=$2, paid_at=now(), paid_by=$3, updated_at=now() WHERE id=$1 AND status != 'paid' RETURNING id",
           [id, 'paid', paidBy],
         );
-        if (!r[0]) throw new Error('expense not found');
+        if (!r[0]) throw new Error('expense is already paid');
         await t.query(
           `INSERT INTO cash__transaction (type, amount, description, category, reference_type, reference_id, balance_after) VALUES ($1,$2,$3,$4,$5,$6, (SELECT COALESCE(SUM(CASE WHEN type='credit' THEN amount ELSE -amount END), 0) - $2 FROM cash__transaction))`,
           ['debit', row.amount, `Payment: ${row.description}`, row.category, 'expense', id],
@@ -232,6 +237,16 @@ const cash: PluginModule = {
     reg.onRequest('deleteExpense', 1, async (payload, ctx) => {
       const id = String((payload as Record<string, unknown>)?.id ?? '').trim();
       if (!id) throw new Error('id is required');
+      const row = await fetchExpense(ctx, id);
+      if (!row) throw new Error('expense not found');
+      // A paid expense already posted a debit to cash__transaction — deleting
+      // it unconditionally left that transaction behind, referencing an
+      // expense id that no longer exists, with no reversal and no endpoint to
+      // remove a transaction either: the register permanently diverged from
+      // the real expense set. There is no "unpay" step, so a posted (paid)
+      // expense is now immutable — reject/pending/approved stay deletable
+      // since nothing has hit the ledger yet.
+      if (row.status === 'paid') throw new Error('a paid expense cannot be deleted (it is already posted to the register)');
       await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>('DELETE FROM cash__expense WHERE id=$1 RETURNING id', [id]);
         if (!rows[0]) throw new Error('expense not found');

@@ -134,6 +134,14 @@ export class ScopeService {
     scope.teacherType = (teacher as { type?: string | null } | null)?.type ?? null;
     const { classes } = await this.ask('classes', 'getByTeacher', { teacherId: t.id });
     ScopeService.indexClasses(classes as any[], scope.classIds, scope.courseIds);
+    // A course can be assigned to a teacher directly (Pédagogiques → Affectation,
+    // PATCH /courses/:id {teacherId}) with no class/cohort link at all — that
+    // assignment previously had zero effect on what the teacher could reach,
+    // since only classIds/courseIds derived FROM a class ever populated
+    // courseIds. courses.teacher_id is a second, independent course-authority
+    // source; it only ever ADDS course ids, never removes class-derived ones.
+    const { courses } = await this.ask('courses', 'list', { teacherId: t.id });
+    for (const c of (courses as any[] | undefined) ?? []) scope.courseIds.add(String(c.id));
     for (const classId of scope.classIds) {
       const { students } = await this.ask('classes', 'getStudents', { id: classId });
       for (const s of (students as any[] | undefined) ?? []) scope.studentIds.add(String(s.id));

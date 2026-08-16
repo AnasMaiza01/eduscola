@@ -20,10 +20,21 @@ import { Roles } from '../auth/roles.decorator';
 // The gateway's JSON body limit is 5MB; base64 inflates ~4/3, so cap the raw file at 3MB.
 const MAX_FILE_BYTES = 3 * 1024 * 1024;
 
-/** Importable entities: target plugin + create op + field synonyms for header matching. */
+/**
+ * Importable entities: target plugin + create op + field synonyms for header
+ * matching. A field may also declare `resolve`: the cell is looked up against
+ * ANOTHER plugin's directory (by id, or by `matchField`) and substituted with
+ * the id that plugin actually wants — e.g. a spreadsheet naming a student by
+ * email rather than by their internal id, which nobody preparing a grade
+ * sheet by hand would know.
+ */
 const ENTITIES: Record<
   string,
-  { plugin: string; operation: string; fields: Record<string, { synonyms: string[]; required?: boolean; kind?: 'number' }> }
+  {
+    plugin: string;
+    operation: string;
+    fields: Record<string, { synonyms: string[]; required?: boolean; kind?: 'number' | 'date'; resolve?: { plugin: string; matchField: string } }>;
+  }
 > = {
   students: {
     plugin: 'students',
@@ -73,12 +84,24 @@ const ENTITIES: Record<
     plugin: 'grades',
     operation: 'create',
     fields: {
-      studentId: { synonyms: ['studentid', 'student id', 'student', 'etudiant', 'étudiant'], required: true },
+      // Accepts either the student's own id OR their email (resolve, below) —
+      // a spreadsheet prepared by hand names people by email, not internal id.
+      studentId: {
+        synonyms: ['studentid', 'student id', 'student', 'etudiant', 'étudiant', 'studentemail', 'student email', 'email'],
+        required: true,
+        resolve: { plugin: 'students', matchField: 'email' },
+      },
+      // Grades are recorded per CLASS (classes__class / cohort), not per
+      // module — a module groups courses across every class taking it, so
+      // "moduleId" alone wouldn't say WHICH class's roster to grade.
       classId: { synonyms: ['classid', 'class id', 'class', 'classe'], required: true },
-      value: { synonyms: ['value', 'note', 'grade', 'score'], required: true, kind: 'number' },
+      value: { synonyms: ['value', 'note', 'grade', 'gradevalue', 'grade value', 'score'], required: true, kind: 'number' },
+      // Free-text label (CC/TP/Exam/DS…), independent of `category` below —
+      // matches GradesPage's own "type" field.
+      type: { synonyms: ['type', 'gradetype', 'grade type'] },
       category: { synonyms: ['category', 'categorie', 'catégorie'] },
       coefficient: { synonyms: ['coefficient', 'coef'], kind: 'number' },
-      date: { synonyms: ['date'] },
+      date: { synonyms: ['date'], kind: 'date' },
     },
   },
 };
@@ -205,6 +228,43 @@ export class ImportController {
     const ctx = this.context.get();
     const requestBase = { targetPlugin: spec.plugin, version: 1, tenantId: ctx.tenantId, source: 'gateway', correlationId: ctx.correlationId };
 
+    // Fields that resolve against another plugin (e.g. studentId by email) —
+    // one list() per resolving plugin, up front, matched in memory. A cell
+    // that already IS a valid id passes through unchanged; a cell matching
+    // `matchField` (case-insensitively) is substituted with the real id;
+    // anything else is left as typed and fails downstream with that
+    // plugin's own "not found" error, on that row only.
+    //
+    // `null` in the map means AMBIGUOUS (more than one row shares that
+    // matchField value — e.g. a re-enrolled/archived student whose old row
+    // still carries the same email as their current one) — refuse rather
+    // than silently picking one, which previously picked whichever row
+    // happened to sort last and could resolve a grade onto a stale/archived
+    // student instead of the active one.
+    const resolvers = new Map<string, Map<string, string | null>>(); // field -> (lowercased id-or-matchField) -> id | null(ambiguous)
+    for (const [field, def] of Object.entries(spec.fields)) {
+      if (!def.resolve) continue;
+      const res = await this.bus.request({
+        targetPlugin: def.resolve.plugin, operation: 'list', version: 1,
+        tenantId: ctx.tenantId, source: 'gateway', correlationId: ctx.correlationId, payload: {},
+      });
+      if (!res.ok) continue; // best-effort: cells simply pass through unresolved
+      const list = (res.payload?.[def.resolve.plugin] as Record<string, unknown>[] | undefined) ?? [];
+      const byKey = new Map<string, string | null>();
+      for (const row of list) {
+        const id = String(row.id ?? '').trim();
+        if (!id) continue;
+        byKey.set(id.toLowerCase(), id); // an id lookup is always exact, never ambiguous
+        const matchVal = row[def.resolve.matchField];
+        if (matchVal !== null && matchVal !== undefined && String(matchVal).trim()) {
+          const key = String(matchVal).trim().toLowerCase();
+          const existing = byKey.get(key);
+          byKey.set(key, existing !== undefined && existing !== id ? null : id);
+        }
+      }
+      resolvers.set(field, byKey);
+    }
+
     // Upsert: one list() up front, matched in memory — cheaper than a lookup
     // call per row and keeps ordinary create-only imports (the common case)
     // from paying for it at all.
@@ -236,9 +296,31 @@ export class ImportController {
             failed.push({ row: i + 1, error: `"${field}" is not a number` });
             continue;
           }
+        } else if (spec.fields[field]?.kind === 'date' && typeof value === 'number') {
+          // XLSX auto-detects date-looking CSV/XLSX cells and hands back an
+          // Excel serial day number instead of the original text — without
+          // this, "2026-01-10" arrives at the plugin as "46032.04…" and
+          // fails as an invalid Postgres date.
+          const d = XLSX.SSF.parse_date_code(value);
+          value = d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : String(value).trim();
         } else {
           value = String(value).trim();
         }
+        const resolver = resolvers.get(field);
+        if (resolver) {
+          const key = String(value).trim().toLowerCase();
+          const resolved = resolver.get(key);
+          if (resolved === null) {
+            failed.push({ row: i + 1, error: `"${field}" value "${value}" matches more than one ${spec.fields[field].resolve!.plugin} record — use its id instead of its ${spec.fields[field].resolve!.matchField}` });
+            value = undefined;
+          } else if (!resolved) {
+            failed.push({ row: i + 1, error: `"${field}" value "${value}" does not match any ${spec.fields[field].resolve!.plugin} record (by id or ${spec.fields[field].resolve!.matchField})` });
+            value = undefined;
+          } else {
+            value = resolved;
+          }
+        }
+        if (value === undefined) continue;
         payload[field] = value;
       }
       const missing = Object.entries(spec.fields).find(([f, d]) => d.required && payload[f] === undefined);

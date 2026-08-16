@@ -74,7 +74,11 @@ export function AppShell() {
   // fresh /auth/me fetch) carries it; the cached SessionUser does not, so
   // this is null until `me` loads, same as `role` briefly is on first paint.
   const teacherType = me?.teacherType ?? null;
-  const isPermanentTeacher = role === 'Teacher' && teacherType === 'permanent';
+  // Lowercased: imported teacher rows carry 'Permanent'/'Vacataire' (capitalized),
+  // while the app's own TEACHER_TYPES enum (and every value it writes) is
+  // lowercase — an exact-match compare silently hid Réclamations from every
+  // imported permanent teacher.
+  const isPermanentTeacher = role === 'Teacher' && teacherType?.toLowerCase() === 'permanent';
   // The in-app notification bell only makes sense for the portal roles — the
   // notifications plugin addresses users by their teacher/student/parent
   // profile, and Admin/Manager accounts have no such identity.

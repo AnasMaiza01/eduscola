@@ -362,6 +362,10 @@ export class DocumentsController {
         let transcript: any;
         if (transcriptId) {
           transcript = (await this.call('transcripts', 'getById', { id: transcriptId })).transcript;
+          if (!transcript) throw new NotFoundException('transcript not found');
+          // Same gap as payment-receipt/invoice/teacher-payslip: keyed by
+          // transcriptId, so the blanket studentId check above never ran.
+          this.scope.assertStudent(pdfScope, transcript.studentId ?? transcript.student_id);
         } else {
           const s = await findStudent();
           const { transcripts } = await this.call('transcripts', 'list', { studentId: s.id });
@@ -375,6 +379,15 @@ export class DocumentsController {
       case 'payment-receipt': {
         if (!paymentId) throw new BadRequestException('paymentId is required');
         const { payment } = await this.call('payments', 'getById', { id: paymentId });
+        if (!payment) throw new NotFoundException('payment not found');
+        // Keyed by paymentId, not studentId, so the blanket `if (studentId)`
+        // check above never ran for this kind — a scoped caller could pull
+        // ANY student's receipt by iterating paymentId. Mirror payments
+        // .controller.ts's own getById: block teachers outright (this is
+        // student money, not payroll) and require ownership of the payment's
+        // student.
+        this.scope.assertNoTeacherMoney(pdfScope);
+        this.scope.assertStudent(pdfScope, payment.studentId ?? payment.student_id);
         buffer = await this.pdf.paymentReceipt(header, payment, payment.studentName ?? null);
         filename = `recu-paiement-${payment.id}.pdf`;
         break;
@@ -382,6 +395,9 @@ export class DocumentsController {
       case 'invoice': {
         if (!paymentId) throw new BadRequestException('paymentId is required');
         const { payment } = await this.call('payments', 'getById', { id: paymentId });
+        if (!payment) throw new NotFoundException('payment not found');
+        this.scope.assertNoTeacherMoney(pdfScope);
+        this.scope.assertStudent(pdfScope, payment.studentId ?? payment.student_id);
         buffer = await this.pdf.paymentInvoice(header, payment, payment.studentName ?? null);
         filename = `facture-${payment.invoiceNumber ?? payment.id}.pdf`;
         break;
@@ -389,6 +405,12 @@ export class DocumentsController {
       case 'teacher-payslip': {
         if (!paymentId) throw new BadRequestException('paymentId is required');
         const { payment } = await this.call('teacher-payments', 'getById', { id: paymentId });
+        if (!payment) throw new NotFoundException('payment not found');
+        // Same gap as payment-receipt/invoice above, but for payroll: keyed by
+        // paymentId, so it bypassed scoping entirely. assertTeacher denies
+        // Student/Parent outright (kind mismatch) and restricts a Teacher to
+        // their own payslip; Admin/Manager (unscoped) are unaffected.
+        this.scope.assertTeacher(pdfScope, payment.teacherId ?? payment.teacher_id);
         let teacherName: string | null = null;
         if (payment.teacherId) {
           const { teachers } = await this.call('teachers', 'list', {});

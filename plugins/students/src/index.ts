@@ -394,6 +394,12 @@ const students: PluginModule = {
       // student.created event is written to the outbox in the same commit and
       // delivered at least once (no lost events on a crash after the insert).
       const insertedId = await ctx.tx(async (t) => {
+        // Pre-check rather than letting the (email) WHERE deleted_at IS NULL
+        // unique index reject the insert — a raw pg constraint-violation
+        // message is meaningless to whoever is looking at a bulk-import
+        // failure row.
+        const dup = await t.query('SELECT 1 FROM students__student WHERE email = $1 AND deleted_at IS NULL', [email]);
+        if (dup.length) throw new Error('a student with that email already exists');
         const placeholders = values.map((_, i) => `$${i + 1}`).join(', ');
         const rows = await t.query<{ id: string }>(
           `INSERT INTO students__student (${columns.join(', ')}) VALUES (${placeholders}) RETURNING id`,
@@ -758,6 +764,15 @@ const students: PluginModule = {
       if (dup[0]) throw new Error(`this student already has an enrollment in academic year #${academicYearId}`);
 
       const student = await ctx.tx(async (t) => {
+        // `email` is UNIQUE among active (deleted_at IS NULL) rows (migration
+        // 0009), but re-enrolment intentionally keeps the PRIOR year's row
+        // live too (grades/attendance/payments stay attached to it, and
+        // getEnrollments walks both rows via previous_student_id) — so
+        // inserting a second active row with the same email always violated
+        // the index and 100% of re-enrolments failed. Archive the old row's
+        // email first (still unique, still recognisable, never re-collides)
+        // so the new row can take over the real address.
+        await t.query('UPDATE students__student SET email = $2 WHERE id = $1', [id, `${src.email}+prev-${id}@history.internal`]);
         const cols: string[] = [...REENROLL_COLUMNS, 'year', 'academic_year_id', 'previous_student_id', 'is_redoublant'];
         const vals: unknown[] = [
           src.name, src.email, src.program_id, src.class_id,

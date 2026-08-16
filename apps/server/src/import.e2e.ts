@@ -101,12 +101,14 @@ async function main(): Promise<void> {
     entityType: 'students',
     mapping: { name: 'Nom', email: 'E-mail' },
   });
-  // NB: the students plugin does not enforce unique emails — only the row with a
-  // missing required email fails.
-  check('execute → 3 created, 1 failed (missing email)', executed.ok && executed.body.created === 3 && executed.body.failed.length === 1);
+  // NB: the students plugin enforces unique ACTIVE emails (migration
+  // 0009_email_active_unique_index) — the duplicate-email row (Grace Hopper)
+  // fails alongside the missing-email row.
+  check('execute → 2 created, 2 failed (duplicate + missing email)', executed.ok && executed.body.created === 2 && executed.body.failed.length === 2);
   check('failures carry row numbers + reasons', (executed.body.failed as any[]).every((f) => f.row > 0 && typeof f.error === 'string'));
+  check('duplicate-email failure is a friendly message, not a raw constraint name', (executed.body.failed as any[]).some((f) => f.row === 3 && /already exists/.test(f.error)));
   const inDb = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM students__student'))[0]?.c);
-  check('rows actually landed in the students table', inDb === 3);
+  check('rows actually landed in the students table', inDb === 2);
   check('missing required mapping → 400', (await send('POST', '/import/execute', admin, { contentBase64: csvB64, entityType: 'students', mapping: { name: 'Nom' } })).status === 400);
   check('unknown entity → 400', (await send('POST', '/import/execute', admin, { contentBase64: csvB64, entityType: 'spaceships', mapping: {} })).status === 400);
 

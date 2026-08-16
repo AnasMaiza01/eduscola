@@ -401,7 +401,7 @@ const courses: PluginModule = {
                   teaching_methods  = CASE WHEN $37::boolean THEN $38 ELSE teaching_methods END,
                   bibliography = CASE WHEN $39::boolean THEN $40 ELSE bibliography END,
                   updated_at  = now()
-            WHERE id = $1
+            WHERE id = $1 AND deleted_at IS NULL
           RETURNING ${COLUMNS}`,
           [
             id,

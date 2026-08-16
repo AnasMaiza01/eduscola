@@ -122,9 +122,15 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
       'classes', 'exams', 'competency', 'course-materials', 'complaints',
       // See the Parent comment above: needed for the Academics semester view.
       'programs', 'modules',
+      // Self-service requests (GET /students/:id) and filing one (POST) are
+      // both scope-checked to the caller's own row (StudentsController); this
+      // key only had to exist for FeatureGuard to let either reach that check
+      // — every other route in that controller stays Admin/Manager-gated via
+      // an explicit @Roles or assertNotScoped.
+      'students',
       ...allPortalTabs('student'),
     ],
-    write: ['student-portal', 'complaints', portalTabFeature('student', 'documents')],
+    write: ['student-portal', 'complaints', 'students', portalTabFeature('student', 'documents')],
   },
 };
 

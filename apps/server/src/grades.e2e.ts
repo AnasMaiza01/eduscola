@@ -188,12 +188,14 @@ async function main(): Promise<void> {
     capacity: 10,
   })).body.class;
   const gStudent = (await send('POST', '/students', globex, { name: 'Globex Stu', email: 'gs@globex.test' })).body.student;
-  await send('POST', '/grades', globex, { classId: gClass.id, studentId: gStudent.id, value: 99 });
+  // 19, not 99 — grades are 0-20 (gradeValueSchema); this check is about
+  // cross-tenant isolation, not the value itself.
+  await send('POST', '/grades', globex, { classId: gClass.id, studentId: gStudent.id, value: 19 });
   const acmeGradeCount = ((await send('GET', '/grades', acme)).body.grades as any[]).length;
   const globexGrades = (await send('GET', '/grades', globex)).body.grades as any[];
   check(
     'each tenant sees only its own grades',
-    acmeGradeCount === 5 && globexGrades.length === 1 && globexGrades[0].value === 99 && !globexGrades.some((g) => g.student_name === 'Stu 1'),
+    acmeGradeCount === 5 && globexGrades.length === 1 && globexGrades[0].value === 19 && !globexGrades.some((g) => g.student_name === 'Stu 1'),
   );
   const acmeDb = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM grades__grade'))[0]?.c);
   const globexDb = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM grades__grade'))[0]?.c);

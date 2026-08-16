@@ -416,15 +416,37 @@ const classes: PluginModule = {
       return rows.map((r) => toResponse(r, courseNames.get(r.course_id) ?? null, teacherNames.get(r.teacher_id) ?? null));
     };
 
-    // Classes taught by a teacher (teacher portal / My Classes).
+    // Classes taught by a teacher (teacher portal / My Classes) — also feeds
+    // ScopeService's class/course authority for the Teacher role, so an empty
+    // result here means a teacher sees NOTHING of their own, tenant-wide.
     reg.onRequest('getByTeacher', 1, async (payload, ctx) => {
       const teacherId = String((payload as { teacherId?: unknown }).teacherId ?? '').trim();
       if (!teacherId) throw new Error('teacherId is required');
       const rows = await ctx.db.query<ClassRow>(`${SELECT_CLASS} WHERE c.teacher_id = $1 ORDER BY c.id DESC`, [teacherId]);
-      return { classes: await resolveMany(ctx, rows) };
+      if (rows.length || !(await cohortMode(ctx))) return { classes: await resolveMany(ctx, rows) };
+
+      /**
+       * Cohort fallback: a cohort carries no `teacher_id` of its own (see the
+       * block comment above `CohortRow`), so a cohort tenant's per-course
+       * teacher assignments live in `classes__class_course_teacher`
+       * (class_id/course_id/teacher_id) instead — the same table the
+       * Affectation tab's per-course teacher list already reads. Without
+       * this, a teacher who genuinely teaches a cohort's course resolves
+       * ZERO classes here, which is what left every teacher's dashboard,
+       * roster and grade entry empty on classes__class-less tenants.
+       */
+      const links = await ctx.db.query<{ class_id: string }>(
+        'SELECT DISTINCT class_id FROM classes__class_course_teacher WHERE teacher_id = $1',
+        [teacherId],
+      );
+      if (!links.length) return { classes: [] };
+      const cohorts = await selectCohorts(ctx, 'WHERE c.id::text = ANY($1::text[])', [links.map((r) => r.class_id)]);
+      const counts = await cohortStudentCounts(ctx, cohorts.map((c) => String(c.id)));
+      return { classes: cohorts.map((c) => cohortToResponse(c, counts[String(c.id)] ?? 0)) };
     });
 
-    // Classes a student is enrolled in (student portal / My Classes).
+    // Classes a student is enrolled in (student portal / My Classes) — also
+    // feeds ScopeService's Student authority.
     reg.onRequest('getByStudent', 1, async (payload, ctx) => {
       const studentId = String((payload as { studentId?: unknown }).studentId ?? '').trim();
       if (!studentId) throw new Error('studentId is required');
@@ -432,7 +454,22 @@ const classes: PluginModule = {
         `${SELECT_CLASS} WHERE c.id IN (SELECT class_id FROM classes__class_student WHERE student_id = $1) ORDER BY c.id DESC`,
         [studentId],
       );
-      return { classes: await resolveMany(ctx, rows) };
+      if (rows.length || !(await cohortMode(ctx))) return { classes: await resolveMany(ctx, rows) };
+
+      /**
+       * Cohort fallback, mirroring getStudents' own (a cohort has no
+       * classes__class_student rows — membership IS the student's own
+       * `class_id`, which lives in the students plugin). Best-effort: a
+       * missing/unreachable students plugin degrades to "no classes", never
+       * an error that would break the whole portal dashboard.
+       */
+      const res = await ctx.request('students', 'get', 1, { id: studentId });
+      const classId = res.ok ? (res.payload as { student?: { class_id?: unknown } }).student?.class_id : null;
+      if (classId == null) return { classes: [] };
+      const cohort = await selectCohorts(ctx, 'WHERE c.id::text = $1', [String(classId)]);
+      if (!cohort[0]) return { classes: [] };
+      const counts = await cohortStudentCounts(ctx, [String(cohort[0].id)]);
+      return { classes: [cohortToResponse(cohort[0], counts[String(cohort[0].id)] ?? 0)] };
     });
 
     /**

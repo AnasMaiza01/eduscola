@@ -84,7 +84,12 @@ export class ModulesController {
   @Get(':id')
   async getById(@Param('id') id: string) {
     const res = await this.call('getById', { id });
-    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
+    if (!res.ok) {
+      // A malformed (non-numeric) id reaches the plugin's typed column and
+      // throws a raw Postgres error ("invalid input syntax for type ...") —
+      // surface it as a clean 400, not a 500 that leaks DB internals.
+      throw new BadRequestException('invalid id');
+    }
     const mod = (res.payload as { module?: unknown }).module;
     if (!mod) throw new NotFoundException('module not found');
     // Module detail returns the module WITH its courses nested. The merge is

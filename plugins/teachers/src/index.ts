@@ -147,7 +147,12 @@ const teachers: PluginModule = {
     // scoped roles reach.
     reg.onRequest('list', 1, async (payload, ctx) => {
       const parsed = TeacherListQuerySchema.safeParse(payload ?? {});
-      const f = parsed.success ? parsed.data : {};
+      // Was `parsed.success ? parsed.data : {}` — an out-of-enum `type` (or
+      // any other bad filter value) silently discarded EVERY filter (name,
+      // type, specialization, isActive alike) and returned the full,
+      // unfiltered list instead of refusing the bad input.
+      if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'invalid filter');
+      const f = parsed.data;
       const where: string[] = [];
       const params: unknown[] = [];
       if (typeof f.name === 'string' && f.name.trim()) {
@@ -155,8 +160,11 @@ const teachers: PluginModule = {
         where.push(`name ILIKE $${params.length}`);
       }
       if (f.type) {
+        // Case-insensitive: imported rows carry 'Permanent'/'Vacataire'
+        // (capitalized) against this enum's lowercase values, so an exact
+        // match returned zero rows for every valid filter.
         params.push(f.type);
-        where.push(`type = $${params.length}`);
+        where.push(`LOWER(type) = LOWER($${params.length})`);
       }
       if (typeof f.specialization === 'string' && f.specialization.trim()) {
         params.push(`%${f.specialization.trim()}%`);

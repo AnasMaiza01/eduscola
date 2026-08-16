@@ -356,7 +356,14 @@ const grades: PluginModule = {
 
     reg.onRequest('create', 1, async (payload, ctx) => {
       const parsed = CreateGradeSchema.safeParse(payload);
-      if (!parsed.success) throw new Error('classId, studentId and value are required');
+      if (!parsed.success) {
+        // A specific issue (e.g. the 0-20 grade range) is more useful than the
+        // generic message, which was swallowing it (import/bulk-entry rows
+        // failed with "…are required" even when every field was PRESENT but
+        // out of range).
+        const specific = parsed.error.issues.find((i) => i.message !== 'Required');
+        throw new Error(specific?.message ?? 'classId, studentId and value are required');
+      }
       const g = parsed.data;
       const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       const courseId = g.courseId != null ? String(g.courseId).trim() || null : await resolveCourseId(ctx, g.classId);
@@ -398,7 +405,10 @@ const grades: PluginModule = {
     // Bulk entry: many grades for one class in a single transaction.
     reg.onRequest('bulkCreate', 1, async (payload, ctx) => {
       const parsed = BulkGradeSchema.safeParse(payload);
-      if (!parsed.success) throw new Error('classId and a non-empty grades array are required');
+      if (!parsed.success) {
+        const specific = parsed.error.issues.find((i) => i.message !== 'Required');
+        throw new Error(specific?.message ?? 'classId and a non-empty grades array are required');
+      }
       const b = parsed.data;
       const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       const courseId = await resolveCourseId(ctx, b.classId);
@@ -492,7 +502,10 @@ const grades: PluginModule = {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
       const parsed = UpdateGradeSchema.safeParse(payload);
-      if (!parsed.success) throw new Error('at least one field is required');
+      if (!parsed.success) {
+        const specific = parsed.error.issues.find((i) => i.message !== 'Required');
+        throw new Error(specific?.message ?? 'at least one field is required');
+      }
       const p = parsed.data;
       await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(

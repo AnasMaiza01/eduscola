@@ -431,6 +431,14 @@ const payments: PluginModule = {
       const parsed = CreatePaymentSchema.safeParse(payload);
       if (!parsed.success) throw new Error('studentId, a positive amount and dueDate are required');
       const p = parsed.data;
+      // Payments carried no existence check at all — a bad/typo'd studentId
+      // created an untraceable orphan row (studentName never resolves).
+      // Mirrors modules' own programId check: best-effort over the bus, but
+      // here a lookup failure MUST refuse the write (money, not a display
+      // label), so unlike modules' "ok: false → skip" reads, `!res.ok` here
+      // is bubbled up as the same refusal as "not found".
+      const studentCheck = await ctx.request('students', 'get', 1, { id: p.studentId });
+      if (!studentCheck.ok) throw new Error(`student ${p.studentId} not found`);
       const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       let id: string;
       try {

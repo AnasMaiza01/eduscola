@@ -916,7 +916,14 @@ model PaymentsFeeTemplate {
 model ProgramsProgram {
   id             BigInt   @id @default(autoincrement())
   name           String
-  code           String   @unique
+  /// Uniqueness is enforced by a PARTIAL unique index (WHERE deleted_at IS
+  /// NULL), not this plain column-level constraint — Prisma's DSL cannot
+  /// express the WHERE clause; the real definition lives in migration.sql /
+  /// the programs plugin's own runtime migration (0006_code_active_unique_index).
+  /// Mirrors ModulesModule.code exactly, same reason: a soft-deleted
+  /// program's code must be reusable. `prisma:drift` will always report this
+  /// difference — expected, not a defect.
+  code           String
   description    String?
   duration_years Int      @default(3)
   grade_formula  String   @default("CC_40_EX_60")
