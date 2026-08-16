@@ -10,7 +10,9 @@ import {
   PluginRuntime,
   OutboxService,
 } from '@eduscola/core';
-import { initMetrics } from '@eduscola/bus';
+import { HttpAdapterHost } from '@nestjs/core';
+import { initMetrics, initSentry, sentryEnabled } from '@eduscola/bus';
+import { SentryExceptionFilter } from '../../gateway/src/sentry/sentry-exception.filter';
 import { PluginModule } from '@eduscola/contracts';
 import students from '@eduscola/plugin-students';
 import teachers from '@eduscola/plugin-teachers';
@@ -68,8 +70,18 @@ class DevModule {}
 async function bootstrap(): Promise<void> {
   loadDotenv(process.cwd());
   initMetrics('eduscola-dev'); // combined gateway+core; /metrics served on the gateway port
+  // gateway/main.ts and server/main.ts both call initSentry — but THIS file is
+  // what actually runs in prod (pm2 `eduscola2-prod` → `npm run dev:server`),
+  // and it bootstraps DevModule directly rather than going through either
+  // main.ts, so without this call Sentry silently never initialized on the
+  // running stack no matter what SENTRY_DSN was set to.
+  initSentry('eduscola-dev'); // no-op unless SENTRY_DSN
 
   const app = await NestFactory.create(DevModule, { logger: ['error', 'warn', 'log'], bodyParser: false });
+  // Report 5xx to Sentry (only when enabled) — mirrors gateway/main.ts.
+  if (sentryEnabled()) {
+    app.useGlobalFilters(new SentryExceptionFilter(app.get(HttpAdapterHost).httpAdapter));
+  }
   // CORS. Mirror main.ts EXACTLY, because THIS file is what the prod stack runs
   // (pm2 `eduscola2-prod` → `npm run dev:server`), not main.ts. When PUBLIC_DOMAIN
   // is set we must allow the apex AND every `*.PUBLIC_DOMAIN` tenant subdomain —
