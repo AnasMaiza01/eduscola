@@ -158,6 +158,14 @@ export interface PaymentReportResponse {
  * deliberately no separate "student fee" table: a payment row already carries
  * amount/dueDate/status/feeType, which is exactly what an assigned fee needs.
  */
+/**
+ * `level` narrows a template to one YEAR of a programme: tuition genuinely
+ * differs between a 1st- and a 3rd-year student on the same filière, so
+ * programId alone cannot key the real price list. Omitted = every level.
+ * `amountEur` is a SEPARATELY QUOTED price for international students, not a
+ * conversion of `amount` — deriving it would drift with the exchange rate.
+ * Both are optional, so every existing caller keeps working unchanged.
+ */
 export const CreateFeeTemplateSchema = z.object({
   name: z.string().min(1),
   feeType: z.enum(PAYMENT_FEE_TYPES).default('tuition'),
@@ -165,6 +173,8 @@ export const CreateFeeTemplateSchema = z.object({
   programId: z.string().min(1).optional(),
   academicYearId: z.string().min(1).optional(),
   isRequired: z.boolean().default(true),
+  level: z.string().min(1).optional(),
+  amountEur: z.number().nonnegative().optional(),
 });
 export type CreateFeeTemplateDto = z.infer<typeof CreateFeeTemplateSchema>;
 
@@ -176,6 +186,8 @@ export const UpdateFeeTemplateSchema = z
     programId: z.string().min(1).nullable().optional(),
     academicYearId: z.string().min(1).nullable().optional(),
     isRequired: z.boolean().optional(),
+    level: z.string().min(1).nullable().optional(),
+    amountEur: z.number().nonnegative().nullable().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' });
 export type UpdateFeeTemplateDto = z.infer<typeof UpdateFeeTemplateSchema>;
@@ -201,6 +213,10 @@ export interface FeeTemplateResponse {
   programName: string | null;
   academicYearId: string | null;
   isRequired: boolean;
+  /** Which year of the programme this price applies to; null = all levels. */
+  level: string | null;
+  /** Quoted euro price for international students; null when not priced in EUR. */
+  amountEur: number | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -36,3 +36,13 @@ apps/web/tests/.artifacts/
 # they pin one server's TLS paths, roots and CSP hash, so committing them puts a
 # stale copy of live infrastructure in the repo where someone will later trust it.
 .nginx-backup-*
+
+# One tenant's source material for the iTeam import (scripts/import-iteam-*.mjs).
+# data/ carries REAL STUDENT PII — 2000+ names, CIN/passport numbers, dates and
+# places of birth, personal emails and phone numbers. Committing it would
+# publish that to everyone with repo access, permanently and near-impossibly to
+# purge from history; the same reasoning that got Liste.docx pulled (0d445ec).
+# Both folders are already imported into the iteam_university tenant, so they
+# are only needed to RE-run an import — place them back by hand when you do.
+data/
+templates/

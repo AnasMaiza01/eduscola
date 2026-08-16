@@ -11,6 +11,16 @@ import { z } from 'zod';
 /** Common academic levels (Licence/Master/Ingénieur…), free-form string otherwise. */
 export const PROGRAM_LEVELS = ['Licence', 'Master', "Ingénieur"] as const;
 
+/**
+ * `regime` is the EXAM regime the programme runs under ('LMD' | 'Ingénieur' |
+ * 'Mastère' …) and is orthogonal to `level`: it selects WHICH grading rule
+ * applies, not what diploma you end up with. `ccGradeFormula` is the rule for
+ * CC-regime (continuous-control-only) modules and is deliberately free-form
+ * rather than the `CC_x_EX_y` shape `gradeFormula` enforces — a real CC rule
+ * can be "50% mark 1 + 50% mark 2", which names no exam at all.
+ * `priceEur`/`registrationFee` are quoted amounts, not derived from `tuition`.
+ * All optional, so existing callers are unaffected.
+ */
 export const CreateProgramSchema = z.object({
   name: z.string().min(1),
   code: z.string().min(1),
@@ -20,6 +30,10 @@ export const CreateProgramSchema = z.object({
   level: z.string().min(1).optional(), // 'Licence' | 'Master' | 'Ingénieur' | …
   tuition: z.number().nonnegative().optional(),
   academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
+  regime: z.string().min(1).optional(),
+  ccGradeFormula: z.string().min(1).optional(),
+  priceEur: z.number().nonnegative().optional(),
+  registrationFee: z.number().nonnegative().optional(),
 });
 export type CreateProgramDto = z.infer<typeof CreateProgramSchema>;
 
@@ -32,6 +46,10 @@ export const UpdateProgramSchema = z
     gradeFormula: z.string().regex(/^CC_\d{1,2}_EX_\d{1,2}$/).optional(),
     level: z.string().min(1).nullable().optional(),
     tuition: z.number().nonnegative().nullable().optional(),
+    regime: z.string().min(1).nullable().optional(),
+    ccGradeFormula: z.string().min(1).nullable().optional(),
+    priceEur: z.number().nonnegative().nullable().optional(),
+    registrationFee: z.number().nonnegative().nullable().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: 'at least one field is required',
@@ -61,6 +79,14 @@ export interface ProgramResponse {
   level: string | null;
   /** Annual tuition in the tenant's currency (null when unset). */
   tuition: number | null;
+  /** Exam regime ('LMD' | 'Ingénieur' | 'Mastère' | …) — which grading rule applies. */
+  regime: string | null;
+  /** Rule for CC-regime modules; free-form (e.g. "50% mark 1 + 50% mark 2"), not CC_x_EX_y. */
+  ccGradeFormula: string | null;
+  /** Separately QUOTED euro price for international students — not a conversion of `tuition`. */
+  priceEur: number | null;
+  /** One-off registration fee, charged on top of tuition. */
+  registrationFee: number | null;
   /** The scheduling__academic_year this program belongs to (null when un-scoped). */
   academicYearId: string | null;
   studentCount: number;

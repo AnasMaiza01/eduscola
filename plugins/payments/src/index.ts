@@ -86,6 +86,8 @@ interface FeeTemplateRow {
   program_id: string | null;
   academic_year_id: string | null;
   is_required: boolean;
+  level: string | null;
+  amount_eur: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -100,7 +102,8 @@ const SCHOLARSHIP_COLUMNS = `id, student_id, amount::float8 AS amount,
   start_date::text AS start_date, end_date::text AS end_date, created_at, updated_at`;
 
 const FEE_TEMPLATE_COLUMNS = `id, name, fee_type, amount::float8 AS amount, program_id,
-  academic_year_id::text AS academic_year_id, is_required, created_at, updated_at`;
+  academic_year_id::text AS academic_year_id, is_required, level, amount_eur::float8 AS amount_eur,
+  created_at, updated_at`;
 
 /** Soft-deleted rows are gone as far as every read path is concerned. */
 const LIVE = `deleted_at IS NULL`;
@@ -179,6 +182,8 @@ async function resolveFeeTemplates(ctx: PluginExecutionContext, rows: FeeTemplat
     programName: r.program_id ? programNames.get(String(r.program_id)) ?? null : null,
     academicYearId: r.academic_year_id,
     isRequired: r.is_required,
+    level: r.level,
+    amountEur: r.amount_eur,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }));
@@ -384,6 +389,34 @@ const payments: PluginModule = {
         down: `
           DROP INDEX IF EXISTS uniq_payments__payment_invoice_number;
           DROP INDEX IF EXISTS payments__scholarship_student_null_year_key;`,
+      },
+      {
+        /**
+         * A fee template was keyed by programme alone, but tuition genuinely
+         * differs by YEAR WITHIN a programme (a 1st-year engineer and a 3rd-year
+         * engineer on the same filière pay different amounts), so a
+         * programme-only row cannot represent the real price list — `level`
+         * completes the key. NULL level keeps meaning "every level of this
+         * programme", so existing rows are unaffected.
+         *
+         * amount_eur mirrors programs__program.price_eur: the euro price is
+         * quoted to international students directly, not derived from the TND
+         * amount at today's rate.
+         */
+        id: '0010_fee_template_level_currency',
+        up: `
+          ALTER TABLE payments__fee_template ADD COLUMN IF NOT EXISTS level TEXT;
+          ALTER TABLE payments__fee_template ADD COLUMN IF NOT EXISTS amount_eur NUMERIC;
+          -- Makes the importer's upsert key real: one row per
+          -- (programme, level, fee type, year). Partial, because a NULL in any
+          -- key column would otherwise defeat a plain unique constraint.
+          CREATE UNIQUE INDEX IF NOT EXISTS uniq_payments__fee_template_scope
+            ON payments__fee_template (program_id, level, fee_type, academic_year_id)
+            WHERE deleted_at IS NULL AND program_id IS NOT NULL
+              AND level IS NOT NULL AND academic_year_id IS NOT NULL;`,
+        down: `
+          DROP INDEX IF EXISTS uniq_payments__fee_template_scope;
+          ALTER TABLE payments__fee_template DROP COLUMN IF EXISTS level, DROP COLUMN IF EXISTS amount_eur;`,
       },
     ],
   },
@@ -757,9 +790,10 @@ const payments: PluginModule = {
       const p = parsed.data;
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO payments__fee_template (name, fee_type, amount, program_id, academic_year_id, is_required)
-           VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-          [p.name.trim(), p.feeType, p.amount, p.programId ?? null, p.academicYearId ?? null, p.isRequired],
+          `INSERT INTO payments__fee_template (name, fee_type, amount, program_id, academic_year_id, is_required, level, amount_eur)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+          [p.name.trim(), p.feeType, p.amount, p.programId ?? null, p.academicYearId ?? null, p.isRequired,
+           p.level ?? null, p.amountEur ?? null],
         );
         return rows[0].id;
       });
@@ -783,6 +817,8 @@ const payments: PluginModule = {
                   program_id       = CASE WHEN $5::boolean THEN $6 ELSE program_id END,
                   academic_year_id = CASE WHEN $7::boolean THEN $8 ELSE academic_year_id END,
                   is_required      = COALESCE($9, is_required),
+                  level            = CASE WHEN $10::boolean THEN $11 ELSE level END,
+                  amount_eur       = CASE WHEN $12::boolean THEN $13 ELSE amount_eur END,
                   updated_at       = now()
             WHERE id = $1 AND deleted_at IS NULL
             RETURNING id`,
@@ -796,6 +832,10 @@ const payments: PluginModule = {
             p.academicYearId !== undefined,
             p.academicYearId ?? null,
             p.isRequired ?? null,
+            p.level !== undefined,
+            p.level ?? null,
+            p.amountEur !== undefined,
+            p.amountEur ?? null,
           ],
         );
         if (!rows[0]) throw new Error('fee template not found');

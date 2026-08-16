@@ -903,6 +903,11 @@ model PaymentsFeeTemplate {
   deleted_at       DateTime? @db.Timestamptz(6)
   created_at       DateTime  @default(now()) @db.Timestamptz(6)
   updated_at       DateTime  @default(now()) @db.Timestamptz(6)
+  // Tuition differs by year within a programme, so (program, level) is the real
+  // key; NULL level still means "every level". amount_eur is a quoted price for
+  // international students, not a conversion of `amount`.
+  level      String?
+  amount_eur Decimal? @db.Decimal
 
   @@index([program_id], map: "idx_payments__fee_template_program")
   @@map("payments__fee_template")
@@ -924,6 +929,14 @@ model ProgramsProgram {
   short_code       String?
   academic_year_id String?
   deleted_at       DateTime? @db.Timestamptz(6)
+  // Exam regime is orthogonal to grade_formula: modules run "mixte" (CC + final
+  // exam) or "CC" (continuous control only), weighted differently, so the CC
+  // rule needs its own column — and it is free-form, not CC_x_EX_y, because a
+  // real CC rule ("50% mark 1 + 50% mark 2") names no exam at all.
+  regime           String?
+  cc_grade_formula String?
+  price_eur        Decimal? @db.Decimal
+  registration_fee Decimal? @db.Decimal
 
   @@index([academic_year_id], map: "idx_programs__program_academic_year")
   @@map("programs__program")

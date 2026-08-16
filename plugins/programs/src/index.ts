@@ -28,13 +28,19 @@ interface ProgramRow {
   grade_formula: string;
   level: string | null;
   tuition: number | null;
+  regime: string | null;
+  cc_grade_formula: string | null;
+  price_eur: number | null;
+  registration_fee: number | null;
   academic_year_id: string | null;
   created_at: string;
   updated_at: string;
 }
 
 const COLUMNS =
-  'id, name, code, description, duration_years::int AS duration_years, grade_formula, level, tuition::float8 AS tuition, academic_year_id::text AS academic_year_id, created_at, updated_at';
+  'id, name, code, description, duration_years::int AS duration_years, grade_formula, level, tuition::float8 AS tuition, ' +
+  'regime, cc_grade_formula, price_eur::float8 AS price_eur, registration_fee::float8 AS registration_fee, ' +
+  'academic_year_id::text AS academic_year_id, created_at, updated_at';
 
 /** The tenant's active academic year, best-effort over the bus (see students). */
 async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
@@ -64,6 +70,10 @@ async function toResponse(ctx: PluginExecutionContext, row: ProgramRow): Promise
     gradeFormula: row.grade_formula,
     level: row.level,
     tuition: row.tuition,
+    regime: row.regime,
+    ccGradeFormula: row.cc_grade_formula,
+    priceEur: row.price_eur,
+    registrationFee: row.registration_fee,
     academicYearId: row.academic_year_id ?? null,
     studentCount,
     courseCount,
@@ -133,6 +143,32 @@ const programs: PluginModule = {
           ALTER TABLE programs__program ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;`,
         down: `ALTER TABLE programs__program DROP COLUMN IF EXISTS level, DROP COLUMN IF EXISTS tuition, DROP COLUMN IF EXISTS deleted_at;`,
       },
+      {
+        /**
+         * Exam REGIME is a second, orthogonal axis to the grade formula: a
+         * programme runs some modules "mixte" (continuous control + a final
+         * exam) and others "CC" (continuous control only, no final exam), and
+         * each weights its marks differently — so one `grade_formula` column
+         * cannot express both. `cc_grade_formula` holds the CC-regime rule and
+         * is free-form TEXT, not the CC_x_EX_y shape: a real CC rule can be
+         * "50% mark 1 + 50% mark 2", which names no exam at all.
+         *
+         * price_eur sits beside tuition (TND) because this school prices
+         * international students in euros — a converted-at-read-time figure
+         * would drift with the rate and misquote a signed contract.
+         */
+        id: '0005_program_regime_pricing',
+        up: `
+          ALTER TABLE programs__program ADD COLUMN IF NOT EXISTS regime TEXT;
+          ALTER TABLE programs__program ADD COLUMN IF NOT EXISTS cc_grade_formula TEXT;
+          ALTER TABLE programs__program ADD COLUMN IF NOT EXISTS price_eur NUMERIC;
+          ALTER TABLE programs__program ADD COLUMN IF NOT EXISTS registration_fee NUMERIC;`,
+        down: `ALTER TABLE programs__program
+                 DROP COLUMN IF EXISTS regime,
+                 DROP COLUMN IF EXISTS cc_grade_formula,
+                 DROP COLUMN IF EXISTS price_eur,
+                 DROP COLUMN IF EXISTS registration_fee;`,
+      },
     ],
   },
 
@@ -158,9 +194,11 @@ const programs: PluginModule = {
       const id = await ctx.tx(async (t) => {
         if (await codeTaken(t, p.code.trim())) throw new Error(`a program with code "${p.code}" already exists`);
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO programs__program (name, code, description, duration_years, grade_formula, level, tuition, academic_year_id)
-           VALUES ($1,$2,$3,$4,COALESCE($5,'CC_40_EX_60'),$6,$7,$8) RETURNING id`,
-          [p.name.trim(), p.code.trim(), p.description?.trim() ?? null, p.durationYears, p.gradeFormula ?? null, p.level ?? null, p.tuition ?? null, academicYearId],
+          `INSERT INTO programs__program (name, code, description, duration_years, grade_formula, level, tuition, academic_year_id,
+                                          regime, cc_grade_formula, price_eur, registration_fee)
+           VALUES ($1,$2,$3,$4,COALESCE($5,'CC_40_EX_60'),$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+          [p.name.trim(), p.code.trim(), p.description?.trim() ?? null, p.durationYears, p.gradeFormula ?? null, p.level ?? null, p.tuition ?? null, academicYearId,
+           p.regime ?? null, p.ccGradeFormula ?? null, p.priceEur ?? null, p.registrationFee ?? null],
         );
         t.emit('programs.program.created', 1, { id: rows[0].id, code: p.code });
         return rows[0].id;
@@ -232,6 +270,10 @@ const programs: PluginModule = {
                   grade_formula  = COALESCE($7, grade_formula),
                   level          = CASE WHEN $8::boolean THEN $9 ELSE level END,
                   tuition        = CASE WHEN $10::boolean THEN $11 ELSE tuition END,
+                  regime           = CASE WHEN $12::boolean THEN $13 ELSE regime END,
+                  cc_grade_formula = CASE WHEN $14::boolean THEN $15 ELSE cc_grade_formula END,
+                  price_eur        = CASE WHEN $16::boolean THEN $17 ELSE price_eur END,
+                  registration_fee = CASE WHEN $18::boolean THEN $19 ELSE registration_fee END,
                   updated_at     = now()
             WHERE id = $1
           RETURNING id`,
@@ -247,6 +289,14 @@ const programs: PluginModule = {
             p.level ?? null,
             p.tuition !== undefined,
             p.tuition ?? null,
+            p.regime !== undefined,
+            p.regime ?? null,
+            p.ccGradeFormula !== undefined,
+            p.ccGradeFormula ?? null,
+            p.priceEur !== undefined,
+            p.priceEur ?? null,
+            p.registrationFee !== undefined,
+            p.registrationFee ?? null,
           ],
         );
         if (!rows[0]) throw new Error('program not found');
