@@ -255,7 +255,7 @@ export const FR: Catalogue = {
   'The registry and the money basics — students, teachers, the curriculum and what each student has paid, properly kept.':
     'Le registre et l’essentiel financier : étudiants, enseignants, le cursus et ce que chaque étudiant a réglé, tenus correctement.',
   'Everything an institution needs to assess: marks, examinations, attendance and the records that come out of them.':
-    'Tout ce qu’il faut pour évaluer : notes, examens, assiduité et les documents qui en découlent.',
+    'Tout ce qu’il faut pour évaluer : notes, examens, assiduité et les dossiers qui en découlent.',
   'Quality, competencies, educational intelligence, the portals and the whole finance suite, with reinforced support.':
     'Qualité, compétences, intelligence pédagogique, les portails et l’ensemble de la suite financière, avec un accompagnement renforcé.',
 
@@ -270,7 +270,7 @@ export const FR: Catalogue = {
 
   // offer capabilities (Professional)
   'Marks, averages and per-class grading formulas': 'Notes, moyennes et formules de calcul par classe',
-  'Examinations, exam sittings and seating plans': 'Examens, sessions et plans de placement',
+  'Examinations, exam sittings and seating plans': 'Examens, épreuves et plans de placement',
   'Attendance registers': 'Registres d’assiduité',
   'Transcripts (relevés de notes)': 'Relevés de notes',
   'Student complaints (réclamations)': 'Réclamations des étudiants',
