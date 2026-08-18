@@ -216,51 +216,53 @@ export function ModuleDetailPage() {
         </div>
       ) : (
         <div className="card overflow-hidden p-0">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">{t('Code')}</th>
-                <th className="px-4 py-3 font-medium">{t('Name')}</th>
-                <th className="px-4 py-3 font-medium">{t('Type')}</th>
-                <th className="px-4 py-3 font-medium">{t('Hours')}</th>
-                <th className="px-4 py-3 font-medium">{t('Teacher')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {courses.map((c) => (
-                <tr
-                  key={c.id}
-                  tabIndex={0}
-                  onClick={() => navigate(`/dashboard/courses/${c.id}`)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      navigate(`/dashboard/courses/${c.id}`);
-                    }
-                  }}
-                  className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
-                >
-                  <td className="px-4 py-3 font-mono text-xs text-surface-500">{c.code}</td>
-                  <td className="px-4 py-3 font-medium">{c.name}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                    {c.type ? (
-                      <span className="inline-flex rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
-                        {c.type}
-                      </span>
-                    ) : (
-                      <span className="text-surface-400">—</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                    {c.hours_per_week != null ? `${c.hours_per_week}h/w` : '—'}
-                  </td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                    {c.teacher_name ?? <span className="text-surface-400">{t('Unassigned')}</span>}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">{t('Code')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Name')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Type')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Hours')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Teacher')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {courses.map((c) => (
+                  <tr
+                    key={c.id}
+                    tabIndex={0}
+                    onClick={() => navigate(`/dashboard/courses/${c.id}`)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        navigate(`/dashboard/courses/${c.id}`);
+                      }
+                    }}
+                    className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
+                  >
+                    <td className="px-4 py-3 font-mono text-xs text-surface-500">{c.code}</td>
+                    <td className="px-4 py-3 font-medium">{c.name}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                      {c.type ? (
+                        <span className="inline-flex rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
+                          {c.type}
+                        </span>
+                      ) : (
+                        <span className="text-surface-400">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                      {c.hours_per_week != null ? `${c.hours_per_week}h/w` : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                      {c.teacher_name ?? <span className="text-surface-400">{t('Unassigned')}</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

@@ -13,9 +13,12 @@ import {
   PaymentMethod, PAYMENT_METHODS,
 } from '../api';
 import { useAcademicYear } from '../academic-year';
+import { useSubscription } from '../subscription';
+import { money } from '../utils/format';
+import { Badge } from '../components/ui/Badge';
+import { Overlay } from '../components/ui/Modal';
 
 const PAGE_SIZE = 8;
-const money = (n: number) => `${n.toFixed(2)} DT`;
 const today = () => new Date().toISOString().slice(0, 10);
 const TEACHER_TYPES = ['permanent', 'vacataire', 'contractuel'] as const;
 const CALC_TYPE_LABEL: Record<FeeCalculationType, string> = { hourly: 'Hourly', monthly: 'Monthly', fixed: 'Fixed' };
@@ -37,14 +40,17 @@ const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
  *     an Auto-calculate button (hours × current rate), mark-paid, and delete.
  *   • Rates: each teacher's current hourly rate, with set-rate + rate-history.
  */
-export function TeacherPaymentsPage() {
+/** See PaymentsPage — `embedded` drops the duplicate heading inside Finances. */
+export function TeacherPaymentsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [tab, setTab] = useState<'payments' | 'rates' | 'fee-configs'>('payments');
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className={embedded ? 'space-y-6' : 'mx-auto max-w-5xl space-y-6'}>
+      {!embedded && (
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Teacher Payments</h1>
         <p className="mt-1 text-surface-500">Configure hourly rates and record teacher honoraria for teaching periods.</p>
       </div>
+      )}
       <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
         <TabButton active={tab === 'payments'} onClick={() => setTab('payments')} icon={<Wallet size={16} />} label="Payments" />
         <TabButton active={tab === 'rates'} onClick={() => setTab('rates')} icon={<Banknote size={16} />} label="Rates" />
@@ -74,6 +80,13 @@ function TabButton({ active, onClick, icon, label }: { active: boolean; onClick:
 /* ============================ Payments tab ============================ */
 
 function PaymentsTab() {
+  // Writes on this module are gated server-side by @Feature('teacher-payments')
+  // (the role's `write` list), NOT by @Roles — so `canWrite` alone is the
+  // matching client check. This page previously had NO gate at all: a
+  // read-only role saw Record Payment, Mark paid, Edit, Delete, Set rate and
+  // every fee-config control, and each one 403'd on click.
+  const mayWrite = useSubscription().canWrite('teacher-payments');
+
   // Payments are scoped to the header's selected year.
   const { selected } = useAcademicYear();
   const academicYearId = selected ? String(selected.id) : undefined;
@@ -145,11 +158,13 @@ function PaymentsTab() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-end">
-        <button className="btn-primary" onClick={() => setEditing({ payment: null })}>
-          <Plus size={16} className="mr-1.5" /> Record Payment
-        </button>
-      </div>
+      {mayWrite && (
+        <div className="flex items-center justify-end">
+          <button className="btn-primary" onClick={() => setEditing({ payment: null })}>
+            <Plus size={16} className="mr-1.5" /> Record Payment
+          </button>
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <SummaryCard label={filterTeacher ? 'Unpaid (teacher)' : 'Total unpaid'} value={money(summary?.totalUnpaid ?? 0)} tone="red" />
@@ -221,17 +236,21 @@ function PaymentsTab() {
                           <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Payslip (PDF)" onClick={() => apiOpenDocumentPdf('teacher-payslip', { paymentId: p.id }).catch((e) => setError((e as Error).message))}>
                             <Download size={15} />
                           </button>
-                          {p.status !== 'paid' && (
-                            <button className="grid h-8 w-8 place-items-center rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10" title="Mark paid" onClick={() => setMarking(p)}>
+                          {mayWrite && p.status !== 'paid' && (
+                            <button className="btn-icon text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-500/10" title="Mark paid" aria-label={`Mark payment as paid: ${p.teacherName ?? p.teacherId}`} onClick={() => setMarking(p)}>
                               <CheckCircle2 size={16} />
                             </button>
                           )}
-                          <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ payment: p })}>
-                            <Pencil size={15} />
-                          </button>
-                          <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(p)}>
-                            <Trash2 size={15} />
-                          </button>
+                          {mayWrite && (
+                            <>
+                              <button className="btn-icon" title="Edit" aria-label={`Edit payment: ${p.teacherName ?? p.teacherId}`} onClick={() => setEditing({ payment: p })}>
+                                <Pencil size={15} />
+                              </button>
+                              <button className="btn-icon text-red-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10" title="Delete" aria-label={`Delete payment: ${p.teacherName ?? p.teacherId}`} onClick={() => setDeleting(p)}>
+                                <Trash2 size={15} />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -272,10 +291,10 @@ function SummaryCard({ label, value, tone }: { label: string; value: string; ton
 }
 
 function StatusBadge({ status }: { status: TeacherPaymentStatus }) {
-  const cls = status === 'paid'
-    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
-    : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300';
-  return <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${cls}`}>{status === 'paid' ? 'Paid' : 'Unpaid'}</span>;
+  // `unpaid` is a WARNING, not a danger: it means "not settled yet", which is
+  // the normal state of a fresh honorarium. Red is reserved for overdue, and
+  // rendering unpaid in red here contradicted PaymentsPage one tab away.
+  return <Badge tone={status === 'paid' ? 'success' : 'warning'}>{status === 'paid' ? 'Paid' : 'Unpaid'}</Badge>;
 }
 
 function PaymentModal({ payment, teachers, academicYearId, onClose, onSaved }: { payment: TeacherPayment | null; teachers: Teacher[]; academicYearId?: string; onClose: () => void; onSaved: () => void | Promise<void> }) {
@@ -357,7 +376,7 @@ function PaymentModal({ payment, teachers, academicYearId, onClose, onSaved }: {
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{payment ? 'Edit payment' : 'Record teacher payment'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
@@ -438,6 +457,13 @@ function PaymentModal({ payment, teachers, academicYearId, onClose, onSaved }: {
 /* ============================== Rates tab ============================== */
 
 function RatesTab() {
+  // Writes on this module are gated server-side by @Feature('teacher-payments')
+  // (the role's `write` list), NOT by @Roles — so `canWrite` alone is the
+  // matching client check. This page previously had NO gate at all: a
+  // read-only role saw Record Payment, Mark paid, Edit, Delete, Set rate and
+  // every fee-config control, and each one 403'd on click.
+  const mayWrite = useSubscription().canWrite('teacher-payments');
+
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [rates, setRates] = useState<Record<string, TeacherRate | null>>({});
   const [loading, setLoading] = useState(true);
@@ -490,7 +516,9 @@ function RatesTab() {
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{r?.effectiveDate ?? '—'}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-2">
-                          <button className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setEditing(t)}>Set rate</button>
+                          {mayWrite && (
+                            <button className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-brand-700 transition hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setEditing(t)}>Set rate</button>
+                          )}
                           <button className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setHistory(t)}><History size={13} /> History</button>
                         </div>
                       </td>
@@ -534,7 +562,7 @@ function RateModal({ teacher, current, onClose, onSaved }: { teacher: Teacher; c
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Set rate — {teacher.name}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -568,7 +596,7 @@ function RateHistoryModal({ teacher, onClose }: { teacher: Teacher; onClose: () 
       <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Rate history — {teacher.name}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         {error ? (
           <p className="text-sm text-red-600">{error}</p>
@@ -599,6 +627,13 @@ function RateHistoryModal({ teacher, onClose }: { teacher: Teacher; onClose: () 
  * parity (database-parity-report.md §C.3).
  */
 function FeeConfigsTab() {
+  // Writes on this module are gated server-side by @Feature('teacher-payments')
+  // (the role's `write` list), NOT by @Roles — so `canWrite` alone is the
+  // matching client check. This page previously had NO gate at all: a
+  // read-only role saw Record Payment, Mark paid, Edit, Delete, Set rate and
+  // every fee-config control, and each one 403'd on click.
+  const mayWrite = useSubscription().canWrite('teacher-payments');
+
   const [configs, setConfigs] = useState<TeacherFeeConfiguration[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -637,7 +672,7 @@ function FeeConfigsTab() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-end">
+      <div className={mayWrite ? 'flex items-center justify-end' : 'hidden'}>
         <button className="btn-primary" onClick={() => setEditing({ config: null })}>
           <Plus size={16} className="mr-1.5" /> New configuration
         </button>
@@ -686,12 +721,16 @@ function FeeConfigsTab() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
-                        <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ config: c })}>
+                        {mayWrite && (
+                        <>
+                        <button className="btn-icon" title="Edit" aria-label="Edit fee configuration" onClick={() => setEditing({ config: c })}>
                           <Pencil size={15} />
                         </button>
-                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(c)}>
+                        <button className="btn-icon text-red-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10" title="Delete" aria-label="Delete fee configuration" onClick={() => setDeleting(c)}>
                           <Trash2 size={15} />
                         </button>
+                        </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -773,7 +812,7 @@ function FeeConfigModal({ config, onClose, onSaved }: { config: TeacherFeeConfig
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{config ? 'Edit configuration' : 'New fee configuration'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
@@ -879,10 +918,3 @@ function ConfirmDelete({ payment, onCancel, onConfirm }: { payment: TeacherPayme
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      {children}
-    </div>
-  );
-}

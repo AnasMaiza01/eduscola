@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, ReactNode } from 'react';
 import { Helmet } from 'react-helmet-async';
+import { useLocation } from 'react-router-dom';
 import { Globe } from 'lucide-react';
 import {
   MARKETING_LOCALES, MarketingLocale, PUBLISHABLE_COVERAGE, applyDocumentLocale, isRtl, registerCatalogue,
@@ -70,6 +71,21 @@ export function MarketingLocaleProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<MarketingLocale>(readStored);
   const [coverage, setCoverage] = useState(1);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * This provider wraps the WHOLE app, dashboard included, but everything it
+   * does is about the public marketing site. Inside /dashboard it was actively
+   * harmful:
+   *  - `applyDocumentLocale` + the Helmet `<html lang>` below re-asserted the
+   *    MARKETING locale on every Helmet commit, so switching the dashboard to
+   *    English flipped `lang` back to `fr` a moment later (i18n.tsx sets it too,
+   *    and lost the race).
+   *  - `startCatalogueTranslate` ran a MutationObserver + full-tree walk over
+   *    the dashboard, re-scanning on every React commit — on a 2 000-row student
+   *    list that is a real cost — and any dashboard string that collided with a
+   *    marketing catalogue key got rewritten by the wrong translator. The
+   *    dashboard has its OWN translator (`startAutoTranslate`, AppShell).
+   */
+  const isDashboard = useLocation().pathname.startsWith('/dashboard');
 
   const setLocale = useCallback((l: MarketingLocale) => {
     setLocaleState(l);
@@ -81,6 +97,7 @@ export function MarketingLocaleProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (isDashboard) return;
     applyDocumentLocale(locale);
     const stop = startCatalogueTranslate(rootRef.current, locale);
     // Measure AFTER the pass, so coverage reflects the page as rendered rather
@@ -90,7 +107,7 @@ export function MarketingLocaleProvider({ children }: { children: ReactNode }) {
       clearTimeout(t);
       stop();
     };
-  }, [locale]);
+  }, [locale, isDashboard]);
 
   const available = useMemo(() => {
     const list: MarketingLocale[] = ['fr', 'en'];
@@ -105,24 +122,37 @@ export function MarketingLocaleProvider({ children }: { children: ReactNode }) {
       {/* §12 per-language SEO metadata. `hreflang` tells a search engine that
           these are the same page in different languages rather than duplicates,
           which is the difference between ranking both and ranking neither. */}
-      <Helmet>
-        <html lang={locale} dir={isRtl(locale) ? 'rtl' : 'ltr'} />
-        <meta property="og:locale" content={locale === 'ar' ? 'ar_TN' : locale === 'fr' ? 'fr_FR' : 'en_US'} />
-        {available.map((l) => (
+      {!isDashboard && (
+        <Helmet>
+          <html lang={locale} dir={isRtl(locale) ? 'rtl' : 'ltr'} />
+          <meta property="og:locale" content={locale === 'ar' ? 'ar_TN' : locale === 'fr' ? 'fr_FR' : 'en_US'} />
+          {available.map((l) => (
+            <link
+              key={l}
+              rel="alternate"
+              hrefLang={l}
+              href={typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}?lang=${l}` : ''}
+            />
+          ))}
           <link
-            key={l}
             rel="alternate"
-            hrefLang={l}
-            href={typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}?lang=${l}` : ''}
+            hrefLang="x-default"
+            href={typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : ''}
           />
-        ))}
-        <link
-          rel="alternate"
-          hrefLang="x-default"
-          href={typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : ''}
-        />
-      </Helmet>
-      <div ref={rootRef}>{children}</div>
+        </Helmet>
+      )}
+      {/**
+       * `h-full` is load-bearing, not cosmetic. index.css gives html/body/#root
+       * `height: 100%`, and AppShell's root is `flex h-full`. This div sits
+       * BETWEEN them, so while it was unstyled its height resolved to `auto`,
+       * every `h-full`/`flex-1` below it lost its definite height, and the
+       * dashboard's `<main className="flex-1 overflow-auto">` never became its
+       * own scroll region — the BODY scrolled instead, carrying the "sticky"
+       * header and the sidebar off the top of every long list in the app.
+       */}
+      <div ref={rootRef} className="h-full">
+        {children}
+      </div>
     </LocaleCtx.Provider>
   );
 }

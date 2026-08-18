@@ -22,13 +22,13 @@ import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
 import { downloadCsv } from '../utils/exportCsv';
+import { money } from '../utils/format';
+import { Badge } from '../components/ui/Badge';
+import { Overlay } from '../components/ui/Modal';
 
 const PAGE_SIZE = 8;
 
 /** Amounts are tracked in Tunisian dinar (matches the app's pricing copy). */
-function money(n: number): string {
-  return `${n.toFixed(2)} DT`;
-}
 
 const today = () => new Date().toISOString().slice(0, 10);
 const isOverdue = (p: Payment) => p.status !== 'paid' && p.status !== 'cancelled' && p.dueDate < today();
@@ -49,7 +49,14 @@ const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
  * overdue count, scoped to the student filter when set), a create/edit modal,
  * mark-paid (confirmation), and delete. Offline tracking only — no gateway.
  */
-export function PaymentsPage() {
+/**
+ * `embedded` is set when FinancesPage renders this page as one of its tabs.
+ * Without it the tab showed TWO <h1>s ("Finances" then "Payments") and re-applied
+ * its own `max-w-5xl` inside Finances' `max-w-6xl`, so the tab body was visibly
+ * narrower than the tab bar above it. It suppresses the page chrome only —
+ * every control and every fetch is unchanged.
+ */
+export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) {
   // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
   // student, "My Children's Courses" for a parent — one route, one page.
   const moduleTitle = useModuleLabel('payments');
@@ -158,13 +165,15 @@ export function PaymentsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex items-center justify-between">
+    <div className={embedded ? 'space-y-6' : 'mx-auto max-w-5xl space-y-6'}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {!embedded && (
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
           <p className="mt-1 text-surface-500">Track tuition &amp; fees. Record offline payments and follow up on overdue balances.</p>
         </div>
-        <div className="flex items-center gap-2">
+        )}
+        <div className="ml-auto flex items-center gap-2">
           <button
             className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
             onClick={exportCsv} disabled={payments.length === 0}
@@ -397,16 +406,16 @@ function SummaryCard({ label, value, tone }: { label: string; value: string; ton
 function StatusBadge({ payment }: { payment: Payment }) {
   const overdue = isOverdue(payment);
   const label = overdue ? 'Overdue' : payment.status.charAt(0).toUpperCase() + payment.status.slice(1);
-  const cls = overdue
-    ? 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300'
+  const tone = overdue
+    ? 'danger'
     : payment.status === 'paid'
-    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+    ? 'success'
     : payment.status === 'partial'
-    ? 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300'
+    ? 'info'
     : payment.status === 'cancelled'
-    ? 'bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-400'
-    : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300';
-  return <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${cls}`}>{label}</span>;
+    ? 'neutral'
+    : 'warning';
+  return <Badge tone={tone}>{label}</Badge>;
 }
 
 function PaymentModal({
@@ -472,7 +481,7 @@ function PaymentModal({
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{payment ? 'Edit payment' : 'Record payment'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600">
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
             <X size={18} />
           </button>
         </div>
@@ -617,15 +626,3 @@ function ConfirmDelete({ payment, onCancel, onConfirm }: { payment: Payment; onC
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      {children}
-    </div>
-  );
-}

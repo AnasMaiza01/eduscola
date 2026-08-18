@@ -158,30 +158,32 @@ function DashboardTab() {
         {courses.length === 0 ? (
           <p className="py-8 text-center text-sm text-surface-400">No courses synced yet — go to the Cours tab.</p>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                <th className="px-4 py-2">Class</th>
-                <th className="px-4 py-2">Status</th>
-                <th className="px-4 py-2 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {courses.map((c) => (
-                <tr key={c.id}>
-                  <td className="px-4 py-2 font-medium">{c.className ?? c.classId}</td>
-                  <td className="px-4 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[c.syncStatus]}`}>{c.syncStatus}</span></td>
-                  <td className="px-4 py-2 text-right">
-                    {c.syncStatus === 'synced' && (
-                      <button className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => open(c.classId)}>
-                        <ExternalLink size={13} /> Open in Moodle
-                      </button>
-                    )}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                  <th className="px-4 py-2">Class</th>
+                  <th className="px-4 py-2">Status</th>
+                  <th className="px-4 py-2 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                {courses.map((c) => (
+                  <tr key={c.id}>
+                    <td className="px-4 py-2 font-medium">{c.className ?? c.classId}</td>
+                    <td className="px-4 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[c.syncStatus]}`}>{c.syncStatus}</span></td>
+                    <td className="px-4 py-2 text-right">
+                      {c.syncStatus === 'synced' && (
+                        <button className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => open(c.classId)}>
+                          <ExternalLink size={13} /> Open in Moodle
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -269,35 +271,37 @@ function CoursesTab({ configured }: { configured: boolean }) {
         ) : courses.length === 0 ? (
           <p className="py-12 text-center text-sm text-surface-400">No course mappings yet.</p>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                <th className="px-4 py-2">Class</th>
-                <th className="px-4 py-2">Moodle course</th>
-                <th className="px-4 py-2">Status</th>
-                <th className="px-4 py-2 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {courses.map((c) => (
-                <tr key={c.id}>
-                  <td className="px-4 py-2 font-medium">{c.className ?? c.classId}</td>
-                  <td className="px-4 py-2 text-surface-500">{c.shortname ?? '—'}{c.error && <p className="text-xs text-red-500">{c.error}</p>}</td>
-                  <td className="px-4 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[c.syncStatus]}`}>{c.syncStatus}</span></td>
-                  <td className="px-4 py-2">
-                    <div className="flex justify-end gap-1">
-                      {c.syncStatus === 'synced' && (
-                        <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setManaging(c)}>
-                          <Users size={13} className="mr-1 inline" /> Enrollments
-                        </button>
-                      )}
-                      <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" onClick={() => remove(c)}><Trash2 size={15} /></button>
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                  <th className="px-4 py-2">Class</th>
+                  <th className="px-4 py-2">Moodle course</th>
+                  <th className="px-4 py-2">Status</th>
+                  <th className="px-4 py-2 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                {courses.map((c) => (
+                  <tr key={c.id}>
+                    <td className="px-4 py-2 font-medium">{c.className ?? c.classId}</td>
+                    <td className="px-4 py-2 text-surface-500">{c.shortname ?? '—'}{c.error && <p className="text-xs text-red-500">{c.error}</p>}</td>
+                    <td className="px-4 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[c.syncStatus]}`}>{c.syncStatus}</span></td>
+                    <td className="px-4 py-2">
+                      <div className="flex justify-end gap-1">
+                        {c.syncStatus === 'synced' && (
+                          <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setManaging(c)}>
+                            <Users size={13} className="mr-1 inline" /> Enrollments
+                          </button>
+                        )}
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" onClick={() => remove(c)}><Trash2 size={15} /></button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -347,16 +351,18 @@ function EnrollmentsModal({ course, configured, onClose }: { course: LmsCourseMa
           ) : enrollments.length === 0 ? (
             <p className="p-4 text-center text-sm text-surface-400">No roster mapped yet — sync users first, then click "Sync enrollments".</p>
           ) : (
-            <table className="w-full text-sm">
-              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                {enrollments.map((e) => (
-                  <tr key={e.id}>
-                    <td className="px-3 py-2">{e.localEmail}<span className="ml-1 text-xs text-surface-400">({e.role})</span>{e.error && <p className="text-xs text-red-500">{e.error}</p>}</td>
-                    <td className="px-3 py-2 text-right"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[e.syncStatus]}`}>{e.syncStatus}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                  {enrollments.map((e) => (
+                    <tr key={e.id}>
+                      <td className="px-3 py-2">{e.localEmail}<span className="ml-1 text-xs text-surface-400">({e.role})</span>{e.error && <p className="text-xs text-red-500">{e.error}</p>}</td>
+                      <td className="px-3 py-2 text-right"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[e.syncStatus]}`}>{e.syncStatus}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       </div>
@@ -406,22 +412,24 @@ function AssignmentsTab() {
         ) : assignments && assignments.length === 0 ? (
           <p className="py-12 text-center text-sm text-surface-400">No assignments in this course.</p>
         ) : assignments ? (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                <th className="px-4 py-2">Assignment</th>
-                <th className="px-4 py-2">Due date</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {assignments.map((a) => (
-                <tr key={a.id}>
-                  <td className="px-4 py-2 font-medium">{a.name}</td>
-                  <td className="px-4 py-2 text-surface-500">{a.duedate ? new Date(a.duedate * 1000).toLocaleString() : '—'}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                  <th className="px-4 py-2">Assignment</th>
+                  <th className="px-4 py-2">Due date</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                {assignments.map((a) => (
+                  <tr key={a.id}>
+                    <td className="px-4 py-2 font-medium">{a.name}</td>
+                    <td className="px-4 py-2 text-surface-500">{a.duedate ? new Date(a.duedate * 1000).toLocaleString() : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : null}
       </div>
     </div>
@@ -513,22 +521,24 @@ function GradesTab({ configured }: { configured: boolean }) {
         ) : items.length === 0 ? (
           <p className="py-12 text-center text-sm text-surface-400">No grade items for this student yet.</p>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                <th className="px-4 py-2">Item</th>
-                <th className="px-4 py-2 text-right">Grade</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {items.filter((i) => i.itemtype === 'mod').map((i) => (
-                <tr key={i.id}>
-                  <td className="px-4 py-2 font-medium">{i.itemname ?? '—'}</td>
-                  <td className="px-4 py-2 text-right">{i.graderaw !== null ? `${i.graderaw} / ${i.grademax}` : '—'}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                  <th className="px-4 py-2">Item</th>
+                  <th className="px-4 py-2 text-right">Grade</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                {items.filter((i) => i.itemtype === 'mod').map((i) => (
+                  <tr key={i.id}>
+                    <td className="px-4 py-2 font-medium">{i.itemname ?? '—'}</td>
+                    <td className="px-4 py-2 text-right">{i.graderaw !== null ? `${i.graderaw} / ${i.grademax}` : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>
@@ -647,17 +657,19 @@ function AdminTab({ configured }: { configured: boolean }) {
               {mappings.length === 0 ? (
                 <p className="p-4 text-sm text-surface-400">No mappings yet.</p>
               ) : (
-                <table className="w-full text-sm">
-                  <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                    {mappings.map((m) => (
-                      <tr key={m.id}>
-                        <td className="px-3 py-2">{m.localEmail}{m.error && <p className="text-xs text-red-500">{m.error}</p>}</td>
-                        <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[m.syncStatus]}`}>{m.syncStatus}</span></td>
-                        <td className="px-3 py-2 text-right"><button onClick={() => remove(m)} className="rounded-lg p-1 text-surface-400 hover:text-red-600"><Trash2 size={13} /></button></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                      {mappings.map((m) => (
+                        <tr key={m.id}>
+                          <td className="px-3 py-2">{m.localEmail}{m.error && <p className="text-xs text-red-500">{m.error}</p>}</td>
+                          <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[m.syncStatus]}`}>{m.syncStatus}</span></td>
+                          <td className="px-3 py-2 text-right"><button onClick={() => remove(m)} className="rounded-lg p-1 text-surface-400 hover:text-red-600"><Trash2 size={13} /></button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           </div>
@@ -679,30 +691,32 @@ function AdminTab({ configured }: { configured: boolean }) {
           {logs.length === 0 ? (
             <p className="p-4 text-center text-sm text-surface-400">No sync activity yet.</p>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                  <th className="px-3 py-2">When</th>
-                  <th className="px-3 py-2">Type</th>
-                  <th className="px-3 py-2">Action</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Detail</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                {logs.map((l) => (
-                  <tr key={l.id}>
-                    <td className="px-3 py-2 text-xs text-surface-500">{new Date(l.createdAt).toLocaleString()}</td>
-                    <td className="px-3 py-2 capitalize">{l.type}</td>
-                    <td className="px-3 py-2">{l.action}</td>
-                    <td className="px-3 py-2">
-                      {l.status === 'success' ? <span className="text-emerald-600 dark:text-emerald-400">success</span> : <span className="text-red-600 dark:text-red-400">failed</span>}
-                    </td>
-                    <td className="px-3 py-2 text-xs text-surface-500">{l.error ?? (l.details ? JSON.stringify(l.details) : '—')}</td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                    <th className="px-3 py-2">When</th>
+                    <th className="px-3 py-2">Type</th>
+                    <th className="px-3 py-2">Action</th>
+                    <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2">Detail</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                  {logs.map((l) => (
+                    <tr key={l.id}>
+                      <td className="px-3 py-2 text-xs text-surface-500">{new Date(l.createdAt).toLocaleString()}</td>
+                      <td className="px-3 py-2 capitalize">{l.type}</td>
+                      <td className="px-3 py-2">{l.action}</td>
+                      <td className="px-3 py-2">
+                        {l.status === 'success' ? <span className="text-emerald-600 dark:text-emerald-400">success</span> : <span className="text-red-600 dark:text-red-400">failed</span>}
+                      </td>
+                      <td className="px-3 py-2 text-xs text-surface-500">{l.error ?? (l.details ? JSON.stringify(l.details) : '—')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       </div>

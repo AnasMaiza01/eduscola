@@ -6,9 +6,9 @@ import {
   portalTabFeature,
 } from '../api';
 import { useSubscription } from '../subscription';
+import { money } from '../utils/format';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const money = (n: number) => `${n.toFixed(2)} DT`;
 
 type Tab = 'classes' | 'schedule' | 'students' | 'exams' | 'grades' | 'attendance' | 'honoraires' | 'internships' | 'sessions';
 const ALL_TABS: Array<{ key: Tab; label: string; icon: ReactNode }> = [

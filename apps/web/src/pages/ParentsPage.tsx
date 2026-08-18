@@ -7,6 +7,7 @@ import {
   Parent, ParentChild, Student,
 } from '../api';
 import { SetPasswordModal } from '../components/SetPasswordModal';
+import { Overlay } from '../components/ui/Modal';
 
 /**
  * Parents administration (Admin, Enterprise). Manage parent records and link them
@@ -133,58 +134,60 @@ export function ParentsPage() {
             <button className="text-sm font-medium text-brand-600 hover:underline" onClick={() => setQuery('')}>Clear search</button>
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">Parent</th>
-                <th className="px-4 py-3 font-medium">Email</th>
-                <th className="px-4 py-3 font-medium">Children</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pageItems.map((p) => (
-                <tr
-                  key={p.id}
-                  // Click the row for the full record + children. The Actions
-                  // cell stops propagation so its buttons don't also navigate.
-                  tabIndex={0}
-                  onClick={() => navigate(`/dashboard/parents/${p.id}`)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      navigate(`/dashboard/parents/${p.id}`);
-                    }
-                  }}
-                  className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
-                >
-                  <td className="px-4 py-3 font-medium">{p.name}{p.phone && <span className="block text-xs font-normal text-surface-400">{p.phone}</span>}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.email}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                    {/* A childless parent predates the "at least one student"
-                        rule (creation now enforces it) or lost its last link by
-                        unlinking. Either way the account can see nothing, so it
-                        is called out rather than shown as a quiet 0. */}
-                    {p.studentCount === 0 ? (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" title="This parent is linked to no student and will see an empty portal">
-                        <Users size={13} /> no children linked
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1"><Users size={14} className="text-surface-400" />{p.studentCount}</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex items-center justify-end gap-1">
-                      <button className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setManaging(p)}><Link2 size={13} /> Children</button>
-                      <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" title={p.email ? 'Set or reset password' : 'No email on this record'} onClick={() => setPwTarget(p)} disabled={!p.email}><KeyRound size={15} /></button>
-                      <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ parent: p })}><Pencil size={15} /></button>
-                      <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(p)}><Trash2 size={15} /></button>
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">Parent</th>
+                  <th className="px-4 py-3 font-medium">Email</th>
+                  <th className="px-4 py-3 font-medium">Children</th>
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {pageItems.map((p) => (
+                  <tr
+                    key={p.id}
+                    // Click the row for the full record + children. The Actions
+                    // cell stops propagation so its buttons don't also navigate.
+                    tabIndex={0}
+                    onClick={() => navigate(`/dashboard/parents/${p.id}`)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        navigate(`/dashboard/parents/${p.id}`);
+                      }
+                    }}
+                    className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
+                  >
+                    <td className="px-4 py-3 font-medium">{p.name}{p.phone && <span className="block text-xs font-normal text-surface-400">{p.phone}</span>}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.email}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                      {/* A childless parent predates the "at least one student"
+                          rule (creation now enforces it) or lost its last link by
+                          unlinking. Either way the account can see nothing, so it
+                          is called out rather than shown as a quiet 0. */}
+                      {p.studentCount === 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" title="This parent is linked to no student and will see an empty portal">
+                          <Users size={13} /> no children linked
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1"><Users size={14} className="text-surface-400" />{p.studentCount}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-1">
+                        <button className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setManaging(p)}><Link2 size={13} /> Children</button>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800" title={p.email ? 'Set or reset password' : 'No email on this record'} onClick={() => setPwTarget(p)} disabled={!p.email}><KeyRound size={15} /></button>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ parent: p })}><Pencil size={15} /></button>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(p)}><Trash2 size={15} /></button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
 
         {!loading && filtered.length > 0 && (
@@ -288,7 +291,7 @@ function ParentModal({ parent, onClose, onSaved }: { parent: Parent | null; onCl
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{parent ? 'Edit parent' : 'Add parent'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="space-y-4">
           <div>
@@ -381,7 +384,7 @@ function ChildrenModal({ parent, students, onClose, onChanged }: { parent: Paren
       <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Children — {parent.name}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         {children === null ? (
           <div className="flex items-center gap-2 py-4 text-surface-500"><Loader2 size={16} className="animate-spin" /> Loading…</div>
@@ -410,10 +413,3 @@ function ChildrenModal({ parent, students, onClose, onChanged }: { parent: Paren
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      {children}
-    </div>
-  );
-}

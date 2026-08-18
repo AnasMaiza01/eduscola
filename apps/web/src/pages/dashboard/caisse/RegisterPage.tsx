@@ -1,4 +1,4 @@
-import { useEffect, useState, FormEvent } from 'react';
+import { useCallback, useEffect, useState, FormEvent } from 'react';
 import { Plus, Loader2, ArrowUpRight, ArrowDownRight, Wallet } from 'lucide-react';
 import {
   apiListTransactions, apiCashBalance, apiPeriodSummary, apiCreateTransaction,
@@ -6,18 +6,46 @@ import {
 } from '../../../api';
 import { useSubscription } from '../../../subscription';
 import { useToast } from '../../../toast';
+import { PageContainer, PageHeader } from '../../../components/ui/Page';
+import { StatCard, StatGrid } from '../../../components/ui/StatCard';
+import { TableShell, TH_ROW, TH_CELL, TD_CELL, TR_BODY } from '../../../components/ui/Table';
+import { ErrorBanner } from '../../../components/ui/States';
+import { Modal } from '../../../components/ui/Modal';
+import { InputField, SelectField } from '../../../components/ui/Field';
+import { Badge } from '../../../components/ui/Badge';
+import { money, formatDate } from '../../../utils/format';
 
-function money(n: number): string { return `${n.toFixed(2)} DT`; }
+type Period = 'day' | 'week' | 'month';
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      {children}
-    </div>
-  );
+/**
+ * The period the summary cards describe, as an explicit date range.
+ *
+ * This exists because the Period selector used to drive ONLY the summary
+ * cards: the ledger below them was fetched with a bare `apiListTransactions()`
+ * and always showed every transaction ever recorded. So "Today" sat above a
+ * table of the whole year, which in a cash register is not a cosmetic problem
+ * — it is the page telling you two different things at once. The endpoint has
+ * accepted `dateFrom`/`dateTo` all along (api.ts), they were simply never sent.
+ */
+function rangeFor(period: Period): { dateFrom: string; dateTo: string } {
+  // Local time, not toISOString(): a UTC day boundary puts "today" an hour out
+  // for this app's audience and would drop or add a day's transactions.
+  const iso = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const now = new Date();
+  const from = new Date(now);
+  if (period === 'day') {
+    /* from = today */
+  } else if (period === 'week') {
+    from.setDate(now.getDate() - ((now.getDay() + 6) % 7)); // Monday-first
+  } else {
+    from.setDate(1);
+  }
+  return { dateFrom: iso(from), dateTo: iso(now) };
 }
 
-export function RegisterPage() {
+/** See PaymentsPage — `embedded` drops the page chrome inside Finances. */
+export function RegisterPage({ embedded = false }: { embedded?: boolean } = {}) {
   const mayWrite = useSubscription().canWrite('cash');
   const toast = useToast();
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
@@ -25,15 +53,15 @@ export function RegisterPage() {
   const [periodSummary, setPeriodSummary] = useState<PeriodSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [period, setPeriod] = useState<'day' | 'week' | 'month'>('month');
+  const [period, setPeriod] = useState<Period>('month');
   const [showCreate, setShowCreate] = useState(false);
 
-  async function reload() {
+  const reload = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const [txs, bal, ps] = await Promise.all([
-        apiListTransactions(),
+        apiListTransactions(rangeFor(period)),
         apiCashBalance(),
         apiPeriodSummary(period),
       ]);
@@ -45,121 +73,140 @@ export function RegisterPage() {
     } finally {
       setLoading(false);
     }
-  }
-
-  useEffect(() => { reload(); }, []);
-
-  useEffect(() => {
-    apiPeriodSummary(period).then(setPeriodSummary).catch(() => {});
   }, [period]);
 
-  return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold tracking-tight">Cash Register</h1>
-        {mayWrite && (
-          <button className="btn-primary" onClick={() => setShowCreate(true)}>
-            <Plus size={16} className="mr-1.5" /> Add Transaction
-          </button>
-        )}
-      </div>
+  // One effect, keyed on `period`. There used to be a second one that refetched
+  // only the summary, so every mount fired two identical requests and the
+  // second swallowed its own failure.
+  useEffect(() => {
+    reload();
+  }, [reload]);
 
-      {balance !== null && (
-        <div className="grid gap-4 sm:grid-cols-4">
-          <div className="card">
-            <p className="text-sm text-surface-500">Current Balance</p>
-            <p className={`mt-1 text-2xl font-bold ${balance.balance >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-              {money(balance.balance)}
-            </p>
-            <p className="text-xs text-surface-400">Updated {balance.lastUpdated?.slice(0, 10)}</p>
-          </div>
-          {periodSummary && (
-            <>
-              <div className="card">
-                <p className="text-sm text-surface-500">This Period Credits</p>
-                <p className="mt-1 text-xl font-bold text-green-600">{money(periodSummary.credits)}</p>
-                <p className="text-xs text-surface-400">{periodSummary.count} transactions</p>
-              </div>
-              <div className="card">
-                <p className="text-sm text-surface-500">This Period Debits</p>
-                <p className="mt-1 text-xl font-bold text-red-600">{money(periodSummary.debits)}</p>
-                <p className="text-xs text-surface-400">{periodSummary.count} transactions</p>
-              </div>
-              <div className="card">
-                <p className="text-sm text-surface-500">Net</p>
-                <p className={`mt-1 text-xl font-bold ${periodSummary.net >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                  {money(periodSummary.net)}
-                </p>
-                <p className="text-xs text-surface-400">{periodSummary.count} tx this period</p>
-              </div>
-            </>
-          )}
-        </div>
+  const periodLabel = period === 'day' ? 'today' : period === 'week' ? 'this week' : 'this month';
+
+  const addButton = mayWrite ? (
+    <button className="btn-primary" onClick={() => setShowCreate(true)}>
+      <Plus size={16} /> Add Transaction
+    </button>
+  ) : null;
+
+  const Wrapper = embedded
+    ? ({ children }: { children: React.ReactNode }) => <div className="space-y-6">{children}</div>
+    : PageContainer;
+
+  return (
+    <Wrapper>
+      {embedded ? (
+        addButton && <div className="flex justify-end">{addButton}</div>
+      ) : (
+        <PageHeader
+          title="Cash Register"
+          subtitle="Record incoming and outgoing cash, and follow the running balance."
+          actions={addButton}
+        />
       )}
 
-      <div className="card flex flex-wrap items-end gap-4">
-        <div>
-          <label className="mb-1 block text-xs font-medium text-surface-500">Period</label>
-          <select className="field" value={period} onChange={(e) => setPeriod(e.target.value as 'day' | 'week' | 'month')}>
-            <option value="day">Today</option>
-            <option value="week">This Week</option>
-            <option value="month">This Month</option>
-          </select>
-        </div>
+      <StatGrid>
+        <StatCard
+          label="Current balance"
+          value={money(balance?.balance)}
+          icon={<Wallet size={20} />}
+          tone={balance && balance.balance < 0 ? 'danger' : 'brand'}
+          hint={balance?.lastUpdated ? `Updated ${formatDate(balance.lastUpdated)}` : undefined}
+          loading={loading && !balance}
+        />
+        <StatCard
+          label={`Credits ${periodLabel}`}
+          value={money(periodSummary?.credits)}
+          icon={<ArrowUpRight size={20} />}
+          tone="success"
+          hint={periodSummary ? `${periodSummary.count} transactions` : undefined}
+          loading={loading && !periodSummary}
+        />
+        <StatCard
+          label={`Debits ${periodLabel}`}
+          value={money(periodSummary?.debits)}
+          icon={<ArrowDownRight size={20} />}
+          tone="danger"
+          hint={periodSummary ? `${periodSummary.count} transactions` : undefined}
+          loading={loading && !periodSummary}
+        />
+        <StatCard
+          label={`Net ${periodLabel}`}
+          value={money(periodSummary?.net)}
+          icon={<Wallet size={20} />}
+          tone={periodSummary && periodSummary.net < 0 ? 'danger' : 'success'}
+          loading={loading && !periodSummary}
+        />
+      </StatGrid>
+
+      <div className="card-tight flex flex-wrap items-end gap-4">
+        <SelectField
+          label="Period"
+          className="w-48"
+          value={period}
+          onChange={(e) => setPeriod(e.target.value as Period)}
+        >
+          <option value="day">Today</option>
+          <option value="week">This week</option>
+          <option value="month">This month</option>
+        </SelectField>
       </div>
 
-      {error && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+      {error && <ErrorBanner>{error}</ErrorBanner>}
 
-      <div className="card overflow-hidden p-0">
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
-            <Loader2 size={18} className="animate-spin" /> Loading…
-          </div>
-        ) : transactions.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-12 text-center text-surface-400">
-            <Wallet size={32} strokeWidth={1.5} />
-            <p className="text-sm font-medium">No transactions recorded.</p>
-          </div>
-        ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 dark:border-surface-700">
-                <th className="px-4 py-3 text-left font-medium text-surface-500">Date</th>
-                <th className="px-4 py-3 text-left font-medium text-surface-500">Description</th>
-                <th className="px-4 py-3 text-left font-medium text-surface-500">Type</th>
-                <th className="px-4 py-3 text-right font-medium text-surface-500">Amount</th>
-                <th className="px-4 py-3 text-right font-medium text-surface-500">Balance</th>
+      <TableShell
+        loading={loading}
+        empty={transactions.length === 0}
+        emptyIcon={<Wallet size={26} strokeWidth={1.5} />}
+        emptyTitle={`No transactions ${periodLabel}`}
+        emptyDescription="Widen the period, or record the first movement for this range."
+      >
+        <table className="w-full text-sm">
+          <thead>
+            <tr className={TH_ROW}>
+              <th scope="col" className={TH_CELL}>Date</th>
+              <th scope="col" className={TH_CELL}>Description</th>
+              <th scope="col" className={TH_CELL}>Type</th>
+              <th scope="col" className={`${TH_CELL} text-right`}>Amount</th>
+              <th scope="col" className={`${TH_CELL} text-right`}>Balance</th>
+            </tr>
+          </thead>
+          <tbody>
+            {transactions.map((tx) => (
+              <tr key={tx.id} className={TR_BODY}>
+                <td className={`${TD_CELL} whitespace-nowrap text-surface-500`}>{formatDate(tx.createdAt)}</td>
+                <td className={TD_CELL}>
+                  <p className="font-medium">{tx.description}</p>
+                  {tx.category && <p className="mt-0.5 text-xs text-surface-400">{tx.category}</p>}
+                </td>
+                <td className={TD_CELL}>
+                  {tx.type === 'credit' ? (
+                    <Badge tone="success">
+                      <ArrowUpRight size={12} aria-hidden="true" /> Credit
+                    </Badge>
+                  ) : (
+                    <Badge tone="danger">
+                      <ArrowDownRight size={12} aria-hidden="true" /> Debit
+                    </Badge>
+                  )}
+                </td>
+                {/* `money()` already renders the sign for a negative figure, so
+                    the old manual '+'/'-' prefix double-signed one. */}
+                <td
+                  className={`${TD_CELL} whitespace-nowrap text-right font-semibold tabular-nums ${tx.type === 'credit' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}
+                >
+                  {tx.type === 'credit' ? '+' : '−'}
+                  {money(Math.abs(tx.amount))}
+                </td>
+                <td className={`${TD_CELL} whitespace-nowrap text-right font-medium tabular-nums text-surface-600 dark:text-surface-300`}>
+                  {money(tx.balanceAfter)}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {transactions.map((tx) => (
-                <tr key={tx.id} className="border-b border-surface-100 last:border-0 hover:bg-surface-50 dark:border-surface-800 dark:hover:bg-surface-900/50">
-                  <td className="whitespace-nowrap px-4 py-3 text-surface-500">{tx.createdAt?.slice(0, 10)}</td>
-                  <td className="px-4 py-3">
-                    <p className="font-medium">{tx.description}</p>
-                    {tx.category && <p className="mt-0.5 text-xs text-surface-400">{tx.category}</p>}
-                  </td>
-                  <td className="px-4 py-3">
-                    {tx.type === 'credit' ? (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-green-50 px-2 py-0.5 text-xs font-semibold text-green-700 dark:bg-green-500/10 dark:text-green-300">
-                        <ArrowUpRight size={12} /> Credit
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-500/10 dark:text-red-300">
-                        <ArrowDownRight size={12} /> Debit
-                      </span>
-                    )}
-                  </td>
-                  <td className={`px-4 py-3 text-right font-semibold ${tx.type === 'credit' ? 'text-green-600' : 'text-red-600'}`}>
-                    {tx.type === 'credit' ? '+' : '-'}{money(tx.amount)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-medium text-surface-600">{money(tx.balanceAfter)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+            ))}
+          </tbody>
+        </table>
+      </TableShell>
 
       {showCreate && (
         <TransactionModal
@@ -168,7 +215,7 @@ export function RegisterPage() {
           toast={toast}
         />
       )}
-    </div>
+    </Wrapper>
   );
 }
 
@@ -185,11 +232,18 @@ function TransactionModal({
   const [category, setCategory] = useState('');
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // Per-field, so the message points at the control that is wrong instead of
+  // one combined sentence above the whole form.
+  const [fieldErrors, setFieldErrors] = useState<{ amount?: string; description?: string }>({});
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     const a = parseFloat(amount);
-    if (!description.trim() || !a || a <= 0) { setErr('Description and a positive amount are required.'); return; }
+    const next: typeof fieldErrors = {};
+    if (!description.trim()) next.description = 'A description is required.';
+    if (!a || a <= 0) next.amount = 'Enter an amount greater than zero.';
+    setFieldErrors(next);
+    if (Object.keys(next).length) return;
     setSaving(true);
     setErr(null);
     try {
@@ -204,37 +258,59 @@ function TransactionModal({
   }
 
   return (
-    <Overlay onClose={onClose}>
-      <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <h2 className="text-lg font-semibold">Add Transaction</h2>
-        {err && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
-        <div>
-          <label className="mb-1.5 block text-sm font-medium">Type</label>
-          <select className="field w-full" value={type} onChange={(e) => setType(e.target.value as TransactionType)}>
-            <option value="credit">Credit (incoming)</option>
-            <option value="debit">Debit (outgoing)</option>
-          </select>
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium">Amount (DT)</label>
-          <input className="field w-full" type="number" step="0.01" min="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" autoFocus />
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium">Description</label>
-          <input className="field w-full" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Payment received…" />
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium">Category</label>
-          <input className="field w-full" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="e.g. Tuition, Sales…" />
-        </div>
-        <div className="flex justify-end gap-2 pt-2">
-          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100" onClick={onClose}>Cancel</button>
+    <Modal
+      onClose={onClose}
+      onSubmit={onSubmit}
+      title="Add transaction"
+      description="Records a cash movement and updates the running balance."
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
           <button type="submit" className="btn-primary" disabled={saving}>
-            {saving && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+            {saving && <Loader2 size={16} className="animate-spin" />}
             {saving ? 'Saving…' : 'Add'}
           </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {err && <ErrorBanner>{err}</ErrorBanner>}
+        {/* Description first, then the amount — matching the Expenses form,
+            which asked for them in the opposite order for the same concept. */}
+        <InputField
+          label="Description"
+          required
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Payment received…"
+          error={fieldErrors.description}
+          autoFocus
+        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <InputField
+            label="Amount"
+            hint="In DT"
+            required
+            type="number"
+            step="0.01"
+            min="0.01"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="0.00"
+            error={fieldErrors.amount}
+          />
+          <SelectField label="Type" value={type} onChange={(e) => setType(e.target.value as TransactionType)}>
+            <option value="credit">Credit (incoming)</option>
+            <option value="debit">Debit (outgoing)</option>
+          </SelectField>
         </div>
-      </form>
-    </Overlay>
+        <InputField
+          label="Category"
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+          placeholder="e.g. Tuition, Sales…"
+        />
+      </div>
+    </Modal>
   );
 }

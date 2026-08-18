@@ -5,6 +5,7 @@ import { apiListPrograms, apiDeleteProgram, Program } from '../api';
 import { useI18n } from '../i18n';
 import { useAcademicYear } from '../academic-year';
 import { ProgramModal } from '../components/ProgramModal';
+import { Overlay } from '../components/ui/Modal';
 
 /**
  * Programs (Filières): academic tracks. Lists name/code/level/tuition plus the
@@ -105,83 +106,85 @@ export function ProgramsPage() {
             </p>
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">{t('Code')}</th>
-                <th className="px-4 py-3 font-medium">{t('Name')}</th>
-                <th className="px-4 py-3 font-medium">{t('Level')}</th>
-                <th className="px-4 py-3 font-medium">{t('Duration')}</th>
-                <th className="px-4 py-3 font-medium">{t('Tuition')}</th>
-                <th className="px-4 py-3 font-medium">{t('Students')}</th>
-                <th className="px-4 py-3 font-medium">{t('Courses')}</th>
-                <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {programs.map((p) => (
-                <tr
-                  key={p.id}
-                  tabIndex={0}
-                  onClick={() => openProgram(p)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      openProgram(p);
-                    }
-                  }}
-                  className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
-                >
-                  <td className="px-4 py-3 font-mono text-xs text-surface-500">{p.code}</td>
-                  <td className="px-4 py-3">
-                    <div className="font-medium">{p.name}</div>
-                    {p.description && <div className="text-xs text-surface-400">{p.description}</div>}
-                  </td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                    {p.level ? (
-                      <span className="inline-flex rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
-                        {p.level}
-                      </span>
-                    ) : (
-                      <span className="text-surface-400">—</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.durationYears} {t('yr')}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                    {p.tuition != null ? `${p.tuition.toLocaleString()} FCFA` : <span className="text-surface-400">—</span>}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="inline-flex items-center gap-1 text-surface-600 dark:text-surface-300">
-                      <Users size={13} className="text-surface-400" /> {p.studentCount}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="inline-flex items-center gap-1 text-surface-600 dark:text-surface-300">
-                      <BookMarked size={13} className="text-surface-400" /> {p.courseCount}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                        title={t('Edit')}
-                        onClick={() => setEditing({ program: p })}
-                      >
-                        <Pencil size={15} />
-                      </button>
-                      <button
-                        className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                        title={t('Delete')}
-                        onClick={() => setDeleting(p)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">{t('Code')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Name')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Level')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Duration')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Tuition')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Students')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Courses')}</th>
+                  <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {programs.map((p) => (
+                  <tr
+                    key={p.id}
+                    tabIndex={0}
+                    onClick={() => openProgram(p)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openProgram(p);
+                      }
+                    }}
+                    className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
+                  >
+                    <td className="px-4 py-3 font-mono text-xs text-surface-500">{p.code}</td>
+                    <td className="px-4 py-3">
+                      <div className="font-medium">{p.name}</div>
+                      {p.description && <div className="text-xs text-surface-400">{p.description}</div>}
+                    </td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                      {p.level ? (
+                        <span className="inline-flex rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
+                          {p.level}
+                        </span>
+                      ) : (
+                        <span className="text-surface-400">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.durationYears} {t('yr')}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                      {p.tuition != null ? `${p.tuition.toLocaleString()} FCFA` : <span className="text-surface-400">—</span>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="inline-flex items-center gap-1 text-surface-600 dark:text-surface-300">
+                        <Users size={13} className="text-surface-400" /> {p.studentCount}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="inline-flex items-center gap-1 text-surface-600 dark:text-surface-300">
+                        <BookMarked size={13} className="text-surface-400" /> {p.courseCount}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                          title={t('Edit')}
+                          onClick={() => setEditing({ program: p })}
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        <button
+                          className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                          title={t('Delete')}
+                          onClick={() => setDeleting(p)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -233,15 +236,3 @@ function ProgramDeleteConfirm({ program, onCancel, onConfirm }: { program: Progr
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      {children}
-    </div>
-  );
-}

@@ -14,6 +14,7 @@ export * from './exam';
 export * from './program';
 export * from './module';
 export * from './role';
+export * from './zod-optional-id';
 export * from './payment';
 export * from './teacher-payment';
 export * from './admission';

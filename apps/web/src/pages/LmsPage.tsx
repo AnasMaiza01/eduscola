@@ -165,25 +165,27 @@ function AdminSyncPanel({ configured }: { configured: boolean }) {
             {mappings.length === 0 ? (
               <p className="p-4 text-sm text-surface-400">{t('No mappings yet.')}</p>
             ) : (
-              <table className="w-full text-sm">
-                <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                  {mappings.map((m) => (
-                    <tr key={m.id}>
-                      <td className="px-3 py-2">
-                        {m.localEmail}
-                        {m.error && <p className="text-xs text-red-500">{m.error}</p>}
-                      </td>
-                      <td className="px-3 py-2 text-xs">{m.moodleUsername ?? '—'}</td>
-                      <td className="px-3 py-2">
-                        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[m.syncStatus]}`}>{m.syncStatus}</span>
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        <button onClick={() => remove(m)} className="rounded-lg p-1 text-surface-400 hover:text-red-600"><Trash2 size={13} /></button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                    {mappings.map((m) => (
+                      <tr key={m.id}>
+                        <td className="px-3 py-2">
+                          {m.localEmail}
+                          {m.error && <p className="text-xs text-red-500">{m.error}</p>}
+                        </td>
+                        <td className="px-3 py-2 text-xs">{m.moodleUsername ?? '—'}</td>
+                        <td className="px-3 py-2">
+                          <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[m.syncStatus]}`}>{m.syncStatus}</span>
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <button onClick={() => remove(m)} className="rounded-lg p-1 text-surface-400 hover:text-red-600"><Trash2 size={13} /></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </div>

@@ -256,7 +256,7 @@ function SupervisorModal({ exam, teachers, onClose, onSaved }: { exam: Exam; tea
       <div className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{t('Supervisors')} — {exam.name}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="text-xs text-surface-500">{exam.date} · {exam.startTime}–{exam.endTime} · {exam.roomName ?? exam.room ?? t('no room')}</p>
         <div className="flex flex-wrap gap-2">

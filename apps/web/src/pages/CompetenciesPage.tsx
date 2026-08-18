@@ -8,6 +8,7 @@ import {
 import { useI18n } from '../i18n';
 import { useStaffWrite } from '../hooks/useStaffWrite';
 import { useModuleLabel } from '../hooks/useModuleLabel';
+import { Overlay } from '../components/ui/Modal';
 
 const LEVELS: CompetencyLevel[] = ['beginner', 'intermediate', 'advanced', 'expert'];
 const SC_LEVELS: StudentCompetencyLevel[] = ['not-assessed', 'beginner', 'intermediate', 'advanced', 'expert'];
@@ -108,7 +109,7 @@ function CompetencyModal({ comp, onClose, onSaved }: { comp: Competency | null; 
   return (
     <Overlay onClose={onClose}>
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{comp ? 'Edit competency' : 'Add competency'}</h2><button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button></div>
+        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{comp ? 'Edit competency' : 'Add competency'}</h2><button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button></div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div><label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Code</label><input className="field" value={form.code} onChange={(e) => set('code', e.target.value)} required /></div>
           <div><label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Level</label><select className="field" value={form.level ?? ''} onChange={(e) => set('level', (e.target.value || undefined) as CompetencyLevel | undefined)}><option value="">—</option>{LEVELS.map((l) => (<option key={l} value={l}>{l}</option>))}</select></div>
@@ -144,7 +145,7 @@ function MappingModal({ comp, onClose, onChanged }: { comp: Competency; onClose:
   return (
     <Overlay onClose={onClose}>
       <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Map courses — {comp.code}</h2><button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button></div>
+        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Map courses — {comp.code}</h2><button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button></div>
         {mapped === null ? <div className="flex items-center gap-2 py-4 text-surface-500"><Loader2 size={16} className="animate-spin" /> Loading…</div>
           : courses.length === 0 ? <p className="py-4 text-sm text-surface-400">No courses available.</p>
           : (
@@ -240,6 +241,3 @@ function AssessTab() {
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>{children}</div>;
-}

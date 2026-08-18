@@ -23,6 +23,7 @@ import {
   ListFeeTemplatesSchema,
   AssignFeeTemplateSchema,
   FeeTemplateResponse,
+  zodMessage
 } from '@eduscola/contracts';
 
 /**
@@ -429,7 +430,7 @@ const payments: PluginModule = {
 
     reg.onRequest('create', 1, async (payload, ctx) => {
       const parsed = CreatePaymentSchema.safeParse(payload);
-      if (!parsed.success) throw new Error('studentId, a positive amount and dueDate are required');
+      if (!parsed.success) throw new Error(zodMessage(parsed.error, 'studentId, a positive amount and dueDate are required'));
       const p = parsed.data;
       // Payments carried no existence check at all — a bad/typo'd studentId
       // created an untraceable orphan row (studentName never resolves).
@@ -794,7 +795,7 @@ const payments: PluginModule = {
 
     reg.onRequest('createFeeTemplate', 1, async (payload, ctx) => {
       const parsed = CreateFeeTemplateSchema.safeParse(payload);
-      if (!parsed.success) throw new Error('name and a positive amount are required');
+      if (!parsed.success) throw new Error(zodMessage(parsed.error, 'name and a positive amount are required'));
       const p = parsed.data;
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(

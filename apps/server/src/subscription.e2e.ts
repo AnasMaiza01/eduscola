@@ -96,6 +96,15 @@ async function main(): Promise<void> {
   check('demo tenant (acme) defaults to starter', sub.ok && sub.body.tier === 'starter');
   check('starter subscription lists starter features + limits', sub.body.features.includes('students') && !sub.body.features.includes('grades') && sub.body.limits.maxStudents === 200 && sub.body.limits.maxTeachers === 20 && sub.body.limits.maxClasses === 50);
   check('FEATURES_MAP: starter has students, not grades', FEATURES_MAP.starter.includes('students') && !FEATURES_MAP.starter.includes('grades'));
+  // Starter includes the MINIMUM money surface (recording what a student paid)
+  // but not payroll or the Caisse — a school that can enrol students but not
+  // record their tuition would be pushed straight back to a spreadsheet.
+  check(
+    'FEATURES_MAP: starter has student-payments, NOT teacher-payments/cash',
+    FEATURES_MAP.starter.includes('student-payments')
+      && !FEATURES_MAP.starter.includes('teacher-payments')
+      && !FEATURES_MAP.starter.includes('cash'),
+  );
   check('FEATURES_MAP: professional adds grades, not teacher-payments', FEATURES_MAP.professional.includes('grades') && !FEATURES_MAP.professional.includes('teacher-payments'));
   check('FEATURES_MAP: enterprise adds teacher-payments + admissions + timetabling', ['teacher-payments', 'admissions', 'timetabling'].every((f) => FEATURES_MAP.enterprise.includes(f)));
 

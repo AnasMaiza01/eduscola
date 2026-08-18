@@ -1,6 +1,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { X, Loader2, Trash2 } from 'lucide-react';
 import { apiListTeachers, apiListPrograms, apiListModules, apiCreateCourse, apiUpdateCourse, Course, Teacher, Program, Module } from '../api';
+import { Overlay } from './ui/Modal';
 
 /**
  * Create/edit modal for a Course, shared by the Courses list page and the
@@ -113,7 +114,7 @@ export function CourseModal({
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{course ? 'Edit course' : 'Add course'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600">
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
             <X size={18} />
           </button>
         </div>
@@ -282,15 +283,3 @@ export function CourseDeleteConfirm({
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      {children}
-    </div>
-  );
-}

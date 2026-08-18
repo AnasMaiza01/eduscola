@@ -367,32 +367,34 @@ function SessionsTab() {
             {sessions.length === 0 ? (
               <div className="py-12 text-center text-sm text-surface-500">No sessions yet for this class.</div>
             ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                    <th className="px-4 py-3 font-medium">Date</th>
-                    <th className="px-4 py-3 font-medium">Time</th>
-                    <th className="px-4 py-3 font-medium">Present</th>
-                    <th className="px-4 py-3 font-medium">Absent</th>
-                    <th className="px-4 py-3" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {sessions.map((s) => (
-                    <tr key={s.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                      <td className="px-4 py-3 font-medium">{s.date}</td>
-                      <td className="px-4 py-3 text-surface-500">{s.time ?? '—'}</td>
-                      <td className="px-4 py-3 text-emerald-600">{s.presentCount}</td>
-                      <td className="px-4 py-3 text-red-500">{s.absentCount}</td>
-                      <td className="px-4 py-3 text-right">
-                        <button className="btn-primary h-8 px-3 text-xs" onClick={() => setTaking(s)}>
-                          Take attendance
-                        </button>
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                      <th className="px-4 py-3 font-medium">Date</th>
+                      <th className="px-4 py-3 font-medium">Time</th>
+                      <th className="px-4 py-3 font-medium">Present</th>
+                      <th className="px-4 py-3 font-medium">Absent</th>
+                      <th className="px-4 py-3" />
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {sessions.map((s) => (
+                      <tr key={s.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                        <td className="px-4 py-3 font-medium">{s.date}</td>
+                        <td className="px-4 py-3 text-surface-500">{s.time ?? '—'}</td>
+                        <td className="px-4 py-3 text-emerald-600">{s.presentCount}</td>
+                        <td className="px-4 py-3 text-red-500">{s.absentCount}</td>
+                        <td className="px-4 py-3 text-right">
+                          <button className="btn-primary h-8 px-3 text-xs" onClick={() => setTaking(s)}>
+                            Take attendance
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </>
         )}
@@ -448,7 +450,7 @@ function TakeAttendance({ session, onClose, onSaved }: { session: AttendanceSess
 
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
+      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -468,7 +470,7 @@ function TakeAttendance({ session, onClose, onSaved }: { session: AttendanceSess
             >
               Mark all present
             </button>
-            <button onClick={onClose} className="text-surface-400 hover:text-surface-600">
+            <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
               <X size={18} />
             </button>
           </div>
@@ -946,11 +948,11 @@ function JustifyModal({ entry, onClose, onSaved }: { entry: AttendanceHistoryEnt
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{entry.studentName ?? `#${entry.studentId}`}</h2>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="text-xs text-surface-500">
           {entry.className ?? '—'} · {new Date(entry.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}

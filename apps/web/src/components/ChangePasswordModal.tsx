@@ -31,14 +31,14 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="fixed inset-0 z-[60] grid place-items-center bg-black/40 p-4" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-[60] grid place-items-center overflow-auto bg-black/40 p-4" onMouseDown={onClose}>
       <div
         className="w-full max-w-sm overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-elevated dark:border-surface-700 dark:bg-surface-900"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-surface-200 px-4 py-3 dark:border-surface-700">
           <div className="flex items-center gap-2 font-semibold"><KeyRound size={18} /> Change password</div>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
 
         {done ? (

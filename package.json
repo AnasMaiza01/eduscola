@@ -51,6 +51,8 @@
     "e2e:scheduling": "ts-node -r tsconfig-paths/register apps/server/src/scheduling.e2e.ts",
     "e2e:timetable": "ts-node -r tsconfig-paths/register apps/server/src/timetable.e2e.ts",
     "e2e:subscription": "ts-node -r tsconfig-paths/register apps/server/src/subscription.e2e.ts",
+    "e2e:entitlements": "ts-node -r tsconfig-paths/register apps/server/src/entitlements.e2e.ts",
+    "e2e:offers": "ts-node -r tsconfig-paths/register apps/server/src/offers-parity.e2e.ts",
     "e2e:teacher-portal": "ts-node -r tsconfig-paths/register apps/server/src/teacher-portal.e2e.ts",
     "e2e:student-portal": "ts-node -r tsconfig-paths/register apps/server/src/student-portal.e2e.ts",
     "e2e:parent-portal": "ts-node -r tsconfig-paths/register apps/server/src/parent-portal.e2e.ts",

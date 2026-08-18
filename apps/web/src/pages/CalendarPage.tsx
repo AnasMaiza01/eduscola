@@ -6,6 +6,7 @@ import {
   CalendarEvent, CalendarEventInput, CalendarEventType, AcademicYear, AcademicYearInput,
 } from '../api';
 import { useAcademicYear } from '../academic-year';
+import { Overlay } from '../components/ui/Modal';
 
 const TYPE_META: Record<CalendarEventType, { label: string; chip: string; dot: string }> = {
   holiday: { label: 'Holiday', chip: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300', dot: 'bg-red-500' },
@@ -117,7 +118,12 @@ function CalendarTab() {
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
-      <div className="card p-0 overflow-hidden">
+      {/* A month grid cannot usefully reflow: seven columns IS the week. At
+          320px each cell was ~34px wide, far too narrow for the day number plus
+          its event chips, so the grid keeps a sensible minimum and the card
+          scrolls horizontally instead of crushing the cells. */}
+      <div className="card overflow-x-auto p-0">
+        <div className="min-w-[640px]">
         <div className="grid grid-cols-7 border-b border-surface-200 bg-surface-50 text-center text-xs font-medium text-surface-500 dark:border-surface-800 dark:bg-surface-900">
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (<div key={d} className="py-2">{d}</div>))}
         </div>
@@ -146,6 +152,7 @@ function CalendarTab() {
             ))}
           </div>
         )}
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-3 text-xs text-surface-500">
@@ -216,7 +223,7 @@ function EventModal({ event, defaultDate, academicYearId, onClose, onSaved }: { 
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{event ? 'Edit event' : 'Add event'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
@@ -318,37 +325,39 @@ function YearsTab() {
         ) : years.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center"><Star size={26} className="text-surface-400" /><p className="text-sm text-surface-500">No academic years yet.</p></div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">Year</th>
-                <th className="px-4 py-3 font-medium">Period</th>
-                <th className="px-4 py-3 font-medium">Active</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {years.map((y) => (
-                <tr key={y.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                  <td className="px-4 py-3 font-medium">{y.name}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{y.startDate} → {y.endDate}</td>
-                  <td className="px-4 py-3">
-                    {y.isActive ? (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"><CheckCircle2 size={12} /> Active</span>
-                    ) : (
-                      <button className="rounded-md px-2 py-0.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setActive(y)}>Set active</button>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      <button className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800" onClick={() => setEditing({ year: y })}>Edit</button>
-                      <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(y)}><Trash2 size={15} /></button>
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">Year</th>
+                  <th className="px-4 py-3 font-medium">Period</th>
+                  <th className="px-4 py-3 font-medium">Active</th>
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {years.map((y) => (
+                  <tr key={y.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                    <td className="px-4 py-3 font-medium">{y.name}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{y.startDate} → {y.endDate}</td>
+                    <td className="px-4 py-3">
+                      {y.isActive ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"><CheckCircle2 size={12} /> Active</span>
+                      ) : (
+                        <button className="rounded-md px-2 py-0.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setActive(y)}>Set active</button>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1">
+                        <button className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800" onClick={() => setEditing({ year: y })}>Edit</button>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(y)}><Trash2 size={15} /></button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
       {editing && <YearModal year={editing.year} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
@@ -401,7 +410,7 @@ function YearModal({ year, onClose, onSaved }: { year: AcademicYear | null; onCl
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{year ? 'Edit academic year' : 'Add academic year'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="space-y-4">
           <div>
@@ -433,10 +442,3 @@ function YearModal({ year, onClose, onSaved }: { year: AcademicYear | null; onCl
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      {children}
-    </div>
-  );
-}

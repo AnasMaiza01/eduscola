@@ -13,6 +13,7 @@ import { useI18n } from '../i18n';
 import { ProgramModal } from '../components/ProgramModal';
 import { ModuleModal } from '../components/ModuleModal';
 import { CourseModal, CourseDeleteConfirm } from '../components/CourseModal';
+import { Overlay } from '../components/ui/Modal';
 
 /**
  * Academics — the merged Filières / Modules / Courses surface.
@@ -1164,15 +1165,3 @@ function DeleteConfirm({
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      {children}
-    </div>
-  );
-}

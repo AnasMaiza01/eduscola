@@ -98,7 +98,10 @@ export const AdminCreateTenantSchema = z.object({
     .toLowerCase()
     .min(2)
     .max(40)
-    .regex(TENANT_CODE_RE, 'code must be lowercase letters, digits or underscores, starting with a letter'),
+    .regex(TENANT_CODE_RE, 'code must be lowercase letters, digits or underscores, starting with a letter')
+    // Same rule as RegisterSchema: the public slug (`_` → `-`) is a DNS label
+    // and must not end in a hyphen.
+    .refine((c) => !c.endsWith('_'), 'code must not end with an underscore'),
   /** The new tenant's first Admin. */
   email: z.string().trim().toLowerCase().email().max(200),
   userFullName: z.string().trim().min(1).max(200).optional(),

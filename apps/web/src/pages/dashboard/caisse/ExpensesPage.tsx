@@ -1,5 +1,5 @@
-import { useEffect, useState, FormEvent } from 'react';
-import { Wallet, Plus, Loader2, Pencil, Trash2, CheckCircle2, XCircle } from 'lucide-react';
+import { useCallback, useEffect, useState, FormEvent } from 'react';
+import { Wallet, Plus, Loader2, Pencil, Trash2, CheckCircle2, XCircle, Clock, BadgeCheck } from 'lucide-react';
 import {
   apiListExpenses, apiExpenseSummary, apiCreateExpense, apiUpdateExpense,
   apiApproveExpense, apiPayExpense, apiRejectExpense, apiDeleteExpense,
@@ -8,30 +8,28 @@ import {
 } from '../../../api';
 import { useSubscription } from '../../../subscription';
 import { useToast } from '../../../toast';
+import { PageContainer, PageHeader } from '../../../components/ui/Page';
+import { StatCard, StatGrid } from '../../../components/ui/StatCard';
+import { TableShell, TH_ROW, TH_CELL, TD_CELL, TR_BODY } from '../../../components/ui/Table';
+import { ErrorBanner } from '../../../components/ui/States';
+import { Modal, ConfirmModal } from '../../../components/ui/Modal';
+import { InputField, SelectField, Field } from '../../../components/ui/Field';
+import { StatusBadge } from '../../../components/ui/Badge';
+import { money } from '../../../utils/format';
+import { formatDate } from '../../../utils/format';
 
-function money(n: number): string { return `${n.toFixed(2)} DT`; }
-
-const STATUS_COLORS: Record<string, string> = {
-  pending: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
-  approved: 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300',
-  paid: 'bg-green-50 text-green-700 dark:bg-green-500/10 dark:text-green-300',
-  rejected: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
-};
+const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function CategoryBadge({ cat }: { cat: string }) {
-  const label = cat.charAt(0).toUpperCase() + cat.slice(1);
-  return <span className="rounded bg-surface-100 px-2 py-0.5 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300">{label}</span>;
-}
-
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      {children}
-    </div>
+    <span className="whitespace-nowrap rounded bg-surface-100 px-2 py-0.5 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300">
+      {titleCase(cat)}
+    </span>
   );
 }
 
-export function ExpensesPage() {
+/** See PaymentsPage — `embedded` drops the duplicate heading inside Finances. */
+export function ExpensesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const mayWrite = useSubscription().canWrite('cash');
   const toast = useToast();
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
@@ -45,8 +43,18 @@ export function ExpensesPage() {
   const [editing, setEditing] = useState<{ expense: ExpenseItem | null } | null>(null);
   const [deleting, setDeleting] = useState<ExpenseItem | null>(null);
   const [paying, setPaying] = useState<ExpenseItem | null>(null);
+  // Approve and Reject used to fire on a single click with no confirmation,
+  // and neither has an inverse in the UI (only a `pending` row offers them), so
+  // a mis-click was unrecoverable from the app.
+  const [approving, setApproving] = useState<ExpenseItem | null>(null);
+  const [rejecting, setRejecting] = useState<ExpenseItem | null>(null);
+  // Guards every confirm button — without it a double-click fires the mutation
+  // twice, which for "mark paid" means two cash movements.
+  const [busy, setBusy] = useState(false);
 
-  async function reload() {
+  const filtered = Boolean(filterCategory || filterStatus);
+
+  const reload = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -61,168 +69,219 @@ export function ExpensesPage() {
     } finally {
       setLoading(false);
     }
-  }
-  useEffect(() => { reload(); }, [filterCategory, filterStatus]);
+  }, [filterCategory, filterStatus]);
+  useEffect(() => { reload(); }, [reload]);
 
-  async function handleApprove(id: string) {
+  /** One runner for every row action, so they all get the busy guard + toast. */
+  async function run(action: () => Promise<unknown>, okMessage: string, done: () => void) {
+    setBusy(true);
     try {
-      await apiApproveExpense(id);
-      toast('Expense approved');
+      await action();
+      toast(okMessage);
+      done();
       reload();
-    } catch (e) { toast((e as Error).message, 'error'); }
-  }
-
-  async function handlePay(expense: ExpenseItem) {
-    try {
-      await apiPayExpense(expense.id, expense.paidBy ?? undefined);
-      toast('Expense marked as paid');
-      setPaying(null);
-      reload();
-    } catch (e) { toast((e as Error).message, 'error'); }
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  async function handleReject(id: string) {
-    try {
-      await apiRejectExpense(id);
-      toast('Expense rejected');
-      reload();
-    } catch (e) { toast((e as Error).message, 'error'); }
-  }
+  const AddButton = mayWrite ? (
+    <button className="btn-primary" onClick={() => setEditing({ expense: null })}>
+      <Plus size={16} /> Add Expense
+    </button>
+  ) : null;
 
-  async function handleDelete(id: string) {
-    try {
-      await apiDeleteExpense(id);
-      toast('Expense deleted');
-      setDeleting(null);
-      reload();
-    } catch (e) { toast((e as Error).message, 'error'); }
-  }
+  const Wrapper = embedded
+    ? ({ children }: { children: React.ReactNode }) => <div className="space-y-6">{children}</div>
+    : PageContainer;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold tracking-tight">Expenses</h1>
-        {mayWrite && (
-          <button className="btn-primary" onClick={() => setEditing({ expense: null })}>
-            <Plus size={16} className="mr-1.5" /> Add Expense
+    <Wrapper>
+      {embedded ? (
+        AddButton && <div className="flex justify-end">{AddButton}</div>
+      ) : (
+        <PageHeader
+          title="Expenses"
+          subtitle="Record outgoings, route them through approval, and mark them paid."
+          actions={AddButton}
+        />
+      )}
+
+      <StatGrid>
+        <StatCard
+          label="Pending"
+          value={money(summary?.totalPending)}
+          icon={<Clock size={20} />}
+          tone="warning"
+          hint={summary ? `${summary.pending} items` : undefined}
+          loading={loading && !summary}
+        />
+        <StatCard
+          label="Approved"
+          value={money(summary?.totalApproved)}
+          icon={<BadgeCheck size={20} />}
+          tone="info"
+          hint={summary ? `${summary.approved} items` : undefined}
+          loading={loading && !summary}
+        />
+        <StatCard
+          label="Paid"
+          value={money(summary?.totalPaid)}
+          icon={<CheckCircle2 size={20} />}
+          tone="success"
+          hint={summary ? `${summary.paid} items` : undefined}
+          loading={loading && !summary}
+        />
+        {/* Was "Approved + Pending", which just re-added the two cards to its
+            left. `rejected` was already fetched and never surfaced anywhere.
+            The API exposes a COUNT for it, not a total, so this tile counts —
+            hence the plain figure rather than a currency one. */}
+        <StatCard
+          label="Rejected"
+          value={summary ? summary.rejected : '—'}
+          icon={<XCircle size={20} />}
+          tone="danger"
+          hint="items"
+          loading={loading && !summary}
+        />
+      </StatGrid>
+
+      <div className="card-tight flex flex-wrap items-end gap-4">
+        <SelectField
+          label="Category"
+          className="min-w-[180px] flex-1"
+          value={filterCategory}
+          onChange={(e) => setFilterCategory(e.target.value)}
+        >
+          <option value="">All categories</option>
+          {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{titleCase(c)}</option>)}
+        </SelectField>
+        <SelectField
+          label="Status"
+          className="min-w-[180px] flex-1"
+          value={filterStatus}
+          onChange={(e) => setFilterStatus(e.target.value)}
+        >
+          <option value="">All statuses</option>
+          {EXPENSE_STATUSES.map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
+        </SelectField>
+        {filtered && (
+          <button
+            className="btn-secondary"
+            onClick={() => { setFilterCategory(''); setFilterStatus(''); }}
+          >
+            Clear filters
           </button>
         )}
       </div>
 
-      {summary && (
-        <div className="grid gap-4 sm:grid-cols-4">
-          <div className="card">
-            <p className="text-sm text-surface-500">Pending</p>
-            <p className="mt-1 text-xl font-bold text-amber-600">{money(summary.totalPending)}</p>
-            <p className="text-xs text-surface-400">{summary.pending} items</p>
-          </div>
-          <div className="card">
-            <p className="text-sm text-surface-500">Approved</p>
-            <p className="mt-1 text-xl font-bold text-blue-600">{money(summary.totalApproved)}</p>
-            <p className="text-xs text-surface-400">{summary.approved} items</p>
-          </div>
-          <div className="card">
-            <p className="text-sm text-surface-500">Paid</p>
-            <p className="mt-1 text-xl font-bold text-green-600">{money(summary.totalPaid)}</p>
-            <p className="text-xs text-surface-400">{summary.paid} items</p>
-          </div>
-          <div className="card">
-            <p className="text-sm text-surface-500">Approved + Pending</p>
-            <p className="mt-1 text-xl font-bold">{money(summary.totalPending + summary.totalApproved)}</p>
-            <p className="text-xs text-surface-400">{summary.pending + summary.approved} items</p>
-          </div>
-        </div>
-      )}
+      {error && <ErrorBanner>{error}</ErrorBanner>}
 
-      <div className="card flex flex-wrap items-end gap-4">
-        <div>
-          <label className="mb-1 block text-xs font-medium text-surface-500">Category</label>
-          <select className="field" value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)}>
-            <option value="">All categories</option>
-            {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>)}
-          </select>
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-surface-500">Status</label>
-          <select className="field" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
-            <option value="">All statuses</option>
-            {EXPENSE_STATUSES.map((s) => <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
-          </select>
-        </div>
-      </div>
-
-      {error && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
-
-      <div className="card overflow-hidden p-0">
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
-            <Loader2 size={18} className="animate-spin" /> Loading…
-          </div>
-        ) : expenses.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-12 text-center text-surface-400">
-            <Wallet size={32} strokeWidth={1.5} />
-            <p className="text-sm font-medium">No expenses recorded.</p>
-          </div>
-        ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 dark:border-surface-700">
-                <th className="px-4 py-3 text-left font-medium text-surface-500">Description</th>
-                <th className="px-4 py-3 text-left font-medium text-surface-500">Category</th>
-                <th className="px-4 py-3 text-right font-medium text-surface-500">Amount</th>
-                <th className="px-4 py-3 text-center font-medium text-surface-500">Status</th>
-                <th className="px-4 py-3 text-right font-medium text-surface-500">Date</th>
-                {mayWrite && <th className="px-4 py-3 text-right font-medium text-surface-500">Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {expenses.map((e) => (
-                <tr key={e.id} className="border-b border-surface-100 last:border-0 hover:bg-surface-50 dark:border-surface-800 dark:hover:bg-surface-900/50">
-                  <td className="px-4 py-3">
-                    <p className="font-medium">{e.description}</p>
-                    {e.notes && <p className="mt-0.5 text-xs text-surface-400">{e.notes}</p>}
-                  </td>
-                  <td className="px-4 py-3"><CategoryBadge cat={e.category} /></td>
-                  <td className="px-4 py-3 text-right font-semibold">{money(e.amount)}</td>
-                  <td className="px-4 py-3 text-center">
-                    <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${STATUS_COLORS[e.status]}`}>
-                      {e.status}
-                    </span>
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right text-surface-500">{e.createdAt?.slice(0, 10)}</td>
-                  {mayWrite && (
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        {e.status === 'pending' && (
-                          <>
-                            <button className="grid h-8 w-8 place-items-center rounded-lg text-blue-600 hover:bg-blue-50" title="Approve" onClick={() => handleApprove(e.id)}>
-                              <CheckCircle2 size={16} />
-                            </button>
-                            <button className="grid h-8 w-8 place-items-center rounded-lg text-red-600 hover:bg-red-50" title="Reject" onClick={() => handleReject(e.id)}>
-                              <XCircle size={16} />
-                            </button>
-                          </>
-                        )}
-                        {e.status === 'approved' && (
-                          <button className="grid h-8 w-8 place-items-center rounded-lg text-green-600 hover:bg-green-50" title="Mark Paid" onClick={() => setPaying(e)}>
-                            <Wallet size={16} />
+      <TableShell
+        loading={loading}
+        empty={expenses.length === 0}
+        emptyIcon={<Wallet size={26} strokeWidth={1.5} />}
+        // "No expenses recorded" was shown even with a filter applied, which
+        // reads as "this school has no expenses" rather than "none match".
+        emptyTitle={filtered ? 'No expenses match these filters' : 'No expenses recorded yet'}
+        emptyDescription={filtered ? 'Try widening or clearing the filters.' : undefined}
+        emptyAction={
+          filtered ? (
+            <button className="btn-secondary" onClick={() => { setFilterCategory(''); setFilterStatus(''); }}>
+              Clear filters
+            </button>
+          ) : mayWrite ? (
+            <button className="btn-primary" onClick={() => setEditing({ expense: null })}>
+              <Plus size={16} /> Add Expense
+            </button>
+          ) : undefined
+        }
+      >
+        <table className="w-full text-sm">
+          <thead>
+            <tr className={TH_ROW}>
+              <th scope="col" className={TH_CELL}>Description</th>
+              <th scope="col" className={TH_CELL}>Category</th>
+              <th scope="col" className={`${TH_CELL} text-right`}>Amount</th>
+              <th scope="col" className={TH_CELL}>Status</th>
+              <th scope="col" className={`${TH_CELL} text-right`}>Date</th>
+              {mayWrite && <th scope="col" className={`${TH_CELL} text-right`}>Actions</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {expenses.map((e) => (
+              <tr key={e.id} className={TR_BODY}>
+                <td className={TD_CELL}>
+                  <p className="font-medium">{e.description}</p>
+                  {e.notes && <p className="mt-0.5 text-xs text-surface-400">{e.notes}</p>}
+                </td>
+                <td className={TD_CELL}><CategoryBadge cat={e.category} /></td>
+                <td className={`${TD_CELL} whitespace-nowrap text-right font-semibold tabular-nums`}>{money(e.amount)}</td>
+                <td className={TD_CELL}>
+                  {/* Was an unguarded lookup that produced `class="… undefined"`
+                      for an unknown status, and printed the raw lowercase enum. */}
+                  <StatusBadge status={e.status} label={titleCase(e.status)} />
+                </td>
+                <td className={`${TD_CELL} whitespace-nowrap text-right text-surface-500`}>{formatDate(e.createdAt)}</td>
+                {mayWrite && (
+                  <td className={`${TD_CELL} text-right`}>
+                    <div className="flex items-center justify-end gap-1">
+                      {e.status === 'pending' && (
+                        <>
+                          <button
+                            className="btn-icon text-blue-600 hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-500/10"
+                            title="Approve"
+                            aria-label={`Approve expense: ${e.description}`}
+                            onClick={() => setApproving(e)}
+                          >
+                            <CheckCircle2 size={16} />
                           </button>
-                        )}
-                        <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100" title="Edit" onClick={() => setEditing({ expense: e })}>
-                          <Pencil size={16} />
+                          <button
+                            className="btn-icon text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-500/10"
+                            title="Reject"
+                            aria-label={`Reject expense: ${e.description}`}
+                            onClick={() => setRejecting(e)}
+                          >
+                            <XCircle size={16} />
+                          </button>
+                        </>
+                      )}
+                      {e.status === 'approved' && (
+                        <button
+                          className="btn-icon text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-500/10"
+                          title="Mark paid"
+                          aria-label={`Mark expense as paid: ${e.description}`}
+                          onClick={() => setPaying(e)}
+                        >
+                          <Wallet size={16} />
                         </button>
-                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50" title="Delete" onClick={() => setDeleting(e)}>
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+                      )}
+                      <button
+                        className="btn-icon"
+                        title="Edit"
+                        aria-label={`Edit expense: ${e.description}`}
+                        onClick={() => setEditing({ expense: e })}
+                      >
+                        <Pencil size={16} />
+                      </button>
+                      <button
+                        className="btn-icon text-red-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"
+                        title="Delete"
+                        aria-label={`Delete expense: ${e.description}`}
+                        onClick={() => setDeleting(e)}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableShell>
 
       {editing && (
         <ExpenseModal
@@ -234,31 +293,51 @@ export function ExpensesPage() {
       )}
 
       {deleting && (
-        <Overlay onClose={() => setDeleting(null)}>
-          <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-            <h2 className="text-lg font-semibold">Delete expense?</h2>
-            <p className="mt-2 text-sm text-surface-500">"{deleting.description}" will be permanently removed.</p>
-            <div className="mt-4 flex justify-end gap-2">
-              <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100" onClick={() => setDeleting(null)}>Cancel</button>
-              <button className="inline-flex items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700" onClick={() => handleDelete(deleting.id)}>Delete</button>
-            </div>
-          </div>
-        </Overlay>
+        <ConfirmModal
+          title="Delete expense?"
+          description={`"${deleting.description}" (${money(deleting.amount)}) will be permanently removed.`}
+          confirmLabel="Delete"
+          busy={busy}
+          onClose={() => setDeleting(null)}
+          onConfirm={() => run(() => apiDeleteExpense(deleting.id), 'Expense deleted', () => setDeleting(null))}
+        />
       )}
 
       {paying && (
-        <Overlay onClose={() => setPaying(null)}>
-          <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-            <h2 className="text-lg font-semibold">Mark as paid?</h2>
-            <p className="mt-2 text-sm text-surface-500">"{paying.description}" — {money(paying.amount)}</p>
-            <div className="mt-4 flex justify-end gap-2">
-              <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100" onClick={() => setPaying(null)}>Cancel</button>
-              <button className="btn-primary" onClick={() => handlePay(paying)}>Mark Paid</button>
-            </div>
-          </div>
-        </Overlay>
+        <ConfirmModal
+          title="Mark as paid?"
+          description={`"${paying.description}" — ${money(paying.amount)} will be recorded as paid.`}
+          confirmLabel="Mark paid"
+          destructive={false}
+          busy={busy}
+          onClose={() => setPaying(null)}
+          onConfirm={() => run(() => apiPayExpense(paying.id, paying.paidBy ?? undefined), 'Expense marked as paid', () => setPaying(null))}
+        />
       )}
-    </div>
+
+      {approving && (
+        <ConfirmModal
+          title="Approve expense?"
+          description={`"${approving.description}" — ${money(approving.amount)} will be approved for payment.`}
+          confirmLabel="Approve"
+          destructive={false}
+          busy={busy}
+          onClose={() => setApproving(null)}
+          onConfirm={() => run(() => apiApproveExpense(approving.id), 'Expense approved', () => setApproving(null))}
+        />
+      )}
+
+      {rejecting && (
+        <ConfirmModal
+          title="Reject expense?"
+          description={`"${rejecting.description}" — ${money(rejecting.amount)} will be rejected. This cannot be undone from here.`}
+          confirmLabel="Reject"
+          busy={busy}
+          onClose={() => setRejecting(null)}
+          onConfirm={() => run(() => apiRejectExpense(rejecting.id), 'Expense rejected', () => setRejecting(null))}
+        />
+      )}
+    </Wrapper>
   );
 }
 
@@ -276,11 +355,16 @@ function ExpenseModal({
   const [notes, setNotes] = useState(expense?.notes ?? '');
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{ amount?: string; description?: string }>({});
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     const a = parseFloat(amount);
-    if (!description.trim() || !a || a <= 0) { setErr('Description and a positive amount are required.'); return; }
+    const next: typeof fieldErrors = {};
+    if (!description.trim()) next.description = 'A description is required.';
+    if (!a || a <= 0) next.amount = 'Enter an amount greater than zero.';
+    setFieldErrors(next);
+    if (Object.keys(next).length) return;
     setSaving(true);
     setErr(null);
     try {
@@ -300,38 +384,63 @@ function ExpenseModal({
   }
 
   return (
-    <Overlay onClose={onClose}>
-      <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <h2 className="text-lg font-semibold">{expense ? 'Edit Expense' : 'Add Expense'}</h2>
-        {err && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
-        <div>
-          <label className="mb-1.5 block text-sm font-medium">Description</label>
-          <input className="field w-full" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Office supplies" autoFocus />
-        </div>
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="mb-1.5 block text-sm font-medium">Amount (DT)</label>
-            <input className="field w-full" type="number" step="0.01" min="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium">Category</label>
-            <select className="field w-full" value={category} onChange={(e) => setCategory(e.target.value as ExpenseCategory)}>
-              {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>)}
-            </select>
-          </div>
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium">Notes</label>
-          <textarea className="field w-full" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional notes…" />
-        </div>
-        <div className="flex justify-end gap-2 pt-2">
-          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100" onClick={onClose}>Cancel</button>
+    <Modal
+      onClose={onClose}
+      onSubmit={onSubmit}
+      title={expense ? 'Edit expense' : 'Add expense'}
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
           <button type="submit" className="btn-primary" disabled={saving}>
-            {saving && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+            {saving && <Loader2 size={16} className="animate-spin" />}
             {saving ? 'Saving…' : expense ? 'Update' : 'Create'}
           </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {err && <ErrorBanner>{err}</ErrorBanner>}
+        <InputField
+          label="Description"
+          required
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Office supplies"
+          error={fieldErrors.description}
+          autoFocus
+        />
+        {/* `sm:` added — this was a hard grid-cols-2, so on a phone the amount
+            and category shared ~150px each. */}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <InputField
+            label="Amount"
+            hint="In DT"
+            required
+            type="number"
+            step="0.01"
+            min="0.01"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="0.00"
+            error={fieldErrors.amount}
+          />
+          <SelectField label="Category" value={category} onChange={(e) => setCategory(e.target.value as ExpenseCategory)}>
+            {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{titleCase(c)}</option>)}
+          </SelectField>
         </div>
-      </form>
-    </Overlay>
+        <Field label="Notes">
+          {(a11y) => (
+            <textarea
+              {...a11y}
+              className="field"
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Optional notes…"
+            />
+          )}
+        </Field>
+      </div>
+    </Modal>
   );
 }

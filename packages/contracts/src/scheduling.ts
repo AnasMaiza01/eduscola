@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
 
 /**
  * Scheduling contracts (Phase 8 Step 1) — the foundational data for the coming
@@ -32,7 +33,8 @@ export type RoomType = (typeof ROOM_TYPES)[number];
 /** Common equipment tags used by the timetable generator's room matching. */
 export const ROOM_EQUIPMENT_TYPES = ['projector', 'whiteboard', 'computers', 'screen', 'sound', 'air_conditioning'] as const;
 
-export const CreateRoomSchema = z.object({
+export const CreateRoomSchema = blankToUndefined(
+  z.object({
   name: z.string().min(1),
   code: z.string().min(1),
   capacity: z.number().int().positive(), // must be > 0
@@ -40,7 +42,8 @@ export const CreateRoomSchema = z.object({
   description: z.string().min(1).optional(),
   type: z.enum(ROOM_TYPES).optional(),
   isActive: z.boolean().optional(),
-});
+}),
+);
 export type CreateRoomDto = z.infer<typeof CreateRoomSchema>;
 
 export const UpdateRoomSchema = z
@@ -104,7 +107,8 @@ export interface RoomAvailabilityResponse {
 export const CALENDAR_EVENT_TYPES = ['holiday', 'exam', 'break', 'event'] as const;
 export type CalendarEventType = (typeof CALENDAR_EVENT_TYPES)[number];
 
-export const CreateCalendarEventSchema = z.object({
+export const CreateCalendarEventSchema = blankToUndefined(
+  z.object({
   title: z.string().min(1),
   date: z.string().min(1),
   type: z.enum(CALENDAR_EVENT_TYPES),
@@ -113,7 +117,8 @@ export const CreateCalendarEventSchema = z.object({
   endTime: z.string().min(1).optional(),
   color: z.string().min(1).optional(),
   academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
-});
+}),
+);
 export type CreateCalendarEventDto = z.infer<typeof CreateCalendarEventSchema>;
 
 export const UpdateCalendarEventSchema = z
@@ -192,7 +197,8 @@ export interface AcademicYearResponse {
 
 // --- timetable (Phase 8 Step 2) ---------------------------------------------
 
-export const CreateTimetableSlotSchema = z
+export const CreateTimetableSlotSchema = blankToUndefined(
+  z
   .object({
     classId: z.string().min(1),
     dayOfWeek: z.number().int().min(0).max(6),
@@ -213,7 +219,8 @@ export const CreateTimetableSlotSchema = z
     validFrom: z.string().min(1).optional(),
     validTo: z.string().min(1).optional(),
   })
-  .refine((v) => v.startTime < v.endTime, { message: 'startTime must be before endTime', path: ['endTime'] });
+  .refine((v) => v.startTime < v.endTime, { message: 'startTime must be before endTime', path: ['endTime'] }),
+);
 export type CreateTimetableSlotDto = z.infer<typeof CreateTimetableSlotSchema>;
 
 export const UpdateTimetableSlotSchema = z

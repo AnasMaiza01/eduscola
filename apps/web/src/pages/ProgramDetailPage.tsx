@@ -158,39 +158,41 @@ export function ProgramDetailPage() {
         </div>
       ) : (
         <div className="card overflow-hidden p-0">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">{t('Code')}</th>
-                <th className="px-4 py-3 font-medium">{t('Name')}</th>
-                <th className="px-4 py-3 font-medium">{t('Semester')}</th>
-                <th className="px-4 py-3 font-medium">{t('Credits')}</th>
-                <th className="px-4 py-3 font-medium">{t('Courses')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {modules.map((m) => (
-                <tr
-                  key={m.id}
-                  tabIndex={0}
-                  onClick={() => navigate(`/dashboard/modules/${m.id}`)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      navigate(`/dashboard/modules/${m.id}`);
-                    }
-                  }}
-                  className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
-                >
-                  <td className="px-4 py-3 font-mono text-xs text-surface-500">{m.code}</td>
-                  <td className="px-4 py-3 font-medium">{m.name}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{m.semester}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{m.credits}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{m.courseCount}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">{t('Code')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Name')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Semester')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Credits')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Courses')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {modules.map((m) => (
+                  <tr
+                    key={m.id}
+                    tabIndex={0}
+                    onClick={() => navigate(`/dashboard/modules/${m.id}`)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        navigate(`/dashboard/modules/${m.id}`);
+                      }
+                    }}
+                    className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
+                  >
+                    <td className="px-4 py-3 font-mono text-xs text-surface-500">{m.code}</td>
+                    <td className="px-4 py-3 font-medium">{m.name}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{m.semester}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{m.credits}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{m.courseCount}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

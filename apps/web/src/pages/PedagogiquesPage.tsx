@@ -25,6 +25,7 @@ import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { useAcademicYear } from '../academic-year';
 import { Skeleton } from '../components/Skeleton';
+import { Overlay } from '../components/ui/Modal';
 
 type Tab = 'structure' | 'modules' | 'absences' | 'affectation' | 'planning' | 'calendar' | 'exams' | 'complaints';
 
@@ -39,13 +40,6 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'complaints', label: 'Réclamations', icon: <MessageSquareWarning size={16} /> },
 ];
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      {children}
-    </div>
-  );
-}
 
 export function PedagogiquesPage() {
   const { t } = useI18n();
@@ -319,7 +313,7 @@ function FicheMatiereModal({ course, onClose, onSaved }: { course: Course; onClo
       <div className="w-full max-w-2xl rounded-xl bg-white shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-surface-200 px-5 py-3.5 dark:border-surface-800">
           <h2 className="text-lg font-semibold">{t('Fiche matière')} — {course.name}</h2>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <form onSubmit={onSubmit} className="max-h-[70vh] space-y-4 overflow-y-auto p-5">
           <div className="grid gap-4 sm:grid-cols-4">
@@ -958,7 +952,7 @@ function RespondComplaintModal({ complaint, onClose, onSaved }: { complaint: Com
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{complaint.subject}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="rounded-lg bg-surface-50 p-3 text-sm text-surface-600 dark:bg-surface-800/50 dark:text-surface-300">{complaint.message}</p>
         <div>

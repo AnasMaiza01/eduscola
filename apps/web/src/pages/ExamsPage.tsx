@@ -7,6 +7,7 @@ import { useAcademicYear } from '../academic-year';
 import { downloadCsv } from '../utils/exportCsv';
 import { useAuth } from '../auth';
 import { useChild } from '../child-context';
+import { Overlay } from '../components/ui/Modal';
 
 const PAGE_SIZE = 6;
 
@@ -533,7 +534,7 @@ function ExamModal({
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{exam ? 'Edit exam' : 'Schedule exam'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600">
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
             <X size={18} />
           </button>
         </div>
@@ -685,18 +686,6 @@ function ConfirmDelete({ exam, onCancel, onConfirm }: { exam: Exam; onCancel: ()
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      {children}
-    </div>
-  );
-}
 
 /** Seating plan: generate (deterministic shuffle) + printable list. */
 function SeatingModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
@@ -722,7 +711,7 @@ function SeatingModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
       <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Seating — {exam.name}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="text-sm text-surface-500">
           {exam.className ?? ''} · {exam.date} · {exam.roomName ?? exam.room ?? 'no room'}
@@ -746,33 +735,35 @@ function SeatingModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
           ) : seats.length === 0 ? (
             <div className="grid h-24 place-items-center text-sm text-surface-400">No seating generated yet.</div>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-surface-200 text-left text-xs uppercase text-surface-400 dark:border-surface-800">
-                  <th className="px-4 py-2">Seat</th>
-                  <th className="px-4 py-2">Student</th>
-                  <th className="px-4 py-2" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                {seats.map((s) => (
-                  <tr key={s.studentId}>
-                    <td className="px-4 py-2 font-bold">{s.seatNumber}</td>
-                    <td className="px-4 py-2">{s.studentName ?? s.studentId}</td>
-                    <td className="px-4 py-2 text-right">
-                      <button
-                        type="button"
-                        title="Convocation (PDF)"
-                        onClick={() => apiOpenDocumentPdf('exam-convocation', { examId: exam.id, studentId: s.studentId }).catch((e) => setError((e as Error).message))}
-                        className="flex items-center gap-1 rounded-lg border border-surface-200 px-2 py-1 text-xs font-medium text-surface-600 hover:bg-surface-100 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
-                      >
-                        <FileSpreadsheet size={13} /> Convocation
-                      </button>
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-surface-200 text-left text-xs uppercase text-surface-400 dark:border-surface-800">
+                    <th className="px-4 py-2">Seat</th>
+                    <th className="px-4 py-2">Student</th>
+                    <th className="px-4 py-2" />
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                  {seats.map((s) => (
+                    <tr key={s.studentId}>
+                      <td className="px-4 py-2 font-bold">{s.seatNumber}</td>
+                      <td className="px-4 py-2">{s.studentName ?? s.studentId}</td>
+                      <td className="px-4 py-2 text-right">
+                        <button
+                          type="button"
+                          title="Convocation (PDF)"
+                          onClick={() => apiOpenDocumentPdf('exam-convocation', { examId: exam.id, studentId: s.studentId }).catch((e) => setError((e as Error).message))}
+                          className="flex items-center gap-1 rounded-lg border border-surface-200 px-2 py-1 text-xs font-medium text-surface-600 hover:bg-surface-100 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
+                        >
+                          <FileSpreadsheet size={13} /> Convocation
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       </div>
@@ -819,7 +810,7 @@ function AbsencesModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
       <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Absences — {exam.name}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="text-sm text-surface-500">{exam.className ?? ''} · {exam.date}</p>
         {error && <p className="text-sm text-red-600">{error}</p>}
@@ -829,43 +820,45 @@ function AbsencesModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
           ) : roster.length === 0 ? (
             <div className="grid h-24 place-items-center text-sm text-surface-400">The class has no enrolled students.</div>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-surface-200 text-left text-xs uppercase text-surface-400 dark:border-surface-800">
-                  <th className="px-4 py-2 w-12">Absent</th>
-                  <th className="px-4 py-2">Student</th>
-                  <th className="px-4 py-2">Reason</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                {roster.map((s) => {
-                  const isAbsent = absentIds.has(s.id);
-                  return (
-                    <tr key={s.id} className={isAbsent ? 'bg-red-50/60 dark:bg-red-500/5' : ''}>
-                      <td className="px-4 py-2">
-                        <input
-                          type="checkbox"
-                          checked={isAbsent}
-                          disabled={busyId === s.id}
-                          onChange={() => toggle(s.id)}
-                          className="h-4 w-4 rounded border-surface-300 text-brand-600"
-                        />
-                      </td>
-                      <td className="px-4 py-2">{s.name ?? s.id}</td>
-                      <td className="px-4 py-2">
-                        <input
-                          className="field min-w-0 py-1 text-xs"
-                          placeholder={isAbsent ? 'Reason…' : '—'}
-                          value={isAbsent ? (absences.find((a) => a.studentId === s.id)?.reason ?? '') : (reasons[s.id] ?? '')}
-                          onChange={(e) => setReasons((r) => ({ ...r, [s.id]: e.target.value }))}
-                          disabled={busyId === s.id}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-surface-200 text-left text-xs uppercase text-surface-400 dark:border-surface-800">
+                    <th className="px-4 py-2 w-12">Absent</th>
+                    <th className="px-4 py-2">Student</th>
+                    <th className="px-4 py-2">Reason</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                  {roster.map((s) => {
+                    const isAbsent = absentIds.has(s.id);
+                    return (
+                      <tr key={s.id} className={isAbsent ? 'bg-red-50/60 dark:bg-red-500/5' : ''}>
+                        <td className="px-4 py-2">
+                          <input
+                            type="checkbox"
+                            checked={isAbsent}
+                            disabled={busyId === s.id}
+                            onChange={() => toggle(s.id)}
+                            className="h-4 w-4 rounded border-surface-300 text-brand-600"
+                          />
+                        </td>
+                        <td className="px-4 py-2">{s.name ?? s.id}</td>
+                        <td className="px-4 py-2">
+                          <input
+                            className="field min-w-0 py-1 text-xs"
+                            placeholder={isAbsent ? 'Reason…' : '—'}
+                            value={isAbsent ? (absences.find((a) => a.studentId === s.id)?.reason ?? '') : (reasons[s.id] ?? '')}
+                            onChange={(e) => setReasons((r) => ({ ...r, [s.id]: e.target.value }))}
+                            disabled={busyId === s.id}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
         <p className="text-xs text-surface-400">

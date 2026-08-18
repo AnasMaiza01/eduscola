@@ -240,7 +240,7 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
                 <p className="text-sm text-surface-500">{applicant.email}{applicant.phone ? ` · ${applicant.phone}` : ''}</p>
                 <div className="mt-2"><StatusBadge status={applicant.status} /></div>
               </div>
-              <button onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+              <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
             </div>
 
             <dl className="grid grid-cols-2 gap-3 text-sm">

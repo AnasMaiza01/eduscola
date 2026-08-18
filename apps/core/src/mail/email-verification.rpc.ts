@@ -1,6 +1,6 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { randomBytes } from 'crypto';
-import { RequestEnvelope, ResponseEnvelope, decryptField } from '@eduscola/contracts';
+import { RequestEnvelope, ResponseEnvelope, decryptField, tenantSlugFromCode } from '@eduscola/contracts';
 import { EventBus, LoggerService } from '@eduscola/bus';
 import { v4 as uuid } from 'uuid';
 import { ControlPlaneRepo } from '../control-plane/control-plane.repo';
@@ -78,14 +78,19 @@ export class EmailVerificationRpc implements OnModuleInit {
   }
 
   /**
-   * Build the activation URL. On a configured public domain it targets the
-   * tenant's own subdomain ({code}.{domain}/verify); otherwise it falls back to
-   * PUBLIC_APP_URL (the single-host deployment) so the link always resolves.
+   * Build the activation URL. On a configured public domain WITH tenant
+   * subdomains live (TENANT_SUBDOMAINS=true — same switch the reset-link and
+   * SSO landing use; wildcard DNS + vhost + cert must exist first) it targets
+   * the tenant's own subdomain ({code}.{domain}/verify); otherwise it falls
+   * back to PUBLIC_APP_URL (the single-host deployment) so the link always
+   * resolves.
    */
   private verificationLink(tenantId: string, token: string): string {
     const domain = process.env.PUBLIC_DOMAIN?.trim();
-    const base = domain
-      ? `https://${tenantId}.${domain}`
+    // Hostname = the tenant's public SLUG (`_` → `-`; underscores are invalid
+    // in DNS names/certs — same rule as resetLinkBase and the SSO landing).
+    const base = domain && process.env.TENANT_SUBDOMAINS === 'true'
+      ? `https://${tenantSlugFromCode(tenantId)}.${domain}`
       : process.env.PUBLIC_APP_URL?.trim() || 'http://144.91.111.53:5180';
     return `${base.replace(/\/$/, '')}/verify?token=${encodeURIComponent(token)}`;
   }

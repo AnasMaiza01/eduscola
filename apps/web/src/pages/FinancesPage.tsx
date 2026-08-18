@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Wallet,
   ClipboardList,
@@ -7,6 +8,8 @@ import {
   BarChart3,
   Banknote,
   CreditCard,
+  CalendarClock,
+  PiggyBank,
   Plus,
   Loader2,
   Pencil,
@@ -53,11 +56,22 @@ import { downloadCsv } from '../utils/exportCsv';
 import { PaymentsPage } from './PaymentsPage';
 import { TeacherPaymentsPage } from './TeacherPaymentsPage';
 import { ExpensesPage } from './dashboard/caisse/ExpensesPage';
+import { RegisterPage } from './dashboard/caisse/RegisterPage';
+import { InstallmentsPage } from './dashboard/caisse/InstallmentsPage';
+import { useSubscription } from '../subscription';
+import { PageContainer, PageHeader } from '../components/ui/Page';
+import { EmptyState } from '../components/ui/States';
+import { money } from '../utils/format';
+import { StatusBadge } from '../components/ui/Badge';
+import { Overlay } from '../components/ui/Modal';
 
 /**
- * Finances — a staff-only umbrella page over the money-tracking modules. Three
- * tabs embed already-complete surfaces (PaymentsPage, TeacherPaymentsPage,
- * ExpensesPage) as-is. The four remaining tabs are genuinely new: a fee-
+ * Finances — the staff-only home for every money surface in the product.
+ *
+ * Five tabs embed already-complete pages as-is (Payments, Teacher Payments,
+ * Expenses, Cash Register, Installments); each takes an `embedded` prop that
+ * drops its page header and width wrapper so the tab body doesn't carry a
+ * second <h1> under this page's own. The other four are defined here: a fee-
  * template catalogue that stamps out ordinary payment rows (no new "student
  * fee" table — see payment.ts's doc comment), a document ledger over the
  * invoice/receipt PDFs the documents service already renders, a tenant-wide
@@ -66,48 +80,100 @@ import { ExpensesPage } from './dashboard/caisse/ExpensesPage';
  * that had no UI at all before this.
  */
 
-const money = (n: number) => `${n.toFixed(2)} DT`;
 const today = () => new Date().toISOString().slice(0, 10);
 
-type Tab = 'fees' | 'payments' | 'documents' | 'scholarships' | 'reports' | 'payroll' | 'expenses';
+type Tab =
+  | 'fees' | 'payments' | 'documents' | 'scholarships' | 'reports'
+  | 'payroll' | 'expenses' | 'register' | 'installments';
 
-const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
-  { key: 'fees', label: 'Frais de scolarité', icon: <ClipboardList size={16} /> },
-  { key: 'payments', label: 'Paiements', icon: <Wallet size={16} /> },
-  { key: 'documents', label: 'Factures & Reçus', icon: <FileText size={16} /> },
-  { key: 'scholarships', label: 'Bourses', icon: <Award size={16} /> },
-  { key: 'reports', label: 'Rapports financiers', icon: <BarChart3 size={16} /> },
-  { key: 'payroll', label: 'Horaire enseignants', icon: <Banknote size={16} /> },
-  { key: 'expenses', label: 'Dépenses', icon: <CreditCard size={16} /> },
+/**
+ * Every finance surface in the product, in one page.
+ *
+ * The six separate sidebar entries (Finances / Payments / Teacher Pay /
+ * Expenses / Register / Installments) were six routes over one subject, and
+ * three of them were ALREADY embedded here as tabs — so the same screen was
+ * reachable two ways, once with a page header and once without. The standalone
+ * routes are kept (bookmarks, and `/dashboard/payments` is the route a Student
+ * or Parent uses — they cannot reach this staff-only page at all), but the
+ * staff sidebar now points here and here only.
+ *
+ * `feature` gates each tab against the tenant's subscription, so a tenant
+ * without `cash` simply does not see the three Caisse tabs rather than seeing
+ * a tab that renders a permissions banner.
+ */
+const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode; feature: string }> = [
+  { key: 'fees', label: 'Frais de scolarité', icon: <ClipboardList size={16} />, feature: 'student-payments' },
+  { key: 'payments', label: 'Paiements', icon: <Wallet size={16} />, feature: 'student-payments' },
+  { key: 'installments', label: 'Échéanciers', icon: <CalendarClock size={16} />, feature: 'cash' },
+  { key: 'documents', label: 'Factures & Reçus', icon: <FileText size={16} />, feature: 'student-payments' },
+  { key: 'scholarships', label: 'Bourses', icon: <Award size={16} />, feature: 'student-payments' },
+  { key: 'payroll', label: 'Horaire enseignants', icon: <Banknote size={16} />, feature: 'teacher-payments' },
+  { key: 'expenses', label: 'Dépenses', icon: <CreditCard size={16} />, feature: 'cash' },
+  { key: 'register', label: 'Caisse', icon: <PiggyBank size={16} />, feature: 'cash' },
+  { key: 'reports', label: 'Rapports financiers', icon: <BarChart3 size={16} />, feature: 'student-payments' },
 ];
 
 export function FinancesPage() {
-  const [tab, setTab] = useState<Tab>('fees');
+  const { hasFeature } = useSubscription();
+  // `?tab=` keeps a tab linkable and survives a refresh — with nine tabs behind
+  // one route, "send me the scholarships screen" otherwise has no answer.
+  const [params, setParams] = useSearchParams();
+  const visible = TABS.filter((t) => hasFeature(t.feature));
+  const requested = params.get('tab') as Tab | null;
+  const tab: Tab = visible.some((t) => t.key === requested) ? (requested as Tab) : (visible[0]?.key ?? 'fees');
+
+  const select = (key: Tab) => {
+    // `replace` so tab-switching doesn't stack history entries — Back should
+    // leave Finances, not walk back through nine tabs.
+    params.set('tab', key);
+    setParams(params, { replace: true });
+  };
+
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Finances</h1>
-        <p className="mt-1 text-surface-500">Tuition fees, payments, invoices, scholarships, reports, payroll and expenses — in one place.</p>
-      </div>
-      <div className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800">
-        {TABS.map((tb) => (
+    <PageContainer width="2xl">
+      <PageHeader
+        title="Finances"
+        subtitle="Tuition fees, payments, instalments, invoices, scholarships, payroll, expenses, the cash register and reports — in one place."
+      />
+      {visible.length === 0 ? (
+        <div className="card p-0">
+          <EmptyState
+            icon={<PiggyBank size={26} />}
+            title="No finance modules are enabled"
+            description="Tuition payments, teacher payroll and the cash register are each part of a subscription tier. Ask an administrator to enable one."
+          />
+        </div>
+      ) : (
+      <>
+      <div
+        role="tablist"
+        aria-label="Finance sections"
+        className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800"
+      >
+        {visible.map((tb) => (
           <button
             key={tb.key}
-            onClick={() => setTab(tb.key)}
-            className={'flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition ' + (tab === tb.key ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}
+            role="tab"
+            aria-selected={tab === tb.key}
+            onClick={() => select(tb.key)}
+            className={'flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 ' + (tab === tb.key ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}
           >
             {tb.icon} {tb.label}
           </button>
         ))}
       </div>
       {tab === 'fees' && <FeesTab />}
-      {tab === 'payments' && <PaymentsPage />}
+      {tab === 'payments' && <PaymentsPage embedded />}
+      {tab === 'installments' && <InstallmentsPage embedded />}
       {tab === 'documents' && <DocumentsTab />}
       {tab === 'scholarships' && <ScholarshipsTab />}
       {tab === 'reports' && <ReportsTab />}
-      {tab === 'payroll' && <TeacherPaymentsPage />}
-      {tab === 'expenses' && <ExpensesPage />}
-    </div>
+      {tab === 'payroll' && <TeacherPaymentsPage embedded />}
+      {tab === 'expenses' && <ExpensesPage embedded />}
+      {tab === 'register' && <RegisterPage embedded />}
+      </>
+      )}
+    </PageContainer>
   );
 }
 
@@ -174,42 +240,44 @@ function FeesTab() {
         ) : templates.length === 0 ? (
           <div className="py-12 text-center text-sm text-surface-400">No fee templates yet.</div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                <th className="px-4 py-2">Name</th>
-                <th className="px-4 py-2">Type</th>
-                <th className="px-4 py-2">Program</th>
-                <th className="px-4 py-2 text-right">Amount</th>
-                <th className="px-4 py-2">Required</th>
-                <th className="px-4 py-2 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {templates.map((tpl) => (
-                <tr key={tpl.id}>
-                  <td className="px-4 py-2 font-medium">{tpl.name}</td>
-                  <td className="px-4 py-2 text-surface-500">{FEE_TYPE_LABEL[tpl.feeType]}</td>
-                  <td className="px-4 py-2 text-surface-500">{tpl.programName ?? 'All programs'}</td>
-                  <td className="px-4 py-2 text-right font-semibold">{money(tpl.amount)}</td>
-                  <td className="px-4 py-2 text-surface-500">{tpl.isRequired ? 'Yes' : 'Optional'}</td>
-                  <td className="px-4 py-2">
-                    <div className="flex items-center justify-end gap-1">
-                      <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setAssigning(tpl)}>
-                        Assign
-                      </button>
-                      <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ template: tpl })}>
-                        <Pencil size={15} />
-                      </button>
-                      <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => remove(tpl)}>
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                  <th className="px-4 py-2">Name</th>
+                  <th className="px-4 py-2">Type</th>
+                  <th className="px-4 py-2">Program</th>
+                  <th className="px-4 py-2 text-right">Amount</th>
+                  <th className="px-4 py-2">Required</th>
+                  <th className="px-4 py-2 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                {templates.map((tpl) => (
+                  <tr key={tpl.id}>
+                    <td className="px-4 py-2 font-medium">{tpl.name}</td>
+                    <td className="px-4 py-2 text-surface-500">{FEE_TYPE_LABEL[tpl.feeType]}</td>
+                    <td className="px-4 py-2 text-surface-500">{tpl.programName ?? 'All programs'}</td>
+                    <td className="px-4 py-2 text-right font-semibold">{money(tpl.amount)}</td>
+                    <td className="px-4 py-2 text-surface-500">{tpl.isRequired ? 'Yes' : 'Optional'}</td>
+                    <td className="px-4 py-2">
+                      <div className="flex items-center justify-end gap-1">
+                        <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setAssigning(tpl)}>
+                          Assign
+                        </button>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ template: tpl })}>
+                          <Pencil size={15} />
+                        </button>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => remove(tpl)}>
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -289,14 +357,14 @@ function FeeTemplateModal({
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{template ? 'Edit fee template' : 'New fee template'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="space-y-4">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
             <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Semester 1 tuition" required />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Type</label>
               <select className="field" value={form.feeType} onChange={(e) => set('feeType', e.target.value as PaymentFeeType)}>
@@ -393,7 +461,7 @@ function AssignFeeModal({
             <h2 className="text-lg font-semibold">Assign "{template.name}"</h2>
             <p className="text-xs text-surface-500">{money(template.amount)} · {FEE_TYPE_LABEL[template.feeType]}</p>
           </div>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Due date</label>
@@ -502,52 +570,57 @@ function DocumentsTab() {
         ) : payments.length === 0 ? (
           <div className="py-12 text-center text-sm text-surface-400">No invoices yet.</div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                <th className="px-4 py-2">Invoice #</th>
-                <th className="px-4 py-2">Student</th>
-                <th className="px-4 py-2 text-right">Amount</th>
-                <th className="px-4 py-2">Status</th>
-                <th className="px-4 py-2 text-right">Documents</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {payments.map((p) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-2 font-mono text-xs">{p.invoiceNumber ?? `#${p.id}`}</td>
-                  <td className="px-4 py-2 font-medium">{p.studentName ?? p.studentId}</td>
-                  <td className="px-4 py-2 text-right font-semibold">{money(p.amount)}</td>
-                  <td className="px-4 py-2 capitalize text-surface-500">{p.status}</td>
-                  <td className="px-4 py-2">
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                        title="Invoice (PDF)"
-                        onClick={() => apiOpenDocumentPdf('invoice', { paymentId: p.id }).catch((e) => toast((e as Error).message, 'error'))}
-                      >
-                        <Download size={15} />
-                      </button>
-                      {(p.status === 'paid' || p.status === 'partial') && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                  <th className="px-4 py-2">Invoice #</th>
+                  <th className="px-4 py-2">Student</th>
+                  <th className="px-4 py-2 text-right">Amount</th>
+                  <th className="px-4 py-2">Status</th>
+                  <th className="px-4 py-2 text-right">Documents</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                {payments.map((p) => (
+                  <tr key={p.id}>
+                    <td className="px-4 py-2 font-mono text-xs">{p.invoiceNumber ?? `#${p.id}`}</td>
+                    <td className="px-4 py-2 font-medium">{p.studentName ?? p.studentId}</td>
+                    <td className="px-4 py-2 text-right font-semibold">{money(p.amount)}</td>
+                    {/* The same PaymentStatus enum is a coloured badge on the
+                        Paiements tab and was plain grey text here — identical
+                        data, two renderings, one click apart. */}
+                    <td className="px-4 py-2"><StatusBadge status={p.status} label={p.status.charAt(0).toUpperCase() + p.status.slice(1)} /></td>
+                    <td className="px-4 py-2">
+                      <div className="flex items-center justify-end gap-1">
                         <button
                           className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                          title="Receipt (PDF)"
-                          onClick={() => apiOpenDocumentPdf('payment-receipt', { paymentId: p.id }).catch((e) => toast((e as Error).message, 'error'))}
+                          title="Invoice (PDF)"
+                          onClick={() => apiOpenDocumentPdf('invoice', { paymentId: p.id }).catch((e) => toast((e as Error).message, 'error'))}
                         >
-                          <Receipt size={15} />
+                          <Download size={15} />
                         </button>
-                      )}
-                      {p.status !== 'cancelled' && (
-                        <button className="grid h-8 w-8 place-items-center rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-500/10" title="Cancel" onClick={() => voidDoc(p)}>
-                          <Ban size={15} />
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                        {(p.status === 'paid' || p.status === 'partial') && (
+                          <button
+                            className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                            title="Receipt (PDF)"
+                            onClick={() => apiOpenDocumentPdf('payment-receipt', { paymentId: p.id }).catch((e) => toast((e as Error).message, 'error'))}
+                          >
+                            <Receipt size={15} />
+                          </button>
+                        )}
+                        {p.status !== 'cancelled' && (
+                          <button className="grid h-8 w-8 place-items-center rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-500/10" title="Cancel" onClick={() => voidDoc(p)}>
+                            <Ban size={15} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>
@@ -626,42 +699,44 @@ function ScholarshipsTab() {
         ) : scholarships.length === 0 ? (
           <div className="py-12 text-center text-sm text-surface-400">No scholarships awarded yet.</div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                <th className="px-4 py-2">Student</th>
-                <th className="px-4 py-2">Type</th>
-                <th className="px-4 py-2">Provider</th>
-                <th className="px-4 py-2 text-right">Amount</th>
-                <th className="px-4 py-2">Dates</th>
-                <th className="px-4 py-2 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {scholarships.map((s) => (
-                <tr key={s.id}>
-                  <td className="px-4 py-2 font-medium">
-                    {studentName.get(s.studentId) ?? s.studentId}
-                    {s.description && <span className="block text-xs font-normal text-surface-400">{s.description}</span>}
-                  </td>
-                  <td className="px-4 py-2 text-surface-500">{SCHOLARSHIP_TYPE_LABEL[s.type]}</td>
-                  <td className="px-4 py-2 text-surface-500">{s.provider ?? '—'}</td>
-                  <td className="px-4 py-2 text-right font-semibold">{money(s.amount)}</td>
-                  <td className="px-4 py-2 text-xs text-surface-500">{s.startDate ?? '—'}{s.endDate ? ` → ${s.endDate}` : ''}</td>
-                  <td className="px-4 py-2">
-                    <div className="flex items-center justify-end gap-1">
-                      <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ scholarship: s })}>
-                        <Pencil size={15} />
-                      </button>
-                      <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Remove" onClick={() => remove(s)}>
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                  <th className="px-4 py-2">Student</th>
+                  <th className="px-4 py-2">Type</th>
+                  <th className="px-4 py-2">Provider</th>
+                  <th className="px-4 py-2 text-right">Amount</th>
+                  <th className="px-4 py-2">Dates</th>
+                  <th className="px-4 py-2 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                {scholarships.map((s) => (
+                  <tr key={s.id}>
+                    <td className="px-4 py-2 font-medium">
+                      {studentName.get(s.studentId) ?? s.studentId}
+                      {s.description && <span className="block text-xs font-normal text-surface-400">{s.description}</span>}
+                    </td>
+                    <td className="px-4 py-2 text-surface-500">{SCHOLARSHIP_TYPE_LABEL[s.type]}</td>
+                    <td className="px-4 py-2 text-surface-500">{s.provider ?? '—'}</td>
+                    <td className="px-4 py-2 text-right font-semibold">{money(s.amount)}</td>
+                    <td className="px-4 py-2 text-xs text-surface-500">{s.startDate ?? '—'}{s.endDate ? ` → ${s.endDate}` : ''}</td>
+                    <td className="px-4 py-2">
+                      <div className="flex items-center justify-end gap-1">
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ scholarship: s })}>
+                          <Pencil size={15} />
+                        </button>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Remove" onClick={() => remove(s)}>
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -738,7 +813,7 @@ function ScholarshipModal({
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{scholarship ? 'Edit scholarship' : 'Award scholarship'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
@@ -874,9 +949,19 @@ function ReportsTab() {
               <p className="text-sm text-surface-500">Net</p>
               <p className={`mt-2 text-2xl font-bold ${report.netTotal >= 0 ? 'text-brand-700 dark:text-brand-300' : 'text-red-600 dark:text-red-400'}`}>{money(report.netTotal)}</p>
             </div>
+            {/**
+             * Labelled "all time" on purpose. The three figures beside it are
+             * scoped to the From/To pickers above, but `apiTeacherPaymentSummary`
+             * accepts only teacherId/academicYearId — there is no date range on
+             * that endpoint — so this one is NOT comparable to its neighbours.
+             * Unlabelled, a reader adds it to a ranged Expenses figure and gets
+             * a number that means nothing. Scoping it properly needs a backend
+             * change (a from/to on /teacher-payments/summary), not a frontend one.
+             */}
             <div className="card">
               <p className="text-sm text-surface-500">Payroll paid</p>
               <p className="mt-2 text-2xl font-bold text-surface-700 dark:text-surface-200">{money(payroll?.totalPaid ?? 0)}</p>
+              <p className="mt-0.5 text-xs text-surface-400">All time — not filtered by the range above</p>
             </div>
           </div>
 
@@ -922,26 +1007,28 @@ function ReportsTab() {
             {report.byDate.length === 0 ? (
               <p className="py-8 text-center text-sm text-surface-400">No activity in this range.</p>
             ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                    <th className="px-4 py-2">Date</th>
-                    <th className="px-4 py-2 text-right">Collected</th>
-                    <th className="px-4 py-2 text-right">Spent</th>
-                    <th className="px-4 py-2 text-right">Net</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                  {report.byDate.map((r) => (
-                    <tr key={r.date}>
-                      <td className="px-4 py-2">{r.date}</td>
-                      <td className="px-4 py-2 text-right text-emerald-600 dark:text-emerald-400">{money(r.collected)}</td>
-                      <td className="px-4 py-2 text-right text-red-600 dark:text-red-400">{money(r.spent)}</td>
-                      <td className="px-4 py-2 text-right font-semibold">{money(r.collected - r.spent)}</td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                      <th className="px-4 py-2">Date</th>
+                      <th className="px-4 py-2 text-right">Collected</th>
+                      <th className="px-4 py-2 text-right">Spent</th>
+                      <th className="px-4 py-2 text-right">Net</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                    {report.byDate.map((r) => (
+                      <tr key={r.date}>
+                        <td className="px-4 py-2">{r.date}</td>
+                        <td className="px-4 py-2 text-right text-emerald-600 dark:text-emerald-400">{money(r.collected)}</td>
+                        <td className="px-4 py-2 text-right text-red-600 dark:text-red-400">{money(r.spent)}</td>
+                        <td className="px-4 py-2 text-right font-semibold">{money(r.collected - r.spent)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </>
@@ -950,13 +1037,3 @@ function ReportsTab() {
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      {children}
-    </div>
-  );
-}

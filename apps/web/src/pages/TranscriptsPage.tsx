@@ -153,47 +153,49 @@ export function TranscriptsPage() {
             </p>
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">Student</th>
-                <th className="px-4 py-3 font-medium">Generated</th>
-                <th className="px-4 py-3 font-medium">Classes</th>
-                <th className="px-4 py-3 font-medium">Overall avg</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {transcripts.map((t) => (
-                <tr key={t.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                  <td className="px-4 py-3 font-medium">{t.studentName ?? `#${t.studentId}`}</td>
-                  <td className="px-4 py-3 text-surface-500">{when(t.generatedAt)}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{t.data.classes.length}</td>
-                  <td className="px-4 py-3 font-semibold">{fmt(t.data.overallAverage)}</td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                        title="View"
-                        onClick={() => setViewing(t)}
-                      >
-                        <Eye size={15} />
-                      </button>
-                      {mayWrite && (
-                        <button
-                          className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                          title="Delete"
-                          onClick={() => remove(t.id)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      )}
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">Student</th>
+                  <th className="px-4 py-3 font-medium">Generated</th>
+                  <th className="px-4 py-3 font-medium">Classes</th>
+                  <th className="px-4 py-3 font-medium">Overall avg</th>
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {transcripts.map((t) => (
+                  <tr key={t.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                    <td className="px-4 py-3 font-medium">{t.studentName ?? `#${t.studentId}`}</td>
+                    <td className="px-4 py-3 text-surface-500">{when(t.generatedAt)}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{t.data.classes.length}</td>
+                    <td className="px-4 py-3 font-semibold">{fmt(t.data.overallAverage)}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                          title="View"
+                          onClick={() => setViewing(t)}
+                        >
+                          <Eye size={15} />
+                        </button>
+                        {mayWrite && (
+                          <button
+                            className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                            title="Delete"
+                            onClick={() => remove(t.id)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -225,7 +227,7 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
             >
               <Printer size={15} className="mr-1.5" /> Print / PDF
             </button>
-            <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-400 hover:bg-surface-100" onClick={onClose}>
+            <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-400 hover:bg-surface-100" onClick={onClose} aria-label="Close">
               <X size={18} />
             </button>
           </div>
@@ -265,24 +267,26 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
                   </p>
                 </div>
                 {c.grades.length > 0 && (
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="text-left text-surface-500">
-                        <th className="py-1 font-medium">Type</th>
-                        <th className="py-1 font-medium">Value</th>
-                        <th className="py-1 font-medium">Coefficient</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {c.grades.map((g, i) => (
-                        <tr key={i} className="border-t border-surface-100">
-                          <td className="py-1 text-surface-500">{g.type ?? '—'}</td>
-                          <td className="py-1 font-medium">{g.value}</td>
-                          <td className="py-1 text-surface-500">{g.coefficient}</td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="text-left text-surface-500">
+                          <th className="py-1 font-medium">Type</th>
+                          <th className="py-1 font-medium">Value</th>
+                          <th className="py-1 font-medium">Coefficient</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {c.grades.map((g, i) => (
+                          <tr key={i} className="border-t border-surface-100">
+                            <td className="py-1 text-surface-500">{g.type ?? '—'}</td>
+                            <td className="py-1 font-medium">{g.value}</td>
+                            <td className="py-1 text-surface-500">{g.coefficient}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </div>
             ))}

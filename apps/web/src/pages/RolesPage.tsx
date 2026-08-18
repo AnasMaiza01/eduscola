@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { ShieldCheck, Plus, Loader2, Pencil, Trash2, Search, X, Users, Lock } from 'lucide-react';
 import { apiListRoles, apiCreateRole, apiUpdateRole, apiDeleteRole, MANAGEABLE_FEATURES, Role, RoleInput } from '../api';
 import { useToast } from '../toast';
+import { Overlay } from '../components/ui/Modal';
 
 /**
  * Roles (RBAC) — Admin-only. Lists the tenant's roles with their user counts,
@@ -87,67 +88,69 @@ export function RolesPage() {
             <p className="text-sm text-surface-500">{search ? 'No roles match your search.' : 'No roles yet.'}</p>
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">Name</th>
-                <th className="px-4 py-3 font-medium">Description</th>
-                <th className="px-4 py-3 font-medium">Users</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {roles.map((r) => (
-                <tr key={r.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                  <td className="px-4 py-3">
-                    <span className="inline-flex items-center gap-2 font-medium">
-                      {r.name}
-                      {r.isDefault && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
-                          <Lock size={11} /> system
-                        </span>
-                      )}
-                      {r.name === 'Admin' || r.permissions === null ? (
-                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">Full access</span>
-                      ) : (
-                        <span className="rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300">
-                          {r.permissions.view.length} view · {r.permissions.write.length} write
-                        </span>
-                      )}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                    {r.description ?? <span className="text-surface-400">—</span>}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="inline-flex items-center gap-1 text-surface-600 dark:text-surface-300">
-                      <Users size={13} className="text-surface-400" /> {r.userCount}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                        title="Edit"
-                        onClick={() => setEditing({ role: r })}
-                      >
-                        <Pencil size={15} />
-                      </button>
-                      {!r.isDefault && (
-                        <button
-                          className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                          title="Delete"
-                          onClick={() => setDeleting(r)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      )}
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">Name</th>
+                  <th className="px-4 py-3 font-medium">Description</th>
+                  <th className="px-4 py-3 font-medium">Users</th>
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {roles.map((r) => (
+                  <tr key={r.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                    <td className="px-4 py-3">
+                      <span className="inline-flex items-center gap-2 font-medium">
+                        {r.name}
+                        {r.isDefault && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
+                            <Lock size={11} /> system
+                          </span>
+                        )}
+                        {r.name === 'Admin' || r.permissions === null ? (
+                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">Full access</span>
+                        ) : (
+                          <span className="rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300">
+                            {r.permissions.view.length} view · {r.permissions.write.length} write
+                          </span>
+                        )}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                      {r.description ?? <span className="text-surface-400">—</span>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="inline-flex items-center gap-1 text-surface-600 dark:text-surface-300">
+                        <Users size={13} className="text-surface-400" /> {r.userCount}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                          title="Edit"
+                          onClick={() => setEditing({ role: r })}
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        {!r.isDefault && (
+                          <button
+                            className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                            title="Delete"
+                            onClick={() => setDeleting(r)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -243,7 +246,7 @@ function RoleModal({ role, onClose, onSaved }: { role: Role | null; onClose: () 
       <form onSubmit={onSubmit} className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-xl bg-white shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between border-b border-surface-200 p-5 dark:border-surface-800">
           <h2 className="text-lg font-semibold">{role ? `Edit role — ${role.name}` : 'Add role'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600">
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
             <X size={18} />
           </button>
         </div>
@@ -371,15 +374,3 @@ function ConfirmDelete({ role, onCancel, onConfirm }: { role: Role; onCancel: ()
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      {children}
-    </div>
-  );
-}

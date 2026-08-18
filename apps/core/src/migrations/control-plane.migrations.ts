@@ -955,4 +955,48 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
        WHERE name = 'Student' AND is_default = true AND permissions IS NOT NULL
          AND NOT (permissions->'view' ? 'students');`,
   },
+  {
+    // `documents` and `internships` are ENTERPRISE keys in FEATURES_MAP but the
+    // gateway never enforced them — /documents and /internships carried only
+    // AuthGuard, so a starter tenant could use both modules through the API.
+    // FeatureGuard now guards them, which adds the ROLE axis to routes that
+    // previously had none: a role with non-null permissions is denied unless the
+    // key is granted. This backfills exactly the roles that could already reach
+    // those routes in the product, so the gate adds the TIER check without
+    // taking access away from anyone:
+    //   • Manager — the staff student record (Admin+Manager) lists and files a
+    //     student's document requests.
+    //   • Student / Parent — self-service document requests; they already hold
+    //     the portal.<portal>.documents tab key for the same workflow.
+    // `internships` needs no backfill: Manager already holds it and every other
+    // default role was already blocked from the module by the SPA's own gate.
+    // Mirrors DEFAULT_ROLE_PERMISSIONS in packages/contracts/src/role.ts — keep
+    // the two in sync. Customised roles keep every other grant (jsonb `||`
+    // appends), and unrestricted (`permissions IS NULL`) roles are untouched.
+    id: '0041_documents_feature_permissions',
+    up: `
+      UPDATE roles SET permissions = jsonb_set(
+        jsonb_set(permissions, '{view}', (permissions->'view') || '["documents"]'::jsonb, true),
+        '{write}', (permissions->'write') || '["documents"]'::jsonb, true)
+       WHERE name IN ('Manager', 'Student', 'Parent') AND is_default = true AND permissions IS NOT NULL
+         AND NOT (permissions->'view' ? 'documents');
+`,
+  },
+  {
+    // Second half of the 0041 backfill, as its own id because 0041 had already
+    // been applied by then — an applied migration is never edited, its statements
+    // would simply never run again.
+    //
+    // Student gains `internships` as VIEW ONLY: printing their own convention,
+    // attestation and insurance request (GET /internships/:id/documents/:kind)
+    // is an existing flow that ScopeService already narrows to their own record,
+    // and it started 403ing the moment the module was feature-gated. NOT `write`
+    // — creating or evaluating a stage is staff work and those routes carry no
+    // @Roles of their own. Mirrors DEFAULT_ROLE_PERMISSIONS in contracts/role.ts.
+    id: '0042_student_internship_paperwork',
+    up: `
+      UPDATE roles SET permissions = jsonb_set(permissions, '{view}', (permissions->'view') || '["internships"]'::jsonb, true)
+       WHERE name = 'Student' AND is_default = true AND permissions IS NOT NULL
+         AND NOT (permissions->'view' ? 'internships');`,
+  },
 ];

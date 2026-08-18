@@ -16,14 +16,25 @@ export type SubscriptionTier = (typeof SUBSCRIPTION_TIERS)[number];
  */
 // Programs + modules are in STARTER on purpose: courses hang off modules, and
 // modules hang off programs, so a Courses feature without them would be useless.
-const STARTER_FEATURES = ['students', 'teachers', 'courses', 'classes', 'programs', 'modules'] as const;
+//
+// `student-payments` is in STARTER for the same reason. A school that can
+// enrol students but cannot record what they paid has to keep tuition in a
+// separate spreadsheet — which is the exact problem this product exists to
+// remove, and it made the smallest tenants the ones least served. It is the
+// MINIMUM money surface: recording payments against students, the balance
+// summary, invoices/receipts and fee templates.
+//
+// The rest of the finance suite stays paid: `teacher-payments` (payroll) and
+// `cash` (Caisse — expenses, register, instalment plans) remain ENTERPRISE.
+// Starter therefore gets "what did this student pay?", not the institution's
+// full accounting.
+const STARTER_FEATURES = ['students', 'teachers', 'courses', 'classes', 'programs', 'modules', 'student-payments'] as const;
 const PROFESSIONAL_FEATURES = [
   ...STARTER_FEATURES,
   'grades',
   'exams',
   'attendance',
   'transcripts',
-  'student-payments',
   'complaints',
 ] as const;
 /**

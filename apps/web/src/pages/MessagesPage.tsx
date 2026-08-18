@@ -335,7 +335,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
   const options = directory.filter((d) => d.email !== myEmail);
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={onClose}>
       <form
         onSubmit={onSubmit}
         onClick={(e) => e.stopPropagation()}
@@ -343,7 +343,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
       >
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold">{replyTo ? t('Reply') : t('New message')}</h2>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label="Close"><X size={18} /></button>
         </div>
 
         <label className="text-sm font-medium">

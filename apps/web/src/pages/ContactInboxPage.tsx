@@ -98,37 +98,39 @@ export function ContactInboxPage() {
             <p className="text-sm text-surface-500">No messages{filter !== 'all' ? ` marked “${filter}”` : ''} yet.</p>
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">From</th>
-                <th className="px-4 py-3 font-medium">Subject</th>
-                <th className="px-4 py-3 font-medium">Received</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {inquiries.map((i) => (
-                <tr key={i.id} className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 dark:border-surface-800/60 dark:hover:bg-surface-800/40" onClick={() => openInquiry(i)}>
-                  <td className="px-4 py-3">
-                    <div className="font-medium">{i.name}</div>
-                    <div className="text-xs text-surface-400">{i.email}</div>
-                  </td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{i.subject || <span className="text-surface-400">—</span>}</td>
-                  <td className="px-4 py-3 text-surface-500">{formatDate(i.createdAt)}</td>
-                  <td className="px-4 py-3"><span className={'rounded-full px-2 py-0.5 text-xs font-medium ' + STATUS_META[i.status].cls}>{STATUS_META[i.status].label}</span></td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                      <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(i)}>
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">From</th>
+                  <th className="px-4 py-3 font-medium">Subject</th>
+                  <th className="px-4 py-3 font-medium">Received</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {inquiries.map((i) => (
+                  <tr key={i.id} className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 dark:border-surface-800/60 dark:hover:bg-surface-800/40" onClick={() => openInquiry(i)}>
+                    <td className="px-4 py-3">
+                      <div className="font-medium">{i.name}</div>
+                      <div className="text-xs text-surface-400">{i.email}</div>
+                    </td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{i.subject || <span className="text-surface-400">—</span>}</td>
+                    <td className="px-4 py-3 text-surface-500">{formatDate(i.createdAt)}</td>
+                    <td className="px-4 py-3"><span className={'rounded-full px-2 py-0.5 text-xs font-medium ' + STATUS_META[i.status].cls}>{STATUS_META[i.status].label}</span></td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(i)}>
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -174,7 +176,7 @@ function InquiryDrawer({ inquiry, onClose, onSaved }: { inquiry: ContactInquiry;
             <span className={'rounded-full px-2 py-0.5 text-xs font-medium ' + STATUS_META[inquiry.status].cls}>{STATUS_META[inquiry.status].label}</span>
             <h2 className="mt-2 text-xl font-bold tracking-tight">{inquiry.subject || 'No subject'}</h2>
           </div>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
 
         <div className="mt-4 space-y-1.5 border-b border-surface-200 pb-4 text-sm dark:border-surface-800">
@@ -207,7 +209,7 @@ function InquiryDrawer({ inquiry, onClose, onSaved }: { inquiry: ContactInquiry;
 function ConfirmDelete({ inquiry, onCancel, onConfirm }: { inquiry: ContactInquiry; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
   const [busy, setBusy] = useState(false);
   return (
-    <div className="fixed inset-0 z-[60] grid place-items-center bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+    <div className="fixed inset-0 z-[60] grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <h2 className="text-lg font-semibold">Delete message?</h2>
         <p className="text-sm text-surface-600 dark:text-surface-300">This permanently removes the message from <span className="font-medium">{inquiry.name}</span>. This cannot be undone.</p>

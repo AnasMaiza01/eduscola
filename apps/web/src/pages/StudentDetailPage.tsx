@@ -19,6 +19,7 @@ import {
 } from '../api';
 import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
+import { money } from '../utils/format';
 
 /**
  * The full record for one student — every column the students table holds.
@@ -135,10 +136,6 @@ const SECTIONS: Section[] = [
 /** `date` inputs need YYYY-MM-DD; Postgres dates arrive as full ISO timestamps. */
 const toDateInput = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 10) : '');
 
-const money = (v: unknown) => {
-  const n = Number(v);
-  return Number.isFinite(n) ? `${n.toFixed(2)} DT` : String(v ?? '');
-};
 
 const FEE_TYPE_LABEL: Record<PaymentFeeType, string> = {
   tuition: 'Tuition',
@@ -170,8 +167,12 @@ const TABS: Array<{ id: Tab; label: string }> = [
 export function StudentDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { canWrite } = useSubscription();
+  const { canWrite, hasFeature } = useSubscription();
   const mayWrite = canWrite('students');
+  // Every call behind the Documents tab (student files, the type catalogue and
+  // the request workflow) is a /documents route, and `documents` is an
+  // enterprise feature — so the tab is hidden rather than shown and then 403ing.
+  const tabs = TABS.filter((t) => t.id !== 'documents' || hasFeature('documents'));
   const { user } = useAuth();
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
 
@@ -472,7 +473,7 @@ export function StudentDetailPage() {
 
       {!editing && (
         <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button
               key={t.id}
               className={
@@ -928,55 +929,57 @@ function PaymentsTab({ studentId, staff, studentName }: { studentId: string; sta
         </div>
       ) : (
         <div className="card overflow-hidden p-0">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">Due</th>
-                <th className="px-4 py-3 font-medium">Fee</th>
-                <th className="px-4 py-3 font-medium">Description</th>
-                <th className="px-4 py-3 font-medium text-right">Amount</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                {staff && <th className="px-4 py-3 font-medium text-right">Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {payments.map((p) => (
-                <tr key={p.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                  <td className="px-4 py-3">{p.dueDate}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{FEE_TYPE_LABEL[p.feeType]}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.description || <span className="text-surface-300 dark:text-surface-600">—</span>}</td>
-                  <td className="px-4 py-3 text-right font-medium">{money(p.amount)}</td>
-                  <td className="px-4 py-3">
-                    <StatusBadge status={p.status === 'paid' ? 'approved' : p.status === 'partial' ? 'pending' : 'rejected'} />
-                    {p.paymentDate && <span className="ml-1.5 text-xs text-surface-400">({p.paymentDate})</span>}
-                  </td>
-                  {staff && (
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        {p.status !== 'paid' && (
-                          <button
-                            className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                            onClick={() => markPaid(p)}
-                            disabled={acting === p.id}
-                          >
-                            {acting === p.id ? <Loader2 size={12} className="mr-1 inline animate-spin" /> : null} Mark paid
-                          </button>
-                        )}
-                        <button
-                          className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                          onClick={() => remove(p)}
-                          disabled={acting === p.id}
-                          title="Delete payment"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </td>
-                  )}
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">Due</th>
+                  <th className="px-4 py-3 font-medium">Fee</th>
+                  <th className="px-4 py-3 font-medium">Description</th>
+                  <th className="px-4 py-3 font-medium text-right">Amount</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  {staff && <th className="px-4 py-3 font-medium text-right">Actions</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {payments.map((p) => (
+                  <tr key={p.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                    <td className="px-4 py-3">{p.dueDate}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{FEE_TYPE_LABEL[p.feeType]}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.description || <span className="text-surface-300 dark:text-surface-600">—</span>}</td>
+                    <td className="px-4 py-3 text-right font-medium">{money(p.amount)}</td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={p.status === 'paid' ? 'approved' : p.status === 'partial' ? 'pending' : 'rejected'} />
+                      {p.paymentDate && <span className="ml-1.5 text-xs text-surface-400">({p.paymentDate})</span>}
+                    </td>
+                    {staff && (
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          {p.status !== 'paid' && (
+                            <button
+                              className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                              onClick={() => markPaid(p)}
+                              disabled={acting === p.id}
+                            >
+                              {acting === p.id ? <Loader2 size={12} className="mr-1 inline animate-spin" /> : null} Mark paid
+                            </button>
+                          )}
+                          <button
+                            className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                            onClick={() => remove(p)}
+                            disabled={acting === p.id}
+                            title="Delete payment"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>
@@ -1105,50 +1108,52 @@ function DocumentsTab({ studentId, staff }: { studentId: string; staff: boolean 
         <div className="card py-8 text-center text-sm text-surface-500">No uploaded files.</div>
       ) : (
         <div className="card overflow-hidden p-0">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">Name</th>
-                <th className="px-4 py-3 font-medium">Category</th>
-                <th className="px-4 py-3 font-medium">Size</th>
-                <th className="px-4 py-3 font-medium">Uploaded</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {files.map((f) => (
-                <tr key={f.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                  <td className="px-4 py-3 font-medium">{f.originalName}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{f.category.replace('_', ' ')}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{(f.sizeBytes / 1024).toFixed(1)} KB</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{new Date(f.createdAt).toLocaleDateString()}</td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                        title="Download"
-                        onClick={() => { apiDownloadStudentDocument(f.id).catch((e) => setError((e as Error).message)); }}
-                      >
-                        <Download size={15} />
-                      </button>
-                      {staff && (
-                        <button
-                          className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                          title="Delete"
-                          onClick={async () => {
-                            try { await apiDeleteStudentDocument(f.id); await reload(); }
-                            catch (e) { setError((e as Error).message); }
-                          }}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">Name</th>
+                  <th className="px-4 py-3 font-medium">Category</th>
+                  <th className="px-4 py-3 font-medium">Size</th>
+                  <th className="px-4 py-3 font-medium">Uploaded</th>
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {files.map((f) => (
+                  <tr key={f.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                    <td className="px-4 py-3 font-medium">{f.originalName}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{f.category.replace('_', ' ')}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{(f.sizeBytes / 1024).toFixed(1)} KB</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{new Date(f.createdAt).toLocaleDateString()}</td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                          title="Download"
+                          onClick={() => { apiDownloadStudentDocument(f.id).catch((e) => setError((e as Error).message)); }}
+                        >
+                          <Download size={15} />
+                        </button>
+                        {staff && (
+                          <button
+                            className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                            title="Delete"
+                            onClick={async () => {
+                              try { await apiDeleteStudentDocument(f.id); await reload(); }
+                              catch (e) { setError((e as Error).message); }
+                            }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -1229,30 +1234,32 @@ function NotesTab({ studentId }: { studentId: string }) {
         <div className="card py-10 text-center text-sm text-surface-500">No grades recorded yet.</div>
       ) : (
         <div className="card overflow-hidden p-0">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">Course</th>
-                <th className="px-4 py-3 font-medium">Type</th>
-                <th className="px-4 py-3 font-medium">Category</th>
-                <th className="px-4 py-3 font-medium text-right">Coef</th>
-                <th className="px-4 py-3 font-medium text-right">Value</th>
-                <th className="px-4 py-3 font-medium">Date</th>
-              </tr>
-            </thead>
-            <tbody>
-              {grades.map((g) => (
-                <tr key={g.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                  <td className="px-4 py-3 font-medium">{g.course_name ?? g.class_name ?? '—'}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{g.type ?? '—'}</td>
-                  <td className="px-4 py-3 uppercase text-surface-600 dark:text-surface-300">{g.category}</td>
-                  <td className="px-4 py-3 text-right text-surface-600 dark:text-surface-300">{g.coefficient}</td>
-                  <td className="px-4 py-3 text-right font-semibold">{g.value.toFixed(2)}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{g.date}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">Course</th>
+                  <th className="px-4 py-3 font-medium">Type</th>
+                  <th className="px-4 py-3 font-medium">Category</th>
+                  <th className="px-4 py-3 font-medium text-right">Coef</th>
+                  <th className="px-4 py-3 font-medium text-right">Value</th>
+                  <th className="px-4 py-3 font-medium">Date</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {grades.map((g) => (
+                  <tr key={g.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                    <td className="px-4 py-3 font-medium">{g.course_name ?? g.class_name ?? '—'}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{g.type ?? '—'}</td>
+                    <td className="px-4 py-3 uppercase text-surface-600 dark:text-surface-300">{g.category}</td>
+                    <td className="px-4 py-3 text-right text-surface-600 dark:text-surface-300">{g.coefficient}</td>
+                    <td className="px-4 py-3 text-right font-semibold">{g.value.toFixed(2)}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{g.date}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

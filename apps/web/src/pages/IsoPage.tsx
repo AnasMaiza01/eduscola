@@ -6,6 +6,7 @@ import {
   apiListAudits, apiCreateAudit, apiUpdateAudit, apiCompleteAudit, apiDeleteAudit,
   IsoRequirement, IsoRequirementInput, IsoRequirementStatus, IsoComplianceSummary, Audit, AuditInput,
 } from '../api';
+import { Overlay } from '../components/ui/Modal';
 
 const REQ_STATUSES: IsoRequirementStatus[] = ['draft', 'implemented', 'under-review', 'compliant', 'non-compliant'];
 const STATUS_CLS: Record<IsoRequirementStatus, string> = {
@@ -153,7 +154,7 @@ function RequirementModal({ req, onClose, onSaved }: { req: IsoRequirement | nul
   return (
     <Overlay onClose={onClose}>
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{req ? 'Edit requirement' : 'Add requirement'}</h2><button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button></div>
+        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{req ? 'Edit requirement' : 'Add requirement'}</h2><button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button></div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div><label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Clause</label><input className="field" value={form.clause} onChange={(e) => set('clause', e.target.value)} placeholder="e.g. 4.1" required /></div>
           <div><label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label><select className="field" value={form.status} onChange={(e) => set('status', e.target.value as IsoRequirementStatus)}>{REQ_STATUSES.map((s) => (<option key={s} value={s}>{s}</option>))}</select></div>
@@ -227,7 +228,7 @@ function AuditModal({ audit, onClose, onSaved }: { audit: Audit | null; onClose:
   return (
     <Overlay onClose={onClose}>
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{audit ? 'Edit audit' : 'Schedule audit'}</h2><button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button></div>
+        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{audit ? 'Edit audit' : 'Schedule audit'}</h2><button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button></div>
         <div className="space-y-4">
           <div><label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Title</label><input className="field" value={form.title} onChange={(e) => set('title', e.target.value)} required /></div>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -266,7 +267,4 @@ function CompleteAuditModal({ audit, onClose, onSaved }: { audit: Audit; onClose
 
 function Stat({ label, value, tone }: { label: string; value: number; tone: string }) {
   return <div className="card"><p className="text-sm text-surface-500">{label}</p><p className={`mt-1 text-2xl font-bold ${tone}`}>{value}</p></div>;
-}
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>{children}</div>;
 }

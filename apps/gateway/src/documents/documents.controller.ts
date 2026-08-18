@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   InternalServerErrorException,
   NotFoundException,
@@ -15,6 +16,8 @@ import {
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { ScopeService } from '../scope/scope.service';
@@ -27,9 +30,53 @@ import { PdfService } from './pdf.service';
  * data over the bus (students, transcripts, payments, attendance) and streams
  * a pdfkit-rendered document. Static routes (types, requests, pdf/:kind,
  * student/:id) are declared BEFORE dynamic :id routes.
+ *
+ * `documents` is an ENTERPRISE feature. The gate is per-handler rather than on
+ * the controller because `pdf/:kind` does not belong to this module — see
+ * PDF_KIND_FEATURE below for why it is checked against a different feature per
+ * kind instead.
  */
+/**
+ * Which subscription feature owns the DATA each PDF kind renders.
+ *
+ * `GET /documents/pdf/:kind` deliberately carries no `@Feature('documents')`:
+ * it is not the Documents module, it is a renderer for other modules' records —
+ * gating it on the enterprise `documents` key would take payment receipts away
+ * from a starter tenant that pays for `student-payments`, and transcripts away
+ * from a professional one. It was, however, the one route where an enterprise
+ * feature leaked: `teacher-payslip` renders payroll (`teacher-payments`) and any
+ * authenticated caller on any tier could fetch one. So each kind is checked
+ * against the feature whose plugin supplies its data, using the same
+ * core.checkFeature call (and the same 403 message) FeatureGuard uses.
+ *
+ * A kind absent from this map is NOT tier-gated. That is the four
+ * `deliberation-*` printables: deliberation is core platform on every tier (it
+ * has no FEATURES_MAP key at all), so inventing one here would be a pricing
+ * decision, not an enforcement fix.
+ *
+ * Only the TIER is checked, never the role: the role axis belongs to
+ * FeatureGuard, and these routes are reached by Teachers, Managers and scoped
+ * Students whose role grants deliberately do not list every key above.
+ * Row-level authorisation is unchanged — ScopeService still runs per kind.
+ */
+const PDF_KIND_FEATURE: Record<string, string> = {
+  'enrollment-certificate': 'students',
+  'student-card': 'students',
+  'success-attestation': 'transcripts',
+  transcript: 'transcripts',
+  'payment-receipt': 'student-payments',
+  invoice: 'student-payments',
+  'teacher-payslip': 'teacher-payments',
+  'attendance-report': 'attendance',
+  'grade-report': 'grades',
+  'class-grade-sheet': 'grades',
+  'exam-convocation': 'exams',
+  'module-sheet': 'modules',
+  'course-sheet': 'courses',
+};
+
 @Controller('documents')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, FeatureGuard)
 export class DocumentsController {
   constructor(
     private readonly bus: EventBus,
@@ -62,6 +109,7 @@ export class DocumentsController {
   }
 
   // ------------------------------------------------------------ types ------
+  @Feature('documents')
   @Get('types')
   listTypes() {
     return this.call('documents', 'listTypes', {}); // { types }
@@ -69,6 +117,7 @@ export class DocumentsController {
 
   @UseGuards(RolesGuard)
   @Roles('Admin')
+  @Feature('documents')
   @Post('types')
   createType(@Body() body: Record<string, unknown>) {
     return this.call('documents', 'createType', body);
@@ -76,6 +125,7 @@ export class DocumentsController {
 
   @UseGuards(RolesGuard)
   @Roles('Admin')
+  @Feature('documents')
   @Patch('types/:id')
   updateType(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.call('documents', 'updateType', { ...body, id });
@@ -83,6 +133,7 @@ export class DocumentsController {
 
   @UseGuards(RolesGuard)
   @Roles('Admin')
+  @Feature('documents')
   @Delete('types/:id')
   deleteType(@Param('id') id: string) {
     return this.call('documents', 'deleteType', { id });
@@ -96,6 +147,7 @@ export class DocumentsController {
   /** Body is { originalName, mimeType?, dataBase64 } — raw bytes travel base64. */
   @UseGuards(RolesGuard)
   @Roles('Admin')
+  @Feature('documents')
   @Post('types/:id/template')
   uploadTypeTemplate(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const originalName = String(body?.originalName ?? '').trim();
@@ -114,6 +166,7 @@ export class DocumentsController {
 
   /** Download a type's template file — open to any authenticated caller,
    *  matching GET /documents/types (unrestricted reads, Admin-only writes). */
+  @Feature('documents')
   @Get('types/:id/template')
   async downloadTypeTemplate(@Param('id') id: string, @Res() res: any) {
     const { template } = await this.call('documents', 'getTypeTemplateFile', { id });
@@ -124,12 +177,14 @@ export class DocumentsController {
 
   @UseGuards(RolesGuard)
   @Roles('Admin')
+  @Feature('documents')
   @Delete('types/:id/template')
   deleteTypeTemplate(@Param('id') id: string) {
     return this.call('documents', 'deleteTypeTemplate', { id }); // { type }
   }
 
   // --------------------------------------------------------- requests ------
+  @Feature('documents')
   @Get('requests')
   async listRequests(@Query('status') status?: string, @Query('studentId') studentId?: string) {
     const scope = await this.scope.resolve();
@@ -140,6 +195,7 @@ export class DocumentsController {
     return { requests: this.scope.filterByStudent(scope, (res?.requests ?? []) as any[], 'studentId') };
   }
 
+  @Feature('documents')
   @Post('requests')
   async request(@Body() body: Record<string, unknown>) {
     // A student may request a document for THEMSELVES (self-service); anyone
@@ -148,6 +204,7 @@ export class DocumentsController {
     return this.call('documents', 'request', body);
   }
 
+  @Feature('documents')
   @Get('requests/student/:studentId')
   async byStudent(@Param('studentId') studentId: string) {
     this.scope.assertStudent(await this.scope.resolve(), studentId);
@@ -157,11 +214,13 @@ export class DocumentsController {
   /** The archive — delivered/rejected requests an Admin moved out of the active ledger. */
   @UseGuards(RolesGuard)
   @Roles('Admin')
+  @Feature('documents')
   @Get('requests/archive')
   listArchived() {
     return this.call('documents', 'listArchived', {});
   }
 
+  @Feature('documents')
   @Get('requests/:id')
   async getRequest(@Param('id') id: string) {
     const res = await this.call('documents', 'getRequestById', { id });
@@ -171,6 +230,7 @@ export class DocumentsController {
 
   @UseGuards(RolesGuard)
   @Roles('Admin')
+  @Feature('documents')
   @Patch('requests/:id/status')
   updateStatus(@Param('id') id: string, @Body() body: { status?: string }) {
     return this.call('documents', 'updateStatus', { id, status: body?.status });
@@ -180,6 +240,7 @@ export class DocumentsController {
   /** Archive a delivered/rejected request (kept as the school's record, hidden from active lists). */
   @UseGuards(RolesGuard)
   @Roles('Admin')
+  @Feature('documents')
   @Post('requests/:id/archive')
   archiveRequest(@Param('id') id: string) {
     return this.call('documents', 'archive', { id });
@@ -188,6 +249,7 @@ export class DocumentsController {
   /** Restore an archived request to the active ledger. */
   @UseGuards(RolesGuard)
   @Roles('Admin')
+  @Feature('documents')
   @Post('requests/:id/restore')
   restoreRequest(@Param('id') id: string) {
     return this.call('documents', 'restore', { id });
@@ -199,6 +261,7 @@ export class DocumentsController {
   private readonly MAX_STUDENT_DOC_BYTES = 5 * 1024 * 1024;
 
   /** Metadata for every file a student uploaded (no bytes). */
+  @Feature('documents')
   @Get('student/:studentId/files')
   async listStudentFiles(@Param('studentId') studentId: string) {
     this.scope.assertStudent(await this.scope.resolve(), studentId);
@@ -208,6 +271,7 @@ export class DocumentsController {
   /** Upload a file (photo, CIN/passport scan, BAC certificate, ...). Body is
    *  { category, originalName, mimeType?, dataBase64 } — raw bytes travel
    *  base64 (the bus outbox is JSONB). */
+  @Feature('documents')
   @Post('student/:studentId/files')
   async uploadStudentFile(@Param('studentId') studentId: string, @Body() body: Record<string, unknown>) {
     this.scope.assertStudent(await this.scope.resolve(), studentId);
@@ -234,6 +298,7 @@ export class DocumentsController {
 
   /** Download a file. Fetches the row first so the OWNER is authorise-checked
    *  (the file's bytes never cross a scope-unchecked path). */
+  @Feature('documents')
   @Get('student/files/:id')
   async downloadStudentFile(@Param('id') id: string, @Res() res: any) {
     const { document } = await this.call('documents', 'getStudentDocumentFile', { id });
@@ -247,6 +312,7 @@ export class DocumentsController {
    *  document-request write gate (Admin/Manager). */
   @UseGuards(RolesGuard)
   @Roles('Admin')
+  @Feature('documents')
   @Delete('student/files/:id')
   deleteStudentFile(@Param('id') id: string) {
     return this.call('documents', 'deleteStudentDocument', { id });
@@ -314,6 +380,12 @@ export class DocumentsController {
     @Res() res: any,
   ) {
     const ctx = this.context.get();
+    // Tier gate FIRST — before any data is fetched — so a tenant without the
+    // owning module never sees its records (see PDF_KIND_FEATURE).
+    const kindFeature = PDF_KIND_FEATURE[kind];
+    if (kindFeature && !(await this.core.checkFeature(ctx.tenantId, kindFeature))) {
+      throw new ForbiddenException('Upgrade your subscription to access this feature');
+    }
     const tenant = await this.core.getTenantBranding(ctx.tenantId).catch(() => null);
     const header = { schoolName: (tenant as any)?.name ?? ctx.tenantId };
 

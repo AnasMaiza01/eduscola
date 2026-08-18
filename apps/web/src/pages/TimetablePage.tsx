@@ -11,6 +11,7 @@ import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useTimetableHistory } from '../hooks/useTimetableHistory';
 import { predictConflicts, existingConflictIds, conflictReason, reasonLabel, Candidate } from '../utils/timetableConflicts';
 import { useAuth } from '../auth';
+import { Overlay } from '../components/ui/Modal';
 
 const DAY_LABELS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const HOURS = Array.from({ length: 12 }, (_, i) => 8 + i); // 08:00 – 19:00
@@ -855,7 +856,7 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{slot ? 'Edit slot' : 'Add slot'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
@@ -945,13 +946,6 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      {children}
-    </div>
-  );
-}
 
 /**
  * Automatic generation. Reads each class's course + teacher and the course's
@@ -998,7 +992,7 @@ function GenerateModal({ academicYearId, onClose, onGenerated }: {
       <div className="w-full max-w-xl space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-lg font-semibold"><Wand2 size={18} /> Generate timetable</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="text-sm text-surface-600 dark:text-surface-400">
           For every class that has a course and a teacher, place {opts.sessionMinutes! / 60}h sessions across the selected days where the

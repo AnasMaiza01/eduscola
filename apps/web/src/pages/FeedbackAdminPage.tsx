@@ -122,44 +122,46 @@ export function FeedbackAdminPage() {
             <p className="text-sm text-surface-500">No feedback{filter !== 'all' ? ` marked “${filter}”` : ''} yet.</p>
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">Feedback</th>
-                <th className="px-4 py-3 font-medium">Type</th>
-                <th className="px-4 py-3 font-medium">Submitted</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((f) => {
-                const TypeIcon = typeMeta(f.type).icon;
-                const busy = ACTIVE.includes(f.status);
-                return (
-                  <tr key={f.id} className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 dark:border-surface-800/60 dark:hover:bg-surface-800/40" onClick={() => setOpen(f)}>
-                    <td className="max-w-[18rem] px-4 py-3">
-                      <div className="truncate font-medium" title={f.description}>{f.description}</div>
-                      <div className="text-xs text-surface-400">{f.userId ?? 'unknown user'}{f.pageUrl ? ` · ${f.pageUrl}` : ''}</div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="inline-flex items-center gap-1.5 text-surface-600 dark:text-surface-300"><TypeIcon size={14} /> {typeMeta(f.type).label}</span>
-                    </td>
-                    <td className="px-4 py-3 text-surface-500">{formatDate(f.createdAt)}</td>
-                    <td className="px-4 py-3">
-                      <span className={'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ' + STATUS_META[f.status].cls}>
-                        {busy && <Loader2 size={11} className="animate-spin" />}{STATUS_META[f.status].label}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right text-xs text-surface-400">
-                      {/* "Fix Now" removed — see the note on fixNow(). Open the row to triage. */}
-                      Open to manage
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">Feedback</th>
+                  <th className="px-4 py-3 font-medium">Type</th>
+                  <th className="px-4 py-3 font-medium">Submitted</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((f) => {
+                  const TypeIcon = typeMeta(f.type).icon;
+                  const busy = ACTIVE.includes(f.status);
+                  return (
+                    <tr key={f.id} className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 dark:border-surface-800/60 dark:hover:bg-surface-800/40" onClick={() => setOpen(f)}>
+                      <td className="max-w-[18rem] px-4 py-3">
+                        <div className="truncate font-medium" title={f.description}>{f.description}</div>
+                        <div className="text-xs text-surface-400">{f.userId ?? 'unknown user'}{f.pageUrl ? ` · ${f.pageUrl}` : ''}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="inline-flex items-center gap-1.5 text-surface-600 dark:text-surface-300"><TypeIcon size={14} /> {typeMeta(f.type).label}</span>
+                      </td>
+                      <td className="px-4 py-3 text-surface-500">{formatDate(f.createdAt)}</td>
+                      <td className="px-4 py-3">
+                        <span className={'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ' + STATUS_META[f.status].cls}>
+                          {busy && <Loader2 size={11} className="animate-spin" />}{STATUS_META[f.status].label}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right text-xs text-surface-400">
+                        {/* "Fix Now" removed — see the note on fixNow(). Open the row to triage. */}
+                        Open to manage
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 

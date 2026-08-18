@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, Banknote, PiggyBank, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Inbox, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
+import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, PiggyBank, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Inbox, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
@@ -15,6 +15,7 @@ import { PageSkeleton } from '../components/Skeleton';
 import { startAutoTranslate } from '../autotranslate';
 import { ModuleId, moduleLabel } from '../utils/moduleLabels';
 import { useVisibleModules } from '../hooks/useModuleLabel';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { ChildSelector } from '../child-context';
 import { useI18n, LanguageSwitcher } from '../i18n';
 import { AcademicYearSelector } from '../academic-year';
@@ -47,6 +48,8 @@ export function AppShell() {
   const [showChangePw, setShowChangePw] = useState(false);
   const [showLogout, setShowLogout] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false); // slide-in drawer on mobile
+  // `lg` — the breakpoint at which the drawer becomes the static sidebar column.
+  const isDesktop = useMediaQuery('(min-width: 1024px)');
   useEffect(() => {
     apiAuthMe().then(setMe).catch(() => undefined);
     apiPaymentSummary().then((s) => setOverdue(s.overdueCount)).catch(() => undefined);
@@ -60,6 +63,31 @@ export function AppShell() {
   // Whole-page auto-translation of the content area when the language isn't
   // English (the shell nav/header is handled instantly by t()).
   useEffect(() => startAutoTranslate(mainRef.current, lang), [lang]);
+
+  /**
+   * Mobile drawer behaviour. The drawer was the one overlay in the app with no
+   * Escape handler (the notification menus and the public header all had one),
+   * and the page behind it scrolled under the backdrop. It also stayed open
+   * across a resize past `lg`, so widening then narrowing the window re-showed
+   * it unprompted.
+   */
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileNavOpen(false);
+    };
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onResize = () => mq.matches && setMobileNavOpen(false);
+    window.addEventListener('keydown', onKey);
+    mq.addEventListener('change', onResize);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      mq.removeEventListener('change', onResize);
+      document.body.style.overflow = prev;
+    };
+  }, [mobileNavOpen]);
 
   function toggleTheme() {
     const next = !dark;
@@ -137,6 +165,15 @@ export function AppShell() {
     badgeCls?: string;
     /** Skip the FR catalogue lookup — the label is shown verbatim in every language. */
     raw?: boolean;
+    /**
+     * Extra path prefixes this item owns for highlight/breadcrumb purposes.
+     * A dozen routes — `students/:id`, `teachers/:id`, `courses`, `parents/:id`,
+     * `programs`, `modules` — are real destinations that were folded into a
+     * merged page and so lost their sidebar anchor: landing on them highlighted
+     * NOTHING and showed no breadcrumb, which reads as "you have left the app".
+     * These claim them back without re-adding a duplicate nav row.
+     */
+    match?: string[];
   }
   interface NavGroup {
     id: string;
@@ -158,7 +195,12 @@ export function AppShell() {
           // replaces the standalone Programs/Modules/Courses links; the old routes still work.
           // A Student/Parent without the programs/modules features sees only their own
           // courses inside it, so the label mirrors their "My Courses" wording.
-          { to: '/dashboard/academics', icon: Layers, label: role === 'Student' || role === 'Parent' ? mLabel('courses') : 'Academics', show: hasFeature('programs') || hasFeature('modules') || mShow('courses') },
+          {
+            to: '/dashboard/academics', icon: Layers, label: role === 'Student' || role === 'Parent' ? mLabel('courses') : 'Academics', show: hasFeature('programs') || hasFeature('modules') || mShow('courses'),
+            // The legacy standalone routes kept for bookmarks (App.tsx) —
+            // Academics is the page that replaced them in the nav.
+            match: ['/dashboard/courses', '/dashboard/programs', '/dashboard/modules'],
+          },
           {
             // Bundles curriculum structure + absences/assignments/planning +
             // exams/complaints — exam/attendance-adjacent admin tooling that's
@@ -169,7 +211,12 @@ export function AppShell() {
             // see the exams entry below, hidden from Admin for the same reason.
             to: '/dashboard/pedagogiques', icon: BookMarked, label: 'Pédagogiques', show: isAdmin && mShow('courses'),
           },
-          { to: '/dashboard/scolarite', icon: GraduationCap, label: 'Scolarité', show: isStaffAdmin && hasFeature('students') },
+          {
+            to: '/dashboard/scolarite', icon: GraduationCap, label: 'Scolarité', show: isStaffAdmin && hasFeature('students'),
+            // Scolarité absorbed the standalone Students/Teachers/Parents
+            // lists, so it owns their detail routes' highlight too.
+            match: ['/dashboard/students', '/dashboard/teachers', '/dashboard/parents'],
+          },
           // "Profil de l'enfant" — Parent only; read-only, built on the already-
           // scoped GET /students a Parent can already reach (see MyChildPage.tsx).
           { to: '/dashboard/my-child', icon: UserRound, label: 'Mon enfant', show: role === 'Parent' },
@@ -251,18 +298,35 @@ export function AppShell() {
         label: 'Finances',
         icon: Wallet,
         items: [
-          { to: '/dashboard/finances', icon: PiggyBank, label: 'Finances', show: isStaffAdmin && hasFeature('student-payments') },
+          /**
+           * ONE entry for staff. This group used to list six — Finances,
+           * Payments, Teacher Pay, Expenses, Register, Installments — over a
+           * single subject, and three of them were already tabs INSIDE
+           * Finances, so the same screen was reachable two different ways. The
+           * standalone routes still resolve (bookmarks) and now redirect into
+           * the matching tab; `match` makes this item own their highlight.
+           *
+           * The two badges are summed onto it: an Admin still needs to see
+           * "money needs attention" from the collapsed nav, and the counts
+           * come from two different modules that now live behind one link.
+           */
           {
-            to: '/dashboard/payments', icon: Wallet, label: mLabel('payments'), show: mShow('payments'),
+            to: '/dashboard/finances', icon: PiggyBank, label: 'Finances',
+            show: isStaffAdmin && (hasFeature('student-payments') || hasFeature('teacher-payments') || hasFeature('cash')),
+            match: ['/dashboard/payments', '/dashboard/teacher-payments', '/dashboard/caisse'],
+            badge: overdue + pendingTeacher,
+            badgeCls: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300',
+          },
+          /**
+           * Students and parents never reach /dashboard/finances (StaffOnly),
+           * so their Payments link must survive the merge — this is the one
+           * finance surface a non-staff role has.
+           */
+          {
+            to: '/dashboard/payments', icon: Wallet, label: mLabel('payments'),
+            show: !isStaffAdmin && mShow('payments'),
             badge: overdue, badgeCls: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300',
           },
-          {
-            to: '/dashboard/teacher-payments', icon: Banknote, label: 'Teacher Pay', show: hasFeature('teacher-payments'),
-            badge: pendingTeacher, badgeCls: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
-          },
-          { to: '/dashboard/caisse/expenses', icon: CreditCard, label: 'Expenses', show: hasFeature('cash') },
-          { to: '/dashboard/caisse/register', icon: Banknote, label: 'Register', show: hasFeature('cash') },
-          { to: '/dashboard/caisse/installments', icon: CalendarClock, label: 'Installments', show: hasFeature('cash') },
         ],
       },
     },
@@ -356,21 +420,63 @@ export function AppShell() {
 
   // Breadcrumb: which group (if any) contains the current route, for the
   // "Group / Page" strip above the page content.
+  //
+  // Two fixes over the original: FLAT sections are considered too (Messages,
+  // Documents, E-Learning, Notifications… previously got no crumb at all), and
+  // matching is SEGMENT-aware — a raw `startsWith` would let `/dashboard/students`
+  // claim `/dashboard/students-archive`, and it silently picked the first
+  // registered prefix rather than the longest one.
   const activeCrumb = (() => {
+    const hit = (it: NavItem) => {
+      if (it.show === false) return false;
+      if (it.end) return pathname === it.to;
+      return pathname === it.to || pathname.startsWith(it.to + '/') || (it.match ?? []).some((m) => pathname === m || pathname.startsWith(m + '/'));
+    };
+    // Longest match wins, so a detail route under a nested item resolves to
+    // that item rather than to its shorter ancestor.
+    let best: { group: string | null; item: string; len: number } | null = null;
     for (const section of sections) {
-      if ('group' in section) {
-        const match = section.group.items.find((it) => it.show !== false && (it.end ? pathname === it.to : pathname.startsWith(it.to)));
-        if (match) return { group: t(section.group.label), item: match.raw ? match.label : t(match.label) };
+      const items = 'group' in section ? section.group.items : section.flat;
+      const groupLabel = 'group' in section ? t(section.group.label) : null;
+      for (const it of items) {
+        if (!hit(it)) continue;
+        const len = it.to.length;
+        if (!best || len > best.len) best = { group: groupLabel, item: it.raw ? it.label : t(it.label), len };
       }
     }
-    return null;
+    return best;
   })();
 
-  const navClass = ({ isActive }: { isActive: boolean }) =>
-    'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ' +
-    (isActive
-      ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300'
-      : 'text-surface-600 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-400 dark:hover:bg-surface-800');
+  /**
+   * Per-route document title. Every one of the ~50 dashboard screens shared a
+   * single title (whatever branding.tsx last set — the tenant name), so browser
+   * history, bookmarks and a wall of open tabs were indistinguishable.
+   *
+   * Driven by the same crumb lookup as the breadcrumb, so a page never has to
+   * declare its own title, and it restores the tenant title on unmount rather
+   * than leaving the last-visited page's name behind.
+   */
+  useEffect(() => {
+    if (!activeCrumb) return;
+    const previous = document.title;
+    const tenant = branding?.name;
+    document.title = tenant ? `${activeCrumb.item} — ${tenant}` : `${activeCrumb.item} — EduScola`;
+    return () => { document.title = previous; };
+  }, [activeCrumb?.item, branding?.name]);
+
+  /**
+   * `item` is passed so an entry can also light up for the routes it CLAIMS
+   * (see NavItem.match) — NavLink alone only knows about its own `to`.
+   */
+  const navClass = (item?: NavItem) => ({ isActive }: { isActive: boolean }) => {
+    const claimed = (item?.match ?? []).some((m) => pathname === m || pathname.startsWith(m + '/'));
+    return (
+      'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 ' +
+      (isActive || claimed
+        ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300'
+        : 'text-surface-600 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-400 dark:hover:bg-surface-800')
+    );
+  };
 
   return (
     <div className="flex h-full">
@@ -380,6 +486,16 @@ export function AppShell() {
       )}
       {/* Sidebar — a static column on ≥lg, a slide-in drawer below (mobile + tablet) */}
       <aside
+        aria-label="Main navigation"
+        /**
+         * When the drawer is closed below `lg` it is only translated OFF-SCREEN,
+         * not unmounted — so its ~40 links stayed in the tab order and a phone
+         * keyboard or screen-reader user had to traverse the entire invisible
+         * sidebar before reaching the page. `inert` removes it from the tab
+         * order and the accessibility tree while it is hidden; it must NOT be
+         * applied at `lg`+, where the same element is the visible static column.
+         */
+        {...(!mobileNavOpen && !isDesktop ? { inert: '' as never, 'aria-hidden': true } : {})}
         className={
           'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-surface-200 bg-white p-4 transition-transform duration-200 dark:border-surface-800 dark:bg-surface-900 ' +
           'lg:static lg:z-auto lg:w-60 lg:translate-x-0 ' +
@@ -426,7 +542,7 @@ export function AppShell() {
               return (
                 <div key={i} className="flex flex-col gap-0.5">
                   {items.map((item) => (
-                    <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={navClass}>
+                    <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={navClass(item)}>
                       <item.icon size={18} className="shrink-0" />
                       <span className="flex-1 truncate">{item.raw ? item.label : t(item.label)}</span>
                       {item.badge !== undefined && item.badge > 0 && (
@@ -460,7 +576,7 @@ export function AppShell() {
                 {expanded && (
                   <div className="mt-0.5 flex flex-col gap-0.5">
                     {items.map((item) => (
-                      <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={navClass}>
+                      <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={navClass(item)}>
                         <item.icon size={18} className="shrink-0" />
                         <span className="flex-1 truncate">{item.raw ? item.label : t(item.label)}</span>
                         {item.badge !== undefined && item.badge > 0 && (

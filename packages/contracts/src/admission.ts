@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
 
 /**
  * Admissions contracts — the applicant lifecycle: public application submission,
@@ -31,7 +32,8 @@ export const ApplicantDocumentInputSchema = z.object({
   status: z.enum(DOCUMENT_STATUSES).optional(),
 });
 
-export const CreateApplicantSchema = z.object({
+export const CreateApplicantSchema = blankToUndefined(
+  z.object({
   firstName: z.string().min(1),
   lastName: z.string().min(1),
   email: z.string().email(),
@@ -40,7 +42,8 @@ export const CreateApplicantSchema = z.object({
   preferredStartDate: z.string().min(1).optional(),
   documents: z.array(ApplicantDocumentInputSchema).optional(),
   notes: z.string().min(1).optional(),
-});
+}),
+);
 export type CreateApplicantDto = z.infer<typeof CreateApplicantSchema>;
 
 /** Partial update — plus status (validated transition) and verifiedDocuments. */

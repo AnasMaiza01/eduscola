@@ -110,22 +110,56 @@ body {
   .dark .card {
     @apply border-surface-800 bg-surface-900;
   }
+  /**
+   * Denser card for data-heavy surfaces (filter bars, table shells, stat
+   * tiles). `.card`'s p-6 is right for a form panel but wastes a lot of
+   * vertical space when it only wraps a couple of selects — see the Payments
+   * filter bar, which was a 100px-tall card holding two dropdowns.
+   */
+  .card-tight {
+    @apply rounded-xl border border-surface-200 bg-white p-4 shadow-card;
+  }
+  .dark .card-tight {
+    @apply border-surface-800 bg-surface-900;
+  }
+  /**
+   * Every interactive class below carries a focus-visible ring. They did not
+   * before: `.btn-primary` (166 call sites) was reachable by keyboard but gave
+   * NO visual indication of focus, which is the single most widespread
+   * accessibility defect in the app. `focus-visible` (not `focus`) so a mouse
+   * click does not leave a ring behind.
+   */
   .btn-primary {
-    @apply inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:focus-visible:ring-offset-surface-900;
   }
   /* Neutral counterpart to .btn-primary — used by the SSO buttons on the auth
      pages and the connection buttons in Settings. */
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-surface-300 bg-white px-4 py-2.5 text-sm font-semibold text-surface-700 transition hover:bg-surface-50 disabled:opacity-60;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-surface-300 bg-white px-4 py-2.5 text-sm font-semibold text-surface-700 transition hover:bg-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:focus-visible:ring-offset-surface-900;
   }
   .dark .btn-secondary {
     @apply border-surface-700 bg-surface-800 text-surface-200 hover:bg-surface-700;
   }
+  /**
+   * Destructive counterpart — deletes/cancels were previously styled ad hoc
+   * (some red text, some red background, some identical to a normal button).
+   */
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/50 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:focus-visible:ring-offset-surface-900;
+  }
+  /** Small icon-only action button, as used in table action columns. */
+  .btn-icon {
+    @apply inline-flex h-8 w-8 items-center justify-center rounded-lg text-surface-500 transition hover:bg-surface-100 hover:text-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-surface-400 dark:hover:bg-surface-800 dark:hover:text-surface-100;
+  }
   .field {
-    @apply w-full rounded-lg border border-surface-300 bg-white px-3 py-2.5 text-sm text-surface-900 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30;
+    @apply w-full rounded-lg border border-surface-300 bg-white px-3 py-2.5 text-sm text-surface-900 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 disabled:cursor-not-allowed disabled:bg-surface-50 disabled:text-surface-500;
   }
   .dark .field {
-    @apply border-surface-700 bg-surface-800 text-surface-100;
+    @apply border-surface-700 bg-surface-800 text-surface-100 disabled:bg-surface-900 disabled:text-surface-500;
+  }
+  /** The standard form label. Pairs with `.field`. */
+  .label {
+    @apply mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300;
   }
 }
 

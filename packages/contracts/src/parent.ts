@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
 
 /**
  * Parent contracts — parents/guardians linked to students (many-to-many). A
@@ -17,12 +18,14 @@ import { z } from 'zod';
  *
  * Further children are added afterwards via POST /parents/:id/students.
  */
-export const CreateParentSchema = z.object({
+export const CreateParentSchema = blankToUndefined(
+  z.object({
   name: z.string().min(1),
   email: z.string().email(),
   phone: z.string().min(1).optional(),
   studentIds: z.array(z.string().min(1)).min(1, 'a parent must be linked to at least one student'),
-});
+}),
+);
 export type CreateParentDto = z.infer<typeof CreateParentSchema>;
 
 export const UpdateParentSchema = z

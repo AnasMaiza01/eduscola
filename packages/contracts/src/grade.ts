@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
 
 /** Grade categories (iteam parity): continuous control, final exam, makeup, project. */
 export const GRADE_CATEGORIES = ['cc', 'tp', 'exam', 'rattrapage', 'project'] as const;
@@ -55,7 +56,8 @@ export function parseGradeFormula(formula: string | null | undefined): GradeForm
   return { cc, tp, exam };
 }
 
-export const CreateGradeSchema = z.object({
+export const CreateGradeSchema = blankToUndefined(
+  z.object({
   classId: z.string().min(1),
   studentId: z.string().min(1),
   value: gradeValueSchema,
@@ -73,7 +75,8 @@ export const CreateGradeSchema = z.object({
   dsAbsent: z.boolean().optional(),
   dsAbsenceReason: z.string().min(1).optional(),
   validated: z.boolean().optional(),
-});
+}),
+);
 export type CreateGradeDto = z.infer<typeof CreateGradeSchema>;
 
 export const UpdateGradeSchema = z

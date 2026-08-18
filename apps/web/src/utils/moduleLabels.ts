@@ -132,7 +132,12 @@ export const MODULES: readonly ModuleDef[] = [
     },
   },
   {
-    id: 'cash', path: 'caisse', feature: 'cash', group: 'finance',
+    // `caisse` alone is NOT a route — only caisse/expenses|register|installments
+    // exist (App.tsx). `/dashboard/caisse` fell through the dashboard routes to
+    // the catch-all `<Navigate to="/" />`, i.e. it ejected the user out of the
+    // app onto the marketing home page. Latent today (AppShell reads only `.id`),
+    // but it is a trap for the first caller that navigates with modulePath().
+    id: 'cash', path: 'caisse/register', feature: 'cash', group: 'finance',
     labels: { default: 'Cash' },
   },
   {

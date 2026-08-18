@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { DoorOpen, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, Search, Users } from 'lucide-react';
 import { apiListRooms, apiCreateRoom, apiUpdateRoom, apiDeleteRoom, Room, RoomInput } from '../api';
 import { useAuth } from '../auth';
+import { Overlay } from '../components/ui/Modal';
 
 const PAGE_SIZE = 8;
 
@@ -208,7 +209,7 @@ function RoomModal({ room, onClose, onSaved }: { room: Room | null; onClose: () 
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{room ? 'Edit room' : 'Add room'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -270,10 +271,3 @@ function ConfirmDelete({ name, onCancel, onConfirm }: { name: string; onCancel: 
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      {children}
-    </div>
-  );
-}

@@ -1,13 +1,15 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, Search, UserPlus, X, Wand2, Link2, UserMinus, ShieldOff, ShieldCheck, KeyRound, Eye, EyeOff } from 'lucide-react';
+import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, Search, UserPlus, X, Wand2, Link2, UserMinus, ShieldOff, ShieldCheck, KeyRound, Eye, EyeOff, UserCog } from 'lucide-react';
 import {
   apiListUsers, apiListRoles, apiCreateUser, apiAddExistingUser, apiRemoveUserFromSchool,
-  apiRetryTeamsProvisioning, apiSyncAllTeams, apiSuspendUser, apiUnsuspendUser, apiAdminResetPassword, Role, UserAccount,
+  apiRetryTeamsProvisioning, apiSyncAllTeams, apiSuspendUser, apiUnsuspendUser, apiAdminResetPassword, apiAssignUserRole, Role, UserAccount,
 } from '../api';
 import { generatePassword } from '../utils/generatePassword';
 import { useToast } from '../toast';
 import { useAuth } from '../auth';
+import { Modal } from '../components/ui/Modal';
+import { SelectField } from '../components/ui/Field';
 
 /**
  * Users (Admin) — the tenant's user accounts with their Microsoft Teams
@@ -36,6 +38,10 @@ export function UsersPage() {
   const [removing, setRemoving] = useState<string | null>(null);
   const [suspending, setSuspending] = useState<string | null>(null);
   const [resetting, setResetting] = useState<UserAccount | null>(null);
+  // Role change: the user being edited, and the role picked in the dialog.
+  const [changingRole, setChangingRole] = useState<UserAccount | null>(null);
+  const [nextRoleId, setNextRoleId] = useState('');
+  const [savingRole, setSavingRole] = useState(false);
   const toast = useToast();
   const { user: me } = useAuth();
 
@@ -142,6 +148,30 @@ export function UsersPage() {
    * account lives at another school cannot be suspended from here — is_suspended
    * is one global flag, so this would lock them out of their home school too).
    */
+  function openRoleChange(u: UserAccount) {
+    setChangingRole(u);
+    setNextRoleId(roles.find((r) => r.name === u.role)?.id ?? '');
+  }
+
+  async function onSaveRole(e: FormEvent) {
+    e.preventDefault();
+    if (!changingRole) return;
+    setSavingRole(true);
+    try {
+      await apiAssignUserRole(changingRole.id, nextRoleId || null);
+      const label = roles.find((r) => r.id === nextRoleId)?.name ?? 'no role';
+      toast(`${changingRole.email} is now ${label}.`, 'success');
+      setChangingRole(null);
+      await reload();
+    } catch (e) {
+      // The server refuses a change that would leave the school with no Admin;
+      // surface that message rather than a generic failure.
+      toast((e as Error).message, 'error');
+    } finally {
+      setSavingRole(false);
+    }
+  }
+
   async function onSuspend(u: UserAccount) {
     const reason = window.prompt(`Suspend ${u.email}? They will be signed out immediately.\n\nOptional reason:`);
     if (reason === null) return;
@@ -370,7 +400,21 @@ export function UsersPage() {
                     </td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
                       <div className="flex flex-col items-start gap-1">
-                        <span>{u.role ?? <span className="text-surface-400">—</span>}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span>{u.role ?? <span className="text-surface-400">—</span>}</span>
+                          {/* The role a member holds is per-school (Phase 28
+                              memberships), so this is safe for guests too: it
+                              changes what they may do HERE and nowhere else. */}
+                          <button
+                            className="btn-icon h-6 w-6"
+                            onClick={() => openRoleChange(u)}
+                            disabled={roles.length === 0}
+                            title="Change role"
+                            aria-label={`Change role for ${u.email}`}
+                          >
+                            <UserCog size={13} />
+                          </button>
+                        </div>
                         {u.role === 'Admin' && activationBadge(u)}
                       </div>
                     </td>
@@ -464,6 +508,55 @@ export function UsersPage() {
         )}
       </div>
 
+      {changingRole && (
+        <Modal
+          onClose={() => setChangingRole(null)}
+          onSubmit={onSaveRole}
+          title="Change role"
+          description={changingRole.fullName ? `${changingRole.fullName} · ${changingRole.email}` : changingRole.email}
+          size="sm"
+          footer={
+            <>
+              <button type="button" className="btn-secondary" onClick={() => setChangingRole(null)} disabled={savingRole}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn-primary"
+                disabled={savingRole || (roles.find((r) => r.name === changingRole.role)?.id ?? '') === nextRoleId}
+              >
+                {savingRole && <Loader2 size={16} className="animate-spin" />}
+                {savingRole ? 'Saving…' : 'Save role'}
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <SelectField
+              label="Role"
+              value={nextRoleId}
+              onChange={(e) => setNextRoleId(e.target.value)}
+              hint="Decides which modules this person can open, and what they may change, in this school."
+            >
+              <option value="">No role — signs in but reaches nothing</option>
+              {roles.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
+            </SelectField>
+            {roles.find((r) => r.id === nextRoleId)?.name === 'Admin' && changingRole.role !== 'Admin' && (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                An Admin can manage users, roles, settings and the subscription of this school.
+              </p>
+            )}
+            {changingRole.id === me?.userId && changingRole.role === 'Admin' && (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                This is your own account — changing your role away from Admin will remove your own access to this page.
+              </p>
+            )}
+          </div>
+        </Modal>
+      )}
+
       {resetting && (
         <ResetPasswordModal
           user={resetting}
@@ -474,7 +567,7 @@ export function UsersPage() {
 
       {showAdd && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-auto bg-black/40 p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget && !adding) setShowAdd(false);
           }}
@@ -542,7 +635,7 @@ export function UsersPage() {
 
       {showCreate && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-auto bg-black/40 p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget && !creating) setShowCreate(false);
           }}
@@ -682,7 +775,7 @@ export function ResetPasswordModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-auto bg-black/40 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) (done ? onDone() : onClose());
       }}

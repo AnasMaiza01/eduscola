@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
 
 /**
  * Class contracts — a class is a specific offering of a course, taught by a
@@ -9,7 +10,8 @@ import { z } from 'zod';
  * at read time over the bus. Dates are 'YYYY-MM-DD' strings.
  */
 
-export const CreateClassSchema = z.object({
+export const CreateClassSchema = blankToUndefined(
+  z.object({
   courseId: z.string().min(1),
   teacherId: z.string().min(1),
   name: z.string().min(1),
@@ -20,7 +22,8 @@ export const CreateClassSchema = z.object({
   schedule: z.string().min(1).optional(),
   // Weekly teaching hours — drives teacher-payment calculation. Additive & optional (default 0).
   hoursPerWeek: z.number().nonnegative().default(0),
-});
+}),
+);
 export type CreateClassDto = z.infer<typeof CreateClassSchema>;
 
 /** Partial update — at least one field. */

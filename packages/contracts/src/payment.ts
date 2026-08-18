@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
+import { optionalId } from './zod-optional-id';
 import { ExpenseCategory } from './cash';
 
 /**
@@ -30,7 +32,8 @@ export type PaymentFeeType = (typeof PAYMENT_FEE_TYPES)[number];
 export const PAYMENT_METHODS = ['cash', 'cheque', 'bank_transfer', 'versement', 'western_union', 'mobile_money', 'card'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
-export const CreatePaymentSchema = z.object({
+export const CreatePaymentSchema = blankToUndefined(
+  z.object({
   studentId: z.string().min(1),
   amount: z.number().positive(), // amount must be > 0
   dueDate: z.string().min(1),
@@ -43,7 +46,8 @@ export const CreatePaymentSchema = z.object({
   /** Optional explicit invoice number; when omitted one is generated server-side. */
   invoiceNumber: z.string().min(1).optional(),
   academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
-});
+}),
+);
 export type CreatePaymentDto = z.infer<typeof CreatePaymentSchema>;
 
 /** Partial update — at least one field. description/paymentDate/reference may be nulled to clear. */
@@ -166,16 +170,18 @@ export interface PaymentReportResponse {
  * conversion of `amount` — deriving it would drift with the exchange rate.
  * Both are optional, so every existing caller keeps working unchanged.
  */
-export const CreateFeeTemplateSchema = z.object({
+export const CreateFeeTemplateSchema = blankToUndefined(
+  z.object({
   name: z.string().min(1),
   feeType: z.enum(PAYMENT_FEE_TYPES).default('tuition'),
   amount: z.number().positive(),
-  programId: z.string().min(1).optional(),
-  academicYearId: z.string().min(1).optional(),
+  programId: optionalId(),
+  academicYearId: optionalId(),
   isRequired: z.boolean().default(true),
-  level: z.string().min(1).optional(),
+  level: optionalId(),
   amountEur: z.number().nonnegative().optional(),
-});
+}),
+);
 export type CreateFeeTemplateDto = z.infer<typeof CreateFeeTemplateSchema>;
 
 export const UpdateFeeTemplateSchema = z

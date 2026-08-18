@@ -359,28 +359,38 @@ function AveragesTab() {
                 {t('Class average')} <span className="font-bold text-brand-700 dark:text-brand-300">{fmt(avg.classAverage)}</span>
               </p>
             </div>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                  <th className="px-4 py-2">{t('Rank')}</th>
-                  <th className="px-4 py-2">{t('Student')}</th>
-                  <th className="px-4 py-2 text-right">{t('Final average')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                {ranked.map((s) => (
-                  <tr
-                    key={s.studentId}
-                    onClick={() => loadStudent(s.studentId)}
-                    className={'cursor-pointer hover:bg-surface-50 dark:hover:bg-surface-800/60' + (studentId === s.studentId ? ' bg-brand-50 dark:bg-brand-500/10' : '')}
-                  >
-                    <td className="px-4 py-2 font-semibold text-surface-500">{s.rank ?? '—'}</td>
-                    <td className="px-4 py-2">{s.studentName ?? s.studentId}</td>
-                    <td className="px-4 py-2 text-right font-semibold">{fmt(s.finalAverage)}</td>
+            {ranked.length === 0 ? (
+              // Guarded only by `avg &&` before, so a class with no graded
+              // students showed a Rank/Student/Average header over nothing.
+              <p className="px-4 py-8 text-center text-sm text-surface-500">
+                {t('No student in this class has a final average yet.')}
+              </p>
+            ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                    <th className="px-4 py-2">{t('Rank')}</th>
+                    <th className="px-4 py-2">{t('Student')}</th>
+                    <th className="px-4 py-2 text-right">{t('Final average')}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                  {ranked.map((s) => (
+                    <tr
+                      key={s.studentId}
+                      onClick={() => loadStudent(s.studentId)}
+                      className={'cursor-pointer hover:bg-surface-50 dark:hover:bg-surface-800/60' + (studentId === s.studentId ? ' bg-brand-50 dark:bg-brand-500/10' : '')}
+                    >
+                      <td className="px-4 py-2 font-semibold text-surface-500">{s.rank ?? '—'}</td>
+                      <td className="px-4 py-2">{s.studentName ?? s.studentId}</td>
+                      <td className="px-4 py-2 text-right font-semibold">{fmt(s.finalAverage)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            )}
           </div>
 
           <div className="card space-y-3">
@@ -629,47 +639,49 @@ function PublicationTab() {
       ) : classes.length === 0 ? (
         <p className="py-12 text-center text-sm text-surface-400">{t('No classes yet.')}</p>
       ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-              <th className="px-4 py-2">{t('Class')}</th>
-              <th className="px-4 py-2">{t('Status')}</th>
-              <th className="px-4 py-2 text-right">{t('Action')}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-            {classes.map((c) => {
-              const p = pubs.get(c.id);
-              return (
-                <tr key={c.id}>
-                  <td className="px-4 py-2 font-medium">{c.name}{c.course_name ? <span className="block text-xs font-normal text-surface-400">{c.course_name}</span> : null}</td>
-                  <td className="px-4 py-2">
-                    {p?.published ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-500/10 dark:text-green-300">
-                        {t('Published')} {p.publishedAt ? `· ${String(p.publishedAt).slice(0, 10)}` : ''}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-surface-400">{t('Not published')}</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2 text-right">
-                    <button
-                      onClick={() => toggle(c)}
-                      disabled={busyId === c.id}
-                      className={
-                        'inline-flex items-center rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40 ' +
-                        (p?.published ? 'bg-surface-200 text-surface-700 hover:bg-surface-300 dark:bg-surface-800 dark:text-surface-200' : 'bg-brand-600 text-white hover:bg-brand-700')
-                      }
-                    >
-                      {busyId === c.id ? <Loader2 size={13} className="mr-1 animate-spin" /> : null}
-                      {p?.published ? t('Unpublish') : t('Publish')}
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                <th className="px-4 py-2">{t('Class')}</th>
+                <th className="px-4 py-2">{t('Status')}</th>
+                <th className="px-4 py-2 text-right">{t('Action')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+              {classes.map((c) => {
+                const p = pubs.get(c.id);
+                return (
+                  <tr key={c.id}>
+                    <td className="px-4 py-2 font-medium">{c.name}{c.course_name ? <span className="block text-xs font-normal text-surface-400">{c.course_name}</span> : null}</td>
+                    <td className="px-4 py-2">
+                      {p?.published ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-500/10 dark:text-green-300">
+                          {t('Published')} {p.publishedAt ? `· ${String(p.publishedAt).slice(0, 10)}` : ''}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-surface-400">{t('Not published')}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2 text-right">
+                      <button
+                        onClick={() => toggle(c)}
+                        disabled={busyId === c.id}
+                        className={
+                          'inline-flex items-center rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40 ' +
+                          (p?.published ? 'bg-surface-200 text-surface-700 hover:bg-surface-300 dark:bg-surface-800 dark:text-surface-200' : 'bg-brand-600 text-white hover:bg-brand-700')
+                        }
+                      >
+                        {busyId === c.id ? <Loader2 size={13} className="mr-1 animate-spin" /> : null}
+                        {p?.published ? t('Unpublish') : t('Publish')}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );

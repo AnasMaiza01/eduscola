@@ -6,6 +6,7 @@ import {
   CreateCourseSchema,
   UpdateCourseSchema,
   GetCoursesSchema,
+  zodMessage
 } from '@eduscola/contracts';
 
 /**
@@ -274,7 +275,7 @@ const courses: PluginModule = {
     // (a bus call must never run inside the DB transaction).
     reg.onRequest('create', 1, async (payload, ctx) => {
       const parsed = CreateCourseSchema.safeParse(payload);
-      if (!parsed.success) throw new Error('name, code and credits are required');
+      if (!parsed.success) throw new Error(zodMessage(parsed.error, 'name, code and credits are required'));
       const {
         name, code, description, credits, teacherId, programId, moduleId, hoursPerWeek, type, coefficient,
         semester, level, heuresCours, heuresTp, heuresProjet, heuresTravailPersonnel, regime,

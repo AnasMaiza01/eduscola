@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
 
 /**
  * Program (Filière) contracts — a major academic track (e.g. "Bachelor in CS").
@@ -21,7 +22,8 @@ export const PROGRAM_LEVELS = ['Licence', 'Master', "Ingénieur"] as const;
  * `priceEur`/`registrationFee` are quoted amounts, not derived from `tuition`.
  * All optional, so existing callers are unaffected.
  */
-export const CreateProgramSchema = z.object({
+export const CreateProgramSchema = blankToUndefined(
+  z.object({
   name: z.string().min(1),
   code: z.string().min(1),
   description: z.string().min(1).optional(),
@@ -34,7 +36,8 @@ export const CreateProgramSchema = z.object({
   ccGradeFormula: z.string().min(1).optional(),
   priceEur: z.number().nonnegative().optional(),
   registrationFee: z.number().nonnegative().optional(),
-});
+}),
+);
 export type CreateProgramDto = z.infer<typeof CreateProgramSchema>;
 
 export const UpdateProgramSchema = z

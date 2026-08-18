@@ -33,6 +33,7 @@ import { useAcademicYear } from '../academic-year';
 import { downloadCsv } from '../utils/exportCsv';
 import { useAuth } from '../auth';
 import { useChild } from '../child-context';
+import { Overlay } from '../components/ui/Modal';
 
 const fmt = (n: number | null) => (n === null ? '—' : n.toFixed(2));
 
@@ -439,87 +440,89 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         ) : roster.length === 0 ? (
           <div className="py-12 text-center text-sm text-surface-500">{t('No students enrolled in this class.')}</div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">{t('Student')}</th>
-                <th className="px-4 py-3 font-medium">{t('Existing grades')}</th>
-                <th className="px-4 py-3 font-medium">{t('Avg')}</th>
-                <th className="px-4 py-3 font-medium">{t('New value')}</th>
-                <th className="px-4 py-3 font-medium">{t('Coef')}</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {roster.map((s) => {
-                const gs = gradesByStudent.get(String(s.id)) ?? [];
-                return (
-                  <tr key={s.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                    <td className="px-4 py-3 font-medium">{s.name ?? `#${s.id}`}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-1">
-                        {gs.length === 0 ? (
-                          <span className="text-surface-400">—</span>
-                        ) : (
-                          gs.map((g) => (
-                            <span
-                              key={g.id}
-                              className="rounded-md bg-surface-100 px-1.5 py-0.5 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300"
-                              title={`${g.type ?? 'grade'} · coef ${g.coefficient}`}
-                            >
-                              {g.value}
-                            </span>
-                          ))
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 font-semibold">{fmt(weightedAverage(gs))}</td>
-                    {/* Only the Save button was gated before, so a read-only
-                        caller could type grades into every row and lose the lot
-                        on submit. `mayWrite` is canWrite('grades') AND, for a
-                        resolved Teacher, teacherType === 'vacataire' — permanent
-                        teachers keep the full view (grid/averages/history) but
-                        not entry, per the role-dashboard spec. It also excludes
-                        Students/Parents, who do not hold write on `grades`. */}
-                    <td className="px-4 py-3">
-                      <input
-                        className="field h-9 w-20"
-                        type="number"
-                        step="0.25"
-                        value={inputs[s.id]?.value ?? ''}
-                        onChange={(e) => setInput(s.id, 'value', e.target.value)}
-                        placeholder={mayWrite ? '—' : ''}
-                        readOnly={!mayWrite}
-                        disabled={!mayWrite}
-                      />
-                    </td>
-                    <td className="px-4 py-3">
-                      <input
-                        className="field h-9 w-16"
-                        type="number"
-                        step="0.5"
-                        min="0"
-                        value={inputs[s.id]?.coef ?? ''}
-                        onChange={(e) => setInput(s.id, 'coef', e.target.value)}
-                        placeholder={mayWrite ? '1' : ''}
-                        readOnly={!mayWrite}
-                        disabled={!mayWrite}
-                      />
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                        title={t('Grade history')}
-                        onClick={() => setHistory(s)}
-                      >
-                        <History size={15} />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">{t('Student')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Existing grades')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Avg')}</th>
+                  <th className="px-4 py-3 font-medium">{t('New value')}</th>
+                  <th className="px-4 py-3 font-medium">{t('Coef')}</th>
+                  <th className="px-4 py-3" />
+                </tr>
+              </thead>
+              <tbody>
+                {roster.map((s) => {
+                  const gs = gradesByStudent.get(String(s.id)) ?? [];
+                  return (
+                    <tr key={s.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                      <td className="px-4 py-3 font-medium">{s.name ?? `#${s.id}`}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap gap-1">
+                          {gs.length === 0 ? (
+                            <span className="text-surface-400">—</span>
+                          ) : (
+                            gs.map((g) => (
+                              <span
+                                key={g.id}
+                                className="rounded-md bg-surface-100 px-1.5 py-0.5 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300"
+                                title={`${g.type ?? 'grade'} · coef ${g.coefficient}`}
+                              >
+                                {g.value}
+                              </span>
+                            ))
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-semibold">{fmt(weightedAverage(gs))}</td>
+                      {/* Only the Save button was gated before, so a read-only
+                          caller could type grades into every row and lose the lot
+                          on submit. `mayWrite` is canWrite('grades') AND, for a
+                          resolved Teacher, teacherType === 'vacataire' — permanent
+                          teachers keep the full view (grid/averages/history) but
+                          not entry, per the role-dashboard spec. It also excludes
+                          Students/Parents, who do not hold write on `grades`. */}
+                      <td className="px-4 py-3">
+                        <input
+                          className="field h-9 w-20"
+                          type="number"
+                          step="0.25"
+                          value={inputs[s.id]?.value ?? ''}
+                          onChange={(e) => setInput(s.id, 'value', e.target.value)}
+                          placeholder={mayWrite ? '—' : ''}
+                          readOnly={!mayWrite}
+                          disabled={!mayWrite}
+                        />
+                      </td>
+                      <td className="px-4 py-3">
+                        <input
+                          className="field h-9 w-16"
+                          type="number"
+                          step="0.5"
+                          min="0"
+                          value={inputs[s.id]?.coef ?? ''}
+                          onChange={(e) => setInput(s.id, 'coef', e.target.value)}
+                          placeholder={mayWrite ? '1' : ''}
+                          readOnly={!mayWrite}
+                          disabled={!mayWrite}
+                        />
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                          title={t('Grade history')}
+                          onClick={() => setHistory(s)}
+                        >
+                          <History size={15} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -571,7 +574,15 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
             </p>
           )}
 
-          {classAvg && (
+          {/* Was `classAvg &&` alone: a class whose students have no marks
+              yet rendered a header row plus a lone "Class average —" footer
+              and nothing between them. */}
+          {classAvg && classAvg.students.length === 0 && (
+            <p className="rounded-lg bg-surface-50 px-3 py-3 text-sm text-surface-500 dark:bg-surface-800/50">
+              {t('No student in this class has a mark yet, so there is no average to compute.')}
+            </p>
+          )}
+          {classAvg && classAvg.students.length > 0 && (
             <div className="overflow-x-auto rounded-lg border border-surface-200 dark:border-surface-800">
               <table className="w-full text-sm">
                 <thead>
@@ -671,7 +682,7 @@ function GradeImportModal({ onClose, onImported }: { onClose: () => void; onImpo
             <h2 className="text-lg font-semibold">{t('Import Grades')}</h2>
             <p className="text-sm text-surface-500">{t('Upload a CSV or Excel file — one row per grade (student, class, value).')}</p>
           </div>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600">
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
             <X size={18} />
           </button>
         </div>
@@ -791,18 +802,6 @@ function GradeImportModal({ onClose, onImported }: { onClose: () => void; onImpo
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      {children}
-    </div>
-  );
-}
 
 /** Student Detail: every grade for a student (across classes) + overall average. */
 function StudentHistory({ student, onClose, academicYearId }: { student: RosterStudent; onClose: () => void; academicYearId?: string }) {
@@ -820,7 +819,7 @@ function StudentHistory({ student, onClose, academicYearId }: { student: RosterS
 
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
+      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -841,7 +840,7 @@ function StudentHistory({ student, onClose, academicYearId }: { student: RosterS
             >
               <Download size={15} />
             </a>
-            <button onClick={onClose} className="text-surface-400 hover:text-surface-600">
+            <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
               <X size={18} />
             </button>
           </div>
@@ -855,26 +854,28 @@ function StudentHistory({ student, onClose, academicYearId }: { student: RosterS
           ) : grades.length === 0 ? (
             <p className="py-8 text-center text-sm text-surface-500">{t('No grades yet.')}</p>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                  <th className="px-3 py-2 font-medium">{t('Class')}</th>
-                  <th className="px-3 py-2 font-medium">{t('Type')}</th>
-                  <th className="px-3 py-2 font-medium">{t('Value')}</th>
-                  <th className="px-3 py-2 font-medium">{t('Coef')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {grades.map((g) => (
-                  <tr key={g.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                    <td className="px-3 py-2">{g.class_name ?? g.course_name ?? '—'}</td>
-                    <td className="px-3 py-2 text-surface-500">{g.type ?? '—'}</td>
-                    <td className="px-3 py-2 font-medium">{g.value}</td>
-                    <td className="px-3 py-2 text-surface-500">{g.coefficient}</td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                    <th className="px-3 py-2 font-medium">{t('Class')}</th>
+                    <th className="px-3 py-2 font-medium">{t('Type')}</th>
+                    <th className="px-3 py-2 font-medium">{t('Value')}</th>
+                    <th className="px-3 py-2 font-medium">{t('Coef')}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {grades.map((g) => (
+                    <tr key={g.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                      <td className="px-3 py-2">{g.class_name ?? g.course_name ?? '—'}</td>
+                      <td className="px-3 py-2 text-surface-500">{g.type ?? '—'}</td>
+                      <td className="px-3 py-2 font-medium">{g.value}</td>
+                      <td className="px-3 py-2 text-surface-500">{g.coefficient}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       </div>

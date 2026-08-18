@@ -269,7 +269,7 @@ function ErrorsTab() {
       </div>
 
       {open && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={() => setOpen(null)}>
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={() => setOpen(null)}>
           <div onClick={(e) => e.stopPropagation()} className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
             <h2 className="mb-2 text-lg font-bold">{open.message}</h2>
             <p className="mb-3 text-xs text-surface-400">{open.url} — {new Date(open.createdAt).toLocaleString()}</p>

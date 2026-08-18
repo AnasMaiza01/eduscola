@@ -287,6 +287,22 @@ export async function apiResendVerification(email: string): Promise<void> {
 const RESERVED_SUBDOMAINS = new Set(['www', 'api', 'app', 'admin', 'static', 'assets', 'cdn', 'mail']);
 const TENANT_CODE_RE = /^[a-z][a-z0-9_]*$/;
 
+/**
+ * Public tenant slug ↔ internal code. Hand-mirrors tenantSlugFromCode /
+ * tenantCodeFromSlug in @eduscola/contracts (the web app deliberately does not
+ * import it). Codes forbid hyphens, so `_` ↔ `-` is a bijection: the hostname
+ * label is the SLUG (iteam-university.eduscola.net) because underscores are not
+ * valid in DNS names or TLS certificates, while everything internal — the JWT's
+ * tenantId, X-Tenant-Code, every comparison — stays the CODE (iteam_university).
+ * Only hostname parsing/composition crosses through these two functions.
+ */
+export function tenantSlugFromCode(code: string): string {
+  return code.replace(/_/g, '-');
+}
+function tenantCodeFromSlug(slug: string): string {
+  return slug.replace(/-/g, '_');
+}
+
 export function getTenantCode(): string | null {
   if (typeof window === 'undefined') return null;
   const host = window.location.hostname.toLowerCase();
@@ -316,7 +332,10 @@ export function getTenantCode(): string | null {
   }
 
   if (RESERVED_SUBDOMAINS.has(candidate)) return null;
-  return TENANT_CODE_RE.test(candidate) ? candidate : null;
+  // The hostname label is the public SLUG — decode it to the internal code,
+  // exactly as extractTenantCode does server-side.
+  const code = tenantCodeFromSlug(candidate);
+  return TENANT_CODE_RE.test(code) ? code : null;
 }
 
 function tenantHeader(): Record<string, string> {
@@ -358,7 +377,9 @@ export function subdomainRedirectUrl(code: string, path: string): string | null 
   if (import.meta.env.VITE_TENANT_SUBDOMAINS !== 'true') return null;
   const domain = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
   if (!domain || getTenantCode() === code) return null;
-  return `${window.location.protocol}//${code}.${domain}${path}${sessionHash()}`;
+  // The host carries the public SLUG, never the raw code (underscores are not
+  // valid in hostnames/certs); getTenantCode() on the far side decodes it back.
+  return `${window.location.protocol}//${tenantSlugFromCode(code)}.${domain}${path}${sessionHash()}`;
 }
 
 /** The `#session=` handoff fragment, empty when there is no session to carry. */

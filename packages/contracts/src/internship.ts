@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
+import { optionalId } from './zod-optional-id';
 
 /**
  * Internship contracts — student internships/stages (iteam/Audexy parity):
@@ -65,21 +67,23 @@ export interface InternshipDocumentResponse {
   createdAt: string;
 }
 
-export const CreateInternshipSchema = z.object({
+export const CreateInternshipSchema = blankToUndefined(
+  z.object({
   studentId: z.string().min(1),
-  supervisorTeacherId: z.string().min(1).optional(),
+  supervisorTeacherId: optionalId(),
   professionalSupervisorName: z.string().min(1).optional(),
   professionalSupervisorEmail: z.string().min(1).optional(),
   professionalSupervisorPhone: z.string().min(1).optional(),
   company: z.string().min(1),
-  companyId: z.string().min(1).optional(),
+  companyId: optionalId(),
   subject: z.string().min(1),
   description: z.string().optional(),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   compensation: z.number().nonnegative().optional(),
   status: z.enum(INTERNSHIP_STATUSES).default('planned'),
-});
+}),
+);
 export type CreateInternshipDto = z.infer<typeof CreateInternshipSchema>;
 
 export const UpdateInternshipSchema = z
@@ -140,7 +144,8 @@ export interface InternshipResponse {
 
 // --- companies --------------------------------------------------------------
 
-export const CreateCompanySchema = z.object({
+export const CreateCompanySchema = blankToUndefined(
+  z.object({
   name: z.string().min(1),
   address: z.string().min(1).optional(),
   phone: z.string().min(1).optional(),
@@ -148,7 +153,8 @@ export const CreateCompanySchema = z.object({
   website: z.string().min(1).optional(),
   contactPerson: z.string().min(1).optional(),
   sector: z.string().min(1).optional(),
-});
+}),
+);
 export type CreateCompanyDto = z.infer<typeof CreateCompanySchema>;
 
 export const UpdateCompanySchema = z

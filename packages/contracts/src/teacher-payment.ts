@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
 
 /**
  * Teacher Payments contracts — teacher honoraria (offline payment recording).
@@ -78,7 +79,8 @@ export interface CalculatePaymentResponse {
 
 // --- payments ---------------------------------------------------------------
 
-export const CreateTeacherPaymentSchema = z
+export const CreateTeacherPaymentSchema = blankToUndefined(
+  z
   .object({
     teacherId: z.string().min(1),
     amount: z.number().positive(),
@@ -94,7 +96,8 @@ export const CreateTeacherPaymentSchema = z
     invoiceNumber: z.string().min(1).optional(),
     academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
   })
-  .refine((v) => v.periodStart < v.periodEnd, { message: 'periodStart must be before periodEnd', path: ['periodEnd'] });
+  .refine((v) => v.periodStart < v.periodEnd, { message: 'periodStart must be before periodEnd', path: ['periodEnd'] }),
+);
 export type CreateTeacherPaymentDto = z.infer<typeof CreateTeacherPaymentSchema>;
 
 export const UpdateTeacherPaymentSchema = z

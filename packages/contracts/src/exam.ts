@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
+import { optionalId } from './zod-optional-id';
 
 /**
  * Exam contracts — a scheduled assessment for a class (date + time window + room
@@ -22,7 +24,8 @@ export type ExamSession = (typeof EXAM_SESSIONS)[number];
 export const EXAM_SEMESTERS = ['S1', 'S2'] as const;
 export type ExamSemester = (typeof EXAM_SEMESTERS)[number];
 
-export const CreateExamSchema = z
+export const CreateExamSchema = blankToUndefined(
+  z
   .object({
     classId: z.string().min(1),
     name: z.string().min(1),
@@ -30,18 +33,19 @@ export const CreateExamSchema = z
     startTime: z.string().min(1),
     endTime: z.string().min(1),
     room: z.string().min(1).optional(),
-    roomId: z.string().min(1).optional(), // optional link to a scheduling room (no DB FK)
+    roomId: optionalId(), // optional link to a scheduling room (no DB FK)
     invigilators: z.array(z.string().min(1)).max(10).optional(), // teacher ids
     coefficient: z.number().positive().default(1),
     description: z.string().min(1).optional(),
-    academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
+    academicYearId: optionalId(), // scheduling__academic_year id
     // iteam fidelity — additive and optional (defaults applied server-side).
-    courseId: z.string().min(1).optional(), // resolved from the class when omitted
+    courseId: optionalId(), // resolved from the class when omitted
     semester: z.enum(EXAM_SEMESTERS).optional(),
     session: z.enum(EXAM_SESSIONS).optional(),
     status: z.enum(EXAM_STATUSES).optional(),
   })
-  .refine((v) => v.startTime < v.endTime, { message: 'endTime must be after startTime', path: ['endTime'] });
+  .refine((v) => v.startTime < v.endTime, { message: 'endTime must be after startTime', path: ['endTime'] }),
+);
 export type CreateExamDto = z.infer<typeof CreateExamSchema>;
 
 export const UpdateExamSchema = z

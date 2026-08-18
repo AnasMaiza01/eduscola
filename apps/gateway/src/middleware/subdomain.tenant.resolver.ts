@@ -1,5 +1,5 @@
 import { Injectable, NestMiddleware } from '@nestjs/common';
-import { TENANT_CODE_RE } from '@eduscola/contracts';
+import { TENANT_CODE_RE, tenantCodeFromSlug } from '@eduscola/contracts';
 
 /**
  * Multi-tenant subdomain resolution.
@@ -23,12 +23,22 @@ const RESERVED_SUBDOMAINS = new Set(['www', 'api', 'app', 'admin', 'static', 'as
 
 /**
  * Extract a tenant code from the request's Host (or an explicit header).
- * Returns the DNS-friendly code, or null when the request isn't tenant-scoped.
+ * Returns the INTERNAL tenant code, or null when the request isn't tenant-scoped.
+ *
+ * Hostname labels carry the tenant's public SLUG (hyphens — underscores are not
+ * valid in DNS names or certificates), so the label is decoded back to the
+ * internal code (iteam-university → iteam_university) before validation. The
+ * decode is a bijection (codes forbid hyphens), so no lookup is needed and no
+ * two tenants can ever map to the same host. The header is decoded the same way
+ * for symmetry: whatever identifier a client saw in a hostname is accepted.
  */
 export function extractTenantCode(host: string | undefined, headerCode: string | undefined): string | null {
   // An explicit X-Tenant-Code header (set by the SPA) wins — it's the source of truth.
   const fromHeader = (headerCode ?? '').trim().toLowerCase();
-  if (fromHeader) return TENANT_CODE_RE.test(fromHeader) ? fromHeader : null;
+  if (fromHeader) {
+    const code = tenantCodeFromSlug(fromHeader);
+    return TENANT_CODE_RE.test(code) ? code : null;
+  }
 
   if (!host) return null;
   const hostname = host.split(':')[0].trim().toLowerCase(); // drop any :port
@@ -63,7 +73,8 @@ export function extractTenantCode(host: string | undefined, headerCode: string |
   }
 
   if (RESERVED_SUBDOMAINS.has(candidate)) return null;
-  return TENANT_CODE_RE.test(candidate) ? candidate : null;
+  const code = tenantCodeFromSlug(candidate);
+  return TENANT_CODE_RE.test(code) ? code : null;
 }
 
 @Injectable()

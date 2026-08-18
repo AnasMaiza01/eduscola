@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
 import { PORTAL_TABS, portalTabFeature } from './subscription';
 
 /** Every tab feature key of one portal — used to seed the default role presets. */
@@ -79,13 +80,18 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
     view: [
       'students', 'teachers', 'parent-portal', 'admissions', 'internships',
       'student-payments', 'teacher-payments', 'cash',
+      // `documents` is a Manager grant because the STAFF student record
+      // (StudentDetailPage, Admin+Manager only) lists and files a student's
+      // document requests. It was reachable before /documents was feature-gated
+      // (0041); the grant preserves exactly that access rather than widening it.
+      'documents',
       // Curriculum structure is read-only for Manager — useful context for
       // billing/HR/planning, but editing it is an academic-admin decision.
       'classes', 'programs', 'modules', 'courses',
     ],
     write: [
       'students', 'teachers', 'parent-portal', 'admissions', 'internships',
-      'student-payments', 'teacher-payments', 'cash',
+      'student-payments', 'teacher-payments', 'cash', 'documents',
     ],
   },
   Teacher: {
@@ -111,9 +117,14 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
       // family's data (programs/modules are shared curriculum metadata, same as
       // 'courses' above), so this is a read of the catalogue, not a leak.
       'programs', 'modules',
+      // The documents MODULE key, alongside the portal tab key below: a parent
+      // requests a certificate for a child through the same /documents routes.
+      // Granted when those routes were feature-gated (0041) so the existing
+      // flow keeps working; the tier still decides whether the module exists.
+      'documents',
       ...allPortalTabs('parent'),
     ],
-    write: ['parent-portal', portalTabFeature('parent', 'documents')],
+    write: ['parent-portal', 'documents', portalTabFeature('parent', 'documents')],
   },
   Student: {
     view: [
@@ -128,16 +139,25 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
       // — every other route in that controller stays Admin/Manager-gated via
       // an explicit @Roles or assertNotScoped.
       'students',
+      // See the Parent note above — same self-service document request flow.
+      'documents',
+      // VIEW only: a student prints their own internship paperwork (convention,
+      // attestation…) from GET /internships/:id/documents/:kind, which
+      // ScopeService already narrows to their own record. Not `write` — creating
+      // or evaluating a stage is staff work and that route carries no @Roles.
+      'internships',
       ...allPortalTabs('student'),
     ],
-    write: ['student-portal', 'complaints', 'students', portalTabFeature('student', 'documents')],
+    write: ['student-portal', 'complaints', 'students', 'documents', portalTabFeature('student', 'documents')],
   },
 };
 
-export const CreateRoleSchema = z.object({
+export const CreateRoleSchema = blankToUndefined(
+  z.object({
   name: z.string().min(1),
   description: z.string().min(1).optional(),
-});
+}),
+);
 export type CreateRoleDto = z.infer<typeof CreateRoleSchema>;
 
 /**

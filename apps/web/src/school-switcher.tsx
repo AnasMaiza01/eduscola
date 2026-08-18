@@ -40,7 +40,15 @@ export function SchoolSwitcher({ school }: { school: string }) {
   }, []);
 
   const badge = (
-    <span className="truncate rounded-md bg-accent-50 px-2 py-0.5 text-sm font-semibold text-accent-700 dark:bg-accent-500/10 dark:text-accent-300">
+    // `truncate` alone did nothing here: a flex item defaults to
+    // `min-width: auto`, so the badge refused to shrink below its text and a
+    // long institution name ("Institut Supérieur des Études Technologiques…")
+    // widened the whole header past the viewport. The multi-school <select>
+    // below already had a max-w; this is the single-school path catching up.
+    <span
+      title={school || undefined}
+      className="min-w-0 max-w-[10rem] truncate rounded-md bg-accent-50 px-2 py-0.5 text-sm font-semibold text-accent-700 dark:bg-accent-500/10 dark:text-accent-300 sm:max-w-[16rem]"
+    >
       {school || '—'}
     </span>
   );

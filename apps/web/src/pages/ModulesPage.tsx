@@ -4,6 +4,7 @@ import { Boxes, Plus, Loader2, Pencil, Trash2, Search, BookMarked } from 'lucide
 import { apiListModules, apiDeleteModule, apiListPrograms, Module, Program } from '../api';
 import { useAcademicYear } from '../academic-year';
 import { ModuleModal } from '../components/ModuleModal';
+import { Overlay } from '../components/ui/Modal';
 
 /**
  * Modules (Unités d'Enseignement): groups of courses within a program. Lists
@@ -150,79 +151,81 @@ export function ModulesPage() {
             </p>
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">Code</th>
-                <th className="px-4 py-3 font-medium">Name</th>
-                <th className="px-4 py-3 font-medium">Program</th>
-                <th className="px-4 py-3 font-medium">Semester</th>
-                <th className="px-4 py-3 font-medium">Coef</th>
-                <th className="px-4 py-3 font-medium">Regime</th>
-                <th className="px-4 py-3 font-medium">Courses</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {modules.map((m) => (
-                <tr
-                  key={m.id}
-                  tabIndex={0}
-                  onClick={() => openModule(m)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      openModule(m);
-                    }
-                  }}
-                  className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
-                >
-                  <td className="px-4 py-3 font-mono text-xs text-surface-500">{m.code}</td>
-                  <td className="px-4 py-3">
-                    <div className="font-medium">{m.name}</div>
-                    {m.description && <div className="text-xs text-surface-400">{m.description}</div>}
-                  </td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                    {m.programName ?? <span className="text-surface-400">—</span>}
-                  </td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">S{m.semester}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{m.coefficient ?? '—'}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                    {m.regime ? (
-                      <span className="inline-flex rounded bg-surface-100 px-1.5 py-0.5 text-xs font-medium capitalize text-surface-600 dark:bg-surface-800 dark:text-surface-300">
-                        {m.regime}
-                      </span>
-                    ) : (
-                      <span className="text-surface-400">—</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="inline-flex items-center gap-1 text-surface-600 dark:text-surface-300">
-                      <BookMarked size={13} className="text-surface-400" /> {m.courseCount}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                        title="Edit"
-                        onClick={() => setEditing({ module: m })}
-                      >
-                        <Pencil size={15} />
-                      </button>
-                      <button
-                        className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                        title="Delete"
-                        onClick={() => setDeleting(m)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">Code</th>
+                  <th className="px-4 py-3 font-medium">Name</th>
+                  <th className="px-4 py-3 font-medium">Program</th>
+                  <th className="px-4 py-3 font-medium">Semester</th>
+                  <th className="px-4 py-3 font-medium">Coef</th>
+                  <th className="px-4 py-3 font-medium">Regime</th>
+                  <th className="px-4 py-3 font-medium">Courses</th>
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {modules.map((m) => (
+                  <tr
+                    key={m.id}
+                    tabIndex={0}
+                    onClick={() => openModule(m)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openModule(m);
+                      }
+                    }}
+                    className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
+                  >
+                    <td className="px-4 py-3 font-mono text-xs text-surface-500">{m.code}</td>
+                    <td className="px-4 py-3">
+                      <div className="font-medium">{m.name}</div>
+                      {m.description && <div className="text-xs text-surface-400">{m.description}</div>}
+                    </td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                      {m.programName ?? <span className="text-surface-400">—</span>}
+                    </td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">S{m.semester}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{m.coefficient ?? '—'}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                      {m.regime ? (
+                        <span className="inline-flex rounded bg-surface-100 px-1.5 py-0.5 text-xs font-medium capitalize text-surface-600 dark:bg-surface-800 dark:text-surface-300">
+                          {m.regime}
+                        </span>
+                      ) : (
+                        <span className="text-surface-400">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="inline-flex items-center gap-1 text-surface-600 dark:text-surface-300">
+                        <BookMarked size={13} className="text-surface-400" /> {m.courseCount}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                          title="Edit"
+                          onClick={() => setEditing({ module: m })}
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        <button
+                          className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                          title="Delete"
+                          onClick={() => setDeleting(m)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -276,15 +279,3 @@ function ModuleDeleteConfirm({ module, onCancel, onConfirm }: { module: Module; 
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      {children}
-    </div>
-  );
-}

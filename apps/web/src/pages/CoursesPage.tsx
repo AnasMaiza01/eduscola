@@ -185,76 +185,78 @@ export function CoursesPage() {
           </div>
         ) : (
           <>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                  <th className="px-4 py-3 font-medium">Code</th>
-                  <th className="px-4 py-3 font-medium">Name</th>
-                  <th className="px-4 py-3 font-medium">Module</th>
-                  <th className="px-4 py-3 font-medium">Type</th>
-                  <th className="px-4 py-3 font-medium">Hours</th>
-                  <th className="px-4 py-3 font-medium">Teacher</th>
-                  <th className="px-4 py-3 font-medium text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {current.map((c) => (
-                  <tr
-                    key={c.id}
-                    tabIndex={0}
-                    onClick={() => navigate(`/dashboard/courses/${c.id}`)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        navigate(`/dashboard/courses/${c.id}`);
-                      }
-                    }}
-                    className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
-                  >
-                    <td className="px-4 py-3 font-mono text-xs text-surface-500">{c.code}</td>
-                    <td className="px-4 py-3 font-medium">{c.name}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                      {c.module_name ?? <span className="text-surface-400">—</span>}
-                    </td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                      {c.type ? (
-                        <span className="inline-flex rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
-                          {c.type}
-                        </span>
-                      ) : (
-                        <span className="text-surface-400">—</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.hours_per_week ?? '—'}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                      {c.teacher_name ?? <span className="text-surface-400">Unassigned</span>}
-                    </td>
-                    <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center justify-end gap-1">
-                        {mayWrite && (
-                          <>
-                            <button
-                              className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                              title="Edit"
-                              onClick={() => setEditing({ course: c })}
-                            >
-                              <Pencil size={15} />
-                            </button>
-                            <button
-                              className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                              title="Delete"
-                              onClick={() => setDeleting(c)}
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                    <th className="px-4 py-3 font-medium">Code</th>
+                    <th className="px-4 py-3 font-medium">Name</th>
+                    <th className="px-4 py-3 font-medium">Module</th>
+                    <th className="px-4 py-3 font-medium">Type</th>
+                    <th className="px-4 py-3 font-medium">Hours</th>
+                    <th className="px-4 py-3 font-medium">Teacher</th>
+                    <th className="px-4 py-3 font-medium text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {current.map((c) => (
+                    <tr
+                      key={c.id}
+                      tabIndex={0}
+                      onClick={() => navigate(`/dashboard/courses/${c.id}`)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          navigate(`/dashboard/courses/${c.id}`);
+                        }
+                      }}
+                      className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 focus:bg-surface-50 focus:outline-none dark:border-surface-800/60 dark:hover:bg-surface-800/40 dark:focus:bg-surface-800/40"
+                    >
+                      <td className="px-4 py-3 font-mono text-xs text-surface-500">{c.code}</td>
+                      <td className="px-4 py-3 font-medium">{c.name}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                        {c.module_name ?? <span className="text-surface-400">—</span>}
+                      </td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                        {c.type ? (
+                          <span className="inline-flex rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
+                            {c.type}
+                          </span>
+                        ) : (
+                          <span className="text-surface-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.hours_per_week ?? '—'}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                        {c.teacher_name ?? <span className="text-surface-400">Unassigned</span>}
+                      </td>
+                      <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-1">
+                          {mayWrite && (
+                            <>
+                              <button
+                                className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                                title="Edit"
+                                onClick={() => setEditing({ course: c })}
+                              >
+                                <Pencil size={15} />
+                              </button>
+                              <button
+                                className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                                title="Delete"
+                                onClick={() => setDeleting(c)}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
             <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
               <span>

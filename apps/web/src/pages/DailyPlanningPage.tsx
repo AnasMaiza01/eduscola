@@ -70,30 +70,32 @@ export function DailyPlanningPage() {
           ) : plan.slots.length === 0 ? (
             <div className="grid h-40 place-items-center text-sm text-surface-400">No sessions scheduled for this day.</div>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                  <th className="px-4 py-3">Time</th>
-                  <th className="px-4 py-3">Class</th>
-                  <th className="px-4 py-3">Course</th>
-                  <th className="px-4 py-3">Teacher</th>
-                  <th className="px-4 py-3">Room</th>
-                  <th className="px-4 py-3">Weeks</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                {plan.slots.map((s) => (
-                  <tr key={s.id}>
-                    <td className="px-4 py-3 font-semibold">{s.startTime}–{s.endTime}</td>
-                    <td className="px-4 py-3">{s.className ?? '—'}</td>
-                    <td className="px-4 py-3">{s.courseName ?? '—'}</td>
-                    <td className="px-4 py-3">{s.teacherName ?? '—'}</td>
-                    <td className="px-4 py-3">{s.roomName ?? '—'}</td>
-                    <td className="px-4 py-3 text-xs text-surface-400">{s.weekParity === 'all' ? 'every week' : `${s.weekParity} weeks`}</td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                    <th className="px-4 py-3">Time</th>
+                    <th className="px-4 py-3">Class</th>
+                    <th className="px-4 py-3">Course</th>
+                    <th className="px-4 py-3">Teacher</th>
+                    <th className="px-4 py-3">Room</th>
+                    <th className="px-4 py-3">Weeks</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                  {plan.slots.map((s) => (
+                    <tr key={s.id}>
+                      <td className="px-4 py-3 font-semibold">{s.startTime}–{s.endTime}</td>
+                      <td className="px-4 py-3">{s.className ?? '—'}</td>
+                      <td className="px-4 py-3">{s.courseName ?? '—'}</td>
+                      <td className="px-4 py-3">{s.teacherName ?? '—'}</td>
+                      <td className="px-4 py-3">{s.roomName ?? '—'}</td>
+                      <td className="px-4 py-3 text-xs text-surface-400">{s.weekParity === 'all' ? 'every week' : `${s.weekParity} weeks`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}

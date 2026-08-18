@@ -2,6 +2,7 @@ import { useEffect, useState, FormEvent } from 'react';
 import { Newspaper, Plus, Loader2, Pencil, Trash2, Search, X, Eye, ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { apiListBlogPosts, apiCreateBlogPost, apiUpdateBlogPost, apiDeleteBlogPost, BlogPost, BlogPostInput } from '../api';
+import { Overlay } from '../components/ui/Modal';
 
 /**
  * Admin Blog CMS (/dashboard/blog, Admin-only + @Feature('blog')). Lists ALL posts
@@ -79,46 +80,48 @@ export function BlogAdminPage() {
             <p className="text-sm text-surface-500">{search ? 'No posts match your search.' : 'No posts yet. Click “New Post”.'}</p>
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">Title</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 font-medium">Views</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {posts.map((p) => {
-                const s = statusOf(p);
-                return (
-                  <tr key={p.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                    <td className="px-4 py-3">
-                      <div className="font-medium">{p.title}</div>
-                      <div className="font-mono text-xs text-surface-400">/{p.slug}</div>
-                    </td>
-                    <td className="px-4 py-3"><span className={'rounded-full px-2 py-0.5 text-xs font-medium ' + s.cls}>{s.label}</span></td>
-                    <td className="px-4 py-3"><span className="inline-flex items-center gap-1 text-surface-500"><Eye size={13} /> {p.views}</span></td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-1">
-                        {s.label === 'Published' && (
-                          <Link to={`/blog/${p.slug}`} target="_blank" className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="View live">
-                            <ExternalLink size={15} />
-                          </Link>
-                        )}
-                        <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ post: p })}>
-                          <Pencil size={15} />
-                        </button>
-                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(p)}>
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">Title</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">Views</th>
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {posts.map((p) => {
+                  const s = statusOf(p);
+                  return (
+                    <tr key={p.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                      <td className="px-4 py-3">
+                        <div className="font-medium">{p.title}</div>
+                        <div className="font-mono text-xs text-surface-400">/{p.slug}</div>
+                      </td>
+                      <td className="px-4 py-3"><span className={'rounded-full px-2 py-0.5 text-xs font-medium ' + s.cls}>{s.label}</span></td>
+                      <td className="px-4 py-3"><span className="inline-flex items-center gap-1 text-surface-500"><Eye size={13} /> {p.views}</span></td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-1">
+                          {s.label === 'Published' && (
+                            <Link to={`/blog/${p.slug}`} target="_blank" className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="View live">
+                              <ExternalLink size={15} />
+                            </Link>
+                          )}
+                          <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ post: p })}>
+                            <Pencil size={15} />
+                          </button>
+                          <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete" onClick={() => setDeleting(p)}>
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -184,7 +187,7 @@ function PostModal({ post, onClose, onSaved }: { post: BlogPost | null; onClose:
       <form onSubmit={onSubmit} className="w-full max-w-2xl space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{post ? 'Edit post' : 'New post'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
 
         <div>
@@ -261,10 +264,3 @@ function ConfirmDelete({ post, onCancel, onConfirm }: { post: BlogPost; onCancel
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      {children}
-    </div>
-  );
-}

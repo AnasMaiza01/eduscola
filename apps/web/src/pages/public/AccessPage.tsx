@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, Building2, GraduationCap, Users } from 'lucide-react';
 import { MarketingLayout } from '../../components/MarketingLayout';
 import { Seo } from '../../components/Seo';
+import { tenantSlugFromCode } from '../../api';
 
 /**
  * PUBLIC /acceder — the portal entry page (cahier des charges §8).
@@ -55,12 +56,19 @@ export function AccessPage() {
       // on the login page (which may show a better error).
     }
     const domain = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
-    // No configured base domain (local development): fall back to the sign-in
-    // page on this host with the code as a hint, rather than building a URL that
-    // cannot resolve.
+    // Two switches, same contract as subdomainRedirectUrl (api.ts):
+    // VITE_PUBLIC_DOMAIN says how to BUILD a tenant host; VITE_TENANT_SUBDOMAINS
+    // says the wildcard DNS + vhost actually point at this app. Without the
+    // second, `{code}.<domain>` is a dead host — so fall back to the sign-in
+    // page on THIS origin (login is host-agnostic: the server resolves the
+    // school from the account), exactly like local development does.
+    const subdomainsLive = import.meta.env.VITE_TENANT_SUBDOMAINS === 'true';
+    // The host carries the public SLUG (underscores → hyphens; underscores are
+    // invalid in hostnames), so a user may type either `iteam_university` or
+    // `iteam-university` and land on the same — correct — address.
     window.location.assign(
-      domain
-        ? `${window.location.protocol}//${c}.${domain}/login`
+      domain && subdomainsLive
+        ? `${window.location.protocol}//${tenantSlugFromCode(c)}.${domain}/login`
         : `/login?tenant=${encodeURIComponent(c)}`,
     );
   }

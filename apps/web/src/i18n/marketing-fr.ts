@@ -239,6 +239,79 @@ export const FR: Catalogue = {
   'Small structures': 'Petites structures',
   'Structured institutions': 'Établissements structurés',
   'Large structures and groups': 'Grandes structures et groupes',
+  'Included in every offer': 'Inclus dans toutes les offres',
+  'These are not sold by tier. They carry no subscription gate in the product, so an Essential institution has exactly the same access to them as an Institutional one.':
+    'Ces éléments ne sont pas vendus par palier. Ils ne portent aucune restriction d’abonnement dans le produit : un établissement en offre Essentielle y accède exactement comme un établissement en offre Institutionnelle.',
+  'Up to 200 students, 20 teachers and 50 classes': 'Jusqu’à 200 étudiants, 20 enseignants et 50 classes',
+  'Up to 1 000 students, 100 teachers and 500 classes': 'Jusqu’à 1 000 étudiants, 100 enseignants et 500 classes',
+  'Unlimited students, teachers and classes': 'Étudiants, enseignants et classes en nombre illimité',
+  'Everything in Essential': 'Tout le contenu de l’offre Essentielle',
+  'Everything in Professional': 'Tout le contenu de l’offre Professionnelle',
+  '3 predefined sign-in and dashboard themes': '3 thèmes prédéfinis pour la connexion et le tableau de bord',
+  '5 predefined sign-in and dashboard themes': '5 thèmes prédéfinis pour la connexion et le tableau de bord',
+  '8 predefined sign-in and dashboard themes': '8 thèmes prédéfinis pour la connexion et le tableau de bord',
+
+  // offer positioning
+  'The registry and the money basics — students, teachers, the curriculum and what each student has paid, properly kept.':
+    'Le registre et l’essentiel financier : étudiants, enseignants, le cursus et ce que chaque étudiant a réglé, tenus correctement.',
+  'Everything an institution needs to assess: marks, examinations, attendance and the records that come out of them.':
+    'Tout ce qu’il faut pour évaluer : notes, examens, assiduité et les documents qui en découlent.',
+  'Quality, competencies, educational intelligence, the portals and the whole finance suite, with reinforced support.':
+    'Qualité, compétences, intelligence pédagogique, les portails et l’ensemble de la suite financière, avec un accompagnement renforcé.',
+
+  // offer capabilities (Essential)
+  'Student registry with the full record': 'Registre des étudiants avec le dossier complet',
+  'Teacher registry': 'Registre des enseignants',
+  'Classes and cohorts': 'Classes et promotions',
+  'Programmes and filières': 'Programmes et filières',
+  'Units and modules — the study plan': 'Unités et modules — le plan d’études',
+  Courses: 'Cours',
+  'Student fees, receipts and invoices': 'Frais de scolarité, reçus et factures',
+
+  // offer capabilities (Professional)
+  'Marks, averages and per-class grading formulas': 'Notes, moyennes et formules de calcul par classe',
+  'Examinations, exam sittings and seating plans': 'Examens, sessions et plans de placement',
+  'Attendance registers': 'Registres d’assiduité',
+  'Transcripts (relevés de notes)': 'Relevés de notes',
+  'Student complaints (réclamations)': 'Réclamations des étudiants',
+  'Jury deliberation, decisions and printable PV': 'Délibération du jury, décisions et PV imprimables',
+
+  // offer capabilities (Institutional)
+  'Teacher, student and parent portals, grantable tab by tab':
+    'Portails enseignant, étudiant et parent, attribuables onglet par onglet',
+  'Timetable builder with conflict detection': 'Constructeur d’emploi du temps avec détection des conflits',
+  'Admissions and the applicant pipeline': 'Admissions et suivi des candidatures',
+  'Internships (stages): supervisors, reports and evaluations':
+    'Stages : encadrants, rapports et évaluations',
+  'Document catalogue, requests and parent e-signature':
+    'Catalogue de documents, demandes et signature électronique des parents',
+  'Teacher fees computed from delivered sessions': 'Honoraires enseignants calculés à partir des séances effectuées',
+  'Caisse: expenses, cash register and instalment plans': 'Caisse : dépenses, registre et échéanciers',
+  'Course materials': 'Supports de cours',
+  'Analytics dashboards, global search and the AI assistant':
+    'Tableaux de bord analytiques, recherche globale et assistant IA',
+  'ISO 21001 quality management': 'Management de la qualité ISO 21001',
+  'Competency frameworks and assessment': 'Référentiels de compétences et évaluation',
+  'Institution blog': 'Blog de l’établissement',
+  'Public contact inbox': 'Boîte de réception des demandes de contact',
+  'Reinforced support and accompaniment': 'Support et accompagnement renforcés',
+
+  // included in every offer
+  'Internal messaging between staff, teachers and students':
+    'Messagerie interne entre administration, enseignants et étudiants',
+  'Notifications and the institution calendar': 'Notifications et calendrier de l’établissement',
+  'Audit trail of every change, with error reporting':
+    'Journal d’audit de chaque modification, avec remontée des erreurs',
+  'Moodle and e-learning links, when the institution runs one':
+    'Passerelles Moodle et e-learning, lorsque l’établissement en exploite une',
+  'Single sign-on (Google, Microsoft) and Microsoft 365 provisioning, activated per deployment':
+    'Authentification unique (Google, Microsoft) et provisionnement Microsoft 365, activés selon le déploiement',
+  'Problem reporting from inside the application': 'Signalement de problème depuis l’application',
+  'Institution branding: logo, colours and a white-labelled sign-in page':
+    'Identité visuelle de l’établissement : logo, couleurs et page de connexion en marque blanche',
+  'Roles and permissions, defined per institution': 'Rôles et permissions, définis par établissement',
+  'An isolated database schema per institution': 'Un schéma de base de données isolé par établissement',
+
   Implementation: 'Frais d’implémentation',
   'SaaS subscription': 'Abonnement SaaS',
   'Support and accompaniment': 'Services d’accompagnement',

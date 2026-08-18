@@ -25,14 +25,12 @@ import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { Skeleton } from '../components/Skeleton';
 import { useAcademicYear } from '../academic-year';
+import { money } from '../utils/format';
 
 /** BCP-47 locale for date/time formatting, following the app language. */
 const localeFor = (lang: string) => (lang === 'fr' ? 'fr-FR' : 'en-US');
 
 /** Amounts are tracked in Tunisian dinar (matches PaymentsPage/TeacherPaymentsPage). */
-function money(n: number): string {
-  return `${n.toFixed(2)} DT`;
-}
 
 /**
  * The dashboard: an at-a-glance home. A greeting + live clock, quick-stat tiles
@@ -413,14 +411,14 @@ function SendConvocationsModal({ exam, academicYearId, onClose }: { exam: Exam; 
   }
 
   return (
-    <div className="fixed inset-0 z-[60] grid place-items-center bg-black/40 p-4" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-[60] grid place-items-center overflow-auto bg-black/40 p-4" onMouseDown={onClose}>
       <div
         className="w-full max-w-lg overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-elevated dark:border-surface-700 dark:bg-surface-900"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-surface-200 px-4 py-3 dark:border-surface-700">
           <div className="flex items-center gap-2 font-semibold"><Send size={18} /> {t('Send exam convocation')}</div>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
 
         {result ? (

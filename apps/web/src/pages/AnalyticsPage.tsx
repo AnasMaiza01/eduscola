@@ -5,8 +5,8 @@ import {
 } from 'recharts';
 import { apiGetAnalytics, apiExportAnalyticsCsv, Analytics } from '../api';
 import { useI18n } from '../i18n';
+import { moneyCompact as money } from '../utils/format';
 
-const money = (n: number) => `${n.toLocaleString(undefined, { maximumFractionDigits: 0 })} DT`;
 const GRADE_COLORS: Record<string, string> = { A: '#10b981', B: '#84cc16', C: '#f59e0b', D: '#f97316', F: '#ef4444' };
 
 export function AnalyticsPage() {

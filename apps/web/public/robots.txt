@@ -54,4 +54,4 @@ Allow: /a-propos
 Allow: /mentions-legales
 Allow: /confidentialite
 
-Sitemap: https://www.eduscola.com/sitemap.xml
+Sitemap: https://www.eduscola.net/sitemap.xml

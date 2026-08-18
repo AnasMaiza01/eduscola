@@ -321,7 +321,7 @@ const TENANCY = [
   {
     icon: Building2,
     title: 'True multi-tenancy',
-    body: 'Each institution gets its own database schema and subdomain ({school}.eduscola.com). Complete data isolation — your data stays yours.',
+    body: 'Each institution gets its own database schema and subdomain ({school}.eduscola.net). Complete data isolation — your data stays yours.',
   },
   {
     icon: Palette,

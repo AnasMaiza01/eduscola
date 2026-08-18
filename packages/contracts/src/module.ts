@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
 
 /**
  * Module (Unité d'Enseignement) contracts — a group of courses inside a program
@@ -12,7 +13,8 @@ import { z } from 'zod';
  * at read time over the bus. `code` is unique per tenant.
  */
 
-export const CreateModuleSchema = z.object({
+export const CreateModuleSchema = blankToUndefined(
+  z.object({
   programId: z.string().min(1),
   name: z.string().min(1),
   code: z.string().min(1),
@@ -28,7 +30,8 @@ export const CreateModuleSchema = z.object({
   regime: z.string().min(1).optional(), // 'normal' | 'special' | …
   prerequisites: z.array(z.string().min(1)).optional(), // prerequisite module ids
   academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
-});
+}),
+);
 export type CreateModuleDto = z.infer<typeof CreateModuleSchema>;
 
 /** Partial update — at least one field; nullable fields may be nulled to clear. */

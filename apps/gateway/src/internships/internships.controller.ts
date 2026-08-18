@@ -17,6 +17,8 @@ import {
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { INTERNSHIP_DOCUMENT_KINDS } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
+import { FeatureGuard } from '../auth/feature.guard';
+import { Feature } from '../auth/feature.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { ScopeService } from '../scope/scope.service';
@@ -28,9 +30,16 @@ import { PdfService } from '../documents/pdf.service';
  * forwarder to the Internships plugin over the bus; student/teacher names are
  * resolved there. Static sub-routes (stats, student/:id, teacher/:id) are
  * declared BEFORE the dynamic :id so they win route matching.
+ *
+ * `internships` is an ENTERPRISE feature. It was declared in FEATURES_MAP from
+ * the start and the SPA has always gated /dashboard/internships on it, but this
+ * controller carried only AuthGuard — so the API itself was open to every tier.
+ * The portal tabs (portal.<portal>.internships) are a separate, narrower grant
+ * and live in portal.controllers.ts; they are unaffected.
  */
 @Controller('internships')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, FeatureGuard)
+@Feature('internships')
 export class InternshipsController {
   constructor(
     private readonly bus: EventBus,

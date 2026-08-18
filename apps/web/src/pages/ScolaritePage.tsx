@@ -24,6 +24,7 @@ import { useSubscription } from '../subscription';
 import { Skeleton } from '../components/Skeleton';
 import { SetPasswordModal } from '../components/SetPasswordModal';
 import { ParentsPage } from './ParentsPage';
+import { Overlay } from '../components/ui/Modal';
 
 type Tab = 'overview' | 'students' | 'pre-enrollments' | 're-enrollments' | 'teachers' | 'parents' | 'documents' | 'requests';
 
@@ -39,13 +40,6 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
 ];
 
 /** Backdrop-close overlay, matching the rest of the app's modal convention. */
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      {children}
-    </div>
-  );
-}
 
 function StatusBadge({ status }: { status?: StudentStatus | string | null }) {
   const s = (status ?? 'registered') as StudentStatus;
@@ -652,7 +646,7 @@ function RegistrationModal({ student, onClose, onSaved }: { student: Student; on
       <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold">{t('Register')} {student.name}</h2>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         {result ? (
           <div className="flex flex-col items-center gap-3 py-4 text-center">
@@ -1118,7 +1112,7 @@ function TeacherModal({ teacher, onClose, onSaved }: { teacher: Teacher | null; 
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{teacher ? t('Edit teacher') : t('Add teacher')}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Name')}</label>
@@ -1185,7 +1179,7 @@ function TeacherAssignmentModal({ teacher, onClose }: { teacher: Teacher; onClos
       <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold">{t('Assign')} {teacher.name}</h2>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="space-y-4">
           <div className="flex gap-2">
@@ -1226,9 +1220,9 @@ function TeacherWorkloadModal({ teacher, onClose }: { teacher: Teacher; onClose:
       <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold">{t('Workload')} — {teacher.name}</h2>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
-        <div className="mb-4 grid grid-cols-2 gap-2">
+        <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div><label className="mb-1 block text-xs text-surface-500">{t('From')}</label><input type="date" className="field w-full" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
           <div><label className="mb-1 block text-xs text-surface-500">{t('To')}</label><input type="date" className="field w-full" value={to} onChange={(e) => setTo(e.target.value)} /></div>
         </div>

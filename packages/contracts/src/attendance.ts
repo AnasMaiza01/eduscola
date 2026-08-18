@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
 
 /**
  * Attendance contracts — teachers hold a SESSION per class per date, and each
@@ -9,13 +10,15 @@ import { z } from 'zod';
  * read time over the bus.
  */
 
-export const CreateSessionSchema = z.object({
+export const CreateSessionSchema = blankToUndefined(
+  z.object({
   classId: z.string().min(1),
   date: z.string().min(1), // ISO date 'YYYY-MM-DD'
   time: z.string().min(1).optional(), // 'HH:MM' / 'HH:MM:SS'
   teacherId: z.string().min(1).optional(), // resolved from the JWT by the caller
   academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
-});
+}),
+);
 export type CreateSessionDto = z.infer<typeof CreateSessionSchema>;
 
 /** Bulk mark: everyone in `presentStudentIds` is present, the rest of the roster is absent. */

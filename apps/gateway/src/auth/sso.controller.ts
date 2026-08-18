@@ -1,5 +1,6 @@
 import { Controller, Get, Logger, NotFoundException, Param, Query, Req, Res } from '@nestjs/common';
 import { Response } from 'express';
+import { tenantSlugFromCode } from '@eduscola/contracts';
 import { randomBytes } from 'crypto';
 import { v4 as uuid } from 'uuid';
 import { CoreClient, UserRecord } from '../core-client.service';
@@ -35,11 +36,14 @@ export class SsoController {
     return (process.env.SSO_WEB_BASE || process.env.WEB_ORIGIN || 'http://localhost:5180').replace(/\/$/, '');
   }
   /**
-   * Where to land a COMPLETED SSO session. With PUBLIC_DOMAIN configured that is
-   * the tenant's own subdomain ({code}.domain): the subdomain guard compares that
+   * Where to land a COMPLETED SSO session. With PUBLIC_DOMAIN configured AND
+   * tenant subdomains live (TENANT_SUBDOMAINS=true — the server-side twin of
+   * the SPA's VITE_TENANT_SUBDOMAINS switch, see deploy.sh) that is the
+   * tenant's own subdomain ({code}.domain): the subdomain guard compares that
    * label against the token's tenantId, so a session dropped on any other host
    * would 403 on its first authenticated call. Falls back to the single web
-   * origin (dev / single-host deploys), which the guard exempts.
+   * origin (dev / single-host / no-wildcard-DNS deploys), which the guard
+   * exempts.
    *
    * The code is re-validated even though it comes from our own database — it is
    * being interpolated into a redirect target, so a malformed one must not be
@@ -47,8 +51,11 @@ export class SsoController {
    */
   private tenantWebBase(tenantId: string): string {
     const domain = (process.env.PUBLIC_DOMAIN ?? '').trim();
+    if (process.env.TENANT_SUBDOMAINS !== 'true') return this.webBase();
     if (!domain || !/^[a-z][a-z0-9_]*$/.test(tenantId)) return this.webBase();
-    return `${this.webBase().startsWith('http://') ? 'http' : 'https'}://${tenantId}.${domain}`;
+    // Hostname = the tenant's public SLUG (`_` → `-`): underscores are invalid
+    // in DNS names/certs. The subdomain guard decodes it back to the code.
+    return `${this.webBase().startsWith('http://') ? 'http' : 'https'}://${tenantSlugFromCode(tenantId)}.${domain}`;
   }
   private callbackUri(req: any, provider: string): string {
     const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';

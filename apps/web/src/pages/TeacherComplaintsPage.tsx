@@ -3,6 +3,7 @@ import { Loader2, X } from 'lucide-react';
 import { apiListComplaints, apiUpdateComplaint, Complaint, ComplaintStatus } from '../api';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
+import { Overlay } from '../components/ui/Modal';
 
 /**
  * Réclamations (permanent teachers only — see moduleLabels.ts's teacherType
@@ -14,13 +15,6 @@ import { useToast } from '../toast';
  * responding to a complaint outside it (ComplaintsController + ScopeService).
  */
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      {children}
-    </div>
-  );
-}
 
 export function TeacherComplaintsPage() {
   const { t } = useI18n();
@@ -123,7 +117,7 @@ function RespondComplaintModal({ complaint, onClose, onSaved }: { complaint: Com
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{complaint.subject}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="rounded-lg bg-surface-50 p-3 text-sm text-surface-600 dark:bg-surface-800/50 dark:text-surface-300">{complaint.message}</p>
         <div>

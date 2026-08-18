@@ -57,6 +57,7 @@ import {
 } from '../api';
 import { InternshipsList } from './InternshipsPage';
 import { useToast } from '../toast';
+import { Overlay } from '../components/ui/Modal';
 
 /**
  * StagesPage — the single staff entry point for the internship lifecycle,
@@ -155,41 +156,43 @@ function DocumentsTab() {
       ) : internships.length === 0 ? (
         <div className="py-12 text-center text-sm text-surface-400">No internships yet — create one from the Internships page.</div>
       ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-              <th className="px-4 py-2">Student</th>
-              <th className="px-4 py-2">Company</th>
-              <th className="px-4 py-2">Uploaded</th>
-              <th className="px-4 py-2">Signed</th>
-              <th className="px-4 py-2 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-            {internships.map((i) => {
-              const c = counts.get(i.id) ?? { uploaded: 0, signed: 0 };
-              return (
-                <tr key={i.id}>
-                  <td className="px-4 py-2 font-medium">{i.studentName ?? i.studentId}</td>
-                  <td className="px-4 py-2 text-surface-500">{i.company}</td>
-                  <td className="px-4 py-2">{c.uploaded}/{INTERNSHIP_DOCUMENT_KINDS.length}</td>
-                  <td className="px-4 py-2">
-                    {c.signed > 0 ? (
-                      <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><CheckCircle2 size={13} /> {c.signed}</span>
-                    ) : (
-                      <span className="text-surface-400">0</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2 text-right">
-                    <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setManaging(i)}>
-                      Manage
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                <th className="px-4 py-2">Student</th>
+                <th className="px-4 py-2">Company</th>
+                <th className="px-4 py-2">Uploaded</th>
+                <th className="px-4 py-2">Signed</th>
+                <th className="px-4 py-2 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+              {internships.map((i) => {
+                const c = counts.get(i.id) ?? { uploaded: 0, signed: 0 };
+                return (
+                  <tr key={i.id}>
+                    <td className="px-4 py-2 font-medium">{i.studentName ?? i.studentId}</td>
+                    <td className="px-4 py-2 text-surface-500">{i.company}</td>
+                    <td className="px-4 py-2">{c.uploaded}/{INTERNSHIP_DOCUMENT_KINDS.length}</td>
+                    <td className="px-4 py-2">
+                      {c.signed > 0 ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><CheckCircle2 size={13} /> {c.signed}</span>
+                      ) : (
+                        <span className="text-surface-400">0</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2 text-right">
+                      <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setManaging(i)}>
+                        Manage
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
       {managing && (
         <InternshipDocumentsModal
@@ -268,7 +271,7 @@ function InternshipDocumentsModal({ internship, onClose, onChanged }: { internsh
       <div className="flex max-h-[85vh] w-full max-w-xl flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold">Internship paperwork</h2>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><X size={18} /></button>
+          <button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="text-sm text-surface-500">{internship.studentName ?? internship.studentId} — {internship.company} · {internship.subject}</p>
         <div className="flex flex-col gap-1.5 overflow-y-auto">
@@ -374,54 +377,56 @@ function SupervisionTab() {
       ) : internships.length === 0 ? (
         <div className="py-12 text-center text-sm text-surface-400">No internships yet.</div>
       ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-              <th className="px-4 py-2">Student</th>
-              <th className="px-4 py-2">Academic supervisor</th>
-              <th className="px-4 py-2">Professional supervisor</th>
-              <th className="px-4 py-2">Status</th>
-              <th className="px-4 py-2 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-            {internships.map((i) => (
-              <tr key={i.id}>
-                <td className="px-4 py-2 font-medium">{i.studentName ?? i.studentId}<span className="block text-xs font-normal text-surface-400">{i.company}</span></td>
-                <td className="px-4 py-2">{i.supervisorTeacherName ?? <span className="text-surface-400">Not assigned</span>}</td>
-                <td className="px-4 py-2">
-                  {i.professionalSupervisorName ? (
-                    <>
-                      {i.professionalSupervisorName}
-                      {i.professionalSupervisorEmail && <span className="block text-xs text-surface-400">{i.professionalSupervisorEmail}</span>}
-                    </>
-                  ) : <span className="text-surface-400">Not assigned</span>}
-                </td>
-                <td className="px-4 py-2">
-                  {i.supervisorsValidated ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-                      <ShieldCheck size={12} /> Validated
-                    </span>
-                  ) : (
-                    <span className="text-xs text-surface-400">Pending</span>
-                  )}
-                </td>
-                <td className="px-4 py-2 text-right">
-                  <div className="flex justify-end gap-1">
-                    <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setEditing(i)}>
-                      Assign
-                    </button>
-                    {!i.supervisorsValidated && i.supervisorTeacherId && i.professionalSupervisorName && (
-                      <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-500/10" onClick={() => validate(i)}>
-                        Validate
-                      </button>
-                    )}
-                  </div>
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                <th className="px-4 py-2">Student</th>
+                <th className="px-4 py-2">Academic supervisor</th>
+                <th className="px-4 py-2">Professional supervisor</th>
+                <th className="px-4 py-2">Status</th>
+                <th className="px-4 py-2 text-right">Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+              {internships.map((i) => (
+                <tr key={i.id}>
+                  <td className="px-4 py-2 font-medium">{i.studentName ?? i.studentId}<span className="block text-xs font-normal text-surface-400">{i.company}</span></td>
+                  <td className="px-4 py-2">{i.supervisorTeacherName ?? <span className="text-surface-400">Not assigned</span>}</td>
+                  <td className="px-4 py-2">
+                    {i.professionalSupervisorName ? (
+                      <>
+                        {i.professionalSupervisorName}
+                        {i.professionalSupervisorEmail && <span className="block text-xs text-surface-400">{i.professionalSupervisorEmail}</span>}
+                      </>
+                    ) : <span className="text-surface-400">Not assigned</span>}
+                  </td>
+                  <td className="px-4 py-2">
+                    {i.supervisorsValidated ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+                        <ShieldCheck size={12} /> Validated
+                      </span>
+                    ) : (
+                      <span className="text-xs text-surface-400">Pending</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2 text-right">
+                    <div className="flex justify-end gap-1">
+                      <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setEditing(i)}>
+                        Assign
+                      </button>
+                      {!i.supervisorsValidated && i.supervisorTeacherId && i.professionalSupervisorName && (
+                        <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-500/10" onClick={() => validate(i)}>
+                          Validate
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {editing && (
         <SupervisorModal
@@ -466,7 +471,7 @@ function SupervisorModal({ internship, teachers, onClose, onSaved }: { internshi
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Assign supervisors</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="text-xs text-surface-500">{internship.studentName ?? internship.studentId} — {internship.company}</p>
         <div>
@@ -482,7 +487,7 @@ function SupervisorModal({ internship, teachers, onClose, onSaved }: { internshi
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
             <input className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sami Ben Ali" />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Email</label>
               <input className="field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -557,31 +562,33 @@ function CompaniesSection() {
       ) : companies.length === 0 ? (
         <div className="py-12 text-center text-sm text-surface-400">No companies yet.</div>
       ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-              <th className="px-4 py-2">Name</th>
-              <th className="px-4 py-2">Contact</th>
-              <th className="px-4 py-2">Sector</th>
-              <th className="px-4 py-2 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-            {companies.map((c) => (
-              <tr key={c.id}>
-                <td className="px-4 py-2 font-medium">{c.name}{c.address && <span className="block text-xs font-normal text-surface-400">{c.address}</span>}</td>
-                <td className="px-4 py-2 text-surface-500">{c.contactPerson ?? '—'}{c.email && <span className="block text-xs">{c.email}</span>}</td>
-                <td className="px-4 py-2 text-surface-500">{c.sector ?? '—'}</td>
-                <td className="px-4 py-2">
-                  <div className="flex justify-end gap-1">
-                    <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setEditing({ company: c })}><Pencil size={15} /></button>
-                    <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" onClick={() => remove(c)}><Trash2 size={15} /></button>
-                  </div>
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                <th className="px-4 py-2">Name</th>
+                <th className="px-4 py-2">Contact</th>
+                <th className="px-4 py-2">Sector</th>
+                <th className="px-4 py-2 text-right">Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+              {companies.map((c) => (
+                <tr key={c.id}>
+                  <td className="px-4 py-2 font-medium">{c.name}{c.address && <span className="block text-xs font-normal text-surface-400">{c.address}</span>}</td>
+                  <td className="px-4 py-2 text-surface-500">{c.contactPerson ?? '—'}{c.email && <span className="block text-xs">{c.email}</span>}</td>
+                  <td className="px-4 py-2 text-surface-500">{c.sector ?? '—'}</td>
+                  <td className="px-4 py-2">
+                    <div className="flex justify-end gap-1">
+                      <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setEditing({ company: c })}><Pencil size={15} /></button>
+                      <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" onClick={() => remove(c)}><Trash2 size={15} /></button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {editing && (
         <CompanyModal company={editing.company} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />
@@ -619,7 +626,7 @@ function CompanyModal({ company, onClose, onSaved }: { company: Company | null; 
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{company ? 'Edit company' : 'New company'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2">
@@ -707,35 +714,37 @@ function OffersSection() {
       ) : offers.length === 0 ? (
         <div className="py-12 text-center text-sm text-surface-400">No offers yet.</div>
       ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-              <th className="px-4 py-2">Title</th>
-              <th className="px-4 py-2">Company</th>
-              <th className="px-4 py-2">Positions</th>
-              <th className="px-4 py-2">Applications</th>
-              <th className="px-4 py-2">Status</th>
-              <th className="px-4 py-2 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-            {offers.map((o) => (
-              <tr key={o.id}>
-                <td className="px-4 py-2 font-medium">{o.title}{o.deadline && <span className="block text-xs font-normal text-surface-400">Deadline {o.deadline}</span>}</td>
-                <td className="px-4 py-2 text-surface-500">{o.companyName ?? '—'}</td>
-                <td className="px-4 py-2">{o.positions}</td>
-                <td className="px-4 py-2">{o.applicationCount}</td>
-                <td className="px-4 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${OFFER_STATUS_CLS[o.status]}`}>{OFFER_STATUS_LABEL[o.status]}</span></td>
-                <td className="px-4 py-2">
-                  <div className="flex justify-end gap-1">
-                    <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setEditing({ offer: o })}><Pencil size={15} /></button>
-                    <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" onClick={() => remove(o)}><Trash2 size={15} /></button>
-                  </div>
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                <th className="px-4 py-2">Title</th>
+                <th className="px-4 py-2">Company</th>
+                <th className="px-4 py-2">Positions</th>
+                <th className="px-4 py-2">Applications</th>
+                <th className="px-4 py-2">Status</th>
+                <th className="px-4 py-2 text-right">Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+              {offers.map((o) => (
+                <tr key={o.id}>
+                  <td className="px-4 py-2 font-medium">{o.title}{o.deadline && <span className="block text-xs font-normal text-surface-400">Deadline {o.deadline}</span>}</td>
+                  <td className="px-4 py-2 text-surface-500">{o.companyName ?? '—'}</td>
+                  <td className="px-4 py-2">{o.positions}</td>
+                  <td className="px-4 py-2">{o.applicationCount}</td>
+                  <td className="px-4 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${OFFER_STATUS_CLS[o.status]}`}>{OFFER_STATUS_LABEL[o.status]}</span></td>
+                  <td className="px-4 py-2">
+                    <div className="flex justify-end gap-1">
+                      <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setEditing({ offer: o })}><Pencil size={15} /></button>
+                      <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" onClick={() => remove(o)}><Trash2 size={15} /></button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {editing && (
         <OfferModal offer={editing.offer} companies={companies} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />
@@ -782,7 +791,7 @@ function OfferModal({ offer, companies, onClose, onSaved }: { offer: Offer | nul
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{offer ? 'Edit offer' : 'New offer'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2">
@@ -882,38 +891,40 @@ function ApplicationsSection() {
         ) : applications.length === 0 ? (
           <div className="py-12 text-center text-sm text-surface-400">No applications yet.</div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                <th className="px-4 py-2">Student</th>
-                <th className="px-4 py-2">Offer</th>
-                <th className="px-4 py-2">Applied</th>
-                <th className="px-4 py-2">Status</th>
-                <th className="px-4 py-2 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {applications.map((a) => (
-                <tr key={a.id}>
-                  <td className="px-4 py-2 font-medium">{a.studentName ?? a.studentId}</td>
-                  <td className="px-4 py-2 text-surface-500">{a.offerTitle ?? '—'}<span className="block text-xs">{a.companyName}</span></td>
-                  <td className="px-4 py-2 text-xs text-surface-500">{a.appliedAt.slice(0, 10)}</td>
-                  <td className="px-4 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${APPLICATION_STATUS_CLS[a.status]}`}>{APPLICATION_STATUS_LABEL[a.status]}</span></td>
-                  <td className="px-4 py-2">
-                    {(a.status === 'submitted' || a.status === 'under_review') && (
-                      <div className="flex justify-end gap-1">
-                        {a.status === 'submitted' && (
-                          <button className="rounded-lg px-2 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-500/10" onClick={() => setStatus(a, 'under_review')}>Review</button>
-                        )}
-                        <button className="rounded-lg px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-500/10" onClick={() => setAccepting(a)}>Accept</button>
-                        <button className="rounded-lg px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-500/10" onClick={() => setStatus(a, 'rejected')}>Reject</button>
-                      </div>
-                    )}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                  <th className="px-4 py-2">Student</th>
+                  <th className="px-4 py-2">Offer</th>
+                  <th className="px-4 py-2">Applied</th>
+                  <th className="px-4 py-2">Status</th>
+                  <th className="px-4 py-2 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                {applications.map((a) => (
+                  <tr key={a.id}>
+                    <td className="px-4 py-2 font-medium">{a.studentName ?? a.studentId}</td>
+                    <td className="px-4 py-2 text-surface-500">{a.offerTitle ?? '—'}<span className="block text-xs">{a.companyName}</span></td>
+                    <td className="px-4 py-2 text-xs text-surface-500">{a.appliedAt.slice(0, 10)}</td>
+                    <td className="px-4 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${APPLICATION_STATUS_CLS[a.status]}`}>{APPLICATION_STATUS_LABEL[a.status]}</span></td>
+                    <td className="px-4 py-2">
+                      {(a.status === 'submitted' || a.status === 'under_review') && (
+                        <div className="flex justify-end gap-1">
+                          {a.status === 'submitted' && (
+                            <button className="rounded-lg px-2 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-500/10" onClick={() => setStatus(a, 'under_review')}>Review</button>
+                          )}
+                          <button className="rounded-lg px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-500/10" onClick={() => setAccepting(a)}>Accept</button>
+                          <button className="rounded-lg px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-500/10" onClick={() => setStatus(a, 'rejected')}>Reject</button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
       {accepting && (
@@ -953,7 +964,7 @@ function AcceptApplicationModal({ application, onClose, onAccepted }: { applicat
       <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <h2 className="text-lg font-semibold">Accept application</h2>
         <p className="text-sm text-surface-500">{application.studentName ?? application.studentId} — {application.offerTitle}. Accepting creates an internship record for these dates.</p>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Start date</label>
             <input className="field" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
@@ -1058,10 +1069,3 @@ function DashboardTab() {
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      {children}
-    </div>
-  );
-}

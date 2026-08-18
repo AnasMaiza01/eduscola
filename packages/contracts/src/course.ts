@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
+import { optionalId } from './zod-optional-id';
 
 /**
  * Course contracts — typed request/response surface for the Courses plugin.
@@ -13,18 +15,19 @@ import { z } from 'zod';
 /** Common course session types (CM = lecture, TD = tutorial, TP = practical). */
 export const COURSE_TYPES = ['CM', 'TD', 'TP'] as const;
 
-export const CreateCourseSchema = z.object({
+export const CreateCourseSchema = blankToUndefined(
+  z.object({
   name: z.string().min(1),
   code: z.string().min(1),
   description: z.string().min(1).optional(),
   credits: z.number().nonnegative(),
-  teacherId: z.string().min(1).optional(),
-  programId: z.string().min(1).optional(), // optional link to a program (no DB FK)
-  moduleId: z.string().min(1).optional(), // optional link to a module/UE (no DB FK)
+  teacherId: optionalId(),
+  programId: optionalId(), // optional link to a program (no DB FK)
+  moduleId: optionalId(), // optional link to a module/UE (no DB FK)
   hoursPerWeek: z.number().nonnegative().optional(),
   type: z.string().min(1).optional(), // 'CM' | 'TD' | 'TP' | …
   coefficient: z.number().nonnegative().optional(),
-  academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
+  academicYearId: optionalId(), // scheduling__academic_year id
   // iteam fidelity columns, already present in the DB (Prisma template) but
   // never exposed by this plugin until now — NOT a schema change.
   semester: z.string().min(1).optional(),
@@ -39,7 +42,8 @@ export const CreateCourseSchema = z.object({
   learningOutcomes: z.string().min(1).optional(),
   teachingMethods: z.string().min(1).optional(),
   bibliography: z.string().min(1).optional(),
-});
+}),
+);
 export type CreateCourseDto = z.infer<typeof CreateCourseSchema>;
 
 /** Partial update — at least one field; nullable fields may be nulled to clear. */

@@ -129,6 +129,22 @@ function StaffOnly({ children }: { children: ReactNode }) {
   return staff ? <>{children}</> : <Navigate to="/dashboard" replace />;
 }
 
+
+/**
+ * A finance route that Finances absorbed.
+ *
+ * For STAFF it redirects into the matching Finances tab, so the six old
+ * bookmarks all land in the one merged page instead of on a duplicate copy of
+ * the same screen. For everyone else it renders the standalone page as before
+ * — /dashboard/payments is the only finance surface a Student or Parent has,
+ * and /dashboard/finances is StaffOnly, so redirecting them would be a dead end.
+ */
+function MergedIntoFinances({ tab, children }: { tab: string; children: ReactNode }) {
+  const { user } = useAuth();
+  const staff = user?.role === 'Admin' || user?.role === 'Manager';
+  return staff ? <Navigate to={`/dashboard/finances?tab=${tab}`} replace /> : <>{children}</>;
+}
+
 /**
  * Route gate for Evaluations: Admin, Manager, and Teacher (permanent or
  * vacataire) — a teacher may evaluate their own students in their own
@@ -322,17 +338,18 @@ export default function App() {
                 <Route path="transcripts" element={<FeatureGate feature={['transcripts', 'students']} title="Transcripts"><TranscriptsPage /></FeatureGate>} />
                 <Route path="attendance" element={<FeatureGate feature={withClasses('attendance')} title="Attendance"><AttendancePage /></FeatureGate>} />
                 <Route path="exams" element={<FeatureGate feature={withClasses('exams')} title="Exams"><ExamsRoute /></FeatureGate>} />
-                <Route path="payments" element={<FeatureGate feature="student-payments" title="Student Payments"><PaymentsPage /></FeatureGate>} />
-                <Route path="teacher-payments" element={<FeatureGate feature="teacher-payments" title="Teacher Payments"><TeacherPaymentsPage /></FeatureGate>} />
-                <Route path="caisse/expenses" element={<FeatureGate feature="cash" title="Cash"><ExpensesPage /></FeatureGate>} />
-                <Route path="caisse/register" element={<FeatureGate feature="cash" title="Cash"><CashRegisterPage /></FeatureGate>} />
-                <Route path="caisse/installments" element={<FeatureGate feature="cash" title="Cash"><InstallmentsPage /></FeatureGate>} />
+                <Route path="payments" element={<FeatureGate feature="student-payments" title="Student Payments"><MergedIntoFinances tab="payments"><PaymentsPage /></MergedIntoFinances></FeatureGate>} />
+                <Route path="teacher-payments" element={<FeatureGate feature="teacher-payments" title="Teacher Payments"><MergedIntoFinances tab="payroll"><TeacherPaymentsPage /></MergedIntoFinances></FeatureGate>} />
+                <Route path="caisse" element={<Navigate to="/dashboard/finances?tab=register" replace />} />
+                <Route path="caisse/expenses" element={<FeatureGate feature="cash" title="Cash"><MergedIntoFinances tab="expenses"><ExpensesPage /></MergedIntoFinances></FeatureGate>} />
+                <Route path="caisse/register" element={<FeatureGate feature="cash" title="Cash"><MergedIntoFinances tab="register"><CashRegisterPage /></MergedIntoFinances></FeatureGate>} />
+                <Route path="caisse/installments" element={<FeatureGate feature="cash" title="Cash"><MergedIntoFinances tab="installments"><InstallmentsPage /></MergedIntoFinances></FeatureGate>} />
                 {/* Unified Finances module: fee templates, payments, invoices/
                     receipts, scholarships, reports, payroll and expenses —
                     staff-only, Admin+Manager (Manager's finance/HR remit
                     covers this); students/parents/teachers keep using the
                     standalone /dashboard/payments route. */}
-                <Route path="finances" element={<StaffOnly><FeatureGate feature="student-payments" title="Finances"><FinancesPage /></FeatureGate></StaffOnly>} />
+                <Route path="finances" element={<StaffOnly><FinancesPage /></StaffOnly>} />
                 {/* Rooms/Calendar/Daily Planning had no audience besides
                     staff (same StaffOnly gate as Planning itself), so they're
                     folded entirely into the Planning tabs below rather than

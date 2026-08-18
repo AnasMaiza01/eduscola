@@ -2,6 +2,7 @@ import { useState, FormEvent } from 'react';
 import { X, Loader2 } from 'lucide-react';
 import { apiCreateProgram, apiUpdateProgram, Program, ProgramInput } from '../api';
 import { useI18n } from '../i18n';
+import { Overlay } from './ui/Modal';
 
 /** Create/edit modal for a Program (Filière), shared by the list page and the detail page. */
 export function ProgramModal({
@@ -55,7 +56,7 @@ export function ProgramModal({
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{program ? t('Edit program') : t('Add program')}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600">
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
             <X size={18} />
           </button>
         </div>
@@ -122,15 +123,3 @@ export function ProgramModal({
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      {children}
-    </div>
-  );
-}

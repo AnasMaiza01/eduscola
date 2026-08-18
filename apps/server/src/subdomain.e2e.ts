@@ -37,8 +37,13 @@ async function main(): Promise<void> {
   check('acme.eduscola.com → "acme"', t('acme.eduscola.com', undefined) === 'acme');
   check('iteam.localhost:4010 → "iteam" (dev)', t('iteam.localhost:4010', undefined) === 'iteam');
   check('UPPER.eduscola.com → lowercased', t('ACME.eduscola.com', undefined) === 'acme');
-  check('invalid code (hyphen) → null', t('bad-code.eduscola.com', undefined) === null);
+  // Hostname labels are the public SLUG (hyphens) and decode to the internal
+  // code (underscores) — DNS/certs forbid underscores, codes forbid hyphens,
+  // so the mapping is a bijection (see tenantCodeFromSlug in contracts).
+  check('slug host decodes to internal code', t('iteam-university.eduscola.com', undefined) === 'iteam_university');
+  check('slug starting with a digit → null (invalid code)', t('1bad-code.eduscola.com', undefined) === null);
   check('X-Tenant-Code header wins over host', t('acme.eduscola.com', 'globex') === 'globex');
+  check('slug in X-Tenant-Code header decodes too', t('acme.eduscola.com', 'iteam-university') === 'iteam_university');
 
   // ==========================================================================
   const app = await NestFactory.create(TestBackendModule, { logger: false });

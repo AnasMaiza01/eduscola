@@ -265,11 +265,41 @@ export class UsersController {
     }
   }
 
+  /**
+   * Refuse a role change that would leave the school with NO Admin.
+   *
+   * Nothing enforced this before, because the endpoint had no UI: `assignRole`
+   * in core is a bare membership upsert with no notion of what the role means.
+   * Now that the Users page can change a role in two clicks, the obvious
+   * mis-click — an Admin demoting themselves, or demoting the only other
+   * Admin — would lock the tenant out of its own administration permanently:
+   * users, roles, settings and subscription are all Admin-only, so no one left
+   * inside could undo it. Recovery would need a platform operator.
+   *
+   * Counted from the tenant's own member list rather than a dedicated query so
+   * it stays correct for guests (Phase 28 memberships): `listUsers` already
+   * returns the role each member holds AT THIS SCHOOL.
+   */
+  private async assertNotLastAdmin(tenantId: string, userId: string, nextRoleId: string | null): Promise<void> {
+    const members = await this.core.listUsers(tenantId);
+    const target = members.find((u) => String(u.id) === String(userId));
+    if (!target || target.role !== 'Admin') return; // not demoting an Admin
+    const nextRole = nextRoleId ? (await this.core.listRoles(tenantId)).find((r) => String(r.id) === String(nextRoleId)) : null;
+    if (nextRole?.name === 'Admin') return; // still an Admin afterwards
+    const admins = members.filter((u) => u.role === 'Admin').length;
+    if (admins <= 1) {
+      throw new BadRequestException(
+        'This is the only Admin of this school. Promote another user to Admin first, otherwise nobody could manage users, roles or settings.',
+      );
+    }
+  }
+
   @Patch(':userId/role')
   @HttpCode(204)
   async assignRole(@Param('userId') userId: string, @Body() body: { roleId?: string | null }) {
     const tenantId = this.context.get().tenantId;
     const roleId = body.roleId ?? null; // null clears the user's role
+    await this.assertNotLastAdmin(tenantId, userId, roleId);
     try {
       const updated = await this.core.assignRole(tenantId, userId, roleId);
       // Promotion to Admin: an Admin must activate their email before they can

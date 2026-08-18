@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 #
 # deploy.sh — THE deploy script. Rebuilds and restarts EduScola on
-# https://test.admin.iteam.courses (nginx + pm2 + system Postgres).
+# https://www.eduscola.net (nginx + pm2 + system Postgres).
+# (Migrated 2026-08-17 from https://test.admin.iteam.courses, whose vhosts and
+# frozen last bundle remain live as the legacy front door to the SAME backend.)
 #
 #   ./deploy.sh
 #
@@ -24,10 +26,12 @@ case "${1:-}" in
   *) echo "unknown option: $1 (try --help)" >&2; exit 1 ;;
 esac
 
-DOMAIN=test.admin.iteam.courses          # where the app is served
-BASE_DOMAIN=iteam.courses                # tenant subdomains are {code}.$BASE_DOMAIN
-WEB_ROOT=/var/www/test.admin.iteam.courses   # nginx serves the SPA from HERE, not apps/web/dist
-ADMIN_DOMAIN=admin.test.admin.iteam.courses  # Super Admin backoffice (public, super-admin JWT only)
+DOMAIN=www.eduscola.net                  # where the app is served (canonical host)
+BASE_DOMAIN=eduscola.net                 # tenant subdomains are {slug}.$BASE_DOMAIN — must MATCH the gateway's PUBLIC_DOMAIN
+WEB_ROOT=/var/www/eduscola.net           # nginx serves the SPA from HERE, not apps/web/dist
+ADMIN_DOMAIN=admin.eduscola.net          # Super Admin backoffice (public, super-admin JWT only) since 2026-08-18.
+                                         # The legacy admin.test.admin.iteam.courses vhost stays live and serves
+                                         # the SAME bundle (relative /api base), so both names keep working.
 BACKOFFICE_ROOT=/var/www/eduscola-backoffice # served by BOTH the public vhost and 127.0.0.1:8081
 PM2_APP=eduscola2-prod                   # the process nginx proxies to (127.0.0.1:4020)
 
@@ -62,19 +66,25 @@ npm run prisma:migrate                   # control-plane + every tenant schema
 
 echo "▶ 4/7  Build"
 npm run build                            # typecheck — stops here if the tree is broken
-# VITE_PUBLIC_DOMAIN must MATCH the gateway's PUBLIC_DOMAIN ($TENANT_BASE below),
-# or the SPA parses a different base than the server and either misreads the
-# tenant or sends no X-Tenant-Code at all. The app is served at $DOMAIN and
-# tenants live one label deeper ({code}.$DOMAIN), so the base IS $DOMAIN — NOT
-# the old $BASE_DOMAIN (iteam.courses), which never matched the gateway.
+# VITE_PUBLIC_DOMAIN must MATCH the gateway's PUBLIC_DOMAIN, or the SPA parses
+# a different base than the server and either misreads the tenant or sends no
+# X-Tenant-Code at all. On eduscola.net the app is served at www.$BASE_DOMAIN
+# ('www' is a RESERVED label on both sides → resolves to "no tenant") and
+# tenants live one label under the APEX ({code}.$BASE_DOMAIN) — so the base is
+# $BASE_DOMAIN, unlike the old test deployment where the serving host and the
+# tenant base were the same deep name.
 #
-# VITE_TENANT_SUBDOMAINS turns on the post-login REDIRECT to {code}.$DOMAIN. It
-# is a SEPARATE switch on purpose: leave it off until the wildcard DNS + vhost
-# are confirmed live, or login would strand users on a host that does not
-# resolve. Set TENANT_SUBDOMAINS=true in the environment to enable it.
+# VITE_TENANT_SUBDOMAINS turns on the post-login REDIRECT to {slug}.$BASE_DOMAIN
+# (the hostname carries the tenant's public SLUG — underscores→hyphens, see
+# tenantSlugFromCode in contracts — because DNS/certs forbid underscores).
+# LIVE since 2026-08-17: wildcard DNS *.eduscola.net → this VPS, the wildcard
+# nginx vhost and the per-tenant-slug SAN cert all exist, and the PM2 prod
+# config sets TENANT_SUBDOMAINS='true' (server-side email/SSO links honour the
+# same switch — build and PM2 config MUST agree). Default is therefore true;
+# export TENANT_SUBDOMAINS=false only to deliberately build a no-subdomain SPA.
 VITE_GATEWAY_URL="https://$DOMAIN/api" \
-VITE_PUBLIC_DOMAIN="$DOMAIN" \
-VITE_TENANT_SUBDOMAINS="${TENANT_SUBDOMAINS:-false}" \
+VITE_PUBLIC_DOMAIN="$BASE_DOMAIN" \
+VITE_TENANT_SUBDOMAINS="${TENANT_SUBDOMAINS:-true}" \
   npm run build --workspace @eduscola/web
 
 # §15 «contenus indexables»: the SPA serves the same empty shell on every route,
@@ -116,15 +126,24 @@ rsync -a --delete apps/admin/dist/ "$BACKOFFICE_ROOT"/
 pm2 restart "$PM2_APP" --update-env      # --update-env so PUBLIC_DOMAIN is picked up
 
 echo "▶ 6/7  Health"
-# ts-node compiles on boot and takes ~10-30s. Until it listens, nginx returns
-# 502 to every request — so WAIT for it here instead of reporting success while
-# users are still getting "Login failed (502)".
-for i in $(seq 1 45); do
+# ts-node compiles on boot. Until it listens, nginx returns 502 to every
+# request — so WAIT for it here instead of reporting success while users are
+# still getting "Login failed (502)".
+#
+# The budget was 90s, which a normal boot clears easily but a change to
+# packages/contracts does not: every plugin and both apps re-typecheck against
+# it, and a 24-schema edit pushed the boot past 90s. The script then exited 1
+# AFTER it had already published the bundle and restarted pm2 — so a completely
+# correct deploy reported ❌ while the site was in fact coming up fine, which
+# is the worst possible signal to hand an operator. 240s covers a full
+# contracts rebuild with room to spare; a genuine boot failure still fails,
+# just four minutes later.
+BOOT_BUDGET=240
+for i in $(seq 1 $((BOOT_BUDGET / 2))); do
   if curl -fsS --max-time 3 http://127.0.0.1:4020/health >/dev/null 2>&1; then
-    echo "   gateway up after ${i}0% of the 90s budget" >/dev/null
     break
   fi
-  [ "$i" = 45 ] && { echo "❌ gateway did not come up in 90s — pm2 logs $PM2_APP"; exit 1; }
+  [ "$i" = "$((BOOT_BUDGET / 2))" ] && { echo "❌ gateway did not come up in ${BOOT_BUDGET}s — pm2 logs $PM2_APP"; exit 1; }
   printf '\r   waiting for the gateway to boot… %ss' "$((i * 2))"
   sleep 2
 done

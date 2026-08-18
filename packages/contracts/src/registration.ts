@@ -11,6 +11,31 @@ import { z } from 'zod';
  */
 export const TENANT_CODE_RE = /^[a-z][a-z0-9_]*$/;
 
+/**
+ * Public tenant SLUG — the hostname-safe form of a tenant code, used as the
+ * subdomain label in `{slug}.{PUBLIC_DOMAIN}` (e.g. iteam-university.eduscola.net).
+ * Tenant codes allow underscores, which are not valid in DNS hostnames and which
+ * public CAs refuse to put in certificates — so the PUBLIC hostname uses hyphens.
+ *
+ * The mapping is a BIJECTION: TENANT_CODE_RE forbids hyphens in codes, so
+ * replacing `_` with `-` can never make two codes collide, and a slug decodes to
+ * exactly one code. That is why the slug is DERIVED, never stored — a second
+ * persisted identifier would duplicate data that can drift. Everything internal
+ * (JWT tenantId, X-Tenant-Code, schema names, the subdomain guard) stays in
+ * code-space; ONLY hostname composition/parsing crosses through these helpers.
+ */
+export const TENANT_SLUG_RE = /^[a-z][a-z0-9-]*$/;
+
+/** Internal tenant code → hostname-safe public slug (iteam_university → iteam-university). */
+export function tenantSlugFromCode(code: string): string {
+  return code.replace(/_/g, '-');
+}
+
+/** Public hostname label → internal tenant code (iteam-university → iteam_university). */
+export function tenantCodeFromSlug(slug: string): string {
+  return slug.replace(/-/g, '_');
+}
+
 /** Organization types offered by the registration wizard (Step 2). */
 export const ORG_TYPES = [
   'university',
@@ -64,7 +89,10 @@ export const RegisterSchema = z.object({
     .string()
     .min(2)
     .max(40)
-    .regex(TENANT_CODE_RE, 'code must be lowercase letters, digits or underscores, starting with a letter'),
+    .regex(TENANT_CODE_RE, 'code must be lowercase letters, digits or underscores, starting with a letter')
+    // The code's public slug (`_` → `-`) is a DNS label; a trailing underscore
+    // would make it end in `-`, which is not a valid hostname.
+    .refine((c) => !c.endsWith('_'), 'code must not end with an underscore'),
   userFullName: z.string().min(1).optional(),
   timezone: z.string().min(1).default('UTC'),
 

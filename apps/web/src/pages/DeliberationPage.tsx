@@ -16,6 +16,7 @@ import {
   PV_STATUSES,
   PvStatus,
 } from '../api';
+import { EmptyState } from '../components/ui/States';
 
 const STATUS_LABEL: Record<PvStatus, string> = {
   draft: 'Draft',
@@ -218,6 +219,18 @@ function JuryTab() {
             ))}
           </div>
 
+          {/* An empty jury run used to render an 8-column header with nothing
+              under it, which reads as a broken page rather than "this class has
+              no gradeable students yet". */}
+          {data.results.length === 0 ? (
+            <div className="card p-0">
+              <EmptyState
+                icon={<Gavel size={26} />}
+                title="No results for this class"
+                description="No student in this class has enough grades recorded for the jury to compute an average."
+              />
+            </div>
+          ) : (
           <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
             <table className="w-full text-sm">
               <thead>
@@ -254,6 +267,7 @@ function JuryTab() {
               </tbody>
             </table>
           </div>
+          )}
         </>
       )}
 

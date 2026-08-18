@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
 
 /**
  * ISO 21001 & Competency contracts. One plugin owns four aggregates: ISO
@@ -16,14 +17,16 @@ export type IsoRequirementStatus = (typeof ISO_REQUIREMENT_STATUSES)[number];
 /** ISO clause reference, e.g. "4.1" or "5.2.1". */
 const clauseRegex = /^\d+(\.\d+)*$/;
 
-export const CreateIsoRequirementSchema = z.object({
+export const CreateIsoRequirementSchema = blankToUndefined(
+  z.object({
   clause: z.string().regex(clauseRegex, 'clause must look like "4.1" or "5.2.1"'),
   title: z.string().min(1),
   description: z.string().min(1).optional(),
   status: z.enum(ISO_REQUIREMENT_STATUSES).default('draft'),
   evidence: z.array(z.string().min(1)).optional(),
   kpi: z.string().min(1).optional(),
-});
+}),
+);
 export type CreateIsoRequirementDto = z.infer<typeof CreateIsoRequirementSchema>;
 
 export const UpdateIsoRequirementSchema = z
@@ -119,13 +122,15 @@ export interface AuditResponse {
 export const COMPETENCY_LEVELS = ['beginner', 'intermediate', 'advanced', 'expert'] as const;
 export type CompetencyLevel = (typeof COMPETENCY_LEVELS)[number];
 
-export const CreateCompetencySchema = z.object({
+export const CreateCompetencySchema = blankToUndefined(
+  z.object({
   code: z.string().min(1),
   name: z.string().min(1),
   description: z.string().min(1).optional(),
   level: z.enum(COMPETENCY_LEVELS).optional(),
   category: z.string().min(1).optional(),
-});
+}),
+);
 export type CreateCompetencyDto = z.infer<typeof CreateCompetencySchema>;
 
 export const UpdateCompetencySchema = z

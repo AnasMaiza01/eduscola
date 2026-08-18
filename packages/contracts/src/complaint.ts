@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
 
 /**
  * Complaints (Réclamations, Pédagogiques) — a student raises an issue about a
@@ -15,14 +16,16 @@ export type ComplaintType = (typeof COMPLAINT_TYPES)[number];
 export const COMPLAINT_STATUSES = ['open', 'in_progress', 'resolved'] as const;
 export type ComplaintStatus = (typeof COMPLAINT_STATUSES)[number];
 
-export const CreateComplaintSchema = z.object({
+export const CreateComplaintSchema = blankToUndefined(
+  z.object({
   studentId: z.string().min(1),
   type: z.enum(COMPLAINT_TYPES),
   subject: z.string().min(1).max(200),
   message: z.string().min(1).max(5000),
   courseId: z.string().min(1).optional(),
   teacherId: z.string().min(1).optional(),
-});
+}),
+);
 export type CreateComplaintDto = z.infer<typeof CreateComplaintSchema>;
 
 export const UpdateComplaintSchema = z

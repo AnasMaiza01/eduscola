@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
 
 /**
  * Teacher contracts — the typed request/response surface for the Teachers plugin.
@@ -11,11 +12,13 @@ import { z } from 'zod';
  * current posture — deferred), only required-non-empty.
  */
 
-export const CreateTeacherSchema = z.object({
+export const CreateTeacherSchema = blankToUndefined(
+  z.object({
   name: z.string().min(1),
   email: z.string().min(1),
   subject: z.string().min(1).optional(),
-});
+}),
+);
 export type CreateTeacherDto = z.infer<typeof CreateTeacherSchema>;
 
 /** The contract types a teacher can hold — mirrors the `type` column values the UI offers. */

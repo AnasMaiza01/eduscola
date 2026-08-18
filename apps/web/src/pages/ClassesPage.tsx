@@ -28,6 +28,7 @@ import { useI18n } from '../i18n';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
+import { Overlay } from '../components/ui/Modal';
 
 const PAGE_SIZE = 5;
 
@@ -122,67 +123,69 @@ export function ClassesPage() {
           </div>
         ) : (
           <>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                  <th className="px-4 py-3 font-medium">{t('Class')}</th>
-                  <th className="px-4 py-3 font-medium">{t('Course')}</th>
-                  <th className="px-4 py-3 font-medium">{t('Teacher')}</th>
-                  <th className="px-4 py-3 font-medium">{t('Room')}</th>
-                  <th className="px-4 py-3 font-medium">{t('Roster')}</th>
-                  <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {current.map((c) => (
-                  <tr key={c.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                    <td className="px-4 py-3 font-medium">{c.name}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.course_name ?? '—'}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.teacher_name ?? '—'}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.room}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                      {c.student_count}/{c.capacity}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-1">
-                        {mayWrite && (
-                          <>
-                            <button
-                              className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                              title={t('Roster')}
-                              onClick={() => setRoster(c)}
-                            >
-                              <Users size={15} />
-                            </button>
-                            <button
-                              className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                              title={t('Course assignments')}
-                              onClick={() => setAssigning(c)}
-                            >
-                              <BookOpen size={15} />
-                            </button>
-                            <button
-                              className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                              title={t('Edit')}
-                              onClick={() => setEditing({ item: c })}
-                            >
-                              <Pencil size={15} />
-                            </button>
-                            <button
-                              className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                              title={t('Delete')}
-                              onClick={() => setDeleting(c)}
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                    <th className="px-4 py-3 font-medium">{t('Class')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Course')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Teacher')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Room')}</th>
+                    <th className="px-4 py-3 font-medium">{t('Roster')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {current.map((c) => (
+                    <tr key={c.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                      <td className="px-4 py-3 font-medium">{c.name}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.course_name ?? '—'}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.teacher_name ?? '—'}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.room}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                        {c.student_count}/{c.capacity}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-1">
+                          {mayWrite && (
+                            <>
+                              <button
+                                className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                                title={t('Roster')}
+                                onClick={() => setRoster(c)}
+                              >
+                                <Users size={15} />
+                              </button>
+                              <button
+                                className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                                title={t('Course assignments')}
+                                onClick={() => setAssigning(c)}
+                              >
+                                <BookOpen size={15} />
+                              </button>
+                              <button
+                                className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                                title={t('Edit')}
+                                onClick={() => setEditing({ item: c })}
+                              >
+                                <Pencil size={15} />
+                              </button>
+                              <button
+                                className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                                title={t('Delete')}
+                                onClick={() => setDeleting(c)}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
             <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
               <span>
@@ -357,7 +360,7 @@ function ClassModal({
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{item ? t('Edit class') : t('Add class')}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600">
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
             <X size={18} />
           </button>
         </div>
@@ -541,7 +544,7 @@ function RosterModal({ klass, onClose, onChanged, academicYearId }: { klass: Cla
               {roster.length}/{klass.capacity} {t('enrolled')}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600">
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
             <X size={18} />
           </button>
         </div>
@@ -668,7 +671,7 @@ function CourseTeachersModal({ klass, onClose, academicYearId }: { klass: ClassI
       <div className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{klass.name} — {t('course assignments')}</h2>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600"><X size={18} /></button>
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="text-xs text-surface-500">
           {t('Assign a teacher to each course this class/cohort takes, with an optional CC-average formula and semester override.')}
@@ -777,15 +780,3 @@ function ConfirmDelete({ klass, onCancel, onConfirm }: { klass: ClassItem; onCan
   );
 }
 
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      {children}
-    </div>
-  );
-}

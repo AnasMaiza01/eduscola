@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blankToUndefined } from './zod-optional-id';
 
 /**
  * Blog / News contracts. Tenant-scoped articles for the public marketing site
@@ -17,7 +18,8 @@ export function slugify(input: string): string {
     .slice(0, 80) || 'post';
 }
 
-export const CreateBlogPostSchema = z.object({
+export const CreateBlogPostSchema = blankToUndefined(
+  z.object({
   title: z.string().min(1),
   slug: z.string().min(1).optional(),
   content: z.string().min(1),
@@ -26,7 +28,8 @@ export const CreateBlogPostSchema = z.object({
   publishedAt: z.string().min(1).optional(),
   author: z.string().min(1).optional(),
   tags: z.array(z.string().min(1)).optional(),
-});
+}),
+);
 export type CreateBlogPostDto = z.infer<typeof CreateBlogPostSchema>;
 
 export const UpdateBlogPostSchema = z

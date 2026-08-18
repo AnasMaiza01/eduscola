@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Check, Wrench, RefreshCw, LifeBuoy, Puzzle } from 'lucide-react';
-import { MarketingPage, Section, CardGrid, InfoCard } from '../../components/marketing/PageShell';
+import { MarketingPage, Section, CardGrid, InfoCard, CheckList } from '../../components/marketing/PageShell';
+import { ALL_OFFER_CAPABILITIES, MARKETING_OFFERS, MarketingOffer } from '../../marketing/offers';
 
 /**
  * PUBLIC /offres — "Page Offres et modèle économique" (cahier des charges §7).
@@ -17,63 +18,22 @@ import { MarketingPage, Section, CardGrid, InfoCard } from '../../components/mar
  * displayed monthly price would be a number nothing can charge — which is why
  * the invented "499 DT / month" was removed in Phase 0.
  *
- * The capability lists ARE backed: they mirror the real tier limits and feature
- * map in packages/contracts/src/subscription.ts. If a tier changes there, this
- * page is part of the change.
+ * The capability lists are NOT written here. They live in src/marketing/offers.ts
+ * with the feature key backing each sentence, and `npm run e2e:offers` fails the
+ * build if any of them claims something FEATURES_MAP does not put in that tier.
+ * The lists in this file's previous version had drifted into advertising three
+ * paid modules on tiers that cannot use them — hence the machinery.
  */
 
-const OFFERS: {
-  name: string;
-  audience: string;
-  positioning: string;
-  includes: string[];
-  cta: { label: string; to: string };
-  highlight?: boolean;
-}[] = [
-  {
-    name: 'Essential',
-    audience: 'Small structures',
-    positioning: 'Academic and administrative management — the registry, the timetable and the marks, properly kept.',
-    includes: [
-      'Up to 200 students, 20 teachers and 50 classes',
-      'Students, teachers, courses, classes and programmes',
-      'Timetables, attendance and marks',
-      'Student fees and receipts',
-      'Institution branding and role-based access',
-    ],
-    cta: { label: 'Start your institution', to: '/register' },
-  },
-  {
-    name: 'Professional',
-    audience: 'Structured institutions',
-    positioning: 'Advanced modules, dashboards and online learning, for an institution running several programmes.',
-    includes: [
-      'Up to 1 000 students, 100 teachers and 500 classes',
-      'Everything in Essential',
-      'Examinations with seating plans, transcripts and deliberation',
-      'Documents, internships and internal messaging',
-      'Teacher fees from delivered sessions',
-      'Analytics dashboards',
-    ],
-    cta: { label: 'Request a proposal', to: '/demo' },
-    highlight: true,
-  },
-  {
-    name: 'Institutional',
-    audience: 'Large structures and groups',
-    positioning: 'Quality, competencies, educational intelligence, integrations and reinforced support.',
-    includes: [
-      'Unlimited students, teachers and classes',
-      'Everything in Professional',
-      'ISO 21001 quality and competency frameworks',
-      'Educational intelligence and the institutional assistant',
-      'Admissions, Moodle, Microsoft 365 and single sign-on',
-      'Teacher, student and parent portals',
-      'Reinforced support and accompaniment',
-    ],
-    cta: { label: 'Request a proposal', to: '/demo' },
-  },
-];
+/** "Up to 200 students, 20 teachers and 50 classes" — or the unlimited form. */
+function limitsSentence(o: MarketingOffer): string {
+  const { students, teachers, classes } = o.limits;
+  if (students === null && teachers === null && classes === null) {
+    return 'Unlimited students, teachers and classes';
+  }
+  const n = (v: number | null) => (v === null ? 'unlimited' : v.toLocaleString('en-US').replace(/,/g, ' '));
+  return `Up to ${n(students)} students, ${n(teachers)} teachers and ${n(classes)} classes`;
+}
 
 export function OffersPage() {
   return (
@@ -90,7 +50,7 @@ export function OffersPage() {
         lead="Module availability follows the offer. Everything listed is in production today; nothing on this page depends on a roadmap item."
       >
         <div className="grid gap-6 lg:grid-cols-3">
-          {OFFERS.map((o) => (
+          {MARKETING_OFFERS.map((o) => (
             <div
               key={o.name}
               className={`flex flex-col rounded-2xl border p-6 ${
@@ -110,12 +70,32 @@ export function OffersPage() {
               <p className="mt-5 text-2xl font-bold tracking-tight">On quote</p>
               <p className="text-xs text-surface-400">Established with you, according to size and scope</p>
               <ul className="mt-5 flex-1 space-y-2">
-                {o.includes.map((i) => (
+                <li className="flex items-start gap-2 text-sm font-medium text-surface-700 dark:text-surface-200">
+                  <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
+                  {limitsSentence(o)}
+                </li>
+                {o.inheritsFrom && (
+                  <li className="flex items-start gap-2 text-sm font-medium text-surface-700 dark:text-surface-200">
+                    <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
+                    {`Everything in ${o.inheritsFrom}`}
+                  </li>
+                )}
+                {o.capabilities.map((c) => (
+                  <li key={c.label} className="flex items-start gap-2 text-sm text-surface-600 dark:text-surface-300">
+                    <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
+                    {c.label}
+                  </li>
+                ))}
+                {(o.inclusions ?? []).map((i) => (
                   <li key={i} className="flex items-start gap-2 text-sm text-surface-600 dark:text-surface-300">
                     <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
                     {i}
                   </li>
                 ))}
+                <li className="flex items-start gap-2 text-sm text-surface-600 dark:text-surface-300">
+                  <Check size={15} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />
+                  {`${o.themes} predefined sign-in and dashboard themes`}
+                </li>
               </ul>
               <Link to={o.cta.to} className="btn-primary mt-6 justify-center">
                 {o.cta.label}
@@ -123,6 +103,13 @@ export function OffersPage() {
             </div>
           ))}
         </div>
+      </Section>
+
+      <Section
+        title="Included in every offer"
+        lead="These are not sold by tier. They carry no subscription gate in the product, so an Essential institution has exactly the same access to them as an Institutional one."
+      >
+        <CheckList items={ALL_OFFER_CAPABILITIES} />
       </Section>
 
       <Section
