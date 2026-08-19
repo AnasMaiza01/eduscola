@@ -104,7 +104,7 @@ export class AdminTenantsController {
   @Get(':id')
   async get(@Param('id') id: string) {
     const tenant = await this.core.adminGetTenant(id);
-    if (!tenant) throw new NotFoundException('tenant not found');
+    if (!tenant) throw new NotFoundException('client not found');
     return { tenant };
   }
 

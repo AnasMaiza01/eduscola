@@ -30,7 +30,7 @@ export class DeletedTenantGuard implements CanActivate {
     const tenant = await this.core.getTenant(user.tenantId);
     // A missing row means the tenant was PURGED (its row gone) — same block.
     if (!tenant || tenant.deleted_at) {
-      throw new ForbiddenException('This tenant has been deleted. Please contact your administrator.');
+      throw new ForbiddenException('This school has been deleted. Please contact your administrator.');
     }
     return true;
   }

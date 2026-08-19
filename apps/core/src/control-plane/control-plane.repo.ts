@@ -378,7 +378,7 @@ export class ControlPlaneRepo {
         patch.loginBackground ?? null,
       ],
     );
-    if (!rows[0]) throw new Error('tenant not found');
+    if (!rows[0]) throw new Error('school not found');
     // Invalidate HERE, at the single write path, so both RPC and in-process
     // callers flush the cached tenant row.
     this.cache.invalidateAll(tenantId);
@@ -395,7 +395,7 @@ export class ControlPlaneRepo {
       `UPDATE tenants SET theme = $2 WHERE id = $1 RETURNING *`,
       [tenantId, themeId],
     );
-    if (!rows[0]) throw new Error('tenant not found');
+    if (!rows[0]) throw new Error('school not found');
     // Branding/theme is served through the cached tenant row → flush it so the
     // next read (and the sign-in page) sees the new theme immediately.
     this.cache.invalidateAll(tenantId);
@@ -412,7 +412,7 @@ export class ControlPlaneRepo {
     expiresAt: string | null;
   }> {
     const t = await this.getTenant(tenantId);
-    if (!t) throw new Error('tenant not found');
+    if (!t) throw new Error('school not found');
     const tier = (t.subscription_tier ?? 'starter') as SubscriptionTier;
     return {
       tier,
@@ -438,7 +438,7 @@ export class ControlPlaneRepo {
       RETURNING *`,
       [tenantId, tier, limits.maxStudents, limits.maxTeachers, limits.maxClasses, updatedBy ?? null],
     );
-    if (!rows[0]) throw new Error('tenant not found');
+    if (!rows[0]) throw new Error('school not found');
     // Tier changes what getSubscription/checkFeature return — flush the
     // tenant's cache at the write path (covers RPC AND direct repo callers,
     // e.g. the e2e suites and seed scripts).
@@ -474,7 +474,7 @@ export class ControlPlaneRepo {
     withinLimits: boolean;
   }> {
     const t = await this.getTenant(tenantId);
-    if (!t) throw new Error('tenant not found');
+    if (!t) throw new Error('school not found');
     const [studentCount, teacherCount, classCount] = await Promise.all([
       this.countTenant(tenantId, 'students__student'),
       this.countTenant(tenantId, 'teachers__teacher'),
@@ -822,7 +822,7 @@ export class ControlPlaneRepo {
          WHERE id = $1 RETURNING *`,
       [tenantId, reason],
     );
-    if (!rows[0]) throw new Error('tenant not found');
+    if (!rows[0]) throw new Error('client not found');
     this.cache.invalidateAll(tenantId); // suspension is read via the cached tenant row
     return ControlPlaneRepo.mapTenant(rows[0]);
   }
@@ -833,7 +833,7 @@ export class ControlPlaneRepo {
          WHERE id = $1 RETURNING *`,
       [tenantId],
     );
-    if (!rows[0]) throw new Error('tenant not found');
+    if (!rows[0]) throw new Error('client not found');
     this.cache.invalidateAll(tenantId);
     return ControlPlaneRepo.mapTenant(rows[0]);
   }
@@ -859,7 +859,7 @@ export class ControlPlaneRepo {
       RETURNING *`,
       [tenantId, deletedBy],
     );
-    if (!rows[0]) throw new Error('tenant not found');
+    if (!rows[0]) throw new Error('client not found');
     this.cache.invalidateAll(tenantId);
     return ControlPlaneRepo.mapTenant(rows[0]);
   }
@@ -872,16 +872,16 @@ export class ControlPlaneRepo {
    */
   async restoreTenant(tenantId: string): Promise<TenantRow> {
     const row = await this.getTenant(tenantId);
-    if (!row) throw new Error('tenant not found');
+    if (!row) throw new Error('client not found');
     if (row.deleted_at && row.delete_expires_at && new Date(row.delete_expires_at).getTime() < Date.now()) {
-      throw new Error('tenant permanently deleted');
+      throw new Error('client permanently deleted');
     }
     const rows = await this.db.controlQuery<TenantRow>(
       `UPDATE tenants SET deleted_at = NULL, delete_expires_at = NULL, deleted_by = NULL
         WHERE id = $1 RETURNING *`,
       [tenantId],
     );
-    if (!rows[0]) throw new Error('tenant not found');
+    if (!rows[0]) throw new Error('client not found');
     this.cache.invalidateAll(tenantId);
     return ControlPlaneRepo.mapTenant(rows[0]);
   }
@@ -905,7 +905,7 @@ export class ControlPlaneRepo {
     limits: { maxStudents: number | null; maxTeachers: number | null; maxClasses: number | null };
   }> {
     const t = await this.getTenant(tenantId);
-    if (!t) throw new Error('tenant not found');
+    if (!t) throw new Error('client not found');
     const [userRows, studentCount, teacherCount, classCount] = await Promise.all([
       this.db.controlQuery<{ c: number }>(`SELECT count(*)::int AS c FROM user_tenants WHERE tenant_id=$1`, [tenantId]),
       this.countTenant(tenantId, 'students__student'),

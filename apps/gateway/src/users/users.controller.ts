@@ -149,7 +149,7 @@ export class UsersController {
     // Validate the role belongs to THIS tenant BEFORE creating anything, so a bad
     // roleId can never leave a freshly-created user stranded without a role.
     const role = (await this.core.listRoles(tenantId)).find((r) => r.id === parsed.data.roleId);
-    if (!role) throw new BadRequestException('Unknown role for this tenant');
+    if (!role) throw new BadRequestException('Unknown role for this school');
 
     // Still a conflict — this endpoint CREATES an account, and the address is
     // taken. Since 0036 that is no longer a dead end: point at the enrolment
@@ -201,7 +201,7 @@ export class UsersController {
     const { email, roleId } = parsed.data;
 
     const role = (await this.core.listRoles(tenantId)).find((r) => r.id === roleId);
-    if (!role) throw new BadRequestException('Unknown role for this tenant');
+    if (!role) throw new BadRequestException('Unknown role for this school');
 
     const target = await this.core.getUserByEmail(email);
     if (!target) throw new NotFoundException('No account with that email. Create a new user instead.');

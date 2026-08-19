@@ -130,10 +130,10 @@ async function main(): Promise<void> {
     banner('3. Members are locked out immediately');
     const login403 = await login(MEMBER_EMAIL, MEMBER_PW);
     check('member login → 403', login403.status === 403);
-    check('login message is the exact spec string', login403.body?.message === 'This tenant has been deleted. Please contact your administrator.');
+    check('login message is the exact spec string', login403.body?.message === 'This school has been deleted. Please contact your administrator.');
     const api403 = await send('GET', '/auth/profile', memberToken);
     check('existing member token now → 403 (API guard)', api403.status === 403);
-    check('API guard message is the exact spec string', api403.body?.message === 'This tenant has been deleted. Please contact your administrator.');
+    check('API guard message is the exact spec string', api403.body?.message === 'This school has been deleted. Please contact your administrator.');
 
     // ========================================================================
     banner('4. Restore inside the window');

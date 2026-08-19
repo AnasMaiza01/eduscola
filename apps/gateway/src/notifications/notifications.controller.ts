@@ -39,7 +39,7 @@ export class NotificationsController {
       throw new InternalServerErrorException((e as Error).message);
     }
     const userEmails = [...new Set((users as { email?: string }[]).map((u) => String(u.email ?? '').trim().toLowerCase()).filter(Boolean))];
-    if (!userEmails.length) throw new BadRequestException('this tenant has no users to notify');
+    if (!userEmails.length) throw new BadRequestException('this school has no users to notify');
     const res = await this.bus.request({
       targetPlugin: 'notifications',
       operation: 'broadcast',

@@ -54,7 +54,7 @@ export class ThemeController {
 
   private async row(): Promise<TenantRecord> {
     const t = await this.core.getTenantBranding(this.tenant());
-    if (!t) throw new NotFoundException('tenant not found');
+    if (!t) throw new NotFoundException('school not found');
     return t;
   }
 

@@ -361,7 +361,7 @@ export class AuthController {
     // undo window — the data is hidden and doomed. A platform owner must still
     // be able to sign in to restore the organization (mirrors suspension).
     if (tenant.deleted_at && !user.is_super_admin) {
-      throw new ForbiddenException('This tenant has been deleted. Please contact your administrator.');
+      throw new ForbiddenException('This school has been deleted. Please contact your administrator.');
     }
 
     // Suspension kill-switch (Super Admin backoffice, 0022). A suspended USER is
@@ -567,7 +567,7 @@ export class AuthController {
     const tenant = await this.core.getTenant(code);
     if (!tenant) throw new UnauthorizedException(`School "${code}" is not set up`);
     if (tenant.deleted_at && !member.is_super_admin) {
-      throw new ForbiddenException('This tenant has been deleted. Please contact your administrator.');
+      throw new ForbiddenException('This school has been deleted. Please contact your administrator.');
     }
     if (tenant.is_suspended && !member.is_super_admin) {
       throw new ForbiddenException('This organization has been suspended. Contact the platform administrator.');

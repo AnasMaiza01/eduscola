@@ -66,7 +66,7 @@ export class BrandingController {
   @Get()
   async get() {
     const tenant = await this.core.getTenantBranding(this.tenant());
-    if (!tenant) throw new NotFoundException('tenant not found');
+    if (!tenant) throw new NotFoundException('school not found');
     return { branding: this.toResponse(tenant) };
   }
 
