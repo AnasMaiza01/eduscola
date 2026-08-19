@@ -57,6 +57,16 @@ const execFileAsync = promisify(execFile);
 const DIST = process.argv[2] ?? 'apps/web/dist';
 const PORT = Number(process.env.PRERENDER_PORT ?? 4170);
 const CHROMIUM = process.env.E2E_CHROMIUM ?? 'chromium-browser';
+/**
+ * The origin the prerendered pages are published under. The app computes
+ * canonical/hreflang/og:url from `window.location.origin` — which, inside the
+ * prerender browser, is http://localhost:<PORT>. Left as-is, the SHIPPED static
+ * HTML declares `<link rel="canonical" href="http://localhost:4170/">` to every
+ * crawler, which tells Google the page's canonical home is somewhere else
+ * entirely — the homepage never indexes properly and no favicon appears in
+ * search results. (This exact bug shipped; see sanitize() below.)
+ */
+const PUBLIC_ORIGIN = (process.env.PRERENDER_PUBLIC_ORIGIN ?? 'https://www.eduscola.net').replace(/\/$/, '');
 
 /**
  * The public routes worth having in the index. Order is the §6 menu order.
@@ -127,6 +137,52 @@ async function renderDom(url, profileDir) {
 }
 
 /**
+ * Clean the dumped DOM before shipping it. `--dump-dom` serialises the page
+ * AFTER scripts ran, so the capture carries runtime artifacts that are wrong
+ * (or actively harmful) as static crawler-facing HTML:
+ *
+ *  1. Absolute URLs minted from the prerender browser's own origin
+ *     (http://localhost:4170) in canonical/hreflang/og:url — rewritten to the
+ *     published origin.
+ *  2. href-less `<link rel="icon">` / `<link rel="stylesheet">` husks left by
+ *     head-mutating scripts — dropped.
+ *  3. The `data-font-css` preload, which main.tsx flips to rel="stylesheet" at
+ *     runtime and the dump then freezes as a RENDER-BLOCKING Google Fonts
+ *     stylesheet — flipped back to the non-blocking preload (main.tsx re-flips
+ *     it in every real visit).
+ *  4. No clean `<link rel="icon">`: Google's favicon crawler reads the raw
+ *     HTML without executing JS, and index.html deliberately ships no static
+ *     icon link (the anti-FOUC script owns the tab, so tenant subdomains never
+ *     flash the EduScola icon). Prerendered pages only ever serve the APEX
+ *     marketing site, which is always EduScola-branded — so a static icon link
+ *     is injected here, where it can't affect a tenant.
+ */
+function sanitize(html) {
+  // Attribute-less <script> blocks (the anti-FOUC tab bootstrap) must survive
+  // BYTE-IDENTICAL: the production CSP allows exactly that script's sha256, and
+  // its comment happens to contain the literal text `<link rel="icon">` — a
+  // naive global regex rewrites the comment, changes the hash, and the browser
+  // then silently refuses the script. Split them out, sanitize everything else.
+  // (`<script type="application/ld+json">` has attributes, so JSON-LD stays in
+  // the sanitized parts — its URLs DO need the origin rewrite.)
+  return html
+    .split(/(<script>[\s\S]*?<\/script>)/)
+    .map((part, i) => {
+      if (i % 2 === 1) return part;
+      return part
+        .replaceAll(`http://localhost:${PORT}`, PUBLIC_ORIGIN)
+        // href-less link husks left behind by head-mutating scripts.
+        .replace(/<link\s+rel="(?:icon|stylesheet)">/g, '')
+        .replace(/<link rel="stylesheet"(?<attrs>[^>]*\bdata-font-css\b[^>]*)>/, '<link rel="preload"$<attrs>>')
+        // Normalise the icon: drop every runtime-created rel="icon" link, then
+        // declare exactly one static one right after <meta charset>.
+        .replace(/<link\s+rel="icon"[^>]*>/g, '')
+        .replace(/(<meta charset="[^"]*">)/, '$1<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 96x96 128x128 256x256">');
+    })
+    .join('');
+}
+
+/**
  * Sanity-check a rendered page before writing it. A prerender that silently
  * emits an error page or an empty shell is worse than no prerender: it looks
  * like it worked, and the missing content is only discovered in a search
@@ -174,6 +230,7 @@ async function main() {
         failures++;
         continue;
       }
+      html = sanitize(html);
       const problems = validate(route, html);
       // `/` overwrites index.html; every other route gets <route>/index.html so
       // nginx `try_files $uri $uri/index.html /index.html` picks it up with no
