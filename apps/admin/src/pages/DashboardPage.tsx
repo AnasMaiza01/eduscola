@@ -28,7 +28,7 @@ export function DashboardPage() {
   if (!stats || !health || !audit) return <Spinner />;
 
   const cards = [
-    { label: 'Tenants', value: stats.totalTenants, sub: `${stats.suspendedTenants} suspended`, icon: Building2 },
+    { label: 'Clients', value: stats.totalTenants, sub: `${stats.suspendedTenants} suspended`, icon: Building2 },
     { label: 'Users', value: stats.totalUsers, sub: `${stats.suspendedUsers} suspended`, icon: Users },
     { label: 'Super admins', value: stats.superAdmins, sub: 'platform owners', icon: ShieldAlert },
     {
@@ -58,7 +58,7 @@ export function DashboardPage() {
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="card">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-semibold text-surface-900">Tenants by tier</h2>
+            <h2 className="font-semibold text-surface-900">Clients by tier</h2>
             <Link to="/tenants" className="text-sm font-medium text-brand-600 hover:underline">
               View all
             </Link>

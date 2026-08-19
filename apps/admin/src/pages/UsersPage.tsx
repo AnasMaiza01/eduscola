@@ -36,7 +36,7 @@ export function UsersPage() {
 
   return (
     <div>
-      <PageHeader title="Users" subtitle="Every account across all tenants." />
+      <PageHeader title="Users" subtitle="Every account across all clients." />
 
       <div className="mb-4 flex flex-wrap gap-3">
         <input
@@ -62,7 +62,7 @@ export function UsersPage() {
               <tr>
                 <th className="px-4 py-3">Email</th>
                 <th className="px-4 py-3">Name</th>
-                <th className="px-4 py-3">Tenant</th>
+                <th className="px-4 py-3">Client</th>
                 <th className="px-4 py-3">Role</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Created</th>

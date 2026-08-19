@@ -43,11 +43,11 @@ export function TenantsPage() {
   return (
     <div>
       <PageHeader
-        title="Tenants"
+        title="Clients"
         subtitle="Every organization on the platform."
         actions={
           <button className="btn-primary" onClick={() => setCreateOpen(true)}>
-            <Plus size={16} /> Create tenant
+            <Plus size={16} /> Create client
           </button>
         }
       />
@@ -143,7 +143,7 @@ export function TenantsPage() {
               {data.tenants.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-surface-500">
-                    No tenants match these filters.
+                    No clients match these filters.
                   </td>
                 </tr>
               )}
@@ -213,7 +213,7 @@ function SuspendModal({ tenant, onClose, onDone }: { tenant: TenantResponse; onC
             }
           }}
         >
-          Suspend tenant
+          Suspend client
         </button>
       </div>
     </Modal>
@@ -284,7 +284,7 @@ function DeleteModal({ tenant, onClose, onDone }: { tenant: TenantResponse; onCl
             }
           }}
         >
-          Delete tenant
+          Delete client
         </button>
       </div>
     </Modal>
@@ -316,7 +316,7 @@ function RestoreModal({ tenant, onClose, onDone }: { tenant: TenantResponse; onC
             }
           }}
         >
-          Restore tenant
+          Restore client
         </button>
       </div>
     </Modal>

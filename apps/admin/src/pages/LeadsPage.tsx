@@ -238,7 +238,7 @@ function DetailModal({ id, onClose, onChanged }: { id: string; onClose: () => vo
    *  success (while the password panel is still up), so it must not close
    *  anything; the CreateTenantModal's own "Done" does that. */
   async function onProvisioned(result: CreateTenantResult) {
-    const newNotes = (notes.trim() ? notes.trim() + '\n' : '') + `Tenant provisioned: ${result.code}`;
+    const newNotes = (notes.trim() ? notes.trim() + '\n' : '') + `Client provisioned: ${result.code}`;
     try {
       await updateLead(id, { status: 'won', notes: newNotes });
     } catch {
@@ -302,13 +302,13 @@ function DetailModal({ id, onClose, onChanged }: { id: string; onClose: () => vo
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50/50 p-4">
             <div className="text-sm text-surface-700">
-              <p className="font-semibold text-surface-900">Convert this prospect into a tenant</p>
+              <p className="font-semibold text-surface-900">Convert this prospect into a client</p>
               <p className="text-surface-500">
                 Provision the organisation now — the form is pre-filled from this lead and the temporary password is returned once.
               </p>
             </div>
             <button className="btn-primary" onClick={() => setProvisioning(true)} disabled={busy}>
-              <UserPlus size={15} /> Provision tenant…
+              <UserPlus size={15} /> Provision client…
             </button>
           </div>
 

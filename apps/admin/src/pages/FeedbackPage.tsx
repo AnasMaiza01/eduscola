@@ -90,7 +90,7 @@ export function FeedbackPage() {
 
   return (
     <div>
-      <PageHeader title="Feedback" subtitle="Problem reports across every tenant — triage, fix, or reject." />
+      <PageHeader title="Feedback" subtitle="Problem reports across every client — triage, fix, or reject." />
 
       {/* Clickable status summary — doubles as the status filter. */}
       <div className="mb-5 flex flex-wrap gap-2">
@@ -112,7 +112,7 @@ export function FeedbackPage() {
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
           <input
             className="field w-full pl-9"
-            placeholder="Search report, reporter, tenant, or page…"
+            placeholder="Search report, reporter, client, or page…"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
           />
@@ -153,7 +153,7 @@ export function FeedbackPage() {
             <thead className="bg-surface-50 text-left text-xs uppercase tracking-wide text-surface-500">
               <tr>
                 <th className="px-4 py-3">Report</th>
-                <th className="w-[11rem] px-4 py-3">Tenant</th>
+                <th className="w-[11rem] px-4 py-3">Client</th>
                 <th className="w-[13rem] px-4 py-3">Reporter</th>
                 <th className="w-[7.5rem] px-4 py-3">Status</th>
                 <th className="w-[7.5rem] px-4 py-3">Created</th>

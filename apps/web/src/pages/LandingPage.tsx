@@ -726,7 +726,7 @@ const HOW_STEPS = [
   {
     n: '01',
     t: 'Register your institution',
-    b: 'Sign up and your tenant is provisioned automatically — its own database schema, its own subdomain, isolated from every other institution.',
+    b: 'Sign up and your workspace is provisioned automatically — its own database schema, its own subdomain, isolated from every other institution.',
   },
   {
     n: '02',
@@ -746,7 +746,7 @@ function HowItWorks() {
       <div className="mx-auto max-w-6xl px-4 lg:px-6">
         <SectionHeading
           eyebrow="How it works"
-          title="From sign-up to a live tenant in minutes"
+          title="From sign-up to a live workspace in minutes"
           subtitle="Self-service onboarding — no deployment, no infrastructure, no waiting on IT."
         />
         <div className="mt-10 grid gap-6 sm:mt-12 md:grid-cols-3">
@@ -1055,7 +1055,7 @@ function Pricing() {
 const FAQS = [
   {
     q: 'How isolated is each institution’s data?',
-    a: 'Completely. Every institution (tenant) gets its own database schema and a dedicated subdomain — data is never shared or co-mingled between institutions, and every request is scoped by role on top of that.',
+    a: 'Completely. Every institution gets its own database schema and a dedicated subdomain — data is never shared or co-mingled between institutions, and every request is scoped by role on top of that.',
   },
   {
     q: 'Can several institutions really run on the same platform?',
@@ -1063,7 +1063,7 @@ const FAQS = [
   },
   {
     q: 'How long does onboarding take?',
-    a: 'Minutes. Registration provisions your tenant automatically — schema, modules and default roles included. There is no deployment step and nothing to install.',
+    a: 'Minutes. Registration provisions your workspace automatically — schema, modules and default roles included. There is no deployment step and nothing to install.',
   },
   {
     q: 'Can I bring my existing courses?',
@@ -1126,7 +1126,7 @@ const VALUES = [
   {
     icon: <ShieldCheck size={22} />,
     title: 'Secure and private',
-    body: 'Multi-tenant isolation, role-based access, and data protection are built into the foundation — not bolted on.',
+    body: 'Complete isolation between institutions, role-based access, and data protection are built into the foundation — not bolted on.',
   },
   {
     icon: <Sparkles size={22} />,

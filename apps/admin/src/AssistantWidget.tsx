@@ -13,7 +13,7 @@ interface Turn {
 }
 
 const SUGGESTIONS = [
-  'Which tenants are suspended?',
+  'Which clients are suspended?',
   'How many users per subscription tier?',
   'Summarize the most recent admin actions.',
 ];
@@ -78,8 +78,8 @@ export function AssistantWidget() {
             {turns.length === 0 && (
               <div className="text-sm text-surface-500">
                 <p className="mb-3">
-                  Ask about platform metadata — tenants, subscriptions, users, health, and recent admin activity. It is
-                  read-only and cannot see any tenant&rsquo;s business data.
+                  Ask about platform metadata — clients, subscriptions, users, health, and recent admin activity. It is
+                  read-only and cannot see any client&rsquo;s business data.
                 </p>
                 <div className="space-y-2">
                   {SUGGESTIONS.map((s) => (

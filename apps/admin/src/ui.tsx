@@ -7,7 +7,7 @@ import { NeivosLogo, NEIVOS_URL } from './components/NeivosLogo';
 
 const NAV = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/tenants', label: 'Tenants', icon: Building2 },
+  { to: '/tenants', label: 'Clients', icon: Building2 },
   { to: '/users', label: 'Users', icon: Users },
   { to: '/leads', label: 'Leads', icon: Inbox },
   { to: '/feedback', label: 'Feedback', icon: MessageSquareWarning },

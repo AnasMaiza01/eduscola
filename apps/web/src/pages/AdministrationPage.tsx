@@ -347,7 +347,7 @@ function BackupsTab() {
         <ShieldAlert size={15} className="mt-0.5 shrink-0" />
         <span>
           This is a status view only. Backups cover the whole platform (every school together), so creating or restoring one
-          from here is not offered — restoring would roll back every tenant's data at once. Contact an operator for a restore.
+          from here is not offered — restoring would roll back every school's data at once. Contact an operator for a restore.
         </span>
       </div>
     </div>

@@ -96,7 +96,7 @@ export function CreateTenantModal({
 
   if (result) {
     return (
-      <Modal title="Tenant created" onClose={onClose}>
+      <Modal title="Client created" onClose={onClose}>
         <div className="space-y-3">
           <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3">
             <p className="flex items-center gap-2 text-sm font-medium text-emerald-800">
@@ -155,7 +155,7 @@ export function CreateTenantModal({
   }
 
   return (
-    <Modal title="Create a tenant" onClose={onClose} wide>
+    <Modal title="Create a client" onClose={onClose} wide>
       <form onSubmit={submit} className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
@@ -166,7 +166,7 @@ export function CreateTenantModal({
           </div>
           <div>
             <label className="block text-sm">
-              <span className="mb-1 block font-medium text-surface-700">Tenant code</span>
+              <span className="mb-1 block font-medium text-surface-700">Client code</span>
               <input
                 className="field font-mono"
                 value={form.tenantCode}
@@ -243,7 +243,7 @@ export function CreateTenantModal({
             Cancel
           </button>
           <button className="btn-primary" disabled={busy}>
-            {busy ? <Loader2 size={15} className="animate-spin" /> : <Users size={15} />} Create tenant
+            {busy ? <Loader2 size={15} className="animate-spin" /> : <Users size={15} />} Create client
           </button>
         </div>
       </form>

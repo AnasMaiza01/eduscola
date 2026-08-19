@@ -39,7 +39,7 @@ export function TenantDetailPage() {
   return (
     <div>
       <Link to="/tenants" className="mb-4 inline-flex items-center gap-1 text-sm text-surface-500 hover:text-surface-800">
-        <ArrowLeft size={16} /> Back to tenants
+        <ArrowLeft size={16} /> Back to clients
       </Link>
       <PageHeader
         title={tenant.name}
@@ -73,7 +73,7 @@ export function TenantDetailPage() {
             <Row k="Classes" v={`${usage.classCount} / ${cap(usage.limits.maxClasses)}`} />
           </dl>
           <Link to="/tenants" className="mt-4 inline-block text-sm font-medium text-brand-600 hover:underline">
-            Manage suspension &amp; tier on the tenants list →
+            Manage suspension &amp; tier on the clients list →
           </Link>
         </div>
       </div>
