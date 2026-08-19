@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { SiteStructuredData } from './StructuredData';
 import { SiteHeader, ALL_PUBLIC_PAGES } from './marketing/SiteHeader';
 import { Logo } from './Logo';
+import { NeivosLogo, NEIVOS_URL, NEIVOS_SERVICES_URL } from './NeivosLogo';
 
 /**
  * Public marketing chrome — a sticky header + footer wrapping the public pages
@@ -12,7 +13,7 @@ import { Logo } from './Logo';
 
 
 export function PublicFooter() {
-  const year = new Date().getFullYear();
+  const year = 2025;
   return (
     <footer className="border-t border-surface-200 bg-surface-50 dark:border-surface-800 dark:bg-surface-900/50">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:grid-cols-2 md:grid-cols-4">
@@ -52,8 +53,52 @@ export function PublicFooter() {
           </ul>
         </div>
       </div>
-      <div className="border-t border-surface-200 py-6 text-center text-xs text-surface-400 dark:border-surface-800">
-        © {year} eduscola. All rights reserved.
+      {/* Same declaration as the homepage footer (MarketingFooter,
+          LandingPage.tsx) — these two footers already drifted once (only the
+          homepage credited Neivos at all), so keep the wording IDENTICAL
+          rather than each growing its own phrasing. */}
+      <div className="border-t border-surface-200 dark:border-surface-800">
+        <div className="mx-auto max-w-6xl px-4 pt-8">
+          <div className="flex flex-col items-center gap-4 rounded-xl border border-surface-200 bg-white px-6 py-5 text-center dark:border-surface-800 dark:bg-surface-900 sm:flex-row sm:justify-between sm:text-left">
+            <div className="flex items-center gap-3">
+              <NeivosLogo wordmark={false} markClassName="h-8 w-8" />
+              <p className="text-sm text-surface-500">
+                EduScola is an enterprise product designed and engineered by{' '}
+                <a
+                  href={NEIVOS_URL}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="font-semibold text-surface-900 underline-offset-2 hover:text-brand-600 hover:underline dark:text-white"
+                >
+                  Neivos Groupe
+                </a>
+                .
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-4 text-sm font-medium">
+              <a
+                href={NEIVOS_URL}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="text-surface-500 transition hover:text-brand-600"
+              >
+                neivos-group.com
+              </a>
+              <span aria-hidden="true" className="text-surface-300 dark:text-surface-700">
+                ·
+              </span>
+              <a
+                href={NEIVOS_SERVICES_URL}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="text-surface-500 transition hover:text-brand-600"
+              >
+                Neivos services
+              </a>
+            </div>
+          </div>
+        </div>
+        <div className="py-6 text-center text-xs text-surface-400">© {year} eduscola. All rights reserved.</div>
       </div>
     </footer>
   );

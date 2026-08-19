@@ -65,6 +65,7 @@ export const FR: Catalogue = {
     'ERP éducatif pour l’enseignement supérieur et la formation professionnelle — gestion académique, administrative, financière et décisionnelle en un seul endroit.',
   'All rights reserved.': 'Tous droits réservés.',
   Menu: 'Menu',
+  'by Neivos': 'par Neivos',
 
   // ── homepage, §7 zoning ───────────────────────────────────────────────────
   // The slogan and the hero wording come from the cahier des charges itself
@@ -72,10 +73,15 @@ export const FR: Catalogue = {
   // the French here is the CDC's own, not a translation of our English.
   'More than an ERP, an intelligent assistant for education':
     'Plus qu’un ERP, un assistant intelligent pour l’éducation',
+  // Co-branding pill, ADDITIVE above the CDC slogan — see LandingPage.tsx's own
+  // comment on why it is a separate string rather than folded into it.
+  'Engineered by Neivos Groupe': 'Conçu par Neivos Groupe',
   'Run your institution on': 'Pilotez votre établissement avec',
   'one unified educational platform': 'une plateforme éducative unifiée',
   'EduScola brings student administration, teaching, online learning, quality, competencies and decision support together in an ERP designed for higher education and vocational training.':
     'EduScola centralise la scolarité, la pédagogie, l’enseignement en ligne, la qualité, les compétences et l’aide à la décision dans un ERP conçu pour l’enseignement supérieur et la formation professionnelle.',
+  "Built on Neivos Groupe's own microservices architecture and AI practice, from the ground up for enterprise-scale institutions.":
+    'Conçu sur l’architecture microservices et l’expertise en intelligence artificielle de Neivos Groupe, pensé dès l’origine pour les établissements à grande échelle.',
   'Discover the solution': 'Découvrir la solution',
   'Sign in to EduScola': 'Se connecter à EduScola',
   'Higher education and vocational training · One isolated space per institution · 14 modules in production':
@@ -432,4 +438,20 @@ export const FR: Catalogue = {
   'What each role gets out of it': 'Ce que chaque rôle en retire',
   'Most popular': 'Le plus populaire',
   'News, stories, and updates from our community.': 'Actualités, histoires et mises à jour de notre communauté.',
+
+  // ── homepage, "Powered by the Neivos ecosystem" section ──────────────────
+  'Powered by the Neivos ecosystem': 'Propulsé par l’écosystème Neivos',
+  'Engineered on Neivos Groupe\'s enterprise foundation': 'Conçu sur les fondations d’entreprise de Neivos Groupe',
+  'EduScola is Neivos Groupe\'s flagship product — the same infrastructure discipline, AI practice and architecture the group brings to every enterprise engagement.':
+    'EduScola est le produit phare de Neivos Groupe — la même rigueur d’infrastructure, la même expertise en intelligence artificielle et la même architecture que le groupe applique à chacun de ses engagements.',
+  'Enterprise infrastructure': 'Infrastructure d’entreprise',
+  'Every institution runs in its own isolated database, behind the same security hardening and high-availability practices Neivos Groupe builds for its enterprise clients.':
+    'Chaque établissement fonctionne dans sa propre base de données isolée, derrière le même durcissement de sécurité et les mêmes pratiques de haute disponibilité que Neivos Groupe met en œuvre pour ses clients grands comptes.',
+  'AI intelligence': 'Intelligence artificielle',
+  'The built-in AI assistant and educational-intelligence modules come out of Neivos Groupe\'s own AI practice — the same one behind its wider portfolio of AI and digital solutions.':
+    'L’assistant IA intégré et les modules d’intelligence pédagogique sont issus de l’expertise IA de Neivos Groupe — celle-là même qui porte son portefeuille plus large de solutions IA et digitales.',
+  'Scalable architecture': 'Architecture évolutive',
+  'A gateway-and-core services architecture, connected over an internal message bus, lets EduScola grow from a single training center to a multi-campus institution without a rewrite.':
+    'Une architecture en services gateway et core, reliés par un bus de messages interne, permet à EduScola de grandir d’un centre de formation unique jusqu’à un établissement multi-campus, sans réécriture.',
+  'Learn more about': 'En savoir plus sur',
 };

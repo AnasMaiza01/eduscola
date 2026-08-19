@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { ChevronDown, LogIn, Menu, X } from 'lucide-react';
 import { Logo } from '../Logo';
+import { NeivosLogo, NEIVOS_URL } from '../NeivosLogo';
 import { Button } from '../ui/Button';
 import { LocaleSwitcher } from '../../i18n/MarketingLocaleProvider';
 
@@ -128,8 +129,22 @@ export function SiteHeader() {
         {/* shrink-0: flex children shrink by default, and with `w-auto` the
             wordmark was compressed to zero width at 1024 px — the header lost
             its logo entirely before anything else gave way. */}
-        <div className="shrink-0">
+        <div className="flex shrink-0 items-center gap-2.5">
           <Logo />
+          {/* Combined brand header (EduScola + Neivos): EduScola stays the
+              primary mark — this is a divider + a subtle credit, not a second
+              logo competing for attention. Hidden below `sm` where the bar is
+              already tight for the wordmark alone. */}
+          <span className="hidden h-6 w-px bg-surface-200 md:block dark:bg-surface-700" aria-hidden="true" />
+          <a
+            href={NEIVOS_URL}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="hidden items-center gap-1.5 rounded-full border border-surface-200 px-2.5 py-1 text-xs font-medium text-surface-500 transition hover:border-brand-200 hover:text-surface-700 md:inline-flex dark:border-surface-700 dark:text-surface-400 dark:hover:text-surface-200"
+          >
+            <NeivosLogo wordmark={false} markClassName="h-3.5 w-3.5" />
+            by Neivos
+          </a>
         </div>
 
         {/* Desktop navigation appears at `xl` (1280 px), not `lg`. Measured: at

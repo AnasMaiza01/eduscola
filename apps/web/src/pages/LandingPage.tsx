@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { ContactSection, CONTACT_EMAIL } from '../components/ContactSection';
 import { Logo } from '../components/Logo';
+import { NeivosLogo, NEIVOS_URL, NEIVOS_SERVICES_URL } from '../components/NeivosLogo';
 import { Button } from '../components/ui/Button';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { Seo } from '../components/Seo';
@@ -82,6 +83,7 @@ export function LandingPage() {
         <MultiTenancy />
         <Stats />
         <Modules />
+        <NeivosEcosystem />
         <HowItWorks />
         <Audiences />
         <MigrationTeaser />
@@ -240,12 +242,29 @@ function Hero() {
       <div className="absolute inset-0 bg-gradient-to-b from-white via-white/60 to-white" />
       <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 pb-20 pt-10 lg:grid-cols-2 lg:px-6 lg:pb-28 lg:pt-14">
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-          {/* The cahier des charges' own slogan, on the cover of the document
-              itself. It was nowhere on the site — which is what the Annexe A
-              "Identité" control asks about. */}
-          <Badge className="mb-5">
-            <Building2 className="mr-1 h-3 w-3" /> More than an ERP, an intelligent assistant for education
-          </Badge>
+          {/* flex-col wrapper so the two pills stack on their own lines rather
+              than flowing side by side — both are inline-flex boxes, and inline
+              flow wraps only on overflow, not by default. */}
+          <div className="mb-5 flex flex-col items-start gap-2.5">
+            {/* Co-branding pill, ADDITIVE to the CDC slogan below rather than a
+                replacement of it: §7 Zone 2 gives that slogan close to verbatim,
+                and this file's own comment on it explains why it stays
+                untouched. A standalone span rather than <Badge> — Badge's
+                brand-coloured classes are hardcoded in the component, and
+                appending overrides via className is a losing fight against
+                Tailwind's own class order in the generated stylesheet. Muted
+                surface tones keep this pill visually subordinate to the
+                product slogan below it. */}
+            <span className="inline-flex items-center rounded-full border border-surface-200 bg-white px-2.5 py-1 text-xs font-medium text-surface-600">
+              <NeivosLogo wordmark={false} markClassName="mr-1.5 h-3 w-3" /> Engineered by Neivos Groupe
+            </span>
+            {/* The cahier des charges' own slogan, on the cover of the document
+                itself. It was nowhere on the site — which is what the Annexe A
+                "Identité" control asks about. */}
+            <Badge>
+              <Building2 className="mr-1 h-3 w-3" /> More than an ERP, an intelligent assistant for education
+            </Badge>
+          </div>
           {/* §7 Zone 2 gives a proposed title and body text. Both are used
               close to verbatim: this is the promise the CDC asked the site to
               make, and "One platform, every institution" was a generic SaaS
@@ -270,6 +289,16 @@ function Hero() {
           <p className="mt-5 max-w-xl text-pretty text-lg text-surface-500">
             EduScola brings student administration, teaching, online learning, quality, competencies and
             decision support together in an ERP designed for higher education and vocational training.
+          </p>
+          {/* A SEPARATE paragraph, not appended to the sentence above — that one
+              is the CDC's own §7 Zone 2 wording and stays verbatim so a future
+              edit to it can't silently orphan this addition (or vice versa).
+              "Microservices" is the term the codebase's own architecture notes
+              already use for the gateway/core split over the internal bus, not
+              marketing inflation. */}
+          <p className="mt-2 max-w-xl text-pretty text-sm text-surface-400">
+            Built on Neivos Groupe's own microservices architecture and AI practice, from the ground up for
+            enterprise-scale institutions.
           </p>
           {/* §7 Zone 2 names three buttons, in this order of prominence:
               "Demander une démonstration", "Découvrir la solution",
@@ -622,6 +651,72 @@ function Modules() {
         Plus admissions, internal messaging, bulk data import and a complete audit trail. Admissions is part of the
         Institutional offer; messaging, import and the audit trail are available on every offer.
       </motion.p>
+    </section>
+  );
+}
+
+// ── Powered by the Neivos ecosystem ──────────────────────────────────────────
+// EduScola is Neivos Groupe's own flagship product, not a client build — this
+// section says so explicitly and grounds it in things that are actually true of
+// the shipped platform (see CLAUDE.md): per-tenant schema isolation, the
+// security-hardening pass, the gateway/core split over an internal bus, and the
+// AI assistant. No certifications or figures are claimed that Neivos itself
+// does not hold — "ISO 21001 ready" (Stats, above) describes what the PRODUCT
+// helps a client achieve, not a certification Neivos carries.
+const NEIVOS_PILLARS = [
+  {
+    icon: ShieldCheck,
+    title: 'Enterprise infrastructure',
+    body: 'Every institution runs in its own isolated database, behind the same security hardening and high-availability practices Neivos Groupe builds for its enterprise clients.',
+  },
+  {
+    icon: Brain,
+    title: 'AI intelligence',
+    body: "The built-in AI assistant and educational-intelligence modules come out of Neivos Groupe's own AI practice — the same one behind its wider portfolio of AI and digital solutions.",
+  },
+  {
+    icon: Rocket,
+    title: 'Scalable architecture',
+    body: 'A gateway-and-core services architecture, connected over an internal message bus, lets EduScola grow from a single training center to a multi-campus institution without a rewrite.',
+  },
+];
+
+function NeivosEcosystem() {
+  return (
+    <section className="border-y border-surface-200/70 bg-surface-50">
+      <div className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+        <SectionHeading
+          eyebrow="Powered by the Neivos ecosystem"
+          title="Engineered on Neivos Groupe's enterprise foundation"
+          subtitle="EduScola is Neivos Groupe's flagship product — the same infrastructure discipline, AI practice and architecture the group brings to every enterprise engagement."
+        />
+        <div className="mt-10 grid gap-5 sm:mt-12 sm:grid-cols-3">
+          {NEIVOS_PILLARS.map((p, i) => (
+            <motion.div key={p.title} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.05 }}>
+              <div className="card h-full transition hover:shadow-elevated">
+                <span className="grid h-11 w-11 place-items-center rounded-lg bg-gradient-to-br from-brand-500 to-accent-500 text-white">
+                  <p.icon className="h-5 w-5" />
+                </span>
+                <h3 className="mt-4 text-base font-semibold text-surface-900">{p.title}</h3>
+                <p className="mt-2 text-sm text-surface-500">{p.body}</p>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+        <motion.p {...fadeUp} className="mt-10 flex items-center justify-center gap-2 text-center text-sm text-surface-500">
+          <NeivosLogo wordmark={false} markClassName="h-4 w-4 shrink-0" />
+          Learn more about{' '}
+          <a
+            href={NEIVOS_URL}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="font-medium text-brand-600 hover:text-brand-700 hover:underline"
+          >
+            Neivos Groupe
+          </a>
+          .
+        </motion.p>
+      </div>
     </section>
   );
 }
@@ -1200,26 +1295,53 @@ function MarketingFooter() {
           ))}
         </div>
       </div>
+      {/* Explicit Neivos declaration, ABOVE the copyright bar rather than
+          folded into it — a one-line credit in an 11px row is easy to miss,
+          and this is the positioning statement the site exists to make. */}
       <div className="border-t border-surface-200">
-        <div className="mx-auto flex max-w-6xl flex-col items-center gap-3 px-4 py-6 text-xs text-surface-400 sm:flex-row sm:justify-between lg:px-6">
-          <p>© {new Date().getFullYear()} EduScola. All rights reserved.</p>
-          <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-surface-500">
-            <span>
-              A product of{' '}
+        <div className="mx-auto max-w-6xl px-4 pt-8 lg:px-6">
+          <div className="flex flex-col items-center gap-4 rounded-xl border border-surface-200 bg-white px-6 py-5 text-center sm:flex-row sm:justify-between sm:text-left">
+            <div className="flex items-center gap-3">
+              <NeivosLogo wordmark={false} markClassName="h-8 w-8" />
+              <p className="text-sm text-surface-600">
+                EduScola is an enterprise product designed and engineered by{' '}
+                <a
+                  href={NEIVOS_URL}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="font-semibold text-surface-900 underline-offset-2 hover:text-brand-600 hover:underline"
+                >
+                  Neivos Groupe
+                </a>
+                .
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-4 text-sm font-medium">
               <a
-                href="https://neivos-group.com/"
+                href={NEIVOS_URL}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="font-medium text-surface-700 underline-offset-2 hover:text-brand-600 hover:underline"
+                className="text-surface-600 transition hover:text-brand-600"
               >
-                Neivos
+                neivos-group.com
               </a>
-            </span>
-            <span aria-hidden="true" className="text-surface-300">
-              ·
-            </span>
-            <span>Engineered in Tunisia</span>
-          </p>
+              <span aria-hidden="true" className="text-surface-300">
+                ·
+              </span>
+              <a
+                href={NEIVOS_SERVICES_URL}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="text-surface-600 transition hover:text-brand-600"
+              >
+                Neivos services
+              </a>
+            </div>
+          </div>
+        </div>
+        <div className="mx-auto flex max-w-6xl flex-col items-center gap-3 px-4 py-6 text-xs text-surface-400 sm:flex-row sm:justify-between lg:px-6">
+          <p>© 2025 EduScola. All rights reserved.</p>
+          <p>Engineered in Tunisia</p>
         </div>
       </div>
     </footer>
