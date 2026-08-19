@@ -160,7 +160,7 @@ export const MODULES: readonly ModuleDef[] = [
   },
   {
     id: 'iso', path: 'iso', feature: 'iso', group: 'admin',
-    labels: { default: 'ISO' },
+    labels: { default: 'ISO 21001' },
   },
   {
     id: 'settings', path: 'settings', feature: null, group: 'admin',
