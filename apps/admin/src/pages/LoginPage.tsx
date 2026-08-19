@@ -1,6 +1,7 @@
 import { FormEvent, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { ApiError, isAuthed, login, mfaLogin } from '../api';
+import { NeivosLogo } from '../components/NeivosLogo';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -43,6 +44,10 @@ export function LoginPage() {
           <img src="/assets/images/svg/eduscola_logo.svg" alt="EduScola" className="mb-3 h-10 w-auto" draggable={false} />
           <div className="text-lg font-bold text-surface-900">Platform Admin</div>
           <div className="text-xs text-surface-500">Backoffice — super admins only</div>
+          <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-surface-200 px-2.5 py-1 text-[11px] font-medium text-surface-500">
+            <NeivosLogo wordmark={false} markClassName="h-3.5 w-3.5" />
+            An enterprise product by Neivos Groupe
+          </span>
         </div>
         <form onSubmit={onSubmit} className="space-y-4">
           {!mfaToken ? (

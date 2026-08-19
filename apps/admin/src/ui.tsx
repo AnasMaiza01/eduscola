@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut, FileEdit, BarChart3, ShieldCheck, Inbox } from 'lucide-react';
 import { clearSession, getAdminEmail } from './api';
 import { AssistantWidget } from './AssistantWidget';
+import { NeivosLogo, NEIVOS_URL } from './components/NeivosLogo';
 
 const NAV = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -27,12 +28,26 @@ export function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-full">
       <aside className="flex w-60 shrink-0 flex-col border-r border-surface-200 bg-white">
-        <div className="flex items-center gap-3 border-b border-surface-200 px-5 py-4">
-          <img src="/assets/images/svg/eduscola_logo_img.svg" alt="EduScola" className="h-9 w-auto" draggable={false} />
-          <div className="leading-tight">
-            <div className="text-sm font-bold text-surface-900">EduScola</div>
-            <div className="text-xs text-surface-500">Platform Admin</div>
+        <div className="border-b border-surface-200 px-5 py-4">
+          <div className="flex items-center gap-3">
+            <img src="/assets/images/svg/eduscola_logo_img.svg" alt="EduScola" className="h-9 w-auto" draggable={false} />
+            <div className="leading-tight">
+              <div className="text-sm font-bold text-surface-900">EduScola</div>
+              <div className="text-xs text-surface-500">Platform Admin</div>
+            </div>
           </div>
+          {/* Co-branding, same wording as the public site's header badge. This is
+              the platform OWNER's console, so the Neivos mark belongs at the top
+              of it rather than only in a footer. */}
+          <a
+            href={NEIVOS_URL}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-surface-200 px-2.5 py-1 text-[11px] font-medium text-surface-500 transition hover:border-brand-200 hover:text-surface-700"
+          >
+            <NeivosLogo wordmark={false} markClassName="h-3.5 w-3.5" />
+            by Neivos Groupe
+          </a>
         </div>
         <nav className="flex-1 space-y-1 p-3">
           {NAV.map(({ to, label, icon: Icon }) => (
@@ -57,6 +72,20 @@ export function Layout({ children }: { children: ReactNode }) {
           <button className="btn-secondary w-full justify-center" onClick={() => setConfirmLogout(true)}>
             <LogOut size={16} /> Sign out
           </button>
+          {/* Same declaration the two public footers carry, worded identically so
+              the three cannot drift apart. */}
+          <p className="mt-3 px-2 text-[11px] leading-snug text-surface-400">
+            EduScola is an enterprise product designed and engineered by{' '}
+            <a
+              href={NEIVOS_URL}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="font-semibold text-surface-500 underline-offset-2 hover:text-brand-600 hover:underline"
+            >
+              Neivos Groupe
+            </a>
+            .
+          </p>
         </div>
       </aside>
       <main className="flex-1 overflow-x-hidden">
