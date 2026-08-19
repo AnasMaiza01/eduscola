@@ -21,9 +21,8 @@ import { GatewayModule } from '../../gateway/src/gateway.module';
  * Scheduling end-to-end suite (Phase 8 Step 1).
  *
  * Rooms (CRUD + code uniqueness → 409) + Calendar events (CRUD + date-range /
- * type filters) + Academic years (CRUD + single-active enforcement + getActive)
- * + tenant isolation + auth + events — all over real HTTP. Self-contained (no
- * cross-module resolution yet).
+ * type filters) + tenant isolation + auth + events — all over real HTTP.
+ * Self-contained (no cross-module resolution yet).
  */
 @Module({ imports: [PlatformModule, GatewayModule] })
 class TestBackendModule {}
@@ -69,22 +68,22 @@ async function main(): Promise<void> {
   for (const t of ['acme', 'globex']) {
     await repo.grantEntitlement(t, schedulingPlugin.manifest.entitlement);
     await runtime.enableForTenant(t, schedulingPlugin.manifest.id);
-    for (const tbl of ['scheduling__room', 'scheduling__calendar_event', 'scheduling__academic_year']) {
+    for (const tbl of ['scheduling__room', 'scheduling__calendar_event']) {
       await db.tenantQuery(t, `DELETE FROM ${tbl}`);
     }
   }
 
   const events: EventEnvelope[] = [];
-  for (const type of ['scheduling.room.created', 'scheduling.room.updated', 'scheduling.room.deleted', 'scheduling.calendar-event.created', 'scheduling.calendar-event.updated', 'scheduling.calendar-event.deleted', 'scheduling.academic-year.set-active']) {
+  for (const type of ['scheduling.room.created', 'scheduling.room.updated', 'scheduling.room.deleted', 'scheduling.calendar-event.created', 'scheduling.calendar-event.updated', 'scheduling.calendar-event.deleted']) {
     await bus.subscribe(eventSubscriptionSubject(type, 1), async (env) => {
       events.push(env);
     });
   }
 
   const token = (tenantId: string) =>
-    // role: rooms, calendar events and academic years are all Admin/Manager to
-    // WRITE (@Roles on those handlers) while staying readable for everyone.
-    // This suite exercises the CRUD behaviour, not authorization.
+    // role: rooms and calendar events are all Admin/Manager to WRITE (@Roles on
+    // those handlers) while staying readable for everyone. This suite exercises
+    // the CRUD behaviour, not authorization.
     jwt.sign({ userId: `e2e-${tenantId}`, email: `${tenantId}@e2e.test`, tenantId, role: 'Admin' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
   const acme = token('acme');
   const globex = token('globex');
@@ -134,26 +133,7 @@ async function main(): Promise<void> {
   check('list after delete → 2', ((await send('GET', '/calendar/events', acme)).body.events as any[]).length === 2);
 
   // ==========================================================================
-  banner('3. Academic years — CRUD + single active + getActive');
-  const y1 = (await send('POST', '/academic-years', acme, { name: '2025-2026', startDate: '2025-09-01', endDate: '2026-06-30', isActive: true })).body.year;
-  check('create year1 active', y1.isActive === true);
-  const y2 = (await send('POST', '/academic-years', acme, { name: '2026-2027', startDate: '2026-09-01', endDate: '2027-06-30', isActive: true })).body.year;
-  check('create year2 active', y2.isActive === true);
-  const activeAfterY2 = (await send('GET', '/academic-years/active', acme)).body.year;
-  check('only ONE active: getActive === year2', activeAfterY2.id === y2.id);
-  const y1AfterY2 = (await send('GET', `/academic-years/${y1.id}`, acme)).body.year;
-  check('creating year2 active deactivated year1', y1AfterY2.isActive === false);
-  // Re-activate year1 via update → year2 must deactivate.
-  await send('PATCH', `/academic-years/${y1.id}`, acme, { isActive: true });
-  const activeAfterUpdate = (await send('GET', '/academic-years/active', acme)).body.year;
-  const y2After = (await send('GET', `/academic-years/${y2.id}`, acme)).body.year;
-  check('update year1→active makes it the only active', activeAfterUpdate.id === y1.id && y2After.isActive === false);
-  check('invalid range (start >= end) → 400', (await send('POST', '/academic-years', acme, { name: 'bad', startDate: '2026-06-30', endDate: '2026-01-01' })).status === 400);
-  check('list → 2 years', ((await send('GET', '/academic-years', acme)).body.years as any[]).length === 2);
-  check('delete year → 2xx', (await send('DELETE', `/academic-years/${y2.id}`, acme)).ok);
-
-  // ==========================================================================
-  banner('4. Tenant isolation (acme ↔ globex)');
+  banner('3. Tenant isolation (acme ↔ globex)');
   await send('POST', '/rooms', globex, { name: 'GX Room', code: 'A-101', capacity: 50 }); // same code as acme's deleted one — fine, separate schema
   await send('POST', '/calendar/events', globex, { title: 'GX Holiday', date: '2026-01-01', type: 'holiday' });
   const acmeRooms = (await send('GET', '/rooms', acme)).body.rooms as any[];
@@ -161,17 +141,15 @@ async function main(): Promise<void> {
   check('rooms isolated per schema', globexRooms.length === 1 && !acmeRooms.some((r) => r.name === 'GX Room'));
   const globexEvents = (await send('GET', '/calendar/events', globex)).body.events as any[];
   check('calendar isolated per schema (globex has its own 1)', globexEvents.length === 1 && globexEvents[0].title === 'GX Holiday');
-  const globexActive = (await send('GET', '/academic-years/active', globex)).body.year;
-  check('academic years isolated (globex has no active year → null)', globexActive === null);
 
   // ==========================================================================
-  banner('5. Authentication (AuthGuard on every route)');
+  banner('4. Authentication (AuthGuard on every route)');
   check('GET /rooms without token → 401', (await send('GET', '/rooms')).status === 401);
   check('POST /calendar/events without token → 401', (await send('POST', '/calendar/events', undefined, { title: 'x', date: '2026-01-01', type: 'event' })).status === 401);
-  check('GET /academic-years with forged token → 401', (await send('GET', '/academic-years', `${acme}TAMPER`)).status === 401);
+  check('GET /rooms with forged token → 401', (await send('GET', '/rooms', `${acme}TAMPER`)).status === 401);
 
   // ==========================================================================
-  banner('6. Events emitted on the backbone');
+  banner('5. Events emitted on the backbone');
   const gotRoom = await waitFor(() => events.some((e) => e.type === 'scheduling.room.created' && e.tenantId === 'acme'));
   check(
     'room.created + updated + deleted published',
@@ -181,7 +159,6 @@ async function main(): Promise<void> {
     'calendar-event.created + updated + deleted published',
     events.some((e) => e.type === 'scheduling.calendar-event.created') && events.some((e) => e.type === 'scheduling.calendar-event.updated') && events.some((e) => e.type === 'scheduling.calendar-event.deleted'),
   );
-  check('academic-year.set-active published', events.some((e) => e.type === 'scheduling.academic-year.set-active'));
 
   // ==========================================================================
   banner('Scheduling plugin — Phase 8 Step 1 E2E');

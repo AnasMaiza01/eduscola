@@ -3,7 +3,6 @@ import { Armchair, FileSpreadsheet, Plus, Loader2, Pencil, Printer, Trash2, User
 import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, apiListTeachers, apiListRooms, apiGenerateExamSeating, apiGetExamSeating, apiGetClassStudents, apiGetExamAbsences, apiMarkExamAbsence, apiRemoveExamAbsence, apiOpenDocumentPdf, Exam, ExamInput, ExamSeat, ExamAbsence, ClassItem, Teacher, Room, RosterStudent } from '../api';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
-import { useAcademicYear } from '../academic-year';
 import { downloadCsv } from '../utils/exportCsv';
 import { useAuth } from '../auth';
 import { useChild } from '../child-context';
@@ -48,18 +47,16 @@ export function ExamsPage() {
 /** Read-only exam schedule for the signed-in student, or their children. */
 function MyExams({ moduleTitle }: { moduleTitle: string }) {
   const { isParent } = useChild();
-  const { selected } = useAcademicYear();
-  const academicYearId = selected ? String(selected.id) : undefined;
   const [exams, setExams] = useState<Exam[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
-    apiListExams(undefined, academicYearId)
+    apiListExams()
       .then((rows) => { if (live) setExams(rows); })
       .catch((e) => { if (live) { setError((e as Error).message); setExams([]); } });
     return () => { live = false; };
-  }, [academicYearId]);
+  }, []);
 
   // Upcoming first, then past — a learner cares about what is coming.
   const today = new Date().toISOString().slice(0, 10);
@@ -142,9 +139,6 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
   // Students/parents never reach this component (see ExamsPage above);
   // `canWrite` still gates a read-only staff role such as a restricted Manager.
   const mayWrite = useSubscription().canWrite('exams');
-  // Exams are scoped to the header's selected year (list, class picker, create).
-  const { selected } = useAcademicYear();
-  const academicYearId = selected ? String(selected.id) : undefined;
   const [exams, setExams] = useState<Exam[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -164,8 +158,8 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
   const [absencesFor, setAbsencesFor] = useState<Exam | null>(null);
 
   useEffect(() => {
-    apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([]));
-  }, [academicYearId]);
+    apiListClasses().then(setClasses).catch(() => setClasses([]));
+  }, []);
 
   async function reload() {
     setLoading(true);
@@ -173,7 +167,6 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
     try {
       setExams(await apiListExams(
         { classId: filterClass || undefined, from: from || undefined, to: to || undefined, status: filterStatus || undefined, semester: filterSemester || undefined, session: filterSession || undefined },
-        academicYearId,
       ));
       setPage(1);
     } catch (e) {
@@ -185,7 +178,7 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
 
   useEffect(() => {
     reload();
-  }, [filterClass, from, to, filterStatus, filterSemester, filterSession, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filterClass, from, to, filterStatus, filterSemester, filterSession]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pageCount = Math.max(1, Math.ceil(exams.length / PAGE_SIZE));
   const current = useMemo(() => exams.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [exams, page]);
@@ -430,7 +423,6 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
         <ExamModal
           exam={editing.exam}
           classes={classes}
-          academicYearId={academicYearId}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -449,13 +441,11 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
 function ExamModal({
   exam,
   classes,
-  academicYearId,
   onClose,
   onSaved,
 }: {
   exam: Exam | null;
   classes: ClassItem[];
-  academicYearId?: string;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
@@ -520,7 +510,7 @@ function ExamModal({
         coefficient: Number(form.coefficient) || 1,
       };
       if (exam) await apiUpdateExam(exam.id, payload);
-      else await apiCreateExam({ ...payload, room: payload.room ?? undefined, roomId: payload.roomId ?? undefined, description: payload.description ?? undefined, academicYearId });
+      else await apiCreateExam({ ...payload, room: payload.room ?? undefined, roomId: payload.roomId ?? undefined, description: payload.description ?? undefined });
       await onSaved();
     } catch (err) {
       setError((err as Error).message);

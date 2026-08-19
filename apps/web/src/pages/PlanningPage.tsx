@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CalendarClock, CalendarDays, CalendarRange, DoorOpen, FileSpreadsheet, ShieldCheck, Timer, AlertTriangle, X, Loader2 } from 'lucide-react';
 import { apiListExams, apiAssignInvigilators, apiListTeachers, Exam, Teacher } from '../api';
-import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { TimetablePage } from './TimetablePage';
@@ -92,8 +91,6 @@ function overlaps(a: TimeRange, b: TimeRange): boolean {
 function SupervisionTab() {
   const { t } = useI18n();
   const toast = useToast();
-  const { selected } = useAcademicYear();
-  const academicYearId = selected ? String(selected.id) : undefined;
   const [exams, setExams] = useState<Exam[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [loading, setLoading] = useState(true);
@@ -108,7 +105,7 @@ function SupervisionTab() {
     setError(null);
     try {
       const [e, tc] = await Promise.all([
-        apiListExams({ from: today }, academicYearId),
+        apiListExams({ from: today }),
         apiListTeachers(),
       ]);
       setExams([...e].sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime)));
@@ -119,7 +116,7 @@ function SupervisionTab() {
       setLoading(false);
     }
   }
-  useEffect(() => { reload(); }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { reload(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** teacherId -> set of exam ids that overlap another exam that teacher also supervises. */
   const conflictsByTeacher = useMemo(() => {

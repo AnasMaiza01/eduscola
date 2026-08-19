@@ -121,7 +121,6 @@ const PROBES: Probe[] = [
   { feature: null, path: '/deliberation', label: 'GET /deliberation' },
   { feature: null, path: '/audit', label: 'GET /audit' },
   { feature: null, path: '/elearning/dashboard', label: 'GET /elearning/dashboard' },
-  { feature: null, path: '/academic-years', label: 'GET /academic-years' },
   { feature: null, path: '/branding', label: 'GET /branding' },
 ];
 

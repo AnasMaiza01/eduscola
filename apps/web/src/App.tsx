@@ -6,7 +6,6 @@ import { BrandingProvider } from './branding';
 import { SubscriptionProvider, FeatureGate, withClasses } from './subscription';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { I18nProvider } from './i18n';
-import { AcademicYearProvider } from './academic-year';
 import { ChildProvider } from './child-context';
 import { ModuleGuard } from './components/navigation/ModuleGuard';
 import { ToastProvider } from './toast';
@@ -307,7 +306,7 @@ export default function App() {
 
             {/* Protected admin dashboard — everything under /dashboard/* */}
             <Route element={<ProtectedRoute />}>
-              <Route path="/dashboard" element={<SubscriptionProvider><AcademicYearProvider><ChildProvider><AppShell /></ChildProvider></AcademicYearProvider></SubscriptionProvider>}>
+              <Route path="/dashboard" element={<SubscriptionProvider><ChildProvider><AppShell /></ChildProvider></SubscriptionProvider>}>
                 <Route index element={<DashboardPage />} />
                 <Route path="students" element={<ModuleGuard module="students"><StudentsPage /></ModuleGuard>} />
                 {/* The requests queue is Admin/Manager only (GET /students/requests

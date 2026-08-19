@@ -6,7 +6,6 @@ import {
   apiUpdateCourse,
   apiDeleteCourse,
   apiListTeachers,
-  apiListAcademicYears,
   apiListCourseMaterials,
   apiUploadCourseMaterial,
   apiOpenMaterialFile,
@@ -14,7 +13,6 @@ import {
   Course,
   CourseMaterial,
   Teacher,
-  AcademicYear,
 } from '../api';
 import { useSubscription } from '../subscription';
 import { CourseModal, CourseDeleteConfirm } from '../components/CourseModal';
@@ -44,7 +42,6 @@ export function CourseDetailPage() {
 
   const [course, setCourse] = useState<Course | null>(null);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
-  const [years, setYears] = useState<AcademicYear[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,7 +80,6 @@ export function CourseDetailPage() {
       .finally(() => { if (live) setLoading(false); });
     // Reference data is best-effort: names render as raw ids when it fails.
     apiListTeachers().then((t) => live && setTeachers(t)).catch(() => undefined);
-    apiListAcademicYears().then((y) => live && setYears(y)).catch(() => undefined);
     apiListCourseMaterials(id)
       .then((r) => live && setMaterials(r.materials))
       .catch(() => undefined)
@@ -181,8 +177,6 @@ export function CourseDetailPage() {
     );
   }
   if (!course) return null;
-
-  const year = years.find((y) => String(y.id) === String(course.academic_year_id));
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -388,7 +382,7 @@ export function CourseDetailPage() {
           <div>
             <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">Academic year</dt>
             <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">
-              {year ? year.name : course.academic_year_id ? `#${course.academic_year_id}` : '—'}
+              {course.academic_year_id ? `#${course.academic_year_id}` : '—'}
             </dd>
           </div>
         </dl>

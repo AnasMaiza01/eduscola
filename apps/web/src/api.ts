@@ -1384,9 +1384,8 @@ export interface ClassItem {
   course_name: string | null;
   teacher_name: string | null;
   student_count: number;
-  // Cohorts carry their imported academic year (matches an AcademicYear id);
-  // real classes are null and scope by start_date/end_date. Used to filter the
-  // timetable class palette to the selected year.
+  // Cohorts carry their imported academic year id; real classes are null and
+  // scope by start_date/end_date instead.
   academic_year_id: string | null;
   created_at: string;
   updated_at: string;
@@ -3717,67 +3716,6 @@ export async function apiUpdateCalendarEvent(id: string, patch: Partial<Calendar
 export async function apiDeleteCalendarEvent(id: string): Promise<void> {
   const res = await fetch(`${BASE}/calendar/events/${id}`, { method: 'DELETE', headers: authHeader() });
   if (!res.ok) await schedulingError(res, 'Failed to delete event');
-}
-
-// --- Scheduling: Academic years ---------------------------------------------
-
-export interface AcademicYear {
-  id: string;
-  name: string;
-  startDate: string;
-  endDate: string;
-  isActive: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface AcademicYearInput {
-  name: string;
-  startDate: string;
-  endDate: string;
-  isActive?: boolean;
-}
-
-/** GET /academic-years — this tenant's academic years. */
-export async function apiListAcademicYears(): Promise<AcademicYear[]> {
-  const res = await fetch(`${BASE}/academic-years`, { headers: authHeader() });
-  if (!res.ok) return schedulingError(res, 'Failed to load academic years');
-  return (await res.json()).years as AcademicYear[];
-}
-
-/** GET /academic-years/active — the active year (or null). */
-export async function apiActiveAcademicYear(): Promise<AcademicYear | null> {
-  const res = await fetch(`${BASE}/academic-years/active`, { headers: authHeader() });
-  if (!res.ok) return schedulingError(res, 'Failed to load active year');
-  return (await res.json()).year as AcademicYear | null;
-}
-
-/** POST /academic-years — create a year (setting active deactivates the others). */
-export async function apiCreateAcademicYear(input: AcademicYearInput): Promise<AcademicYear> {
-  const res = await fetch(`${BASE}/academic-years`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify(input),
-  });
-  if (!res.ok) return schedulingError(res, 'Failed to create academic year');
-  return (await res.json()).year as AcademicYear;
-}
-
-/** PATCH /academic-years/:id — update a year (setting active deactivates the others). */
-export async function apiUpdateAcademicYear(id: string, patch: Partial<AcademicYearInput>): Promise<AcademicYear> {
-  const res = await fetch(`${BASE}/academic-years/${id}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify(patch),
-  });
-  if (!res.ok) return schedulingError(res, 'Failed to update academic year');
-  return (await res.json()).year as AcademicYear;
-}
-
-/** DELETE /academic-years/:id — remove a year. */
-export async function apiDeleteAcademicYear(id: string): Promise<void> {
-  const res = await fetch(`${BASE}/academic-years/${id}`, { method: 'DELETE', headers: authHeader() });
-  if (!res.ok) await schedulingError(res, 'Failed to delete academic year');
 }
 
 // --- Scheduling: Timetable --------------------------------------------------

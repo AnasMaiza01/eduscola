@@ -9,8 +9,7 @@ import { useAuth } from './auth';
  * Every module page assumes ONE caller identity. A parent has several: the
  * modules must answer "whose grades?". The old Parent Portal solved this with a
  * pill selector local to that page; with the portals gone, the selection has to
- * live somewhere every module can read — hence a context, alongside
- * AcademicYearProvider in the dashboard shell.
+ * live somewhere every module can read — hence a context in the dashboard shell.
  *
  * Where the children come from: `GET /students` is scope-filtered, and
  * ScopeService populates a parent's `studentIds` from

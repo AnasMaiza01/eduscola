@@ -50,7 +50,6 @@ import {
   PaymentReport,
   TeacherPaymentSummary,
 } from '../api';
-import { useAcademicYear } from '../academic-year';
 import { useToast } from '../toast';
 import { downloadCsv } from '../utils/exportCsv';
 import { PaymentsPage } from './PaymentsPage';
@@ -191,8 +190,6 @@ const FEE_TYPE_LABEL: Record<PaymentFeeType, string> = {
 
 function FeesTab() {
   const toast = useToast();
-  const { selected: year } = useAcademicYear();
-  const academicYearId = year ? String(year.id) : undefined;
   const [templates, setTemplates] = useState<FeeTemplate[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [loading, setLoading] = useState(true);
@@ -285,7 +282,6 @@ function FeesTab() {
         <FeeTemplateModal
           template={editing.template}
           programs={programs}
-          academicYearId={academicYearId}
           onClose={() => setEditing(null)}
           onSaved={async () => { setEditing(null); await reload(); }}
         />
@@ -293,7 +289,6 @@ function FeesTab() {
       {assigning && (
         <AssignFeeModal
           template={assigning}
-          academicYearId={academicYearId}
           onClose={() => setAssigning(null)}
           onAssigned={(count) => { setAssigning(null); toast(`Assigned to ${count} student${count === 1 ? '' : 's'}`, 'success'); }}
         />
@@ -305,13 +300,11 @@ function FeesTab() {
 function FeeTemplateModal({
   template,
   programs,
-  academicYearId,
   onClose,
   onSaved,
 }: {
   template: FeeTemplate | null;
   programs: Program[];
-  academicYearId?: string;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
@@ -340,7 +333,6 @@ function FeeTemplateModal({
         amount,
         programId: form.programId || null,
         isRequired: form.isRequired,
-        ...(template ? {} : { academicYearId }),
       };
       if (template) await apiUpdateFeeTemplate(template.id, payload);
       else await apiCreateFeeTemplate(payload);
@@ -402,12 +394,10 @@ function FeeTemplateModal({
 
 function AssignFeeModal({
   template,
-  academicYearId,
   onClose,
   onAssigned,
 }: {
   template: FeeTemplate;
-  academicYearId?: string;
   onClose: () => void;
   onAssigned: (count: number) => void;
 }) {
@@ -419,10 +409,10 @@ function AssignFeeModal({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiListStudents({ programId: template.programId ?? undefined, academicYearId })
+    apiListStudents({ programId: template.programId ?? undefined })
       .then(setStudents)
       .catch(() => setStudents([]));
-  }, [template.programId, academicYearId]);
+  }, [template.programId]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -444,7 +434,7 @@ function AssignFeeModal({
     setSaving(true);
     setError(null);
     try {
-      const res = await apiAssignFeeTemplate(template.id, { studentIds: [...selected], dueDate, academicYearId });
+      const res = await apiAssignFeeTemplate(template.id, { studentIds: [...selected], dueDate });
       onAssigned(res.created);
     } catch (err) {
       setError((err as Error).message);
@@ -505,8 +495,6 @@ function AssignFeeModal({
 
 function DocumentsTab() {
   const toast = useToast();
-  const { selected: year } = useAcademicYear();
-  const academicYearId = year ? String(year.id) : undefined;
   const [payments, setPayments] = useState<Payment[]>([]);
   const [statusFilter, setStatusFilter] = useState<'' | PaymentStatus>('');
   const [loading, setLoading] = useState(true);
@@ -514,14 +502,14 @@ function DocumentsTab() {
   async function reload() {
     setLoading(true);
     try {
-      setPayments(await apiListPayments({ status: statusFilter || undefined, academicYearId }));
+      setPayments(await apiListPayments({ status: statusFilter || undefined }));
     } catch (e) {
       toast((e as Error).message, 'error');
     } finally {
       setLoading(false);
     }
   }
-  useEffect(() => { reload(); }, [statusFilter, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { reload(); }, [statusFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function voidDoc(p: Payment) {
     if (!window.confirm(`Cancel invoice ${p.invoiceNumber ?? p.id}? Use this when a fee was waived.`)) return;
@@ -640,8 +628,6 @@ const SCHOLARSHIP_TYPE_LABEL: Record<ScholarshipType, string> = {
 
 function ScholarshipsTab() {
   const toast = useToast();
-  const { selected: year } = useAcademicYear();
-  const academicYearId = year ? String(year.id) : undefined;
   const [scholarships, setScholarships] = useState<Scholarship[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
@@ -744,7 +730,6 @@ function ScholarshipsTab() {
         <ScholarshipModal
           scholarship={editing.scholarship}
           students={students}
-          academicYearId={academicYearId}
           onClose={() => setEditing(null)}
           onSaved={async () => { setEditing(null); await reload(); }}
         />
@@ -756,13 +741,11 @@ function ScholarshipsTab() {
 function ScholarshipModal({
   scholarship,
   students,
-  academicYearId,
   onClose,
   onSaved,
 }: {
   scholarship: Scholarship | null;
   students: Student[];
-  academicYearId?: string;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
@@ -793,7 +776,7 @@ function ScholarshipModal({
       await apiSetScholarship({
         studentId,
         amount: Number(amount),
-        academicYearId: scholarship?.academicYearId ?? academicYearId,
+        academicYearId: scholarship?.academicYearId ?? undefined,
         description: description.trim() || undefined,
         type,
         provider: provider.trim() || null,

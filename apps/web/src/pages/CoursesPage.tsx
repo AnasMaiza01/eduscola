@@ -5,7 +5,6 @@ import { apiListCourses, apiListTeachers, apiListModules, apiDeleteCourse, Cours
 import { CourseModal, CourseDeleteConfirm } from '../components/CourseModal';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
-import { useAcademicYear } from '../academic-year';
 
 const PAGE_SIZE = 6;
 
@@ -28,9 +27,6 @@ export function CoursesPage() {
   // Students/parents reach this page read-only: the API filters their rows,
   // and `canWrite` hides every mutating control (the backend enforces too).
   const mayWrite = useSubscription().canWrite('courses');
-  // Courses are scoped to the header's selected year.
-  const { selected } = useAcademicYear();
-  const academicYearId = selected ? String(selected.id) : undefined;
 
   // Consume the ?module=/?program= prefill exactly once (used by the module
   // detail "Add course" button) — then the URL is cleaned up.
@@ -60,7 +56,6 @@ export function CoursesPage() {
     try {
       setCourses(
         await apiListCourses({
-          academicYearId,
           name: nameFilter.trim() || undefined,
           type: typeFilter || undefined,
           moduleId: moduleFilter || undefined,
@@ -84,7 +79,7 @@ export function CoursesPage() {
   useEffect(() => {
     const t = setTimeout(reload, 200);
     return () => clearTimeout(t);
-  }, [nameFilter, moduleFilter, teacherFilter, typeFilter, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [nameFilter, moduleFilter, teacherFilter, typeFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-open the pre-filled "Add course" modal once, then drop the query params.
   useEffect(() => {
@@ -286,7 +281,6 @@ export function CoursesPage() {
       {editing && (
         <CourseModal
           course={editing.course}
-          academicYearId={academicYearId}
           defaultProgramId={prefill?.program ?? undefined}
           defaultModuleId={prefill?.module ?? undefined}
           onClose={() => setEditing(null)}

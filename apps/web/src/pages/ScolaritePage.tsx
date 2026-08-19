@@ -8,7 +8,7 @@ import {
 import {
   apiListStudents, Student, StudentDetail, STUDENT_STATUSES, STUDENT_STATUS_LABELS, StudentStatus,
   apiRegisterStudent, apiBatchReEnroll, apiCreateStudent, apiExportStudents, apiDeleteStudent, apiAdminSetPassword,
-  apiListPrograms, Program, apiListClasses, ClassItem, apiListAcademicYears, AcademicYear, apiListCohorts, Cohort,
+  apiListPrograms, Program, apiListClasses, ClassItem, apiListCohorts, Cohort,
   apiListTeachers, apiCreateTeacher, apiUpdateTeacher, apiDeleteTeacher, apiExportTeachers,
   Teacher, TeacherDetail, TeacherListQuery, apiUpdateClass, apiUpdateCourse, apiListCourses, Course,
   apiTeacherHoursSummary,
@@ -19,7 +19,6 @@ import {
 import { downloadCsv } from '../utils/exportCsv';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
-import { useAcademicYear } from '../academic-year';
 import { useSubscription } from '../subscription';
 import { Skeleton } from '../components/Skeleton';
 import { SetPasswordModal } from '../components/SetPasswordModal';
@@ -198,8 +197,6 @@ function StudentsTab() {
   const navigate = useNavigate();
   const { canWrite } = useSubscription();
   const mayWrite = canWrite('students');
-  const { selected } = useAcademicYear();
-  const academicYearId = selected ? String(selected.id) : undefined;
 
   const [students, setStudents] = useState<Student[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -228,17 +225,16 @@ function StudentsTab() {
   const [deletingBusy, setDeletingBusy] = useState(false);
 
   useEffect(() => {
-    apiListPrograms(undefined, academicYearId).then(setPrograms).catch(() => setPrograms([]));
-    apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([]));
-    apiListCohorts(academicYearId).then(setCohorts).catch(() => setCohorts([]));
-  }, [academicYearId]);
+    apiListPrograms().then(setPrograms).catch(() => setPrograms([]));
+    apiListClasses().then(setClasses).catch(() => setClasses([]));
+    apiListCohorts().then(setCohorts).catch(() => setCohorts([]));
+  }, []);
 
   async function reload() {
     setLoading(true);
     setError(null);
     try {
       setStudents(await apiListStudents({
-        academicYearId,
         status: status || undefined,
         programId: programId || undefined,
         classId: classId || undefined,
@@ -251,7 +247,7 @@ function StudentsTab() {
       setLoading(false);
     }
   }
-  useEffect(() => { reload(); }, [academicYearId, status, programId, classId, nationalityFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { reload(); }, [status, programId, classId, nationalityFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Search stays client-side (instant, no round trip) over whatever the
   // server-side filters above already narrowed down to.
@@ -285,7 +281,7 @@ function StudentsTab() {
     setSaving(true);
     setError(null);
     try {
-      const fields = { name: name.trim(), email: email.trim(), ...(newProgramId ? { programId: newProgramId } : {}), ...(academicYearId ? { academicYearId } : {}) };
+      const fields = { name: name.trim(), email: email.trim(), ...(newProgramId ? { programId: newProgramId } : {}) };
       if (emailLogin) {
         await apiCreateStudent(fields, { sendEmail: true });
       } else {
@@ -614,7 +610,6 @@ function PreEnrollmentsTab() {
 function RegistrationModal({ student, onClose, onSaved }: { student: Student; onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
-  const { selected } = useAcademicYear();
   const [programs, setPrograms] = useState<Program[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [programId, setProgramId] = useState('');
@@ -631,7 +626,7 @@ function RegistrationModal({ student, onClose, onSaved }: { student: Student; on
     setSaving(true);
     setError(null);
     try {
-      const res = await apiRegisterStudent(String(student.id), { programId, classId: classId || undefined, academicYearId: selected ? String(selected.id) : undefined });
+      const res = await apiRegisterStudent(String(student.id), { programId, classId: classId || undefined });
       setResult({ emailed: Boolean(res.credentials?.emailed) });
       toast(t('Student registered'), 'success');
     } catch (err) {
@@ -689,7 +684,6 @@ function RegistrationModal({ student, onClose, onSaved }: { student: Student; on
 function ReEnrollmentTab() {
   const { t } = useI18n();
   const toast = useToast();
-  const [years, setYears] = useState<AcademicYear[]>([]);
   const [sourceYearId, setSourceYearId] = useState('');
   const [classId, setClassId] = useState('');
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -701,7 +695,7 @@ function ReEnrollmentTab() {
   const [result, setResult] = useState<{ succeeded: number; failed: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => { apiListAcademicYears().then(setYears).catch(() => undefined); apiListClasses().then(setClasses).catch(() => undefined); }, []);
+  useEffect(() => { apiListClasses().then(setClasses).catch(() => undefined); }, []);
 
   useEffect(() => {
     if (!sourceYearId) { setStudents([]); return; }
@@ -740,10 +734,7 @@ function ReEnrollmentTab() {
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-sm font-medium">{t('From academic year')}</label>
-            <select className="field w-full" value={sourceYearId} onChange={(e) => setSourceYearId(e.target.value)}>
-              <option value="">{t('Select a year')}</option>
-              {years.map((y) => (<option key={y.id} value={y.id}>{y.name}</option>))}
-            </select>
+            <input className="field w-full" value={sourceYearId} onChange={(e) => setSourceYearId(e.target.value)} placeholder={t('Academic year id')} />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium">{t('Class')} <span className="text-surface-400">({t('optional filter')})</span></label>
@@ -754,10 +745,7 @@ function ReEnrollmentTab() {
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium">{t('Re-enroll into')}</label>
-            <select className="field w-full" value={targetYearId} onChange={(e) => setTargetYearId(e.target.value)}>
-              <option value="">{t('Select a year')}</option>
-              {years.filter((y) => y.id !== sourceYearId).map((y) => (<option key={y.id} value={y.id}>{y.name}</option>))}
-            </select>
+            <input className="field w-full" value={targetYearId} onChange={(e) => setTargetYearId(e.target.value)} placeholder={t('Academic year id')} />
           </div>
         </div>
       </div>

@@ -20,7 +20,6 @@ import {
 import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
-import { useAcademicYear } from '../academic-year';
 import { downloadCsv } from '../utils/exportCsv';
 import { money } from '../utils/format';
 import { Badge } from '../components/ui/Badge';
@@ -69,9 +68,6 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
   // clutter, even though the API already scopes the list to their own rows.
   const { user } = useAuth();
   const showStudentFilter = user?.role !== 'Student';
-  // Payments are scoped to the header's selected year.
-  const { selected } = useAcademicYear();
-  const academicYearId = selected ? String(selected.id) : undefined;
   const [payments, setPayments] = useState<Payment[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [summary, setSummary] = useState<PaymentSummary | null>(null);
@@ -87,16 +83,16 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
   const [marking, setMarking] = useState<Payment | null>(null);
 
   useEffect(() => {
-    apiListStudents(academicYearId).then(setStudents).catch(() => setStudents([]));
-  }, [academicYearId]);
+    apiListStudents().then(setStudents).catch(() => setStudents([]));
+  }, []);
 
   async function reload() {
     setLoading(true);
     setError(null);
     try {
       const [list, sum] = await Promise.all([
-        apiListPayments({ status: filterStatus || undefined, studentId: filterStudent || undefined, academicYearId }),
-        apiPaymentSummary(filterStudent || undefined, academicYearId),
+        apiListPayments({ status: filterStatus || undefined, studentId: filterStudent || undefined }),
+        apiPaymentSummary(filterStudent || undefined),
       ]);
       setPayments(list);
       setSummary(sum);
@@ -110,7 +106,7 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
 
   useEffect(() => {
     reload();
-  }, [filterStatus, filterStudent, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filterStatus, filterStudent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pageCount = Math.max(1, Math.ceil(payments.length / PAGE_SIZE));
   const current = useMemo(() => payments.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [payments, page]);
@@ -372,7 +368,6 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
         <PaymentModal
           payment={editing.payment}
           students={students}
-          academicYearId={academicYearId}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -421,13 +416,11 @@ function StatusBadge({ payment }: { payment: Payment }) {
 function PaymentModal({
   payment,
   students,
-  academicYearId,
   onClose,
   onSaved,
 }: {
   payment: Payment | null;
   students: Student[];
-  academicYearId?: string;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
@@ -440,7 +433,6 @@ function PaymentModal({
     paymentMethod: payment?.paymentMethod ?? 'cash',
     invoiceNumber: payment?.invoiceNumber ?? '',
     reference: payment?.reference ?? '',
-    academicYearId,
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -462,12 +454,11 @@ function PaymentModal({
         status: form.status,
         paymentMethod: form.paymentMethod,
         reference: (form.reference ?? '').toString().trim() || null,
-        academicYearId,
       };
       // An empty invoice number lets the server generate one (INV-YYYY-######).
       if ((form.invoiceNumber ?? '').trim()) payload.invoiceNumber = form.invoiceNumber!.trim();
       if (payment) await apiUpdatePayment(payment.id, payload);
-      else await apiCreatePayment({ ...payload, description: payload.description ?? undefined, academicYearId });
+      else await apiCreatePayment({ ...payload, description: payload.description ?? undefined });
       await onSaved();
     } catch (err) {
       setError((err as Error).message);

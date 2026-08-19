@@ -18,7 +18,6 @@ import { useVisibleModules } from '../hooks/useModuleLabel';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { ChildSelector } from '../child-context';
 import { useI18n, LanguageSwitcher } from '../i18n';
-import { AcademicYearSelector } from '../academic-year';
 import { SchoolSwitcher } from '../school-switcher';
 import { apiAuthMe, apiPaymentSummary, apiTeacherPaymentSummary, apiUnreadCount, AuthMeResponse } from '../api';
 
@@ -532,7 +531,6 @@ export function AppShell() {
         {/* Mobile/tablet-only: controls that live in the header on desktop (≥lg) */}
         <div className="mb-4 flex items-center gap-2 lg:hidden">
           <LanguageSwitcher />
-          <AcademicYearSelector />
         </div>
         <nav className="-mr-2 min-h-0 flex-1 space-y-4 overflow-y-auto pb-4 pr-2">
           {sections.map((section, i) => {
@@ -617,7 +615,6 @@ export function AppShell() {
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-3">
             {/* Below lg these live in the nav drawer instead. */}
-            <div className="hidden lg:block"><AcademicYearSelector /></div>
             <div className="hidden lg:block"><LanguageSwitcher /></div>
             {hasFeature('ai') && <div className="hidden xl:block"><GlobalSearch /></div>}
             {/* In-app notifications bell (portal roles only) — distinct from the

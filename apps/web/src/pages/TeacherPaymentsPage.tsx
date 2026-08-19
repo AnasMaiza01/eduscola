@@ -12,7 +12,6 @@ import {
   TeacherFeeConfiguration, TeacherFeeConfigurationInput, FeeCalculationType, FEE_CALCULATION_TYPES,
   PaymentMethod, PAYMENT_METHODS,
 } from '../api';
-import { useAcademicYear } from '../academic-year';
 import { useSubscription } from '../subscription';
 import { money } from '../utils/format';
 import { Badge } from '../components/ui/Badge';
@@ -87,9 +86,6 @@ function PaymentsTab() {
   // every fee-config control, and each one 403'd on click.
   const mayWrite = useSubscription().canWrite('teacher-payments');
 
-  // Payments are scoped to the header's selected year.
-  const { selected } = useAcademicYear();
-  const academicYearId = selected ? String(selected.id) : undefined;
   const [payments, setPayments] = useState<TeacherPayment[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [summary, setSummary] = useState<TeacherPaymentSummary | null>(null);
@@ -113,8 +109,8 @@ function PaymentsTab() {
     setError(null);
     try {
       const [list, sum] = await Promise.all([
-        apiListTeacherPayments({ status: filterStatus || undefined, teacherId: filterTeacher || undefined, academicYearId }),
-        apiTeacherPaymentSummary(filterTeacher || undefined, academicYearId),
+        apiListTeacherPayments({ status: filterStatus || undefined, teacherId: filterTeacher || undefined }),
+        apiTeacherPaymentSummary(filterTeacher || undefined),
       ]);
       setPayments(list);
       setSummary(sum);
@@ -128,7 +124,7 @@ function PaymentsTab() {
 
   useEffect(() => {
     reload();
-  }, [filterStatus, filterTeacher, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filterStatus, filterTeacher]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pageCount = Math.max(1, Math.ceil(payments.length / PAGE_SIZE));
   const current = useMemo(() => payments.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [payments, page]);
@@ -269,7 +265,7 @@ function PaymentsTab() {
         )}
       </div>
 
-      {editing && <PaymentModal payment={editing.payment} teachers={teachers} academicYearId={academicYearId} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
+      {editing && <PaymentModal payment={editing.payment} teachers={teachers} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
       {deleting && <ConfirmDelete payment={deleting} onCancel={() => setDeleting(null)} onConfirm={onDeleteConfirmed} />}
       {marking && <ConfirmMarkPaid payment={marking} onCancel={() => setMarking(null)} onConfirm={onMarkConfirmed} />}
     </div>
@@ -297,7 +293,7 @@ function StatusBadge({ status }: { status: TeacherPaymentStatus }) {
   return <Badge tone={status === 'paid' ? 'success' : 'warning'}>{status === 'paid' ? 'Paid' : 'Unpaid'}</Badge>;
 }
 
-function PaymentModal({ payment, teachers, academicYearId, onClose, onSaved }: { payment: TeacherPayment | null; teachers: Teacher[]; academicYearId?: string; onClose: () => void; onSaved: () => void | Promise<void> }) {
+function PaymentModal({ payment, teachers, onClose, onSaved }: { payment: TeacherPayment | null; teachers: Teacher[]; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const [form, setForm] = useState<TeacherPaymentInput>({
     teacherId: payment?.teacherId ?? '',
     amount: payment?.amount ?? 0,
@@ -309,7 +305,6 @@ function PaymentModal({ payment, teachers, academicYearId, onClose, onSaved }: {
     paymentMethod: payment?.paymentMethod ?? 'cash',
     invoiceNumber: payment?.invoiceNumber ?? '',
     ratePerHour: payment?.ratePerHour ?? null,
-    academicYearId,
   });
   const [saving, setSaving] = useState(false);
   const [calculating, setCalculating] = useState(false);
@@ -357,12 +352,11 @@ function PaymentModal({ payment, teachers, academicYearId, onClose, onSaved }: {
         status: form.status,
         paymentMethod: form.paymentMethod,
         ratePerHour: form.ratePerHour && Number(form.ratePerHour) > 0 ? Number(form.ratePerHour) : null,
-        academicYearId,
       };
       // An empty invoice number lets the server generate one (TP-YYYY-######).
       if ((form.invoiceNumber ?? '').trim()) payload.invoiceNumber = form.invoiceNumber!.trim();
       if (payment) await apiUpdateTeacherPayment(payment.id, payload);
-      else await apiCreateTeacherPayment({ ...payload, description: payload.description ?? undefined, academicYearId });
+      else await apiCreateTeacherPayment({ ...payload, description: payload.description ?? undefined });
       await onSaved();
     } catch (err) {
       setError((err as Error).message);

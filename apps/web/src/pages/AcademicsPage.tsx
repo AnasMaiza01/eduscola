@@ -7,7 +7,6 @@ import {
   apiListPrograms, apiListModules, apiListCourses, apiDeleteProgram, apiDeleteModule, apiDeleteCourse,
   Program, Module, Course,
 } from '../api';
-import { useAcademicYear } from '../academic-year';
 import { useSubscription } from '../subscription';
 import { useI18n } from '../i18n';
 import { ProgramModal } from '../components/ProgramModal';
@@ -32,8 +31,6 @@ export function AcademicsPage() {
   const canWritePrograms = canWrite('programs');
   const canWriteModules = canWrite('modules');
   const canWriteCourses = canWrite('courses');
-  const { selected } = useAcademicYear();
-  const academicYearId = selected ? String(selected.id) : undefined;
 
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -101,13 +98,6 @@ export function AcademicsPage() {
   const loadPrograms = useCallback(async () => {
     const requestId = ++programsRequestId.current;
     try {
-      // Deliberately NOT scoped to academicYearId: a Filière is a standing
-      // curriculum track, not a per-year snapshot, and most real programs are
-      // never tagged to one specific "current" year — year-filtering this
-      // list left an Admin able to reach only the handful of programs that
-      // happened to match, with everything else invisible. The MODULES within
-      // a selected program still are year-scoped (see loadModules) — that's
-      // where "this year's curriculum" genuinely applies.
       const ps = await apiListPrograms();
       if (requestId !== programsRequestId.current) return; // superseded by a newer request
       setPrograms(ps);
@@ -121,11 +111,11 @@ export function AcademicsPage() {
 
   const loadCourses = useCallback(async () => {
     try {
-      setCourses(await apiListCourses({ academicYearId }));
+      setCourses(await apiListCourses());
     } catch {
       setCourses([]);
     }
-  }, [academicYearId]);
+  }, []);
 
   const loadModules = useCallback(async () => {
     if (!selectedId) {
@@ -136,7 +126,7 @@ export function AcademicsPage() {
     setLoading(true);
     setError(null);
     try {
-      const result = await apiListModules({ programId: selectedId, academicYearId });
+      const result = await apiListModules({ programId: selectedId });
       if (requestId !== modulesRequestId.current) return; // superseded by a newer request
       setModules(result);
     } catch (e) {
@@ -146,7 +136,7 @@ export function AcademicsPage() {
     } finally {
       if (requestId === modulesRequestId.current) setLoading(false);
     }
-  }, [selectedId, academicYearId]);
+  }, [selectedId]);
 
   useEffect(() => {
     Promise.all([loadPrograms(), loadCourses()]).finally(() => setInitialLoading(false));
@@ -692,7 +682,6 @@ export function AcademicsPage() {
       {programModal && (
         <ProgramModal
           program={programModal.program}
-          academicYearId={academicYearId}
           onClose={() => setProgramModal(null)}
           onSaved={async () => {
             setProgramModal(null);
@@ -705,7 +694,6 @@ export function AcademicsPage() {
         <ModuleModal
           module={moduleModal.module}
           programs={programs}
-          academicYearId={academicYearId}
           defaultProgramId={moduleModal.defaults?.programId}
           defaultUnit={moduleModal.defaults?.unit}
           defaultSemester={moduleModal.defaults?.semester != null ? String(moduleModal.defaults.semester) : undefined}
@@ -720,7 +708,6 @@ export function AcademicsPage() {
       {courseModal && (
         <CourseModal
           course={courseModal.course}
-          academicYearId={academicYearId}
           defaultProgramId={courseModal.defaults?.programId}
           defaultModuleId={courseModal.defaults?.moduleId}
           onClose={() => setCourseModal(null)}

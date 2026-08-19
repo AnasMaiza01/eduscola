@@ -27,9 +27,13 @@ import { CoreClient } from '../core-client.service';
 import { PdfService } from '../documents/pdf.service';
 
 /**
- * Scheduling HTTP surface — three thin controllers (Rooms, Calendar events,
- * Academic years) that all forward to the single `scheduling` plugin over the
+ * Scheduling HTTP surface — thin controllers (Rooms, Calendar events,
+ * Timetable) that all forward to the single `scheduling` plugin over the
  * bus, stamped with the tenant from the request context. No business logic here.
+ *
+ * The Academic Years controller/RPCs were removed (the feature is gone); any
+ * `academicYearId` query param still accepted below is now always empty in
+ * practice, kept only because the underlying column stays in place.
  */
 
 /** Shared bus-call + error mapping for every scheduling route. */
@@ -207,69 +211,6 @@ export class CalendarController extends SchedulingBase {
   @Delete(':id')
   async remove(@Param('id') id: string) {
     const res = await this.call('deleteEvent', { id });
-    if (!res.ok) return this.fail(res.error?.message ?? 'delete failed');
-    return res.payload; // { id, deleted: true }
-  }
-}
-
-// ---------------------------------------------------------- academic year ----
-@Controller('academic-years')
-@UseGuards(AuthGuard)
-export class AcademicYearsController extends SchedulingBase {
-  constructor(bus: EventBus, context: RequestContextService) {
-    super(bus, context);
-  }
-
-  @Get()
-  async list() {
-    const res = await this.call('listYears', {});
-    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
-    return res.payload; // { years }
-  }
-
-  @Get('active')
-  async active() {
-    const res = await this.call('getActiveYear', {});
-    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'getActive failed');
-    return res.payload; // { year } (may be null)
-  }
-
-  @Get(':id')
-  async getById(@Param('id') id: string) {
-    const res = await this.call('getYear', { id });
-    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
-    if (!(res.payload as { year?: unknown }).year) throw new NotFoundException('academic year not found');
-    return res.payload; // { year }
-  }
-
-  /**
-   * Academic years are tenant-wide configuration — creating or deleting one
-   * reshapes every module's year context (AcademicYearSelector). Read stays open
-   * because the selector is in the shell for every role.
-   */
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
-  @Post()
-  async create(@Body() body: Record<string, unknown>) {
-    const res = await this.call('createYear', { ...body });
-    if (!res.ok) return this.fail(res.error?.message ?? 'create failed');
-    return res.payload; // { year }
-  }
-
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
-  @Patch(':id')
-  async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
-    const res = await this.call('updateYear', { ...body, id });
-    if (!res.ok) return this.fail(res.error?.message ?? 'update failed');
-    return res.payload; // { year }
-  }
-
-  @UseGuards(RolesGuard)
-  @Roles('Admin', 'Manager')
-  @Delete(':id')
-  async remove(@Param('id') id: string) {
-    const res = await this.call('deleteYear', { id });
     if (!res.ok) return this.fail(res.error?.message ?? 'delete failed');
     return res.payload; // { id, deleted: true }
   }
