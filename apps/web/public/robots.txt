@@ -51,7 +51,10 @@ Allow: /partenaires
 Allow: /offres
 Allow: /ressources
 Allow: /a-propos
+Allow: /explorer
 Allow: /mentions-legales
 Allow: /confidentialite
+Allow: /conditions-generales
+Allow: /politique-cookies
 
 Sitemap: https://www.eduscola.net/sitemap.xml

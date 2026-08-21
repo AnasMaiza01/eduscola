@@ -47,6 +47,11 @@ export function AboutPage() {
         title="Mission and vision"
         lead="Educational institutions are asked to account for more every year — results, attendance, competencies, quality, employability — using tools designed for none of it."
       >
+        {/* The mission in one sentence, stated before the three cards break it
+            down. Same wording as the homepage's About section. */}
+        <p className="mb-6 rounded-2xl border border-brand-200 bg-brand-50/50 p-6 text-lg text-surface-700 dark:border-brand-500/30 dark:bg-brand-500/5 dark:text-surface-200">
+          Simplify the daily running of institutions, so that their teams can devote more of their time to teaching.
+        </p>
         <CardGrid cols={3}>
           <InfoCard
             icon={<Compass size={18} />}

@@ -40,6 +40,9 @@ const DemoPage = lazy(() => import('./pages/public/DemoPage').then((m) => ({ def
 const AccessPage = lazy(() => import('./pages/public/AccessPage').then((m) => ({ default: m.AccessPage })));
 const LegalNoticePage = lazy(() => import('./pages/public/LegalNoticePage').then((m) => ({ default: m.LegalNoticePage })));
 const PrivacyPolicyPage = lazy(() => import('./pages/public/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })));
+const TermsPage = lazy(() => import('./pages/public/TermsPage').then((m) => ({ default: m.TermsPage })));
+const CookiePolicyPage = lazy(() => import('./pages/public/CookiePolicyPage').then((m) => ({ default: m.CookiePolicyPage })));
+const ExplorePage = lazy(() => import('./pages/public/ExplorePage').then((m) => ({ default: m.ExplorePage })));
 // The eight content pages required by CDC §6/§7.
 const SolutionPage = lazy(() => import('./pages/public/SolutionPage').then((m) => ({ default: m.SolutionPage })));
 const ModulesMarketingPage = lazy(() => import('./pages/public/ModulesMarketingPage').then((m) => ({ default: m.ModulesMarketingPage })));
@@ -284,10 +287,15 @@ export default function App() {
                 footer, the consent banner and the forms all link to. */}
             <Route path="/mentions-legales" element={<LegalNoticePage />} />
             <Route path="/confidentialite" element={<PrivacyPolicyPage />} />
+            <Route path="/conditions-generales" element={<TermsPage />} />
+            <Route path="/politique-cookies" element={<CookiePolicyPage />} />
             {/* The nine content pages of the CDC §6 main menu (Accueil is "/").
                 French paths: they are the URLs the cahier des charges names, and
                 they are what the header, the footer and the sitemap all use. */}
             <Route path="/solution" element={<SolutionPage />} />
+            {/* The hero's secondary call: a guided tour of the real interface,
+                built from the screenshots of the running product. */}
+            <Route path="/explorer" element={<ExplorePage />} />
             <Route path="/modules" element={<ModulesMarketingPage />} />
             <Route path="/intelligence-qualite-competences" element={<IntelligencePage />} />
             <Route path="/migration" element={<MigrationPage />} />

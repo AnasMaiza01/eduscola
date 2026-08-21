@@ -85,8 +85,11 @@ const ROUTES = [
   '/a-propos',
   '/contact',
   '/demo',
+  '/explorer',
   '/mentions-legales',
   '/confidentialite',
+  '/conditions-generales',
+  '/politique-cookies',
   '/programs',
   '/blog',
 ];

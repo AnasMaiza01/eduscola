@@ -32,6 +32,11 @@ import {
   Briefcase,
   Network,
   Settings,
+  PlayCircle,
+  KeyRound,
+  ListChecks,
+  HardDrive,
+  Handshake,
 } from 'lucide-react';
 import { ContactSection, CONTACT_EMAIL } from '../components/ContactSection';
 import { Logo } from '../components/Logo';
@@ -78,15 +83,25 @@ export function LandingPage() {
       <SiteHeader />
       <main>
         <Hero />
+        {/* Proof first: the product itself, straight under the hero. */}
+        <InAction />
         {/* §7 zoning order: hero, the institutions' problems, then the solution. */}
         <Problems />
+        {/* What it does → who operates it → what kind of establishment it is for
+            → what happens to their data. Security sits BEFORE the commercial
+            sections on purpose: for an institution it is a precondition, not a
+            detail to reassure them with once they are interested. */}
+        <Modules />
+        <Audiences />
+        <InstitutionTypes />
+        <Security />
         <MultiTenancy />
         <Stats />
-        <Modules />
         <NeivosEcosystem />
         <HowItWorks />
-        <Audiences />
+        <UseCase />
         <MigrationTeaser />
+        <PartnerProgram />
         <References />
         <About />
         <FeaturedPrograms />
@@ -311,17 +326,30 @@ function Hero() {
                 Request a demonstration <ArrowRight className="h-4 w-4" />
               </Button>
             </Link>
-            <Link to="/solution" className="block">
+            {/* ADDED as the secondary button, ahead of "Découvrir la solution":
+                a prospect who wants to see the product should reach the
+                interface, not another page of prose. The CDC's third button is
+                kept as a plain link so the §6 prominence rule still holds —
+                demonstration first, sign-in last. */}
+            <Link to="/explorer" className="block">
               <Button size="lg" variant="outline" className="w-full sm:w-auto">
-                Discover the solution
+                Explore the platform
               </Button>
             </Link>
-            <Link
-              to="/acceder"
-              className="inline-flex items-center justify-center px-2 py-3 text-sm font-medium text-surface-600 transition hover:text-surface-900"
-            >
-              Sign in to EduScola
-            </Link>
+            <div className="flex items-center gap-4">
+              <Link
+                to="/solution"
+                className="inline-flex items-center justify-center px-2 py-3 text-sm font-medium text-surface-600 transition hover:text-surface-900"
+              >
+                Discover the solution
+              </Link>
+              <Link
+                to="/acceder"
+                className="inline-flex items-center justify-center px-2 py-3 text-sm font-medium text-surface-600 transition hover:text-surface-900"
+              >
+                Sign in to EduScola
+              </Link>
+            </div>
           </div>
           <p className="mt-4 text-sm text-surface-400">
             Higher education and vocational training · One isolated space per institution · 14 modules in production
@@ -1144,6 +1172,14 @@ function About() {
           title="Built in Tunisia, for schools everywhere"
           subtitle="EduScola brings admissions, academics, and administration together in one place — so your team spends less time on paperwork and more time on students."
         />
+        {/* The mission in one sentence — the line to remember if a visitor reads
+            nothing else here. Same wording as the /a-propos page, deliberately. */}
+        <motion.p
+          {...fadeUp}
+          className="mx-auto mt-10 max-w-3xl rounded-2xl border border-brand-200 bg-white p-6 text-center text-lg text-surface-700"
+        >
+          Simplify the daily running of institutions, so that their teams can devote more of their time to teaching.
+        </motion.p>
         <div className="mt-12 grid gap-6 sm:grid-cols-2">
           {VALUES.map((v) => (
             <motion.div key={v.title} {...fadeUp} className="rounded-2xl border border-surface-200 bg-white p-6">
@@ -1204,6 +1240,318 @@ function CTA() {
   );
 }
 
+// ── EduScola in action (the walkthrough) ─────────────────────────────────────
+/**
+ * §7 Zone 3, «Découvrez EduScola en action». The most persuasive thing this
+ * site can show an institution is the product itself.
+ *
+ * THERE IS NO RECORDED WALKTHROUGH YET and this section does not pretend
+ * otherwise: `demoVideo()` returns null until a real capture exists, and the
+ * fallback offers what genuinely does exist — the interface tour built from the
+ * screenshots `scripts/capture-screenshots.mjs` takes of the running product,
+ * and a demonstration given live by a person. Record the video, return its file
+ * from `demoVideo()`, and the player replaces the fallback with no other edit.
+ *
+ * An embedded stock video, or a player over a "coming soon" poster, would be
+ * the same fault as an invented testimonial: proof that isn't.
+ */
+interface DemoVideo {
+  /** Public path or URL of the recorded walkthrough. */
+  src: string;
+  /** Still frame shown before playback. */
+  poster: string;
+  /** Running time, as displayed to the visitor. */
+  length: string;
+}
+
+function demoVideo(): DemoVideo | null {
+  return null;
+}
+
+function InAction() {
+  const video = demoVideo();
+  return (
+    <section id="in-action" className="scroll-mt-16 border-y border-surface-200/70 bg-surface-50">
+      <div className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+        <SectionHeading
+          eyebrow="See it working"
+          title="Discover EduScola in action"
+          subtitle="One platform to centralise the academic, administrative and financial management of your institution."
+        />
+        <motion.div
+          {...fadeUp}
+          className="mx-auto mt-10 max-w-4xl overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-elevated"
+        >
+          {video ? (
+            <video className="aspect-video w-full bg-surface-900" controls preload="none" poster={video.poster} src={video.src} />
+          ) : (
+            <picture>
+              <source type="image/webp" srcSet="/screenshots/dashboard.webp" />
+              <img
+                src="/screenshots/dashboard.png"
+                alt="The EduScola dashboard, captured in the running application"
+                loading="lazy"
+                className="w-full border-b border-surface-200"
+              />
+            </picture>
+          )}
+          <div className="p-6 text-center">
+            <p className="mx-auto max-w-2xl text-sm text-surface-500">
+              {/* Two separate text nodes on purpose: the catalogue translates a
+                  whole text node, so a template literal carrying the running
+                  time would be untranslatable as a single string. */}
+              {video ? (
+                <>Guided walkthrough of the platform — {video.length}</>
+              ) : (
+                'The recorded walkthrough is being produced. Until it is published, the interface tour below is made of screenshots taken from the running application, and a demonstration is given live by a person — no slideware.'
+              )}
+            </p>
+            <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
+              <Link to="/explorer" className="block">
+                <Button size="lg" className="w-full sm:w-auto">
+                  <PlayCircle className="h-4 w-4" /> Explore the platform
+                </Button>
+              </Link>
+              <Link to="/demo" className="block">
+                <Button size="lg" variant="outline" className="w-full sm:w-auto">
+                  Request a demonstration
+                </Button>
+              </Link>
+            </div>
+          </div>
+        </motion.div>
+      </div>
+    </section>
+  );
+}
+
+// ── Institution types ────────────────────────────────────────────────────────
+// EXAMPLES OF INSTITUTION TYPES, NOT A CUSTOMER LIST. The distinction is the
+// whole point of the section and is stated on the page itself: naming an
+// institution here would require its written authorisation (see References).
+const INSTITUTION_TYPES = [
+  {
+    icon: GraduationCap,
+    title: 'Universities and higher education schools',
+    body: 'Several faculties or specialities, juries and deliberation, transcripts and accreditation obligations.',
+  },
+  {
+    icon: Building2,
+    title: 'Private institutions',
+    body: 'Enrolment, tuition and instalments followed alongside the academic record rather than in a separate ledger.',
+  },
+  {
+    icon: MonitorPlay,
+    title: 'IT training centres',
+    body: 'Short cohorts starting all year, trainers paid by delivered session, and an e-learning platform to keep in step.',
+  },
+  {
+    icon: Briefcase,
+    title: 'Vocational training centres',
+    body: 'Competency frameworks, internships in companies and the paperwork each of them produces.',
+  },
+  {
+    icon: Network,
+    title: 'Training organisations',
+    body: 'Several sites and programmes under one roof, each needing its own planning, attendance and reporting.',
+  },
+];
+
+function InstitutionTypes() {
+  return (
+    <section id="institutions" className="scroll-mt-16 mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+      <SectionHeading
+        eyebrow="Who it is built for"
+        title="A platform designed for different kinds of institution"
+        subtitle="The five profiles below are examples of the establishments EduScola is designed for. They are not customers, and no institution is named on this site without its written authorisation."
+      />
+      <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {INSTITUTION_TYPES.map((t, i) => (
+          <motion.div key={t.title} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.05 }}>
+            <div className="card h-full transition hover:shadow-elevated">
+              <span className="grid h-11 w-11 place-items-center rounded-lg bg-brand-50 text-brand-600">
+                <t.icon className="h-5 w-5" />
+              </span>
+              <h3 className="mt-4 text-base font-semibold text-surface-900">{t.title}</h3>
+              <p className="mt-2 text-sm text-surface-500">{t.body}</p>
+            </div>
+          </motion.div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// ── Security and data protection ─────────────────────────────────────────────
+// EVERY CARD DESCRIBES SOMETHING THE PLATFORM ACTUALLY IMPLEMENTS, and says
+// only what it does. No certification is claimed, because none has been
+// obtained; there is no "bank-level security" and no "100 % secure", because
+// neither means anything. Before adding a card here, check the code:
+//   access control   → the role permission matrix + FeatureGuard
+//   isolation        → one Postgres schema per institution (t_<tenant>)
+//   authentication   → Argon2 hashing, signed sessions with expiry, optional MFA
+//   data protection  → field-level encryption of personal data at rest
+//   traceability     → the audit trail module, plus platform-side audit records
+//   backups          → scripts/backup.sh (pg_dump, daily/weekly/monthly rotation)
+const SECURITY = [
+  {
+    icon: KeyRound,
+    title: 'Access control',
+    body: 'Each user holds only the permissions their role requires. Roles are defined by the institution, screen by screen, in viewing and in writing.',
+  },
+  {
+    icon: Building2,
+    title: 'Institution isolation',
+    body: 'Each institution keeps its data in its own database schema. One establishment never reads another’s records.',
+  },
+  {
+    icon: Lock,
+    title: 'Secure authentication',
+    body: 'Passwords are hashed, sessions expire, and two-factor authentication can be required. Single sign-on is available where the institution already uses it.',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Data protection',
+    body: 'Personal information is handled with protection mechanisms appropriate to its sensitivity, including encryption of the most sensitive fields.',
+  },
+  {
+    icon: ListChecks,
+    title: 'Traceability',
+    body: 'Significant operations are recorded so they can be reviewed afterwards — who changed what, and when.',
+  },
+  {
+    icon: HardDrive,
+    title: 'Backups',
+    body: 'A backup strategy with regular rotation protects against data loss, and restoration is part of the operating procedure.',
+  },
+];
+
+function Security() {
+  return (
+    <section id="security" className="scroll-mt-16 border-y border-surface-200/70 bg-surface-50">
+      <div className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+        <SectionHeading
+          eyebrow="Trust"
+          title="Security and data protection"
+          subtitle="What the platform does with the data an institution entrusts to it, described precisely."
+        />
+        <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {SECURITY.map((s, i) => (
+            <motion.div key={s.title} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.05 }}>
+              <div className="card h-full">
+                <span className="grid h-11 w-11 place-items-center rounded-lg bg-white text-brand-600 ring-1 ring-surface-200">
+                  <s.icon className="h-5 w-5" />
+                </span>
+                <h3 className="mt-4 text-base font-semibold text-surface-900">{s.title}</h3>
+                <p className="mt-2 text-sm text-surface-500">{s.body}</p>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+        {/* The honest counterweight to a security section: what is NOT claimed. */}
+        <motion.p {...fadeUp} className="mx-auto mt-8 max-w-3xl text-center text-sm text-surface-500">
+          EduScola claims no security certification and publishes no availability figure it does not measure. What is
+          described here is what the platform implements, and it can be reviewed in detail with your technical teams.
+        </motion.p>
+      </div>
+    </section>
+  );
+}
+
+// ── Use case ─────────────────────────────────────────────────────────────────
+// AN ILLUSTRATION, NOT A CASE STUDY. It describes a situation institutions
+// describe to us, not a named customer and not a measured result — hence
+// "intended outcome" rather than a percentage nobody can check. The day a real
+// institution agrees to be written up, that becomes a different section with a
+// name on it.
+const USE_CASE_BEFORE = [
+  'Spreadsheets passed between services, each with its own version',
+  'Paper files for enrolment, attendance and justifications',
+  'Instant messaging for anything urgent, with no trace afterwards',
+  'Separate tools for marks, timetables and payments',
+];
+const USE_CASE_AFTER = [
+  'Students, classes and programmes in one record',
+  'Attendance and marks entered where they are produced',
+  'Timetables built with conflicts detected as you go',
+  'Tuition, instalments and receipts against the same student file',
+  'Reports read from the data instead of rebuilt from it',
+];
+
+function UseCase() {
+  return (
+    <section className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+      <SectionHeading
+        eyebrow="Use case"
+        title="What changes, concretely"
+        subtitle="An illustrative example of a situation institutions describe to us. It is not a customer case study and reports no measured result."
+      />
+      <div className="mt-10 rounded-2xl border border-surface-200 bg-white p-6 sm:p-8">
+        <Badge>
+          <Sparkles className="mr-1 h-3 w-3" /> Example: a training centre
+        </Badge>
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <div className="rounded-xl border border-surface-200 bg-surface-50 p-5">
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-surface-500">Before</h3>
+            <ul className="mt-3 space-y-2">
+              {USE_CASE_BEFORE.map((b) => (
+                <li key={b} className="flex items-start gap-2 text-sm text-surface-600">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" /> {b}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="rounded-xl border border-brand-200 bg-brand-50/50 p-5">
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-brand-700">With EduScola</h3>
+            <ul className="mt-3 space-y-2">
+              {USE_CASE_AFTER.map((b) => (
+                <li key={b} className="flex items-start gap-2 text-sm text-surface-600">
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" /> {b}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <p className="mt-6 text-sm text-surface-500">
+          <span className="font-semibold text-surface-900">Intended outcome:</span> management centralised in one
+          place, and a clearer view of what is actually happening in the institution.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+// ── Pilot institutions ───────────────────────────────────────────────────────
+function PartnerProgram() {
+  return (
+    <section id="pilot" className="scroll-mt-16 border-y border-surface-200/70 bg-surface-50">
+      <div className="mx-auto max-w-4xl px-4 py-16 text-center sm:py-20 lg:px-6">
+        <Badge>
+          <Handshake className="mr-1 h-3 w-3" /> Pilot programme
+        </Badge>
+        <h2 className="mt-4 text-3xl font-semibold tracking-tight text-surface-900">Become a partner institution</h2>
+        <p className="mx-auto mt-4 max-w-2xl text-surface-500">
+          We are looking for institutions willing to take part in the first deployment phases of EduScola and to
+          contribute to how it evolves. You get close support throughout, and a say in building the platform around
+          what your establishment actually needs.
+        </p>
+        <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+          <Link to="/demo" className="block">
+            <Button size="lg" className="w-full sm:w-auto">
+              Become a partner institution <ArrowRight className="h-4 w-4" />
+            </Button>
+          </Link>
+          <Link to="/partenaires" className="block">
+            <Button size="lg" variant="outline" className="w-full sm:w-auto">
+              How partnerships work
+            </Button>
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 // ── Footer ──────────────────────────────────────────────────────────────────
 // Every entry resolves to something real: an in-page anchor, a route, or a
 // mailto. The previous version rendered all twelve as href="#" dead links —
@@ -1248,6 +1596,8 @@ const FOOTER_COLS: { title: string; links: { label: string; to?: string; href?: 
     links: [
       { label: 'Mentions légales', to: '/mentions-legales' },
       { label: 'Politique de confidentialité', to: '/confidentialite' },
+      { label: 'Conditions générales', to: '/conditions-generales' },
+      { label: 'Politique de cookies', to: '/politique-cookies' },
     ],
   },
 ];

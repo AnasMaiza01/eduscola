@@ -454,4 +454,127 @@ export const FR: Catalogue = {
   'A gateway-and-core services architecture, connected over an internal message bus, lets EduScola grow from a single training center to a multi-campus institution without a rewrite.':
     'Une architecture en services gateway et core, reliés par un bus de messages interne, permet à EduScola de grandir d’un centre de formation unique jusqu’à un établissement multi-campus, sans réécriture.',
   'Learn more about': 'En savoir plus sur',
+
+  // ── homepage: "Discover EduScola in action" (§7 Zone 3) ──────────────────
+  'See it working': 'Le produit en fonctionnement',
+  'Discover EduScola in action': 'Découvrez EduScola en action',
+  'One platform to centralise the academic, administrative and financial management of your institution.':
+    'Une plateforme complète pour centraliser la gestion académique, administrative et financière de votre établissement.',
+  'Guided walkthrough of the platform —': 'Visite guidée de la plateforme —',
+  'The recorded walkthrough is being produced. Until it is published, the interface tour below is made of screenshots taken from the running application, and a demonstration is given live by a person — no slideware.':
+    'La démonstration enregistrée est en cours de production. En attendant sa publication, la visite de l’interface ci-dessous est composée de captures prises dans l’application en fonctionnement, et la démonstration est présentée en direct par une personne — sans diaporama.',
+  'The EduScola dashboard, captured in the running application':
+    'Le tableau de bord EduScola, capturé dans l’application en fonctionnement',
+  'Explore the platform': 'Explorer la plateforme',
+
+  // ── homepage: institution types (EXAMPLES, never a customer list) ────────
+  'Who it is built for': 'Pour qui ?',
+  'A platform designed for different kinds of institution': 'Une plateforme pensée pour différents établissements',
+  'The five profiles below are examples of the establishments EduScola is designed for. They are not customers, and no institution is named on this site without its written authorisation.':
+    'Les cinq profils ci-dessous sont des exemples d’établissements auxquels EduScola s’adresse. Ce ne sont pas des clients, et aucun établissement n’est nommé sur ce site sans son autorisation écrite.',
+  'Universities and higher education schools': 'Universités et écoles supérieures',
+  'Several faculties or specialities, juries and deliberation, transcripts and accreditation obligations.':
+    'Plusieurs facultés ou spécialités, des jurys et des délibérations, des relevés de notes et des obligations d’accréditation.',
+  'Private institutions': 'Établissements privés',
+  'Enrolment, tuition and instalments followed alongside the academic record rather than in a separate ledger.':
+    'Inscriptions, frais de scolarité et échéanciers suivis avec le dossier pédagogique, et non dans un registre séparé.',
+  'IT training centres': 'Centres de formation IT',
+  'Short cohorts starting all year, trainers paid by delivered session, and an e-learning platform to keep in step.':
+    'Des promotions courtes qui démarrent toute l’année, des formateurs rémunérés à la séance effectuée, et une plateforme e-learning à tenir à jour.',
+  // 'Vocational training centres' is already translated above (page: Solution).
+  'Competency frameworks, internships in companies and the paperwork each of them produces.':
+    'Référentiels de compétences, stages en entreprise et documents que chacun d’eux génère.',
+  'Training organisations': 'Organismes de formation',
+  'Several sites and programmes under one roof, each needing its own planning, attendance and reporting.':
+    'Plusieurs sites et programmes sous un même toit, chacun avec sa planification, son assiduité et ses rapports.',
+
+  // ── homepage: security and data protection ───────────────────────────────
+  // NOTHING HERE MAY BE INFLATED IN TRANSLATION. «Sécurisé à 100 %» or «niveau
+  // bancaire» would be a claim the English never made — the French is a
+  // translation, not a second, bolder version of the same section.
+  Trust: 'Confiance',
+  'Security and data protection': 'Sécurité et protection des données',
+  'What the platform does with the data an institution entrusts to it, described precisely.':
+    'Ce que la plateforme fait des données que lui confie un établissement, décrit précisément.',
+  'Access control': 'Contrôle des accès',
+  'Each user holds only the permissions their role requires. Roles are defined by the institution, screen by screen, in viewing and in writing.':
+    'Chaque utilisateur dispose uniquement des permissions nécessaires à son rôle. Les rôles sont définis par l’établissement, écran par écran, en consultation comme en écriture.',
+  'Institution isolation': 'Isolation des établissements',
+  'Each institution keeps its data in its own database schema. One establishment never reads another’s records.':
+    'Chaque établissement conserve ses données dans son propre schéma de base de données. Un établissement ne lit jamais les dossiers d’un autre.',
+  'Secure authentication': 'Authentification sécurisée',
+  'Passwords are hashed, sessions expire, and two-factor authentication can be required. Single sign-on is available where the institution already uses it.':
+    'Les mots de passe sont hachés, les sessions expirent et la double authentification peut être exigée. L’authentification unique est disponible lorsque l’établissement en dispose déjà.',
+  'Data protection': 'Protection des données',
+  'Personal information is handled with protection mechanisms appropriate to its sensitivity, including encryption of the most sensitive fields.':
+    'Les informations personnelles sont traitées avec des mécanismes de protection adaptés à leur sensibilité, dont le chiffrement des champs les plus sensibles.',
+  Traceability: 'Traçabilité',
+  'Significant operations are recorded so they can be reviewed afterwards — who changed what, and when.':
+    'Les opérations importantes sont enregistrées afin de pouvoir être contrôlées ensuite — qui a modifié quoi, et quand.',
+  Backups: 'Sauvegardes',
+  'A backup strategy with regular rotation protects against data loss, and restoration is part of the operating procedure.':
+    'Une stratégie de sauvegarde avec rotation régulière protège contre les pertes de données, et la restauration fait partie de la procédure d’exploitation.',
+  'EduScola claims no security certification and publishes no availability figure it does not measure. What is described here is what the platform implements, and it can be reviewed in detail with your technical teams.':
+    'EduScola ne revendique aucune certification de sécurité et ne publie aucun taux de disponibilité qu’elle ne mesure pas. Ce qui est décrit ici est ce que la plateforme met en œuvre, et peut être examiné en détail avec vos équipes techniques.',
+
+  // ── homepage: use case (an ILLUSTRATION, not a customer story) ───────────
+  'Use case': 'Cas d’utilisation',
+  'What changes, concretely': 'Ce qui change, concrètement',
+  'An illustrative example of a situation institutions describe to us. It is not a customer case study and reports no measured result.':
+    'Un exemple illustratif d’une situation que les établissements nous décrivent. Ce n’est pas une étude de cas client et aucun résultat mesuré n’y est annoncé.',
+  'Example: a training centre': 'Exemple : un centre de formation',
+  Before: 'Avant',
+  'With EduScola': 'Avec EduScola',
+  'Spreadsheets passed between services, each with its own version':
+    'Des tableurs qui circulent entre les services, chacun avec sa version',
+  'Paper files for enrolment, attendance and justifications':
+    'Des dossiers papier pour les inscriptions, les présences et les justificatifs',
+  'Instant messaging for anything urgent, with no trace afterwards':
+    'La messagerie instantanée pour tout ce qui est urgent, sans trace ensuite',
+  'Separate tools for marks, timetables and payments':
+    'Des outils séparés pour les notes, les emplois du temps et les paiements',
+  'Students, classes and programmes in one record': 'Étudiants, classes et programmes dans un seul dossier',
+  'Attendance and marks entered where they are produced': 'Présences et notes saisies là où elles sont produites',
+  'Timetables built with conflicts detected as you go':
+    'Des emplois du temps construits avec détection des conflits au fur et à mesure',
+  'Tuition, instalments and receipts against the same student file':
+    'Frais, échéanciers et reçus rattachés au même dossier étudiant',
+  'Reports read from the data instead of rebuilt from it':
+    'Des rapports lus depuis les données au lieu d’être reconstitués à partir d’elles',
+  'Intended outcome:': 'Résultat recherché :',
+  'management centralised in one place, and a clearer view of what is actually happening in the institution.':
+    'une gestion centralisée en un seul endroit, et une meilleure visibilité sur ce qui se passe réellement dans l’établissement.',
+
+  // ── homepage: pilot institutions ─────────────────────────────────────────
+  'Pilot programme': 'Programme pilote',
+  'Become a partner institution': 'Devenir établissement partenaire',
+  'We are looking for institutions willing to take part in the first deployment phases of EduScola and to contribute to how it evolves. You get close support throughout, and a say in building the platform around what your establishment actually needs.':
+    'Nous recherchons des établissements souhaitant participer aux premières phases de déploiement d’EduScola et contribuer à son évolution. Bénéficiez d’un accompagnement personnalisé et participez à la construction de la plateforme adaptée à vos besoins.',
+  'How partnerships work': 'Comment fonctionnent les partenariats',
+
+  // ── mission statement (homepage "About" + /a-propos, same sentence) ──────
+  'Simplify the daily running of institutions, so that their teams can devote more of their time to teaching.':
+    'Simplifier la gestion quotidienne des établissements afin que leurs équipes puissent consacrer davantage de temps à leur mission pédagogique.',
+
+  // ── page: Explore the platform ───────────────────────────────────────────
+  'Guided tour': 'Visite guidée',
+  'Screen by screen, the interface your teams would work in every day. Every image below is a capture of the running application, not a mockup.':
+    'Écran par écran, l’interface dans laquelle vos équipes travailleraient au quotidien. Chaque image ci-dessous est une capture de l’application en fonctionnement, et non une maquette.',
+  'Choose a module': 'Choisissez un module',
+  'Pick a module on the left to see the screen it opens on and what can be done from it.':
+    'Sélectionnez un module à gauche pour voir l’écran sur lequel il s’ouvre et ce qu’on peut y faire.',
+  '— captured in the running application.': '— capturé dans l’application en fonctionnement.',
+  'See this module in detail': 'Voir ce module en détail',
+  'Want to try it with your own data?': 'Envie de l’essayer avec vos propres données ?',
+  'A demonstration is given live by a person, on the modules that concern your establishment. There is no public test account: an anonymous login published on the open web would be a permanent unauthenticated account on the production platform.':
+    'La démonstration est présentée en direct par une personne, sur les modules qui concernent votre établissement. Il n’existe pas de compte de test public : un identifiant anonyme publié en ligne constituerait un accès permanent non authentifié à la plateforme de production.',
+  'Every module, in writing': 'Tous les modules, en détail',
+  'The module catalogue lists what each one covers, who uses it, what it changes for the institution — and says plainly which modules are still on the roadmap.':
+    'Le catalogue des modules indique ce que chacun couvre, qui l’utilise, ce qu’il change pour l’établissement — et précise clairement lesquels sont encore dans la feuille de route.',
+  'Open the module catalogue': 'Ouvrir le catalogue des modules',
+
+  // ── page: demonstration request (the «Fonction» field, §6) ───────────────
+  'Role in the institution': 'Fonction dans l’établissement',
+  'Director, registrar, IT manager…': 'Direction, scolarité, responsable informatique…',
+  'Professional email': 'Email professionnel',
 };

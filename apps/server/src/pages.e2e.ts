@@ -227,8 +227,13 @@ async function main(): Promise<void> {
     // that fails because the site has a logo of its own is a check that will be
     // deleted rather than understood. What must be absent is a PARTNER logo,
     // and partner logos only ever render inside this section.
+    // …and it must END at the footer, for the same reason: PublicFooter renders
+    // EduScola's own wordmark (<Logo> → eduscola_logo.svg), so slicing to the end
+    // of the document put the excluded image back into the window one screen
+    // lower and this check failed on a page that publishes no partner logo at all.
     const refStart = par.indexOf('References');
-    const refSection = refStart === -1 ? '' : par.slice(refStart);
+    const refEnd = par.indexOf('<footer', refStart);
+    const refSection = refStart === -1 ? '' : par.slice(refStart, refEnd === -1 ? undefined : refEnd);
     check('the References section exists', refStart !== -1);
     check('no partner logo is shipped', !/<img[^>]+(logo|partner)/i.test(refSection));
     check('no testimonial appears', !/“|”/.test(par.slice(par.indexOf('References'))));
@@ -258,7 +263,10 @@ async function main(): Promise<void> {
     // ======================================================================
     banner('9. Page About Neivos — the mandatory publisher distinction');
     const about = dom['/a-propos'];
-    check('EduScola is named as the product, Neivos as the company', /EduScola is the product\. Neivos is the company\./.test(about));
+    // The sentence ends "…is the company behind it." on the page: the trailing
+    // words are deliberate copy, and the §7 distinction this asserts is carried
+    // by the clause, not by the full stop that used to be anchored here.
+    check('EduScola is named as the product, Neivos as the company', /EduScola is the product\. Neivos is the company/.test(about));
     check('the §7 proposed wording is used', /developed and operated by Neivos/.test(about));
     check('Neivos is identified as responsible for its exploitation', /responsible for its exploitation/.test(about));
     check('mission, vision and commitments', /Mission/.test(about) && /Vision/.test(about) && /Commitments/.test(about));

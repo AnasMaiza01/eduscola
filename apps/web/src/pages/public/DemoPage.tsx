@@ -87,6 +87,7 @@ export function DemoPage() {
     migrationNeeded: '',
     timeframe: '',
     name: '',
+    jobTitle: '',
     email: '',
     phone: '',
     message: '',
@@ -124,6 +125,7 @@ export function DemoPage() {
         name: form.name.trim(),
         email: form.email.trim(),
         phone: opt(form.phone),
+        jobTitle: opt(form.jobTitle),
         organization: opt(form.organization),
         country: opt(form.country),
         message: opt(form.message),
@@ -291,7 +293,20 @@ export function DemoPage() {
                 <Field label="Name">
                   <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required />
                 </Field>
-                <Field label="Email">
+                {/* «Fonction» — who is asking is what decides who should be in
+                    the room: a directeur général and a responsable scolarité
+                    need different halves of the same demonstration. The lead
+                    contract already carries `jobTitle` (the contact form uses
+                    it), so this stores nothing new. */}
+                <Field label="Role in the institution" optional>
+                  <input
+                    className="field"
+                    value={form.jobTitle}
+                    onChange={(e) => set('jobTitle', e.target.value)}
+                    placeholder="Director, registrar, IT manager…"
+                  />
+                </Field>
+                <Field label="Professional email">
                   <input
                     className="field"
                     type="email"

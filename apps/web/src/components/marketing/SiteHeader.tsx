@@ -55,6 +55,7 @@ const NAV: NavEntry[] = [
     label: 'Solution',
     items: [
       { to: '/solution', label: 'Overview' },
+      { to: '/explorer', label: 'Explore the platform' },
       { to: '/intelligence-qualite-competences', label: 'Intelligence, quality & competencies' },
       { to: '/migration', label: 'Migration & integration' },
     ],

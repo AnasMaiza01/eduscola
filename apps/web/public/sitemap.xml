@@ -93,6 +93,12 @@
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
+  <url>
+    <loc>https://www.eduscola.net/explorer</loc>
+    <lastmod>2026-08-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
   <!-- Legal pages: low priority, but they must be crawlable and reachable. -->
   <url>
     <loc>https://www.eduscola.net/mentions-legales</loc>
@@ -103,6 +109,18 @@
   <url>
     <loc>https://www.eduscola.net/confidentialite</loc>
     <lastmod>2026-07-25</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.2</priority>
+  </url>
+  <url>
+    <loc>https://www.eduscola.net/conditions-generales</loc>
+    <lastmod>2026-08-21</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.2</priority>
+  </url>
+  <url>
+    <loc>https://www.eduscola.net/politique-cookies</loc>
+    <lastmod>2026-08-21</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.2</priority>
   </url>

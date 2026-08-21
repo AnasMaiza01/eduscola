@@ -56,8 +56,12 @@ export function CookieBanner() {
           <p className="text-sm text-surface-600 dark:text-surface-300">
             Ce site utilise uniquement le stockage nécessaire à son fonctionnement. Aucune mesure d'audience n'est
             activée sans votre accord.{' '}
+            <Link to="/politique-cookies" className="text-brand-600 underline hover:text-brand-700">
+              Politique de cookies
+            </Link>{' '}
+            ·{' '}
             <Link to="/confidentialite" className="text-brand-600 underline hover:text-brand-700">
-              En savoir plus
+              Confidentialité
             </Link>
             .
           </p>
