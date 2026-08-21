@@ -10,27 +10,9 @@ import {
   countryOptions,
   timezoneOptions,
   detectTimezone,
+  toCode,
+  codeError,
 } from '../registration-options';
-
-/** Slugify an org name into a schema-safe code: lowercase, letters/digits/underscore. */
-function toCode(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .replace(/^([0-9])/, 'org_$1')
-    .slice(0, 40);
-}
-
-/** Mirrors TENANT_CODE_RE + the 2..40 length bounds in @eduscola/contracts. */
-const CODE_RE = /^[a-z][a-z0-9_]*$/;
-function codeError(code: string): string | null {
-  if (!code) return 'An organization code is required.';
-  if (code.length < 2) return 'Too short — use at least 2 characters.';
-  if (code.length > 40) return 'Too long — use at most 40 characters.';
-  if (!CODE_RE.test(code)) return 'Lowercase letters, digits and underscores only, starting with a letter.';
-  return null;
-}
 
 const STEPS = ['Personal', 'Organization', 'Confirm'] as const;
 

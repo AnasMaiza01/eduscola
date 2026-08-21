@@ -18,6 +18,7 @@ import { Response } from 'express';
 import { v4 as uuid } from 'uuid';
 import {
   RegisterSchema,
+  CreateSchoolSchema,
   ChangePasswordSchema,
   AdminResetPasswordSchema,
   AdminSetPasswordSchema,
@@ -264,6 +265,27 @@ export class AuthController {
       acceptPrivacy,
     } = parsed.data;
     this.enforcePasswordPolicy(password);
+
+    // An email that ALREADY has an account cannot create a school from here.
+    //
+    // Core happily enrols a known email as the new school's Admin (0036, so a
+    // returning customer can own a second school), and that is right for the
+    // paths where the person is already authenticated: POST /auth/schools
+    // below, and the super admin creating a tenant on someone's behalf. It is
+    // NOT right for this route, which is public and unauthenticated. Anyone who
+    // knew a customer's address could register a throwaway school, be handed a
+    // session for THAT PERSON'S account (register issues one on success), and
+    // then walk into their real school through POST /auth/switch-school — a
+    // full takeover from a public endpoint, no password involved. Enforcing
+    // email verification would have blocked it, but it is off by default.
+    //
+    // So the answer is the same one the product now gives everywhere else: sign
+    // in, then create the school from inside the app.
+    if (await this.core.getUserByEmail(email)) {
+      throw new ConflictException(
+        'An account with this email already exists. Sign in and create your organisation from your dashboard.',
+      );
+    }
 
     // Consent is timestamped HERE, at the moment we accept it — the client's
     // clock is not evidence of anything.
@@ -535,6 +557,78 @@ export class AuthController {
         available: !m.is_suspended && !m.deleted_at,
       })),
     };
+  }
+
+  /**
+   * POST /auth/schools — a signed-in account creates ANOTHER school and becomes
+   * its Admin, with no platform-owner involvement.
+   *
+   * This is the in-app twin of /auth/register, and it exists because the two
+   * halves of "self-service" were previously split: a stranger could create an
+   * organisation from the public site, while an existing CUSTOMER had to ask a
+   * super admin to create their second one. Asking permission is now reserved
+   * for the thing that actually costs money — see POST /subscription/requests.
+   *
+   * Any authenticated role may do this. The gate would be meaningless anyway
+   * (the same person can create an unlimited number of organisations from the
+   * public signup form with a second email address), and a Teacher at one
+   * school opening their own is a real case. The new school is theirs alone:
+   * nothing about the CURRENT school is read, written or carried over.
+   *
+   * Every new school starts on `starter`, like every registration.
+   */
+  @UseGuards(AuthGuard)
+  @Post('schools')
+  async createSchool(
+    @Body() body: unknown,
+    @Req() req: { user?: UserClaims; headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } },
+  ) {
+    const u = req.user as UserClaims;
+
+    // Provisioning a school creates a Postgres schema and runs every plugin's
+    // migrations into it — expensive enough that an unthrottled authenticated
+    // loop is a denial-of-service against the database, not just noise. Always
+    // on, like the password-reset throttles and for the same reason: protection
+    // that only works when an operator remembers to enable it is not protection.
+    if (this.antiSpam.throttle(`schools:${u.userId}`, envNum('SCHOOLS_PER_USER_PER_DAY', 5), 86_400_000)) {
+      throw new BadRequestException(
+        'You have created several organisations recently. Please try again later or contact support.',
+      );
+    }
+
+    const raw = (body ?? {}) as Record<string, unknown>;
+    const parsed = CreateSchoolSchema.safeParse({
+      ...raw,
+      tenantCode: typeof raw.tenantCode === 'string' ? raw.tenantCode.trim().toLowerCase() : raw.tenantCode,
+    });
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.issues[0]?.message ?? 'invalid organisation details');
+    }
+
+    let created: { tenantId: string; role: string };
+    try {
+      created = await this.core.createSchoolForUser({
+        // From the verified token, never the body — the body has no say in
+        // whose account this school is attached to.
+        userId: u.userId,
+        tenantName: parsed.data.tenantName,
+        tenantCode: parsed.data.tenantCode,
+        timezone: parsed.data.timezone,
+        orgType: parsed.data.orgType,
+        country: parsed.data.country,
+        language: parsed.data.language,
+      });
+    } catch (err) {
+      const msg = (err as Error).message;
+      if (msg.includes('already exists')) throw new ConflictException(msg);
+      throw new BadRequestException(msg);
+    }
+
+    this.log.log(`school ${created.tenantId} created by ${u.email}`);
+    // The session still names the OLD school — a JWT names exactly one. The SPA
+    // follows this with POST /auth/switch-school to move into the new one,
+    // rather than being handed a token it did not ask for.
+    return { tenantId: created.tenantId, role: created.role };
   }
 
   /**

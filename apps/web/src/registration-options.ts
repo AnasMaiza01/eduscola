@@ -11,6 +11,36 @@
  * its creator is always its Admin.
  */
 
+/**
+ * Slugify an org name into a schema-safe code: lowercase, letters/digits/underscore.
+ * Shared by the public registration wizard and the in-app "create another
+ * organisation" modal — two entry points to the same provisioning, so they must
+ * propose the same code for the same name.
+ */
+export function toCode(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .replace(/^([0-9])/, 'org_$1')
+    .slice(0, 40);
+}
+
+/** Mirrors TENANT_CODE_RE + the 2..40 length bounds in @eduscola/contracts. */
+const CODE_RE = /^[a-z][a-z0-9_]*$/;
+
+/** Client-side echo of the server's code rules — null when the code is valid. */
+export function codeError(code: string): string | null {
+  if (!code) return 'An organization code is required.';
+  if (code.length < 2) return 'Too short — use at least 2 characters.';
+  if (code.length > 40) return 'Too long — use at most 40 characters.';
+  if (!CODE_RE.test(code)) return 'Lowercase letters, digits and underscores only, starting with a letter.';
+  // The code's public slug (`_` → `-`) is a DNS label; a trailing underscore
+  // would make it end in `-`, which is not a valid hostname.
+  if (code.endsWith('_')) return 'The code must not end with an underscore.';
+  return null;
+}
+
 export const ORG_TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: 'university', label: 'University' },
   { value: 'faculty', label: 'Faculty' },

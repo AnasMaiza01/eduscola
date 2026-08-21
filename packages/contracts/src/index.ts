@@ -20,6 +20,7 @@ export * from './teacher-payment';
 export * from './admission';
 export * from './scheduling';
 export * from './subscription';
+export * from './subscription-request';
 export * from './parent';
 export * from './search';
 export * from './analytics';

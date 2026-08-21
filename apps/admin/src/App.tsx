@@ -8,6 +8,7 @@ import { TenantsPage } from './pages/TenantsPage';
 import { TenantDetailPage } from './pages/TenantDetailPage';
 import { UsersPage } from './pages/UsersPage';
 import { LeadsPage } from './pages/LeadsPage';
+import { SubscriptionRequestsPage } from './pages/SubscriptionRequestsPage';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { AuditPage } from './pages/AuditPage';
 import { HealthPage } from './pages/HealthPage';
@@ -36,6 +37,7 @@ export default function App() {
         <Route path="/tenants/:id" element={<Protected><TenantDetailPage /></Protected>} />
         <Route path="/users" element={<Protected><UsersPage /></Protected>} />
         <Route path="/leads" element={<Protected><LeadsPage /></Protected>} />
+        <Route path="/plan-requests" element={<Protected><SubscriptionRequestsPage /></Protected>} />
         <Route path="/feedback" element={<Protected><FeedbackPage /></Protected>} />
         <Route path="/audit" element={<Protected><AuditPage /></Protected>} />
         <Route path="/health" element={<Protected><HealthPage /></Protected>} />

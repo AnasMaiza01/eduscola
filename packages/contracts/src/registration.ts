@@ -114,6 +114,27 @@ export const RegisterSchema = z.object({
 });
 export type RegisterDto = z.infer<typeof RegisterSchema>;
 
+/**
+ * An ALREADY SIGNED-IN account standing up another school (POST /auth/schools).
+ *
+ * Same organisation fields as registration, minus everything about the person:
+ * no email, no password, no name, no consent. The session already proves who
+ * this is, and their account details belong to them rather than to this school
+ * — re-collecting them would only create a way to overwrite them.
+ *
+ * Deliberately no `role` either, for the same reason RegisterSchema has none:
+ * creating an organisation makes you its Admin. There is nothing to choose.
+ */
+export const CreateSchoolSchema = RegisterSchema.pick({
+  tenantName: true,
+  tenantCode: true,
+  timezone: true,
+  orgType: true,
+  country: true,
+  language: true,
+});
+export type CreateSchoolDto = z.infer<typeof CreateSchoolSchema>;
+
 /** What the core returns after provisioning a new organization + admin. */
 export interface CreateTenantResult {
   tenantId: string;

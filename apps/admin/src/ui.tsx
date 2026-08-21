@@ -1,6 +1,6 @@
 import { ReactNode, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut, FileEdit, BarChart3, ShieldCheck, Inbox } from 'lucide-react';
+import { Building2, LayoutDashboard, Users, MessageSquareWarning, ScrollText, Activity, LogOut, FileEdit, BarChart3, ShieldCheck, Inbox, CreditCard } from 'lucide-react';
 import { clearSession, getAdminEmail } from './api';
 import { AssistantWidget } from './AssistantWidget';
 import { NeivosLogo, NEIVOS_URL } from './components/NeivosLogo';
@@ -10,6 +10,8 @@ const NAV = [
   { to: '/tenants', label: 'Clients', icon: Building2 },
   { to: '/users', label: 'Users', icon: Users },
   { to: '/leads', label: 'Leads', icon: Inbox },
+  // Organizations create themselves; only the PLAN they pay for is reviewed here.
+  { to: '/plan-requests', label: 'Plan Requests', icon: CreditCard },
   { to: '/feedback', label: 'Feedback', icon: MessageSquareWarning },
   // Site content and analytics (CDC §10 and §16). §9 places both in the Neivos
   // administration space; what an operator can actually reach is decided

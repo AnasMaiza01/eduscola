@@ -5,11 +5,13 @@ import { ADMIN_EMAIL, PASSWORD } from '../utils/env';
 /**
  * Subscription page + tier-gated nav.
  *
- * SubscriptionPage itself has no control to CHANGE tier (its "Upgrade" button
- * just shows a contact-support alert — verified in SubscriptionPage.tsx), so
- * the tier change goes through PUT /subscription directly, exactly like
- * feedback-widget.spec.ts's own `setTier` helper. What this file tests is the
- * CONSEQUENCE: the page's feature checklist and the sidebar both react to it.
+ * SubscriptionPage itself cannot CHANGE the tier — its button FILES A REQUEST
+ * the platform team reviews (0043), and only an approval in the backoffice
+ * applies a plan. So the tier change goes through PUT /subscription directly,
+ * exactly like feedback-widget.spec.ts's own `setTier` helper; that route is
+ * refused unless SELF_SERVICE_TIER_CHANGE is set, which .env.test does for this
+ * stack. What this file tests is the CONSEQUENCE: the page's feature checklist
+ * and the sidebar both react to the tier.
  *
  * `iso` is enterprise-only (packages/contracts/src/subscription.ts
  * ENTERPRISE_FEATURES) and every other spec file in this suite assumes an

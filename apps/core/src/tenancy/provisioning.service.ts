@@ -165,6 +165,76 @@ export class ProvisioningService {
     }
   }
 
+  /**
+   * Self-service school creation for an account that ALREADY EXISTS — the
+   * in-app "create another school" path (POST /auth/schools).
+   *
+   * Standing up a school never required the platform owner's permission
+   * (`/auth/register` has always done it for a brand-new account), and asking
+   * a super admin to create a SECOND one for someone who is already a customer
+   * made no sense. This is the same provisioning, entered from a signed-in
+   * session instead of a signup form.
+   *
+   * The account is identified by ID from the caller's own JWT — never by an
+   * email in the body. `createTenantWithAdmin` looks accounts up by email
+   * because a signup form is all it has; here the session already proves who
+   * this is, so there is no lookup to get wrong and nothing to impersonate.
+   *
+   * Nothing about the person is touched — no password, name, phone or consent.
+   * Those belong to the account, not to this school (same rule as enrolling an
+   * existing email during registration).
+   */
+  async createSchoolForUser(params: {
+    userId: string;
+    tenantName: string;
+    tenantCode: string;
+    orgType?: string;
+    country?: string;
+    language?: string;
+    timezone?: string;
+  }): Promise<{ tenantId: string; role: string }> {
+    const code = params.tenantCode.trim().toLowerCase();
+    this.db.schemaFor(code); // validates the code shape up front → throws on a bad code
+
+    const user = await this.repo.getUserById(params.userId);
+    if (!user) throw new Error('account not found');
+    if (await this.repo.getTenant(code)) throw new Error(`a school with code "${code}" already exists`);
+
+    try {
+      await this.provisionTenant(code, params.tenantName.trim());
+      await this.db.controlQuery(
+        `UPDATE tenants SET timezone = $1, org_type = $2, country = $3, language = $4 WHERE id = $5`,
+        [
+          params.timezone ?? this.settings.timezoneFor(code),
+          params.orgType ?? null,
+          params.country ?? null,
+          params.language ?? null,
+          code,
+        ],
+      );
+      for (const manifest of this.runtime.registeredPlugins()) {
+        await this.repo.grantEntitlement(code, manifest.entitlement);
+        await this.runtime.enableForTenant(code, manifest.id);
+      }
+      // Membership + Admin here only. Their role in every other school — and
+      // which school is their HOME — is untouched: this is an additional
+      // school, not a move.
+      await this.repo.addMembership(params.userId, code, null);
+      await this.repo.assignRoleByName(code, params.userId, 'Admin');
+      this.log.info('school created by existing account (self-service)', { tenantId: code, userId: params.userId });
+      return { tenantId: code, role: 'Admin' };
+    } catch (err) {
+      // Same compensation as createTenantWithAdmin — a Postgres schema cannot be
+      // created inside a rollback-able transaction, so failure means tearing the
+      // half-built school back down rather than leaving it behind.
+      this.log.error('school creation failed — rolling back', { tenantId: code, error: (err as Error).message });
+      await this.deprovisionTenant(code).catch((e) =>
+        this.log.error('rollback failed', { tenantId: code, error: (e as Error).message }),
+      );
+      throw err;
+    }
+  }
+
   /** Irreversible teardown — drops the tenant's entire schema (GDPR erasure). */
   async deprovisionTenant(id: string): Promise<void> {
     const schema = this.db.schemaFor(id);

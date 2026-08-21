@@ -123,9 +123,38 @@ model Tenant {
   roles                   Role[]
   users                   User[]
   memberships             UserTenant[]
+  subscriptionRequests    SubscriptionRequest[]
 
   @@index([delete_expires_at], map: "tenants_delete_expires_idx")
   @@map("tenants")
+}
+
+/// A school asking the platform owner to change its subscription tier (0043).
+/// Creating a school is self-service; changing what it pays for is not, so this
+/// is the queue a super admin approves from. Approval is what applies the tier.
+/// `requested_by` / `reviewed_by` carry no FK to users on purpose — deleting the
+/// person must not delete the record of the decision.
+model SubscriptionRequest {
+  id             String    @id @db.Uuid
+  tenant_id      String
+  /// The tier the school held WHEN IT ASKED — a snapshot, not the live value.
+  current_tier   String
+  requested_tier String
+  status         String    @default("pending")
+  message        String?
+  requested_by   String?   @db.Uuid
+  requested_at   DateTime  @default(now()) @db.Timestamptz(6)
+  reviewed_by    String?   @db.Uuid
+  reviewed_at    DateTime? @db.Timestamptz(6)
+  review_note    String?
+  tenant         Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  /// One OPEN request per school — a partial unique index, so the terminal
+  /// statuses can pile up in history while only `pending` is constrained.
+  @@unique([tenant_id], map: "subscription_requests_one_open_idx", where: raw("(status = 'pending'::text)"))
+  @@index([tenant_id, requested_at(sort: Desc)], map: "subscription_requests_tenant_idx")
+  @@index([status, requested_at(sort: Desc)], map: "subscription_requests_status_idx")
+  @@map("subscription_requests")
 }
 
 model User {

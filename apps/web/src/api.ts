@@ -654,6 +654,38 @@ export async function apiSwitchSchool(tenantCode: string): Promise<SessionUser> 
   return user;
 }
 
+/** What the "create another school" form collects. Everything but the first two is optional. */
+export interface CreateSchoolInput {
+  tenantName: string;
+  tenantCode: string;
+  timezone?: string;
+  orgType?: string;
+  country?: string;
+  language?: string;
+}
+
+/**
+ * POST /auth/schools — stand up ANOTHER school from inside the app and become
+ * its Admin. No platform-owner approval: creating an organisation never needed
+ * one from the public signup page either.
+ *
+ * The session still names the OLD school afterwards (a JWT names exactly one),
+ * so the caller follows up with apiSwitchSchool to move into the new one.
+ */
+export async function apiCreateSchool(input: CreateSchoolInput): Promise<{ tenantId: string; role: string }> {
+  const res = await fetch(`${BASE}/auth/schools`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken() ?? ''}` },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(body.message ?? 'Could not create the organisation');
+  }
+  return (await res.json()) as { tenantId: string; role: string };
+}
+
 // --- Students ---------------------------------------------------------------
 
 export interface Student {
@@ -3963,7 +3995,13 @@ export async function apiSubscriptionUsage(): Promise<SubscriptionUsage> {
   return (await res.json()) as SubscriptionUsage;
 }
 
-/** PUT /subscription — change the tier (Admin only). */
+/**
+ * PUT /subscription — set the tier directly.
+ *
+ * Refused (403) unless the deployment sets SELF_SERVICE_TIER_CHANGE: a school
+ * cannot grant itself a paid plan. The supported route is a request the
+ * platform team reviews — see apiRequestSubscriptionChange below.
+ */
 export async function apiUpdateSubscription(tier: SubscriptionTier): Promise<Subscription> {
   const res = await fetch(`${BASE}/subscription`, {
     method: 'PUT',
@@ -3976,6 +4014,69 @@ export async function apiUpdateSubscription(tier: SubscriptionTier): Promise<Sub
     throw new Error(body.message ?? 'Failed to update subscription');
   }
   return (await res.json()) as Subscription;
+}
+
+// --- Plan change requests ---------------------------------------------------
+// Creating an organisation is self-service; changing what it pays for is a
+// commercial decision, so a school ASKS and the platform team answers.
+
+export type SubscriptionRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+
+export interface SubscriptionRequest {
+  id: string;
+  tenantId: string;
+  /** The tier the school held WHEN IT ASKED — not necessarily the current one. */
+  currentTier: SubscriptionTier;
+  requestedTier: SubscriptionTier;
+  status: SubscriptionRequestStatus;
+  message: string | null;
+  requestedByEmail: string | null;
+  requestedAt: string;
+  reviewedAt: string | null;
+  /** The platform team's answer, shown on both an approval and a rejection. */
+  reviewNote: string | null;
+}
+
+/** GET /subscription/requests — this school's own request history (Admin only). */
+export async function apiListSubscriptionRequests(): Promise<SubscriptionRequest[]> {
+  const res = await fetch(`${BASE}/subscription/requests`, { headers: authHeader() });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error('Failed to load plan requests');
+  }
+  return ((await res.json()) as { requests: SubscriptionRequest[] }).requests ?? [];
+}
+
+/** POST /subscription/requests — ask the platform team for a different plan. */
+export async function apiRequestSubscriptionChange(
+  requestedTier: SubscriptionTier,
+  message?: string,
+): Promise<SubscriptionRequest> {
+  const res = await fetch(`${BASE}/subscription/requests`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ requestedTier, ...(message ? { message } : {}) }),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Failed to submit the request');
+  }
+  return ((await res.json()) as { request: SubscriptionRequest }).request;
+}
+
+/** DELETE /subscription/requests/:id — withdraw a request nobody has reviewed yet. */
+export async function apiCancelSubscriptionRequest(id: string): Promise<SubscriptionRequest> {
+  const res = await fetch(`${BASE}/subscription/requests/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: authHeader(),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Failed to withdraw the request');
+  }
+  return ((await res.json()) as { request: SubscriptionRequest }).request;
 }
 
 // --- Parents (admin) --------------------------------------------------------

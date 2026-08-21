@@ -22,6 +22,7 @@ import {
   CmsRevision,
   CmsMedia,
   SiteAnalyticsSummary,
+  SubscriptionRequestResponse,
 } from '@eduscola/contracts';
 
 /** The acting platform owner, attributed on every audited backoffice write. */
@@ -583,6 +584,70 @@ export class CoreClient {
   }): Promise<{ tenantId: string; userId: string; role: string; attachedExisting: boolean }> {
     const res = await this.call('createTenantWithAdmin', { ...params });
     return res as { tenantId: string; userId: string; role: string; attachedExisting: boolean };
+  }
+
+  /**
+   * In-app self-service: a SIGNED-IN account stands up another school and
+   * becomes its Admin. The account is named by id — proved by the caller's
+   * JWT — so no email lookup and no password are involved.
+   */
+  async createSchoolForUser(params: {
+    userId: string;
+    tenantName: string;
+    tenantCode: string;
+    orgType?: string;
+    country?: string;
+    language?: string;
+    timezone?: string;
+  }): Promise<{ tenantId: string; role: string }> {
+    return (await this.call('createSchoolForUser', { ...params })) as unknown as {
+      tenantId: string;
+      role: string;
+    };
+  }
+
+  // --- subscription change requests (0043) ---------------------------------
+  // A school asks the platform owner to move tiers. The tenant-facing calls go
+  // through callTenant so core scopes them by req.tenantId — the requesting
+  // school is the one whose token reached the gateway, never one a body names.
+
+  async createSubscriptionRequest(
+    tenantId: string,
+    params: { requestedTier: string; message?: string; requestedBy?: string },
+  ): Promise<SubscriptionRequestResponse> {
+    return (await this.callTenant('createSubscriptionRequest', tenantId, { ...params }))
+      .request as SubscriptionRequestResponse;
+  }
+
+  async listSubscriptionRequests(tenantId: string): Promise<SubscriptionRequestResponse[]> {
+    return ((await this.callTenant('listSubscriptionRequests', tenantId, {}))
+      .requests as SubscriptionRequestResponse[]) ?? [];
+  }
+
+  async cancelSubscriptionRequest(tenantId: string, id: string): Promise<SubscriptionRequestResponse> {
+    return (await this.callTenant('cancelSubscriptionRequest', tenantId, { id }))
+      .request as SubscriptionRequestResponse;
+  }
+
+  async adminListSubscriptionRequests(q: {
+    status?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<{ requests: SubscriptionRequestResponse[]; total: number }> {
+    return (await this.call('adminListSubscriptionRequests', { ...q })) as unknown as {
+      requests: SubscriptionRequestResponse[];
+      total: number;
+    };
+  }
+
+  async adminReviewSubscriptionRequest(
+    id: string,
+    review: { action: string; note?: string },
+    actor: AdminActor,
+  ): Promise<SubscriptionRequestResponse> {
+    return (
+      await this.call('adminReviewSubscriptionRequest', { id, ...review, ...actorPayload(actor) })
+    ).request as SubscriptionRequestResponse;
   }
 
   // --- roles (RBAC) --------------------------------------------------------

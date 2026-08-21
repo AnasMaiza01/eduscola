@@ -999,4 +999,46 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
        WHERE name = 'Student' AND is_default = true AND permissions IS NOT NULL
          AND NOT (permissions->'view' ? 'internships');`,
   },
+  {
+    /**
+     * Subscription change requests — a school asks the platform owner to move
+     * tiers, instead of moving itself.
+     *
+     * Creating a school never needed the owner's permission and still doesn't;
+     * paying for a different plan does. See packages/contracts/src/subscription-request.ts.
+     *
+     * `current_tier` is a SNAPSHOT taken when the request was filed, not a
+     * foreign key to the live tenant row: reviewing a month-old request should
+     * show what the school was on when they asked, so an owner can see that they
+     * have since been moved and the request is stale.
+     *
+     * `requested_by` / `reviewed_by` are plain uuid columns with NO foreign key
+     * to `users`. A request is a record of a decision, and deleting the person
+     * who filed it must not delete the decision — the same reason
+     * super_admin_audit holds a bare actor id.
+     *
+     * The partial unique index is the real constraint here: ONE open request per
+     * school. Without it a tenant could queue five requests and a super admin
+     * approving two of them would apply whichever landed last, silently.
+     */
+    id: '0043_subscription_requests',
+    up: `
+      CREATE TABLE IF NOT EXISTS subscription_requests (
+        id             UUID        PRIMARY KEY,
+        tenant_id      TEXT        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        current_tier   TEXT        NOT NULL,
+        requested_tier TEXT        NOT NULL,
+        status         TEXT        NOT NULL DEFAULT 'pending',
+        message        TEXT,
+        requested_by   UUID,
+        requested_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+        reviewed_by    UUID,
+        reviewed_at    TIMESTAMPTZ,
+        review_note    TEXT
+      );
+      CREATE INDEX IF NOT EXISTS subscription_requests_tenant_idx ON subscription_requests (tenant_id, requested_at DESC);
+      CREATE INDEX IF NOT EXISTS subscription_requests_status_idx ON subscription_requests (status, requested_at DESC);
+      CREATE UNIQUE INDEX IF NOT EXISTS subscription_requests_one_open_idx
+        ON subscription_requests (tenant_id) WHERE status = 'pending';`,
+  },
 ];

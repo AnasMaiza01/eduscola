@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { api, TenantResponse, TenantUsageResponse } from '../api';
 import { ErrorNote, PageHeader, Spinner, StatusBadge, TierBadge, fmtDate } from '../ui';
+import { TenantUsersCard } from '../components/TenantUsersCard';
 
 export function TenantDetailPage() {
   const { id = '' } = useParams();
@@ -76,6 +77,10 @@ export function TenantDetailPage() {
             Manage suspension &amp; tier on the clients list →
           </Link>
         </div>
+      </div>
+
+      <div className="mt-6">
+        <TenantUsersCard tenantId={tenant.id} />
       </div>
     </div>
   );

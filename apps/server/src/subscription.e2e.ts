@@ -125,6 +125,16 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('4. Admin updates tier (limits adjust, feature unlocks)');
+  // Direct tier-setting is OFF by default now (0043): a school asks the platform
+  // team instead, so an Admin cannot hand itself a paid plan. Prove the refusal
+  // first, then switch the flag on for the rest of this section — which exists
+  // to test the TIER MACHINERY (limits, feature unlock, isolation), not the
+  // approval policy. The request/approve path has its own suite.
+  check(
+    'PUT /subscription refused by default → 403',
+    (await send('PUT', '/subscription', acme, { tier: 'professional' })).status === 403,
+  );
+  process.env.SELF_SERVICE_TIER_CHANGE = 'true';
   check('non-admin PUT /subscription → 403', (await send('PUT', '/subscription', acmeMember, { tier: 'professional' })).status === 403);
   const upgraded = await send('PUT', '/subscription', acme, { tier: 'professional' });
   check('admin PUT /subscription → 200, tier=professional', upgraded.ok && upgraded.body.tier === 'professional' && upgraded.body.limits.maxStudents === 1000);

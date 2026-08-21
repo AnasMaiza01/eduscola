@@ -351,6 +351,56 @@ export function updateLead(id: string, body: { status?: string; notes?: string |
   return api.patch<{ lead: LeadResponse }>(`/admin/leads/${id}`, body);
 }
 
+// --- subscription change requests (0043) ------------------------------------
+// Standing up an organization is self-service and reaches nobody; deciding what
+// it PAYS is the platform owner's call, and this is that queue. Approving is
+// what applies the tier. Shapes mirrored by hand from
+// packages/contracts/src/subscription-request.ts.
+
+export const SUBSCRIPTION_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'cancelled'] as const;
+export type SubscriptionRequestStatus = (typeof SUBSCRIPTION_REQUEST_STATUSES)[number];
+
+export interface SubscriptionRequestResponse {
+  id: string;
+  tenantId: string;
+  tenantName: string | null;
+  /** The tier the school held WHEN IT ASKED — it may have moved since. */
+  currentTier: string;
+  requestedTier: string;
+  status: SubscriptionRequestStatus;
+  message: string | null;
+  requestedBy: string | null;
+  requestedByEmail: string | null;
+  requestedAt: string;
+  reviewedBy: string | null;
+  reviewedByEmail: string | null;
+  reviewedAt: string | null;
+  reviewNote: string | null;
+}
+export interface ListSubscriptionRequestsResult {
+  requests: SubscriptionRequestResponse[];
+  total: number;
+}
+
+export function listSubscriptionRequests(
+  q: { status?: string; limit?: number; offset?: number } = {},
+): Promise<ListSubscriptionRequestsResult> {
+  const params = new URLSearchParams();
+  if (q.status) params.set('status', q.status);
+  if (q.limit !== undefined) params.set('limit', String(q.limit));
+  if (q.offset !== undefined) params.set('offset', String(q.offset));
+  const qs = params.toString();
+  return api.get<ListSubscriptionRequestsResult>(`/admin/subscription-requests${qs ? `?${qs}` : ''}`);
+}
+
+/** Approve (applies the tier) or reject (leaves it alone). Audited server-side. */
+export function reviewSubscriptionRequest(
+  id: string,
+  body: { action: 'approve' | 'reject'; note?: string },
+): Promise<{ request: SubscriptionRequestResponse }> {
+  return api.post<{ request: SubscriptionRequestResponse }>(`/admin/subscription-requests/${id}/review`, body);
+}
+
 // --- tenant provisioning (super admin creates org + first Admin) ------------
 // Same control-plane path as self-service registration; the gateway mints the
 // temporary password, returns it once and best-effort emails the prospect.

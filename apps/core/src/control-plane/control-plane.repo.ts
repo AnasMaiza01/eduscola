@@ -191,6 +191,28 @@ export interface NewLead {
   consent?: boolean;
 }
 
+/**
+ * A row of `subscription_requests` (0043) — a school asking the platform owner
+ * to change its tier. `tenant_name`, `requested_by_email` and
+ * `reviewed_by_email` are JOINED for display, not stored on the row.
+ */
+export interface SubscriptionRequestRow {
+  id: string;
+  tenant_id: string;
+  tenant_name?: string | null;
+  current_tier: string;
+  requested_tier: string;
+  status: string;
+  message: string | null;
+  requested_by: string | null;
+  requested_by_email?: string | null;
+  requested_at: string;
+  reviewed_by: string | null;
+  reviewed_by_email?: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+}
+
 /** A row of `cms_documents` (0033). See packages/contracts/src/cms.ts. */
 export interface CmsDocumentRow {
   id: string;
@@ -1610,6 +1632,136 @@ export class ControlPlaneRepo {
   async getLead(id: string): Promise<LeadRow | null> {
     const rows = await this.db.controlQuery<LeadRow>(`SELECT * FROM leads WHERE id = $1`, [id]);
     return rows[0] ? ControlPlaneRepo.mapLead(rows[0]) : null;
+  }
+
+  // --- subscription change requests (0043) --------------------------------
+  // A school asks to move tiers; a super admin approves, and the APPROVAL is
+  // what applies it. See packages/contracts/src/subscription-request.ts.
+
+  /** The joined shape every read below returns — display names, not stored columns. */
+  private static readonly SUB_REQUEST_SELECT = `
+    SELECT r.*, t.name AS tenant_name, ru.email AS requested_by_email, vu.email AS reviewed_by_email
+      FROM subscription_requests r
+      LEFT JOIN tenants t ON t.id = r.tenant_id
+      LEFT JOIN users ru ON ru.id = r.requested_by
+      LEFT JOIN users vu ON vu.id = r.reviewed_by`;
+
+  /**
+   * File a request. `currentTier` is read HERE from the live tenant row rather
+   * than accepted from the caller — the record must not be able to claim the
+   * school was on a tier it never held.
+   *
+   * A second open request is refused by the partial unique index (0043); the
+   * pre-check exists to turn that into a readable message instead of a
+   * constraint violation, and the index is what actually makes it true under
+   * two concurrent submissions.
+   */
+  async insertSubscriptionRequest(params: {
+    tenantId: string;
+    requestedTier: string;
+    message?: string | null;
+    requestedBy?: string | null;
+  }): Promise<SubscriptionRequestRow> {
+    const tenant = await this.getTenant(params.tenantId);
+    if (!tenant) throw new Error(`tenant "${params.tenantId}" not found`);
+    const currentTier = tenant.subscription_tier ?? 'starter';
+    if (currentTier === params.requestedTier) {
+      throw new Error('this organization is already on that plan');
+    }
+    const open = await this.db.controlQuery<{ id: string }>(
+      `SELECT id FROM subscription_requests WHERE tenant_id = $1 AND status = 'pending'`,
+      [params.tenantId],
+    );
+    if (open[0]) throw new Error('a plan change request is already pending for this organization');
+
+    const rows = await this.db.controlQuery<{ id: string }>(
+      `INSERT INTO subscription_requests (id, tenant_id, current_tier, requested_tier, message, requested_by)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      [uuid(), params.tenantId, currentTier, params.requestedTier, params.message ?? null, params.requestedBy ?? null],
+    );
+    const created = await this.getSubscriptionRequest(rows[0].id);
+    if (!created) throw new Error('subscription request creation failed');
+    return created;
+  }
+
+  async getSubscriptionRequest(id: string): Promise<SubscriptionRequestRow | null> {
+    const rows = await this.db.controlQuery<SubscriptionRequestRow>(
+      `${ControlPlaneRepo.SUB_REQUEST_SELECT} WHERE r.id = $1`,
+      [id],
+    );
+    return rows[0] ?? null;
+  }
+
+  /**
+   * One list for both readers. The gateway pins `tenantId` on the tenant-facing
+   * route, so a school can only ever see its own — the filter is not optional
+   * there, exactly like the public CMS route pinning `status: 'published'`.
+   */
+  async listSubscriptionRequests(filter: {
+    tenantId?: string;
+    status?: string;
+    limit?: number;
+    offset?: number;
+  } = {}): Promise<{ requests: SubscriptionRequestRow[]; total: number }> {
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (filter.tenantId) { params.push(filter.tenantId); where.push(`r.tenant_id = $${params.length}`); }
+    if (filter.status) { params.push(filter.status); where.push(`r.status = $${params.length}`); }
+    const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    // Pending first, then newest — an owner opening this page wants the queue,
+    // not the archive, and the archive is what fills up over time.
+    const paged = [...params, Math.min(Math.max(filter.limit ?? 50, 1), 200), Math.max(filter.offset ?? 0, 0)];
+    const rows = await this.db.controlQuery<SubscriptionRequestRow>(
+      `${ControlPlaneRepo.SUB_REQUEST_SELECT} ${clause}
+        ORDER BY (r.status = 'pending') DESC, r.requested_at DESC
+        LIMIT $${paged.length - 1} OFFSET $${paged.length}`,
+      paged,
+    );
+    const totalRows = await this.db.controlQuery<{ c: number }>(
+      `SELECT count(*)::int AS c FROM subscription_requests r ${clause}`,
+      params,
+    );
+    return { requests: rows, total: totalRows[0]?.c ?? 0 };
+  }
+
+  /**
+   * Approve or reject. The `status = 'pending'` in the WHERE clause is the
+   * guard: two super admins reviewing the same request race, and the loser
+   * updates zero rows and is told so, rather than overwriting the first
+   * decision (and, on approve, applying a tier twice).
+   *
+   * Applying the tier is the CALLER's job (control-plane.rpc), which does it
+   * only after this returns a row — so a rejected or already-reviewed request
+   * can never move a tenant's plan.
+   */
+  async reviewSubscriptionRequest(
+    id: string,
+    review: { status: 'approved' | 'rejected'; reviewedBy?: string | null; note?: string | null },
+  ): Promise<SubscriptionRequestRow | null> {
+    const rows = await this.db.controlQuery<{ id: string }>(
+      `UPDATE subscription_requests
+          SET status = $2, reviewed_by = $3, reviewed_at = now(), review_note = $4
+        WHERE id = $1 AND status = 'pending'
+        RETURNING id`,
+      [id, review.status, review.reviewedBy ?? null, review.note ?? null],
+    );
+    if (!rows[0]) return null;
+    return this.getSubscriptionRequest(id);
+  }
+
+  /**
+   * Withdraw an open request. Scoped by tenant as well as id so one school can
+   * never cancel another's — the id alone is guessable enough to matter.
+   */
+  async cancelSubscriptionRequest(id: string, tenantId: string): Promise<SubscriptionRequestRow | null> {
+    const rows = await this.db.controlQuery<{ id: string }>(
+      `UPDATE subscription_requests SET status = 'cancelled', reviewed_at = now()
+        WHERE id = $1 AND tenant_id = $2 AND status = 'pending'
+        RETURNING id`,
+      [id, tenantId],
+    );
+    if (!rows[0]) return null;
+    return this.getSubscriptionRequest(id);
   }
 
   // --- CMS (0033) — editorial administration of the platform's own site ----

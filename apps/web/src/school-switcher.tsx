@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
 import { apiListMyMemberships, apiSwitchSchool, landAfterSchoolSwitch, SchoolMembership, SessionUser } from './api';
+import { CreateSchoolModal } from './components/CreateSchoolModal';
 import { useI18n } from './i18n';
 
 /**
@@ -24,6 +26,7 @@ export function SchoolSwitcher({ school }: { school: string }) {
   const [current, setCurrent] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -52,8 +55,39 @@ export function SchoolSwitcher({ school }: { school: string }) {
       {school || '—'}
     </span>
   );
-  // One school (the overwhelming majority) → nothing to switch between.
-  if (memberships.length < 2) return badge;
+  /**
+   * "New organisation" — self-service, no request to the platform owner.
+   *
+   * It sits next to the school name because that is where "which school am I
+   * in" already lives, and because for someone with one school the switcher is
+   * otherwise an inert badge. Every role gets it: the same person can create
+   * unlimited organisations from the public signup page with another email
+   * address, so hiding it here would only make the supported path the awkward
+   * one.
+   */
+  const newButton = (
+    <button
+      type="button"
+      onClick={() => setCreating(true)}
+      title={t('Create an organization')}
+      aria-label={t('Create an organization')}
+      className="btn-icon shrink-0 text-surface-400 hover:text-accent-600 dark:hover:text-accent-300"
+    >
+      <Plus size={16} />
+    </button>
+  );
+
+  // One school (the overwhelming majority) → nothing to switch between, but
+  // there is still somewhere new to go.
+  if (memberships.length < 2) {
+    return (
+      <span className="flex min-w-0 items-center gap-1">
+        {badge}
+        {newButton}
+        {creating && <CreateSchoolModal onClose={() => setCreating(false)} />}
+      </span>
+    );
+  }
 
   const switchTo = async (tenantId: string) => {
     if (!tenantId || tenantId === current || busy) return;
@@ -95,6 +129,8 @@ export function SchoolSwitcher({ school }: { school: string }) {
           </option>
         ))}
       </select>
+      {newButton}
+      {creating && <CreateSchoolModal onClose={() => setCreating(false)} />}
     </span>
   );
 }

@@ -1,7 +1,16 @@
-import { useMemo } from 'react';
-import { Check, X, Loader2, Sparkles, Crown, Rocket } from 'lucide-react';
+import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { Check, X, Loader2, Sparkles, Crown, Rocket, Clock } from 'lucide-react';
 import { useSubscription } from '../subscription';
-import { SubscriptionTier } from '../api';
+import { useAuth } from '../auth';
+import { useToast } from '../toast';
+import {
+  SubscriptionTier,
+  SubscriptionRequest,
+  apiListSubscriptionRequests,
+  apiRequestSubscriptionChange,
+  apiCancelSubscriptionRequest,
+} from '../api';
+import { Modal } from '../components/ui/Modal';
 
 /** All feature keys, grouped, with human labels — for the checklist. */
 const FEATURE_LABELS: Array<{ key: string; label: string }> = [
@@ -33,8 +42,44 @@ const TIER_META: Record<SubscriptionTier, { label: string; icon: React.ReactNode
   enterprise: { label: 'Enterprise', icon: <Crown size={20} />, blurb: 'Everything, unlimited', ring: 'ring-amber-400' },
 };
 
+const TIER_ORDER: SubscriptionTier[] = ['starter', 'professional', 'enterprise'];
+
 export function SubscriptionPage() {
   const { subscription, usage, loading } = useSubscription();
+  const { user } = useAuth();
+  const toast = useToast();
+  // Only an Admin may file a plan request — and only an Admin may READ the
+  // history, so a non-admin must not fire the fetch at all or the page paints a
+  // permissions error over a screen they were legitimately sent to.
+  const isAdmin = user?.role === 'Admin';
+  const [requests, setRequests] = useState<SubscriptionRequest[]>([]);
+  const [asking, setAsking] = useState(false);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
+    apiListSubscriptionRequests()
+      .then((r) => !cancelled && setRequests(r))
+      .catch(() => undefined); // a missing history must not break the page
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
+
+  const pending = requests.find((r) => r.status === 'pending') ?? null;
+  // The most recent answered request, so an approval or a rejection note is
+  // visible once rather than silently vanishing.
+  const lastAnswered = requests.find((r) => r.status === 'approved' || r.status === 'rejected') ?? null;
+
+  async function withdraw(id: string) {
+    try {
+      await apiCancelSubscriptionRequest(id);
+      setRequests(await apiListSubscriptionRequests());
+      toast('Request withdrawn.', 'success');
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  }
 
   const featureSet = useMemo(() => new Set(subscription?.features ?? []), [subscription]);
 
@@ -78,16 +123,63 @@ export function SubscriptionPage() {
           </div>
         </div>
         <div className="text-right">
-          <button
-            className="btn-primary"
-            onClick={() => alert('Contact support to upgrade your subscription.')}
-            disabled={subscription.tier === 'enterprise'}
-          >
-            {subscription.tier === 'enterprise' ? 'Top tier' : 'Upgrade'}
-          </button>
-          <p className="mt-1 text-xs text-surface-400">Contact support to change your plan.</p>
+          {/* Changing the plan is a request, not a switch: the platform team
+              reviews it. Creating an organization needs nobody's approval —
+              this is the one thing that does, because it is what costs money. */}
+          {pending ? (
+            <div className="flex flex-col items-end gap-1">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-sm font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                <Clock size={14} /> {TIER_META[pending.requestedTier].label} requested
+              </span>
+              <button className="text-xs text-surface-400 underline hover:text-surface-600" onClick={() => withdraw(pending.id)}>
+                Withdraw request
+              </button>
+            </div>
+          ) : (
+            <>
+              <button className="btn-primary" onClick={() => setAsking(true)} disabled={!isAdmin}>
+                Request a plan change
+              </button>
+              <p className="mt-1 text-xs text-surface-400">
+                {isAdmin ? 'Reviewed by the platform team.' : 'Your administrator can request a change.'}
+              </p>
+            </>
+          )}
         </div>
       </div>
+
+      {/* The answer to the last request. Without this an approval looks like the
+          tier changed by itself, and a rejection like nothing ever happened. */}
+      {!pending && lastAnswered && (
+        <div
+          className={`card border-l-4 ${
+            lastAnswered.status === 'approved'
+              ? 'border-l-emerald-500'
+              : 'border-l-rose-500'
+          }`}
+        >
+          <p className="text-sm font-medium">
+            {lastAnswered.status === 'approved'
+              ? `Your move to ${TIER_META[lastAnswered.requestedTier].label} was approved.`
+              : `Your request for ${TIER_META[lastAnswered.requestedTier].label} was declined.`}
+          </p>
+          {lastAnswered.reviewNote && (
+            <p className="mt-1 text-sm text-surface-500">{lastAnswered.reviewNote}</p>
+          )}
+        </div>
+      )}
+
+      {asking && (
+        <PlanRequestModal
+          current={subscription.tier}
+          onClose={() => setAsking(false)}
+          onSubmitted={async () => {
+            setAsking(false);
+            setRequests(await apiListSubscriptionRequests().catch(() => []));
+            toast('Request sent to the platform team.', 'success');
+          }}
+        />
+      )}
 
       {/* Usage */}
       <div className="card">
@@ -119,6 +211,93 @@ export function SubscriptionPage() {
         </ul>
       </div>
     </div>
+  );
+}
+
+/**
+ * Ask the platform team for a different plan.
+ *
+ * A DOWNGRADE is offered as well as an upgrade. It reads like something a
+ * school should just be allowed to do, but dropping a tier resets the usage
+ * caps — a tenant already over the lower tier's limits would land in a state
+ * its own data violates — so it goes through the same review.
+ */
+function PlanRequestModal({
+  current,
+  onClose,
+  onSubmitted,
+}: {
+  current: SubscriptionTier;
+  onClose: () => void;
+  onSubmitted: () => void | Promise<void>;
+}) {
+  const [tier, setTier] = useState<SubscriptionTier>(
+    TIER_ORDER[Math.min(TIER_ORDER.indexOf(current) + 1, TIER_ORDER.length - 1)],
+  );
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await apiRequestSubscriptionChange(tier, message.trim() || undefined);
+      await onSubmitted();
+    } catch (err) {
+      setError((err as Error).message);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      onClose={onClose}
+      onSubmit={onSubmit}
+      title="Request a plan change"
+      description="The platform team reviews the request and applies the plan on approval."
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </button>
+          <button type="submit" className="btn-primary" disabled={saving || tier === current}>
+            {saving ? <Loader2 size={16} className="animate-spin" /> : null}
+            {saving ? 'Sending…' : 'Send request'}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Plan</label>
+          <select className="field" value={tier} onChange={(e) => setTier(e.target.value as SubscriptionTier)}>
+            {TIER_ORDER.map((t) => (
+              <option key={t} value={t} disabled={t === current}>
+                {TIER_META[t].label}
+                {t === current ? ' — current plan' : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+            Anything we should know? <span className="font-normal text-surface-400">(optional)</span>
+          </label>
+          <textarea
+            className="field"
+            rows={4}
+            maxLength={2000}
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            placeholder="How many students you expect, when you need it, questions about pricing…"
+          />
+        </div>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+      </div>
+    </Modal>
   );
 }
 

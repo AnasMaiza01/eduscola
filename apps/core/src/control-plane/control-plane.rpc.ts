@@ -12,12 +12,13 @@ import {
   CmsRevision,
   CmsMedia,
   SiteAnalyticsSummary,
+  SubscriptionRequestResponse,
 } from '@eduscola/contracts';
 import { EventBus, LoggerService } from '@eduscola/bus';
 import { v4 as uuid } from 'uuid';
 import {
   ControlPlaneRepo, TenantRow, UserRow, SuperAdminAuditRow, LeadRow, NewLead,
-  CmsDocumentRow, CmsRevisionRow, CmsMediaRow, NewCmsDocument,
+  CmsDocumentRow, CmsRevisionRow, CmsMediaRow, NewCmsDocument, SubscriptionRequestRow,
 } from './control-plane.repo';
 import { ProvisioningService } from '../tenancy/provisioning.service';
 import { CACHE_TTL, TenantCacheService } from '../cache/cache.service';
@@ -145,6 +146,26 @@ function toLeadResponse(row: LeadRow): LeadResponse {
     consentAt: iso(row.consent_at),
     createdAt: iso(row.created_at) ?? new Date(0).toISOString(),
     updatedAt: iso(row.updated_at) ?? new Date(0).toISOString(),
+  };
+}
+
+/** A `subscription_requests` row → the wire shape. */
+function toSubscriptionRequest(row: SubscriptionRequestRow): SubscriptionRequestResponse {
+  return {
+    id: row.id,
+    tenantId: row.tenant_id,
+    tenantName: row.tenant_name ?? null,
+    currentTier: row.current_tier,
+    requestedTier: row.requested_tier,
+    status: row.status as SubscriptionRequestResponse['status'],
+    message: row.message,
+    requestedBy: row.requested_by,
+    requestedByEmail: row.requested_by_email ?? null,
+    requestedAt: iso(row.requested_at) ?? new Date(0).toISOString(),
+    reviewedBy: row.reviewed_by,
+    reviewedByEmail: row.reviewed_by_email ?? null,
+    reviewedAt: iso(row.reviewed_at),
+    reviewNote: row.review_note,
   };
 }
 
@@ -418,6 +439,25 @@ export class ControlPlaneRpc implements OnModuleInit {
         // the status of an account owned by another school.
         if (!result.attachedExisting) this.teams.provisionInBackground(result.userId);
         return result;
+      }),
+    );
+
+    // In-app self-service: a SIGNED-IN account stands up another school. The
+    // account is named by id (proved by the caller's JWT), so unlike
+    // createTenantWithAdmin there is no email lookup and no password in play —
+    // and no Teams provisioning either, since the identity already exists.
+    await this.bus.respond('core', 'createSchoolForUser', 1, (req) =>
+      this.handle(req, async (p) => {
+        const str = (v: unknown): string | undefined => (v != null ? String(v) : undefined);
+        return this.provisioning.createSchoolForUser({
+          userId: String(p.userId),
+          tenantName: String(p.tenantName),
+          tenantCode: String(p.tenantCode),
+          orgType: str(p.orgType),
+          country: str(p.country),
+          language: str(p.language),
+          timezone: str(p.timezone),
+        });
       }),
     );
 
@@ -963,6 +1003,77 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
+    // --- subscription change requests (0043) --------------------------------
+    // A school files a request; a super admin approves it, and the APPROVAL is
+    // what moves the tier. Nothing a tenant can call moves it.
+    await this.bus.respond('core', 'createSubscriptionRequest', 1, (req) =>
+      this.handle(req, async (p) => ({
+        // req.tenantId, not a payload field: the requesting school is the one
+        // whose token reached the gateway, never one the body names.
+        request: toSubscriptionRequest(
+          await this.repo.insertSubscriptionRequest({
+            tenantId: req.tenantId,
+            requestedTier: String(p.requestedTier),
+            message: p.message === undefined ? null : String(p.message),
+            requestedBy: p.requestedBy ? String(p.requestedBy) : null,
+          }),
+        ),
+      })),
+    );
+    await this.bus.respond('core', 'listSubscriptionRequests', 1, (req) =>
+      this.handle(req, async () => {
+        const { requests } = await this.repo.listSubscriptionRequests({ tenantId: req.tenantId });
+        return { requests: requests.map(toSubscriptionRequest) };
+      }),
+    );
+    await this.bus.respond('core', 'cancelSubscriptionRequest', 1, (req) =>
+      this.handle(req, async (p) => {
+        const row = await this.repo.cancelSubscriptionRequest(String(p.id), req.tenantId);
+        if (!row) throw new Error('no pending request with that id was found');
+        return { request: toSubscriptionRequest(row) };
+      }),
+    );
+    await this.bus.respond('core', 'adminListSubscriptionRequests', 1, (req) =>
+      this.handle(req, async (p) => {
+        const { requests, total } = await this.repo.listSubscriptionRequests({
+          status: p.status ? String(p.status) : undefined,
+          limit: p.limit !== undefined ? Number(p.limit) : undefined,
+          offset: p.offset !== undefined ? Number(p.offset) : undefined,
+        });
+        return { requests: requests.map(toSubscriptionRequest), total };
+      }),
+    );
+    await this.bus.respond('core', 'adminReviewSubscriptionRequest', 1, (req) =>
+      this.handle(req, async (p) => {
+        const a = actorOf(p);
+        const id = String(p.id);
+        const approve = String(p.action) === 'approve';
+        // The tier moves ONLY after the row flips out of `pending` — that UPDATE
+        // is the concurrency guard (see reviewSubscriptionRequest), so two
+        // owners racing on the same request cannot apply the plan twice.
+        const row = await this.repo.reviewSubscriptionRequest(id, {
+          status: approve ? 'approved' : 'rejected',
+          reviewedBy: a.actorUserId,
+          note: p.note === undefined ? null : String(p.note),
+        });
+        if (!row) throw new Error('no pending request with that id was found');
+        if (approve) {
+          // Cache invalidation happens inside the repo (single write path), so
+          // the school's feature gate reflects the new tier immediately.
+          await this.repo.updateSubscription(
+            row.tenant_id, row.requested_tier as SubscriptionTier, a.actorUserId ?? undefined,
+          );
+        }
+        await this.repo.insertSuperAdminAudit({
+          ...a,
+          action: approve ? 'subscription_request.approve' : 'subscription_request.reject',
+          targetType: 'subscription_request', targetId: id, tenantId: row.tenant_id,
+          detail: { from: row.current_tier, to: row.requested_tier, applied: approve },
+        });
+        return { request: toSubscriptionRequest(row) };
+      }),
+    );
+
     // --- CMS (0033) — editorial administration of the platform's site -------
     // Reads are used by BOTH the public site (published only, no token) and the
     // editor (drafts included, guarded at the gateway). Core does not decide
@@ -1124,7 +1235,7 @@ export class ControlPlaneRpc implements OnModuleInit {
       }),
     );
 
-    this.log.info('control-plane RPC responders registered', { operations: 74 });
+    this.log.info('control-plane RPC responders registered', { operations: 80 });
   }
 
   /**

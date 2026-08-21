@@ -76,6 +76,7 @@ import { AdminSystemController } from './admin/admin-system.controller';
 import { AdminAssistantController } from './admin/admin-assistant.controller';
 import { AdminFeedbackController } from './admin/admin-feedback.controller';
 import { AdminLeadsController } from './admin/admin-leads.controller';
+import { AdminSubscriptionRequestsController } from './admin/admin-subscription-requests.controller';
 import { AdminAnalyticsController } from './admin/admin-analytics.controller';
 import { CmsController } from './cms/cms.controller';
 import { PublicCmsController } from './cms/public-cms.controller';
@@ -168,6 +169,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     AdminAssistantController,
     AdminFeedbackController,
     AdminLeadsController,
+    AdminSubscriptionRequestsController,
     AdminAnalyticsController,
     CmsController,
     PublicCmsController,
