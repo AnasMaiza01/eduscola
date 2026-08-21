@@ -110,7 +110,7 @@ export class LmsController {
   @UseGuards(RolesGuard)
   @Roles('Admin')
   async sync() {
-    if (!this.moodle.configured) throw new BadRequestException('Moodle is not configured (set MOODLE_URL and MOODLE_WS_TOKEN)');
+    if (!this.moodle.configured) throw new BadRequestException('the e-learning platform is not configured');
     const { pending } = await this.call('pendingUsers', {});
 
     let synced = 0;
@@ -133,7 +133,7 @@ export class LmsController {
           this.log('user', 'sync', 'success', { email: user.email, moodleUserId: data[0].id });
           synced++;
         } else {
-          const error = 'unexpected Moodle response';
+          const error = 'unexpected e-learning response';
           await this.call('markFailed', { id: mapping.id, error });
           this.log('user', 'sync', 'failed', { email: user.email }, error);
           failed.push({ email: user.email, error });

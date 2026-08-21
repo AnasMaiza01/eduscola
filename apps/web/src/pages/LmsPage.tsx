@@ -39,8 +39,8 @@ export function LmsPage() {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">{t('E-Learning (Moodle)')}</h1>
-        <p className="text-sm text-surface-500">{t('Online courses via the connected Moodle platform.')}</p>
+        <h1 className="text-2xl font-bold tracking-tight">{t('E-Learning')}</h1>
+        <p className="text-sm text-surface-500">{t('Online courses via the connected e-learning platform.')}</p>
       </div>
 
       {config === null ? (
@@ -48,14 +48,14 @@ export function LmsPage() {
       ) : config.configured && config.url ? (
         <iframe
           src={config.url}
-          title="Moodle"
+          title="E-Learning"
           className="h-[70vh] w-full rounded-xl border border-surface-200 bg-white dark:border-surface-800"
         />
       ) : (
         <div className="grid h-40 place-items-center rounded-xl border border-dashed border-surface-300 text-surface-400 dark:border-surface-700">
           <span className="flex flex-col items-center gap-2 text-sm">
             <CloudOff size={22} />
-            {t('No Moodle connected yet — set MOODLE_URL (and MOODLE_WS_TOKEN for user sync) on the server.')}
+            {t('No e-learning platform connected yet — configure the LMS connection on the server.')}
           </span>
         </div>
       )}
@@ -111,7 +111,7 @@ function AdminSyncPanel({ configured }: { configured: boolean }) {
   }
 
   async function remove(m: LmsMapping) {
-    if (!window.confirm(`${t('Remove the Moodle mapping for')} ${m.localEmail}?`)) return;
+    if (!window.confirm(`${t('Remove the e-learning mapping for')} ${m.localEmail}?`)) return;
     try {
       await apiLmsDeleteMapping(m.id);
       reload();
@@ -127,10 +127,10 @@ function AdminSyncPanel({ configured }: { configured: boolean }) {
         <button
           onClick={syncAll}
           disabled={!configured || busy}
-          title={configured ? t('Push pending users to Moodle') : t('Configure MOODLE_URL + MOODLE_WS_TOKEN first')}
+          title={configured ? t('Push pending users to the e-learning platform') : t('Configure the LMS connection first')}
           className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
         >
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} {t('Sync all to Moodle')}
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} {t('Sync all')}
         </button>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
@@ -138,7 +138,7 @@ function AdminSyncPanel({ configured }: { configured: boolean }) {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div>
-          <p className="mb-2 text-sm font-semibold text-surface-500">{t('Not on Moodle yet')} ({pending.length})</p>
+          <p className="mb-2 text-sm font-semibold text-surface-500">{t('Not on the e-learning platform yet')} ({pending.length})</p>
           <div className="max-h-72 overflow-y-auto rounded-lg border border-surface-100 dark:border-surface-800">
             {pending.length === 0 ? (
               <p className="p-4 text-sm text-surface-400">{t('Every teacher and student is mapped.')}</p>

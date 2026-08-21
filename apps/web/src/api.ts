@@ -6200,12 +6200,12 @@ export async function apiElearningSyncGrades(classId: string): Promise<{ importe
 /** A plain deep link into the mapped Moodle course — NOT single sign-on. */
 export async function apiElearningLaunch(classId: string): Promise<{ url: string; sso: boolean }> {
   const res = await fetch(`${BASE}/elearning/launch/${classId}`, { headers: authHeader() });
-  if (!res.ok) return lmsError(res, 'Failed to build the Moodle link');
+  if (!res.ok) return lmsError(res, 'Failed to build the course link');
   return res.json();
 }
 export async function apiElearningTestConnection(): Promise<{ ok: boolean; siteName?: string | null; error?: string }> {
   const res = await fetch(`${BASE}/elearning/test-connection`, { headers: authHeader() });
-  if (!res.ok) return lmsError(res, 'Failed to test the Moodle connection');
+  if (!res.ok) return lmsError(res, 'Failed to test the e-learning connection');
   return res.json();
 }
 export async function apiElearningLogs(filters?: { type?: LmsSyncLogType; status?: 'success' | 'failed'; limit?: number }): Promise<LmsSyncLog[]> {

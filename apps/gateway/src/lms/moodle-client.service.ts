@@ -38,7 +38,7 @@ export class MoodleClient {
   }
 
   async call<T = unknown>(wsfunction: string, params: Record<string, unknown> = {}): Promise<T> {
-    if (!this.base || !this.token) throw new Error('Moodle is not configured (set MOODLE_URL and MOODLE_WS_TOKEN)');
+    if (!this.base || !this.token) throw new Error('the e-learning platform is not configured');
     const body = new URLSearchParams({
       wstoken: this.token,
       wsfunction,
@@ -50,12 +50,12 @@ export class MoodleClient {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
     });
-    if (!res.ok) throw new Error(`Moodle returned HTTP ${res.status}`);
+    if (!res.ok) throw new Error(`the e-learning server returned HTTP ${res.status}`);
     const data = await res.json();
     // Moodle answers errors as a 200 with an {exception,message} JSON body.
     if (data && typeof data === 'object' && !Array.isArray(data) && 'exception' in (data as Record<string, unknown>)) {
       const d = data as { message?: string; exception?: string };
-      throw new Error(d.message ?? d.exception ?? 'Moodle web service error');
+      throw new Error(d.message ?? d.exception ?? 'e-learning web service error');
     }
     return data as T;
   }

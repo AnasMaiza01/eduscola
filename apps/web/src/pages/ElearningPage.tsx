@@ -85,13 +85,13 @@ export function ElearningPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">E-Learning (Moodle)</h1>
-        <p className="mt-1 text-surface-500">Course, enrollment and grade sync with the connected Moodle platform.</p>
+        <h1 className="text-2xl font-bold tracking-tight">E-Learning</h1>
+        <p className="mt-1 text-surface-500">Course, enrollment and grade sync with the connected e-learning platform.</p>
       </div>
 
       {configured === false && (
         <div className="flex items-center gap-2 rounded-xl border border-dashed border-surface-300 p-4 text-sm text-surface-500 dark:border-surface-700">
-          <CloudOff size={18} /> No Moodle connected — set MOODLE_URL and MOODLE_WS_TOKEN on the server. Mappings can still be prepared below.
+          <CloudOff size={18} /> No e-learning platform connected — configure the LMS connection on the server. Mappings can still be prepared below.
         </div>
       )}
 
@@ -175,7 +175,7 @@ function DashboardTab() {
                     <td className="px-4 py-2 text-right">
                       {c.syncStatus === 'synced' && (
                         <button className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => open(c.classId)}>
-                          <ExternalLink size={13} /> Open in Moodle
+                          <ExternalLink size={13} /> Open course
                         </button>
                       )}
                     </td>
@@ -247,19 +247,19 @@ function CoursesTab({ configured }: { configured: boolean }) {
   }
 
   async function remove(c: LmsCourseMapping) {
-    if (!window.confirm(`Remove the Moodle mapping for "${c.className ?? c.classId}"?`)) return;
+    if (!window.confirm(`Remove the e-learning mapping for "${c.className ?? c.classId}"?`)) return;
     try { await apiElearningDeleteCourseMapping(c.id); await reload(); } catch (e) { toast((e as Error).message, 'error'); }
   }
 
   return (
     <div className="space-y-4">
       <div className="card flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-surface-500">{pending.length} class{pending.length === 1 ? '' : 'es'} not yet on Moodle.</p>
+        <p className="text-sm text-surface-500">{pending.length} class{pending.length === 1 ? '' : 'es'} not yet on the e-learning platform.</p>
         <button
           className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
           onClick={syncAll}
           disabled={!configured || syncing || pending.length === 0}
-          title={configured ? 'Create Moodle courses for pending classes' : 'Configure MOODLE_URL + MOODLE_WS_TOKEN first'}
+          title={configured ? 'Create e-learning courses for pending classes' : 'Configure the LMS connection first'}
         >
           {syncing ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} Sync courses
         </button>
@@ -276,7 +276,7 @@ function CoursesTab({ configured }: { configured: boolean }) {
               <thead>
                 <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
                   <th className="px-4 py-2">Class</th>
-                  <th className="px-4 py-2">Moodle course</th>
+                  <th className="px-4 py-2">Remote course</th>
                   <th className="px-4 py-2">Status</th>
                   <th className="px-4 py-2 text-right">Actions</th>
                 </tr>
@@ -408,7 +408,7 @@ function AssignmentsTab() {
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
         ) : !classId ? (
-          <p className="py-12 text-center text-sm text-surface-400">Pick a course to see its Moodle assignments.</p>
+          <p className="py-12 text-center text-sm text-surface-400">Pick a course to see its assignments.</p>
         ) : assignments && assignments.length === 0 ? (
           <p className="py-12 text-center text-sm text-surface-400">No assignments in this course.</p>
         ) : assignments ? (
@@ -511,11 +511,11 @@ function GradesTab({ configured }: { configured: boolean }) {
           {syncing ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <RefreshCw size={16} className="mr-1.5" />} Sync grades to EduScola
         </button>
       </div>
-      <p className="text-xs text-surface-400">Importing writes new Moodle grade items into the student's EduScola grade history (category CC, or Exam when the item name suggests an exam). Re-running only imports items not already imported.</p>
+      <p className="text-xs text-surface-400">Importing writes new remote grade items into the student's EduScola grade history (category CC, or Exam when the item name suggests an exam). Re-running only imports items not already imported.</p>
 
       <div className="card p-0 overflow-hidden">
         {!classId || !studentEmail ? (
-          <p className="py-12 text-center text-sm text-surface-400">Pick a course and a student to view their Moodle grades.</p>
+          <p className="py-12 text-center text-sm text-surface-400">Pick a course and a student to view their e-learning grades.</p>
         ) : items === null ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
         ) : items.length === 0 ? (
@@ -581,7 +581,7 @@ function AdminTab({ configured }: { configured: boolean }) {
     setTestResult(null);
     try {
       const r = await apiElearningTestConnection();
-      setTestResult(r.ok ? `Connected — ${r.siteName ?? 'Moodle'}` : `Failed: ${r.error}`);
+      setTestResult(r.ok ? `Connected — ${r.siteName ?? 'LMS'}` : `Failed: ${r.error}`);
     } catch (e) {
       setTestResult((e as Error).message);
     } finally {
@@ -607,7 +607,7 @@ function AdminTab({ configured }: { configured: boolean }) {
     try { await apiLmsUpsertMapping({ localEmail: u.email, role: u.kind }); await reload(); } catch (e) { toast((e as Error).message, 'error'); }
   }
   async function remove(m: LmsMapping) {
-    if (!window.confirm(`Remove the Moodle mapping for ${m.localEmail}?`)) return;
+    if (!window.confirm(`Remove the e-learning mapping for ${m.localEmail}?`)) return;
     try { await apiLmsDeleteMapping(m.id); await reload(); } catch (e) { toast((e as Error).message, 'error'); }
   }
 
@@ -617,7 +617,7 @@ function AdminTab({ configured }: { configured: boolean }) {
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">Connection</h3>
-            <p className="text-xs text-surface-500">Configured via MOODLE_URL / MOODLE_WS_TOKEN on the server (not editable here — same convention as the Mistral AI key and Teams credentials).</p>
+            <p className="text-xs text-surface-500">Configured through the LMS connection settings on the server (not editable here — same convention as the Mistral AI key and Teams credentials).</p>
           </div>
           <button className="flex items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800" onClick={test} disabled={!configured || testing}>
             {testing ? <Loader2 size={15} className="animate-spin" /> : <PlugZap size={15} />} Test connection
@@ -630,12 +630,12 @@ function AdminTab({ configured }: { configured: boolean }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-surface-800 dark:text-surface-200"><Users size={15} /> User provisioning</h3>
           <button className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50" onClick={syncAll} disabled={!configured || syncing}>
-            {syncing ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} Sync all to Moodle
+            {syncing ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} Sync all
           </button>
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
           <div>
-            <p className="mb-2 text-sm font-semibold text-surface-500">Not on Moodle yet ({pending.length})</p>
+            <p className="mb-2 text-sm font-semibold text-surface-500">Not on the e-learning platform yet ({pending.length})</p>
             <div className="max-h-72 overflow-y-auto rounded-lg border border-surface-100 dark:border-surface-800">
               {pending.length === 0 ? (
                 <p className="p-4 text-sm text-surface-400">Every teacher and student is mapped.</p>

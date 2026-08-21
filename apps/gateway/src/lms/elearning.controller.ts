@@ -134,7 +134,7 @@ export class ElearningController {
   @Roles('Admin')
   @Post('sync/courses')
   async syncCourses() {
-    if (!this.moodle.configured) throw new BadRequestException('Moodle is not configured (set MOODLE_URL and MOODLE_WS_TOKEN)');
+    if (!this.moodle.configured) throw new BadRequestException('the e-learning platform is not configured');
     const { pending } = await this.call('pendingCourses');
     const categoryId = Number(process.env.MOODLE_DEFAULT_CATEGORY_ID) || 1;
 
@@ -164,7 +164,7 @@ export class ElearningController {
           this.log('course', 'sync', 'success', { classId: cls.classId, moodleCourseId: data[0].id });
           synced++;
         } else {
-          throw new Error('unexpected Moodle response');
+          throw new Error('unexpected e-learning response');
         }
       } catch (e) {
         const error = (e as Error).message;
@@ -196,11 +196,11 @@ export class ElearningController {
   @Roles('Admin')
   @Post('sync/enrollments/:classId')
   async syncEnrollments(@Param('classId') classId: string) {
-    if (!this.moodle.configured) throw new BadRequestException('Moodle is not configured (set MOODLE_URL and MOODLE_WS_TOKEN)');
+    if (!this.moodle.configured) throw new BadRequestException('the e-learning platform is not configured');
     const { courseMappings } = await this.call('listCourseMappings');
     const course = (courseMappings as Array<{ classId: string; moodleCourseId: string | null; syncStatus: string }>).find((c) => String(c.classId) === String(classId));
     if (!course || course.syncStatus !== 'synced' || !course.moodleCourseId) {
-      throw new BadRequestException('this class has no synced Moodle course yet — sync courses first');
+      throw new BadRequestException('this class has no synced e-learning course yet — sync courses first');
     }
     const { pending } = await this.call('pendingEnrollments', { classId });
 
@@ -211,7 +211,7 @@ export class ElearningController {
       try {
         const { mapping: userMapping } = await this.call('getByEmail', { email: cand.email });
         if (!userMapping || userMapping.syncStatus !== 'synced' || !userMapping.moodleUserId) {
-          throw new Error('this user has no synced Moodle account yet — sync users first');
+          throw new Error('this user has no synced e-learning account yet — sync users first');
         }
         await this.moodle.call('enrol_manual_enrol_users', {
           enrolments: [{ roleid: this.moodle.roleId(cand.role), userid: Number(userMapping.moodleUserId), courseid: Number(course.moodleCourseId) }],
@@ -250,7 +250,7 @@ export class ElearningController {
 
     let email = studentEmail?.trim().toLowerCase();
     if (scope.scoped) {
-      if (scope.kind !== 'student') throw new BadRequestException('only a student can view their own Moodle grades here');
+      if (scope.kind !== 'student') throw new BadRequestException('only a student can view their own e-learning grades here');
       email = this.context.get().email ?? undefined;
     }
     if (!email) throw new BadRequestException('studentEmail is required');
@@ -274,7 +274,7 @@ export class ElearningController {
   @Roles('Admin')
   @Post('sync/grades/:classId')
   async syncGrades(@Param('classId') classId: string) {
-    if (!this.moodle.configured) throw new BadRequestException('Moodle is not configured (set MOODLE_URL and MOODLE_WS_TOKEN)');
+    if (!this.moodle.configured) throw new BadRequestException('the e-learning platform is not configured');
     const moodleCourseId = await this.moodleCourseIdOrThrow(classId);
     const { enrollmentMappings } = await this.call('listEnrollmentMappings', { classId, status: 'synced' });
     const students = (enrollmentMappings as Array<{ localEmail: string; role: string; moodleUserId: string | null }>).filter((e) => e.role === 'student' && e.moodleUserId);
@@ -300,7 +300,7 @@ export class ElearningController {
           const existing = await this.call('getGradeSync', { classId, localEmail: s.localEmail, moodleGradeItemId: itemId });
           const grademax = Number(item.grademax) || 100;
           const value = Math.round((Number(graderaw) / grademax) * 20 * 100) / 100;
-          const itemName = typeof item.itemname === 'string' ? item.itemname : 'Moodle';
+          const itemName = typeof item.itemname === 'string' ? item.itemname : 'E-learning';
           const category = /exam/i.test(itemName) ? 'exam' : 'cc';
 
           if (!existing?.gradeSync && studentId) {
@@ -309,7 +309,7 @@ export class ElearningController {
               classId,
               value,
               category,
-              type: `Moodle: ${itemName}`.slice(0, 200),
+              type: `E-learning: ${itemName}`.slice(0, 200),
               coefficient: 1,
             });
             const gradeId = created.ok ? (created.payload as { grade?: { id?: string } }).grade?.id ?? null : null;
@@ -373,7 +373,7 @@ export class ElearningController {
     const { courseMappings } = await this.call('listCourseMappings');
     const course = (courseMappings as Array<{ classId: string; moodleCourseId: string | null; syncStatus: string }>).find((c) => String(c.classId) === String(classId));
     if (!course || course.syncStatus !== 'synced' || !course.moodleCourseId) {
-      throw new BadRequestException('this class has no synced Moodle course yet');
+      throw new BadRequestException('this class has no synced e-learning course yet');
     }
     return course.moodleCourseId;
   }
