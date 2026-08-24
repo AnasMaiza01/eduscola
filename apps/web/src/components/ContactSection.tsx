@@ -7,7 +7,7 @@ import { useAntiSpam, HoneypotField, TurnstileWidget } from './FormProtection';
 import { formTracker } from '../analytics';
 
 /** The one place the public contact address lives. */
-export const CONTACT_EMAIL = 'contact@neivos-education.fr';
+export const CONTACT_EMAIL = 'contact@eduscola.net';
 /** EduScola is a Tunisian product. No street address is published — and no phone. */
 export const CONTACT_LOCATION = 'Tunisia';
 

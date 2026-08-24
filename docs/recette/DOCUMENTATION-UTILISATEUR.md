@@ -257,7 +257,7 @@ n'a pas encore été fournie par l'éditeur — voir `NEIVOS-INFORMATIONS-REQUIS
 - **Utilisateur d'un établissement** : votre administrateur en premier lieu — il
   gère les comptes, les rôles et les données de votre établissement.
 - **Administrateur d'établissement** : formulaire de contact du site public, ou
-  contact@neivos-education.fr.
+  contact@eduscola.net.
 - **Signaler un problème depuis l'application** : le bouton de retour, en bas à
   droite. Joignez une capture si possible. C'est un canal de **signalement de
   problème** — les demandes d'évolution passent par votre interlocuteur

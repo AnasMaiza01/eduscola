@@ -80,7 +80,7 @@ export const LEGAL: LegalEntity = {
   address: env('ADDRESS'),
   // Verifiable: this is the address the contact page and the footer already
   // publish (CONTACT_EMAIL in ContactSection.tsx).
-  email: env('EMAIL') ?? 'contact@neivos-education.fr',
+  email: env('EMAIL') ?? 'contact@eduscola.net',
   phone: env('PHONE'),
   publicationDirector: env('PUBLICATION_DIRECTOR'),
   host: {

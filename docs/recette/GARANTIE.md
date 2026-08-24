@@ -75,7 +75,7 @@ Ces délais sont indicatifs et à confirmer contractuellement.
 ## 5. Procédure de signalement
 
 1. **Signaler** — par le formulaire de contact, par courriel à
-   contact@neivos-education.fr, ou depuis le bouton de retour dans
+   contact@eduscola.net, ou depuis le bouton de retour dans
    l'application (qui joint automatiquement la page et une capture).
 2. **Décrire** — ce qui était attendu, ce qui s'est produit, comment le
    reproduire, avec quel compte et à quelle heure.

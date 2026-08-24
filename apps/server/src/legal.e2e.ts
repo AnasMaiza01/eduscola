@@ -135,7 +135,7 @@ async function main(): Promise<void> {
     check('trade register / RNE', /immatriculation/.test(notice));
     check('VAT / tax identifier', /TVA|fiscal/.test(notice));
     check('registered office', notice.includes('Siège social'));
-    check('contact email is published', notice.includes('contact@neivos-education.fr'));
+    check('contact email is published', notice.includes('contact@eduscola.net'));
     check('publication director', notice.includes('Directeur de la publication'));
     check('hosting provider section', notice.includes('Hébergement'));
     check('intellectual property section', /Propriété intellectuelle/.test(notice));
@@ -158,7 +158,7 @@ async function main(): Promise<void> {
     check('5. exercice des droits', /Exercice de vos droits/.test(privacy));
     check('a concrete retention period is stated, not "as long as necessary"', /trois ans/.test(privacy));
     check('a supervisory authority is named', /INPDP/.test(privacy));
-    check('an address for exercising rights is given', privacy.includes('contact@neivos-education.fr'));
+    check('an address for exercising rights is given', privacy.includes('contact@eduscola.net'));
     check('the cookie inventory is disclosed', privacy.includes('eduscola.cookie-consent'));
     check('links to the legal notice', privacy.includes('/mentions-legales'));
 
