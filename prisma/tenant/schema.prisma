@@ -302,6 +302,10 @@ model DocumentsDocumentType {
   template_size_bytes  Int                         @default(0)
   template_data        Bytes?
   template_uploaded_at DateTime?                   @db.Timestamptz(6)
+  // Placeholder/merge-engine metadata (0006_document_type_template_metadata).
+  category             String?
+  is_active            Boolean                     @default(true)
+  placeholders         Json                        @default("[]")
 
   @@map("documents__document_type")
 }
@@ -855,6 +859,9 @@ model PaymentsPayment {
   academic_year_id String?
   created_at     DateTime  @default(now()) @db.Timestamptz(6)
   updated_at     DateTime  @default(now()) @db.Timestamptz(6)
+  /// This charge is the CHARGE half of the model; its receipts are the other.
+  receipts       PaymentsReceipt[]
+  invoice_lines  PaymentsInvoiceItem[]
 
   @@index([academic_year_id], map: "idx_payments__payment_academic_year")
   /// Really a PARTIAL UNIQUE index (WHERE invoice_number IS NOT NULL) — Prisma's
@@ -878,6 +885,11 @@ model PaymentsScholarship {
   provider        String?
   start_date      DateTime? @db.Date
   end_date        DateTime? @db.Date
+  /// 0–100 proportional award (0011). Resolved against the fees the student
+  /// actually carries at balance time — never flattened to an amount at grant
+  /// time, which would go stale as soon as another fee is charged.
+  percentage      Decimal?  @db.Decimal
+  status          String    @default("active")
   created_at      DateTime  @default(now()) @db.Timestamptz(6)
   updated_at      DateTime  @default(now()) @db.Timestamptz(6)
 
@@ -887,6 +899,69 @@ model PaymentsScholarship {
   /// index above. `prisma:drift` will ALWAYS report an "added index" here.
   @@index([student_id], map: "payments__scholarship_student_null_year_key")
   @@map("payments__scholarship")
+}
+
+/// Money actually RECEIVED against a charge (0012). The charge itself is a
+/// PaymentsPayment row; this is the other half of the model — before it existed,
+/// `status = 'partial'` recorded that a fee was part-settled but never how much.
+/// A charge's status/payment_date are DERIVED from these rows, never set by hand
+/// once one exists.
+model PaymentsReceipt {
+  id             BigInt          @id @default(autoincrement())
+  payment_id     BigInt
+  student_id     String
+  amount         Decimal         @db.Decimal
+  received_on    DateTime        @default(now()) @db.Date
+  method         String          @default("cash")
+  reference      String?
+  note           String?
+  receipt_number String
+  created_at     DateTime        @default(now()) @db.Timestamptz(6)
+  payment        PaymentsPayment @relation(fields: [payment_id], references: [id], onDelete: Cascade)
+
+  @@unique([receipt_number], map: "uniq_payments__receipt_number")
+  @@index([payment_id], map: "idx_payments__receipt_payment")
+  @@index([student_id], map: "idx_payments__receipt_student")
+  @@index([received_on], map: "idx_payments__receipt_date")
+  @@map("payments__receipt")
+}
+
+/// A multi-line bill (0013). Distinct from PaymentsPayment.invoice_number, which
+/// numbers ONE charge and so can never render more than one line.
+model PaymentsInvoice {
+  id             BigInt                @id @default(autoincrement())
+  student_id     String
+  invoice_number String
+  total          Decimal               @default(0) @db.Decimal
+  issued_on      DateTime              @default(now()) @db.Date
+  due_date       DateTime?             @db.Date
+  status         String                @default("draft")
+  notes          String?
+  deleted_at     DateTime?             @db.Timestamptz(6)
+  created_at     DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime              @default(now()) @db.Timestamptz(6)
+  items          PaymentsInvoiceItem[]
+
+  @@unique([invoice_number], map: "uniq_payments__invoice_number")
+  @@index([student_id], map: "idx_payments__invoice_student")
+  @@map("payments__invoice")
+}
+
+/// One invoice line. Its own table rather than a JSONB blob because a line may
+/// REFERENCE the charge it bills, which is what lets "mark this invoice paid"
+/// settle real charges; inside a blob that reference would be unqueryable.
+model PaymentsInvoiceItem {
+  id          BigInt           @id @default(autoincrement())
+  invoice_id  BigInt
+  description String
+  amount      Decimal          @db.Decimal
+  payment_id  BigInt?
+  position    Int              @default(0)
+  invoice     PaymentsInvoice  @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
+  payment     PaymentsPayment? @relation(fields: [payment_id], references: [id], onDelete: SetNull)
+
+  @@index([invoice_id], map: "idx_payments__invoice_item_invoice")
+  @@map("payments__invoice_item")
 }
 
 /// A fee template is a reusable catalogue entry an Admin assigns to students,
@@ -1166,6 +1241,9 @@ model TeacherPaymentsPayment {
   payment_method String    @default("cash")
   invoice_number String?
   rate_per_hour  Decimal?  @db.Decimal
+  /// Withheld from `amount`, which stays the GROSS figure (0007). Net is derived
+  /// on read, never stored, so gross and net cannot drift apart.
+  deductions     Decimal   @default(0) @db.Decimal
   payment_date   DateTime? @db.Date
   deleted_at     DateTime? @db.Timestamptz(6)
   academic_year_id BigInt?

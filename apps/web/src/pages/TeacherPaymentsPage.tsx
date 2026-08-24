@@ -305,6 +305,7 @@ function PaymentModal({ payment, teachers, onClose, onSaved }: { payment: Teache
     paymentMethod: payment?.paymentMethod ?? 'cash',
     invoiceNumber: payment?.invoiceNumber ?? '',
     ratePerHour: payment?.ratePerHour ?? null,
+    deductions: payment?.deductions ?? 0,
   });
   const [saving, setSaving] = useState(false);
   const [calculating, setCalculating] = useState(false);
@@ -352,6 +353,7 @@ function PaymentModal({ payment, teachers, onClose, onSaved }: { payment: Teache
         status: form.status,
         paymentMethod: form.paymentMethod,
         ratePerHour: form.ratePerHour && Number(form.ratePerHour) > 0 ? Number(form.ratePerHour) : null,
+        deductions: Number(form.deductions) || 0,
       };
       // An empty invoice number lets the server generate one (TP-YYYY-######).
       if ((form.invoiceNumber ?? '').trim()) payload.invoiceNumber = form.invoiceNumber!.trim();
@@ -404,6 +406,15 @@ function PaymentModal({ payment, teachers, onClose, onSaved }: { payment: Teache
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Amount (DT)</label>
             <input className="field" type="number" min={0.01} step="0.01" value={form.amount} onChange={(e) => set('amount', Number(e.target.value))} required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Deductions (DT)</label>
+            <input className="field" type="number" min={0} step="0.01" value={form.deductions} onChange={(e) => set('deductions', Number(e.target.value))} placeholder="0" />
+            {/* Amount is the GROSS figure; net is derived server-side. Showing the
+                arithmetic here stops anyone entering the net into Amount. */}
+            <p className="mt-1.5 text-xs text-surface-500">
+              Net à payer : {money(Math.max(0, (Number(form.amount) || 0) - (Number(form.deductions) || 0)))}
+            </p>
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Rate / hour (DT)</label>

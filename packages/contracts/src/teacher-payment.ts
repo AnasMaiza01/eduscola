@@ -92,6 +92,12 @@ export const CreateTeacherPaymentSchema = blankToUndefined(
     paymentMethod: z.enum(TEACHER_PAYMENT_METHODS).default('cash'),
     /** The hourly rate SNAPSHOT this payslip was built on (kept for the record). */
     ratePerHour: z.number().positive().optional(),
+    /**
+     * Withheld from `amount` (social charges, tax, an advance being recovered).
+     * `amount` stays the GROSS figure so the payslip can show gross, deductions
+     * and net — storing net there instead would lose the gross irrecoverably.
+     */
+    deductions: z.number().nonnegative().default(0),
     /** Optional explicit invoice number; when omitted one is generated server-side. */
     invoiceNumber: z.string().min(1).optional(),
     academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
@@ -111,6 +117,7 @@ export const UpdateTeacherPaymentSchema = z
     status: z.enum(TEACHER_PAYMENT_STATUSES).optional(),
     paymentMethod: z.enum(TEACHER_PAYMENT_METHODS).optional(),
     ratePerHour: z.number().positive().optional(),
+    deductions: z.number().nonnegative().optional(),
     invoiceNumber: z.string().min(1).optional(),
     paymentDate: z.string().min(1).nullable().optional(),
   })
@@ -141,6 +148,10 @@ export interface TeacherPaymentResponse {
   paymentMethod: TeacherPaymentMethod;
   /** The hourly rate this payslip was computed from (snapshot, may be null for legacy rows). */
   ratePerHour: number | null;
+  /** Withheld from `amount` (which is GROSS). 0 on legacy rows. */
+  deductions: number;
+  /** `amount - deductions`, computed on read — never stored, so it cannot drift. */
+  netAmount: number;
   /** Unique payslip/invoice number (auto-generated `TP-YYYY-######` unless provided). */
   invoiceNumber: string | null;
   paymentDate: string | null;

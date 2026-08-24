@@ -9,22 +9,32 @@
  *
  * Env: as import-iteam-data.mjs (GATEWAY_URL, TENANT, ADMIN_PASSWORD | AUTH_SECRET).
  *
- * WHY ATTACH THE FILES RATHER THAN "FILL" THEM
+ * WHICH FILE ACTUALLY GETS UPLOADED
  *
- * None of the 12 is machine-fillable. They were checked one by one: the 4 .docx
- * carry no MERGEFIELD and no {{placeholder}} — they use hand-typed dotted blanks
- * like `Nom : [………]` — and the 8 .pdf have no AcroForm fields at all; they are
- * printed forms with dotted leader lines and pen-and-stamp signature blocks.
- * There is therefore nothing in these files for a generator to bind to.
+ * None of the 12 originals is machine-fillable as authored. They were checked one
+ * by one: the 4 .docx carry no MERGEFIELD and no {{placeholder}} — they use
+ * hand-typed dotted blanks like `Nom : [………]` — and the 8 .pdf have no AcroForm
+ * fields at all; they are printed forms with dotted leader lines and pen-and-stamp
+ * signature blocks.
  *
- * So each template is stored as the school's own authoritative blank, downloadable
+ * `scripts/tokenize-iteam-templates.mjs` rewrites the four .docx blanks into
+ * `{{token}}` merge fields under `templates/generated/`. THIS script prefers that
+ * tokenized copy when it exists and falls back to the original otherwise, so the
+ * upload is fillable when the tokenizer has been run and store-and-attach when it
+ * hasn't. The 8 Stage PDFs have no tokenized form and never will — see below.
+ *
+ * Each template is stored as the school's own authoritative document, downloadable
  * from Documents → Types, and the ones that correspond to a document EduScola
  * already generates are additionally linked to that generator via `pdfKind`:
  *
  *   Document_Inscription      → enrollment-certificate   (generated + blank attached)
  *   Document_Recu_Paiement    → payment-receipt          (generated + blank attached)
  *   Document_Presence         → attendance-report        (generated + blank attached)
- *   Document_PAIEMENT         → (no generator)           blank only
+ *   Document_PAIEMENT         → payment-certificate      (generated + blank attached —
+ *                                                          re-authored in PdfService,
+ *                                                          not "filled"; refuses unless
+ *                                                          the student's balance is
+ *                                                          actually clear)
  *   Stage *                   → (no generator)           blank only
  *
  * The 8 Stage forms deliberately get NO pdfKind: a convention de stage is signed
@@ -40,6 +50,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIR = path.join(ROOT, 'templates');
+const TOKENIZED_DIR = path.join(DIR, 'generated');
 const GATEWAY = process.env.GATEWAY_URL ?? 'http://localhost:4020';
 const TENANT = process.env.TENANT ?? 'iteam_university';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? 'anas.maiza@iteam-univ.tn';
@@ -62,7 +73,7 @@ if (!ADMIN_PASSWORD && !process.env.AUTH_SECRET) {
  */
 const TEMPLATES = [
   { file: 'Document_Inscription.docx', name: "Attestation d'inscription", pdfKind: 'enrollment-certificate', description: "Atteste qu'un étudiant est inscrit pour l'année universitaire." },
-  { file: 'Document_PAIEMENT.docx', name: 'Attestation de paiement', description: "Atteste que l'étudiant s'est acquitté de ses frais d'études." },
+  { file: 'Document_PAIEMENT.docx', name: 'Attestation de paiement', pdfKind: 'payment-certificate', description: "Atteste que l'étudiant s'est acquitté de ses frais d'études." },
   { file: 'Document_Presence.docx', name: 'Attestation de présence', pdfKind: 'attendance-report', description: "Atteste qu'un étudiant suit régulièrement ses cours." },
   { file: 'Document_Recu_Paiement.docx', name: 'Reçu de paiement', pdfKind: 'payment-receipt', description: 'Reçu remis lors du règlement de frais de scolarité ou d’inscription.' },
   { file: 'Stage DEMANDE DE STAGE.pdf', name: 'Demande de stage', description: "Lettre de demande de stage adressée à l'entreprise d'accueil." },
@@ -103,6 +114,18 @@ async function api(method, url, body, attempt = 0) {
 
 const norm = (s) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 
+/**
+ * The `{{token}}` names in a .docx, read the same way the gateway reads them at
+ * upload time. Used for the idempotency check below, NOT to decide anything at
+ * render time — the gateway re-extracts server-side and stores its own list.
+ */
+async function tokensIn(buf, ext) {
+  if (ext !== '.docx') return [];
+  const JSZip = require('jszip');
+  const xml = await (await JSZip.loadAsync(buf)).file('word/document.xml')?.async('string');
+  return [...new Set([...(xml ?? '').matchAll(/\{\{\s*([^}]+?)\s*\}\}/g)].map((m) => m[1]))];
+}
+
 (async () => {
   console.log(`\n  iTeam templates — tenant ${TENANT} @ ${GATEWAY}`);
   console.log(`  mode: ${APPLY ? 'APPLY (writing)' : 'DRY RUN (no writes)'}\n`);
@@ -121,10 +144,16 @@ const norm = (s) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
   const notes = [];
 
   for (const tpl of TEMPLATES) {
-    const abs = path.join(DIR, tpl.file);
+    // Prefer the tokenized copy — same filename, fillable content. The name
+    // stored in the DB stays the ORIGINAL one either way: it is what staff
+    // recognise in Documents → Types, and the tokenized file is an internal
+    // rendering detail, not a different document.
+    const tokenized = path.join(TOKENIZED_DIR, tpl.file);
+    const abs = fs.existsSync(tokenized) ? tokenized : path.join(DIR, tpl.file);
     if (!fs.existsSync(abs)) { failed++; notes.push(`${tpl.file}: not found on disk`); continue; }
     const buf = fs.readFileSync(abs);
     const ext = path.extname(tpl.file).toLowerCase();
+    const tokens = await tokensIn(buf, ext);
     let type = byName.get(norm(tpl.name));
 
     try {
@@ -138,12 +167,28 @@ const norm = (s) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
           })).type;
         }
         created++;
-      } else if (type.templateFilename === tpl.file) {
-        // Same file already attached — nothing to do. Re-uploading would churn
-        // template_uploaded_at on every run for no change.
-        skipped++;
-        continue;
       } else {
+        // The type row (and its file) may already exist from an earlier run —
+        // but `pdfKind` can change later (e.g. a generator gets added for a
+        // template that had none), and that must not require re-uploading the
+        // file to take effect.
+        const pdfKindChanged = (type.pdfKind ?? null) !== (tpl.pdfKind ?? null);
+        if (APPLY && pdfKindChanged) {
+          await api('PATCH', `/documents/types/${type.id}`, { pdfKind: tpl.pdfKind ?? null });
+        }
+        // Filename alone is NOT enough to call this unchanged: the tokenized
+        // copy is uploaded under the original's name, so a type still holding
+        // the pre-tokenizer blank matches by name while differing in exactly
+        // the way that matters. Compare the token list too.
+        const storedTokens = [...(type.placeholders ?? [])].sort();
+        const sameContent = type.templateFilename === tpl.file && String(storedTokens) === String([...tokens].sort());
+        if (sameContent) {
+          // Nothing left to do. Re-uploading would churn template_uploaded_at
+          // on every run for no change.
+          skipped++;
+          if (pdfKindChanged) notes.push(`${tpl.name}: pdfKind → ${tpl.pdfKind ?? 'null'}`);
+          continue;
+        }
         updated++;
       }
 
@@ -155,7 +200,11 @@ const norm = (s) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
         });
         await sleep(150);
       }
-      notes.push(`${tpl.name} ← ${tpl.file} (${Math.round(buf.length / 1024)} KB)${tpl.pdfKind ? ` [generator: ${tpl.pdfKind}]` : ''}`);
+      notes.push(
+        `${tpl.name} ← ${path.relative(ROOT, abs)} (${Math.round(buf.length / 1024)} KB)` +
+          `${tpl.pdfKind ? ` [generator: ${tpl.pdfKind}]` : ''}` +
+          `${tokens.length ? ` [${tokens.length} placeholders: ${tokens.join(', ')}]` : ' [no placeholders — attach only]'}`,
+      );
     } catch (e) { failed++; notes.push(`${tpl.name}: ${e.message}`); }
   }
 

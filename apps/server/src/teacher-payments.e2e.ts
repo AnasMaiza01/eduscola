@@ -227,6 +227,27 @@ async function main(): Promise<void> {
   check('payslip PDF without paymentId → 400', (await send('GET', '/documents/pdf/teacher-payslip', acme)).status === 400);
 
   // ==========================================================================
+  banner('6b-bis. Gross / deductions / net');
+  // `amount` is always the GROSS figure and `netAmount` is derived on read, so
+  // the two can never drift apart in storage the way a stored net would.
+  const gross = (await send('POST', '/teacher-payments', acme, {
+    teacherId: ada.id, amount: 1000, periodStart: '2026-06-01', periodEnd: '2026-06-30', totalHours: 20, deductions: 150,
+  })).body.payment;
+  check('create accepts deductions', gross?.deductions === 150);
+  check('netAmount is derived (1000 − 150)', gross?.netAmount === 850);
+  check('amount stays the GROSS figure', gross?.amount === 1000);
+  const noDed = (await send('POST', '/teacher-payments', acme, {
+    teacherId: ada.id, amount: 500, periodStart: '2026-07-01', periodEnd: '2026-07-30', totalHours: 10,
+  })).body.payment;
+  check('deductions default to 0 and net equals gross', noDed?.deductions === 0 && noDed?.netAmount === 500);
+  const reded = (await send('PATCH', `/teacher-payments/${gross.id}`, acme, { deductions: 250 })).body.payment;
+  check('update recomputes net from the new deductions', reded?.deductions === 250 && reded?.netAmount === 750);
+  check('negative deductions → 400', (await send('PATCH', `/teacher-payments/${gross.id}`, acme, { deductions: -5 })).status === 400);
+  const dedPdf = await fetch(`${B}/documents/pdf/teacher-payslip?paymentId=${gross.id}`, { headers: { Authorization: `Bearer ${acme}` } });
+  check('payslip with deductions still renders', dedPdf.status === 200);
+  for (const row of [gross, noDed]) await send('DELETE', `/teacher-payments/${row.id}`, acme);
+
+  // ==========================================================================
   banner('6c. Fee configurations (reusable named pay-rate templates)');
   const fc1 = await send('POST', '/teacher-payments/fee-configurations', acme, {
     name: 'Vacataire — Doctorat', calculationType: 'hourly', hourlyRate: 45, qualification: 'Docteur', teacherType: 'vacataire',

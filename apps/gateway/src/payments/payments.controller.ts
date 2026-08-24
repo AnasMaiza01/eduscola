@@ -175,7 +175,10 @@ export class PaymentsController {
 
   /** Sum the per-student summaries the caller is entitled to see. */
   private async summaryForOwnStudents(studentIds: Set<string>, academicYearId?: string): Promise<Record<string, number>> {
-    const total: Record<string, number> = { totalDue: 0, totalPaid: 0, overdueCount: 0 };
+    // Every key of PaymentSummaryResponse must be listed: the loop below sums
+    // only the keys seeded here, so a field missing from this object silently
+    // reports 0 for scoped callers while being correct for staff.
+    const total: Record<string, number> = { totalDue: 0, totalPaid: 0, totalReceived: 0, overdueCount: 0 };
     for (const id of studentIds) {
       const res = await this.call('getSummary', { studentId: id, ...(academicYearId ? { academicYearId } : {}) });
       const s = (res.payload as { summary?: Record<string, unknown> })?.summary ?? {};
@@ -249,6 +252,138 @@ export class PaymentsController {
     const res = await this.call('deleteScholarship', { studentId, ...(academicYearId ? { academicYearId } : {}) });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'deleteScholarship failed');
     return res.payload; // { scholarship }
+  }
+
+  // ------------------------------------------------------------ receipts ---
+  /**
+   * The receipt ledger: money actually received against a charge. Reads are
+   * scoped like every other student-money route (a Student/Parent sees only
+   * their own, a Teacher none at all); WRITES are Admin/Manager, because
+   * recording cash is a till operation, not something the payer does.
+   */
+  @Get('receipts')
+  async listReceipts(
+    @Query('paymentId') paymentId?: string,
+    @Query('studentId') studentId?: string,
+    @Query('method') method?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    const scope = await this.scope.resolve();
+    this.scope.assertNoTeacherMoney(scope);
+    if (studentId) this.scope.assertStudent(scope, studentId);
+    const filters = {
+      ...(paymentId ? { paymentId } : {}),
+      ...(method ? { method } : {}),
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+    };
+    // A scoped caller with no explicit studentId gets one query per student they
+    // own rather than the whole tenant's till — same fail-closed shape the
+    // scholarship listing above already uses.
+    if (!studentId && scope.scoped) {
+      const out: any[] = [];
+      for (const id of scope.studentIds) {
+        const res = await this.call('listReceipts', { ...filters, studentId: id });
+        if (res.ok) out.push(...((res.payload as any)?.receipts ?? []));
+      }
+      return { receipts: out };
+    }
+    const res = await this.call('listReceipts', { ...filters, ...(studentId ? { studentId } : {}) });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'listReceipts failed');
+    return res.payload; // { receipts }
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post('receipts')
+  async createReceipt(@Body() body: Record<string, unknown>) {
+    const res = await this.call('createReceipt', { ...body });
+    if (!res.ok) this.fail(res.error?.message ?? 'createReceipt failed');
+    return res.payload; // { receipt }
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Delete('receipts/:id')
+  async deleteReceipt(@Param('id') id: string) {
+    const res = await this.call('deleteReceipt', { id });
+    if (!res.ok) this.fail(res.error?.message ?? 'deleteReceipt failed');
+    return res.payload; // { id, deleted }
+  }
+
+  // ------------------------------------------------------------ invoices ---
+  @Get('invoices')
+  async listInvoices(@Query('studentId') studentId?: string, @Query('status') status?: string) {
+    const scope = await this.scope.resolve();
+    this.scope.assertNoTeacherMoney(scope);
+    if (studentId) this.scope.assertStudent(scope, studentId);
+    const filters = { ...(status ? { status } : {}) };
+    if (!studentId && scope.scoped) {
+      const out: any[] = [];
+      for (const id of scope.studentIds) {
+        const res = await this.call('listInvoices', { ...filters, studentId: id });
+        if (res.ok) out.push(...((res.payload as any)?.invoices ?? []));
+      }
+      return { invoices: out };
+    }
+    const res = await this.call('listInvoices', { ...filters, ...(studentId ? { studentId } : {}) });
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'listInvoices failed');
+    return res.payload; // { invoices }
+  }
+
+  @Get('invoices/:id')
+  async getInvoice(@Param('id') id: string) {
+    const res = await this.call('getInvoiceById', { id });
+    if (!res.ok) this.fail(res.error?.message ?? 'getInvoiceById failed');
+    const invoice = (res.payload as any)?.invoice;
+    // Keyed by invoice id, so the blanket studentId check never ran — authorise
+    // on the invoice's OWN student, exactly like the pdf/:kind receipt path.
+    const scope = await this.scope.resolve();
+    this.scope.assertNoTeacherMoney(scope);
+    this.scope.assertStudent(scope, invoice?.studentId);
+    return res.payload; // { invoice }
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Post('invoices')
+  async createInvoice(@Body() body: Record<string, unknown>) {
+    const res = await this.call('createInvoice', { ...body });
+    if (!res.ok) this.fail(res.error?.message ?? 'createInvoice failed');
+    return res.payload; // { invoice }
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Patch('invoices/:id')
+  async updateInvoice(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const res = await this.call('updateInvoice', { id, ...body });
+    if (!res.ok) this.fail(res.error?.message ?? 'updateInvoice failed');
+    return res.payload; // { invoice }
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Delete('invoices/:id')
+  async deleteInvoice(@Param('id') id: string) {
+    const res = await this.call('deleteInvoice', { id });
+    if (!res.ok) this.fail(res.error?.message ?? 'deleteInvoice failed');
+    return res.payload; // { id, deleted }
+  }
+
+  /** One charge plus every receipt against it. Authorised on the charge's own student. */
+  @Get(':id/settlement')
+  async settlement(@Param('id') id: string) {
+    const charge = await this.call('getById', { id });
+    if (!charge.ok) this.fail(charge.error?.message ?? 'payment not found');
+    const payment = (charge.payload as any)?.payment;
+    const scope = await this.scope.resolve();
+    this.scope.assertNoTeacherMoney(scope);
+    this.scope.assertStudent(scope, payment?.studentId);
+    const res = await this.call('getSettlement', { paymentId: id });
+    if (!res.ok) this.fail(res.error?.message ?? 'getSettlement failed');
+    return res.payload; // { settlement }
   }
 
   /**

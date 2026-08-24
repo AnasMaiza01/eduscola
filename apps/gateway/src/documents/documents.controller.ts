@@ -6,6 +6,7 @@ import {
   ForbiddenException,
   Get,
   InternalServerErrorException,
+  Logger,
   NotFoundException,
   Param,
   Patch,
@@ -23,6 +24,7 @@ import { Roles } from '../auth/roles.decorator';
 import { ScopeService } from '../scope/scope.service';
 import { CoreClient } from '../core-client.service';
 import { PdfService } from './pdf.service';
+import { TemplateRenderer } from './template-renderer.service';
 
 /**
  * Documents — document-type catalogue + student document requests (workflow in
@@ -65,7 +67,9 @@ const PDF_KIND_FEATURE: Record<string, string> = {
   'success-attestation': 'transcripts',
   transcript: 'transcripts',
   'payment-receipt': 'student-payments',
+  'payment-certificate': 'student-payments',
   invoice: 'student-payments',
+  'student-invoice': 'student-payments',
   'teacher-payslip': 'teacher-payments',
   'attendance-report': 'attendance',
   'grade-report': 'grades',
@@ -75,15 +79,45 @@ const PDF_KIND_FEATURE: Record<string, string> = {
   'course-sheet': 'courses',
 };
 
+/**
+ * French labels for the payment enums, used ONLY when filling a school's own
+ * uploaded template. The stored values are English slugs (`bank_transfer`,
+ * `tuition`) and these documents are French — a receipt reading "Mode de
+ * règlement : bank_transfer" is a defect. An unmapped value falls through to
+ * the raw slug rather than being blanked: showing the truth beats hiding it.
+ */
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  cash: 'Espèces',
+  cheque: 'Chèque',
+  bank_transfer: 'Virement bancaire',
+  versement: 'Versement',
+  western_union: 'Western Union',
+  mobile_money: 'Paiement mobile',
+  card: 'Carte bancaire',
+};
+
+const FEE_TYPE_LABELS: Record<string, string> = {
+  tuition: 'scolarité',
+  registration: 'inscription',
+  examination: 'examen',
+  transport: 'transport',
+  lab: 'laboratoire',
+  library: 'bibliothèque',
+  other: 'divers',
+};
+
 @Controller('documents')
 @UseGuards(AuthGuard, FeatureGuard)
 export class DocumentsController {
+  private readonly logger = new Logger(DocumentsController.name);
+
   constructor(
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
     private readonly scope: ScopeService,
     private readonly core: CoreClient,
     private readonly pdf: PdfService,
+    private readonly renderer: TemplateRenderer,
   ) {}
 
   private async call(targetPlugin: string, operation: string, payload: Record<string, unknown>) {
@@ -106,6 +140,161 @@ export class DocumentsController {
     if (msg.includes('already')) throw new BadRequestException(msg);
     if (msg.includes('failed') && !msg.includes('required') && !msg.includes('invalid')) throw new InternalServerErrorException(msg);
     throw new BadRequestException(msg);
+  }
+
+  /**
+   * If an active, template-bearing document type is linked to this pdf_kind,
+   * render THAT instead of the hardcoded PdfService layout. `data` must
+   * already be the fully assembled, already-authorized value dict for this
+   * request (built the same way the hardcoded renderer's arguments are) —
+   * this never fetches its own data, so it inherits whatever scope checks
+   * already ran above it in the switch. Returns null (never throws) on
+   * absence OR any render failure — every call site must fall back to its
+   * existing PdfService call, exactly as if this method didn't exist.
+   *
+   * Falling back is only SILENT when there is no template to use (the ordinary
+   * state for most tenants). A template that exists and then fails to render,
+   * or one carrying a placeholder this kind has no mapping for at all, is a
+   * misconfiguration someone has to fix — those warn, naming the type and the
+   * tokens, because the caller still gets a valid PDF and would otherwise never
+   * find out.
+   *
+   * A key that IS mapped but resolves to an empty string does NOT warn: a cash
+   * payment has no bank reference, and reporting that as a defect on every
+   * receipt would bury the real mapping bugs in noise.
+   */
+  private async tryTemplateOverride(pdfKind: string, data: Record<string, string>): Promise<Buffer | null> {
+    let type: any = null;
+    try {
+      ({ type } = await this.call('documents', 'getTypeByPdfKind', { pdfKind }));
+    } catch (err) {
+      this.logger.warn(`template lookup failed for pdf kind "${pdfKind}": ${(err as Error).message}`);
+      return null;
+    }
+    if (!type || !type.fileType) return null;
+
+    const unmapped = ((type.placeholders ?? []) as string[]).filter((p) => !(p in data));
+    if (unmapped.length) {
+      this.logger.warn(
+        `template "${type.templateFilename}" (type ${type.id}, kind "${pdfKind}") uses placeholders this document has no mapping for: ` +
+          `${unmapped.join(', ')} — they render empty. Either map them in renderPdf or remove them from the template.`,
+      );
+    }
+    try {
+      const buf = Buffer.from(type.templateDataBase64, 'base64');
+      return type.fileType === 'docx' ? await this.renderer.renderDocxTemplate(buf, data) : await this.renderer.renderPdfFormTemplate(buf, data);
+    } catch (err) {
+      this.logger.warn(
+        `template "${type.templateFilename}" (type ${type.id}, kind "${pdfKind}") failed to render — ` +
+          `falling back to the built-in layout: ${(err as Error).message}`,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * The identity block the three attestations share (inscription, présence,
+   * paiement) — name, civil status, "Niveau + Filière + Spécialité", academic
+   * year. Every cross-plugin lookup is best-effort: a missing class or program
+   * leaves that part of the label out rather than failing a document the
+   * caller is entitled to. Takes the FULL student record (students.get), not
+   * the narrow `list` row, because CIN and date of birth only exist there.
+   */
+  private async identityTokens(student: any, header: { schoolName: string }): Promise<Record<string, string>> {
+    const { class: cls } = student.class_id
+      ? await this.call('classes', 'getById', { id: String(student.class_id) }).catch(() => ({ class: null }))
+      : { class: null };
+    const { program } = student.program_id
+      ? await this.call('programs', 'getById', { id: String(student.program_id) }).catch(() => ({ program: null }))
+      : { program: null };
+    const programLabel = [(program as any)?.name, (cls as any)?.name, student.specialization].filter(Boolean).join(' — ');
+    return {
+      studentName: student.name ?? '',
+      firstName: student.first_name ?? '',
+      lastName: student.last_name ?? '',
+      // students__student has no separate matricule column — the row id IS the
+      // student code everywhere else in the app, so the receipt quotes the same one.
+      studentCode: String(student.id ?? ''),
+      dateOfBirth: student.date_of_birth ?? '',
+      placeOfBirth: student.place_of_birth ?? '',
+      nationality: student.nationality ?? '',
+      cin: student.cin ?? '',
+      programLabel,
+      /**
+       * Always empty, deliberately. The academic-year feature (selector, CRUD
+       * and its RPCs) was removed in 1d64d7a — scheduling__academic_year still
+       * holds the tenant's rows and every plugin still stores an
+       * `academic_year_id`, but NOTHING live can turn that id into "2025/2026"
+       * any more, and the gateway holds no database connection of its own.
+       *
+       * The key is present so this does not report as an unmapped placeholder:
+       * the mapping is not missing, the SOURCE is gone. Filling it needs a
+       * read-only year lookup back in the scheduling plugin, which is a product
+       * decision to reverse, not something to infer here — and guessing a year
+       * from today's date would put a fabricated one on a legal attestation.
+       */
+      academicYear: '',
+      // The date the document is issued — the templates' "Tunis le, ……" line,
+      // which their own placeholder text calls Date_Impression.
+      printDate: new Date().toISOString().slice(0, 10),
+      schoolName: header.schoolName,
+    };
+  }
+
+  /**
+   * The token dict for a document about ONE payment — shared by `payment-receipt`
+   * (proof a fee was settled) and `invoice` (the bill for it). Both render the
+   * same underlying record, so they must fill identically; two copies of this
+   * drifted apart is exactly how one kind ends up honouring a school's template
+   * while the other quietly does not.
+   */
+  private async paymentTokens(payment: any, header: { schoolName: string }): Promise<Record<string, string>> {
+    const studentRef = String(payment.studentId ?? payment.student_id);
+    const payer = await this.call('students', 'get', { id: studentRef })
+      .then((r: any) => r.student)
+      .catch(() => null);
+    // "Reste à payer" per fee type, using the SAME rule payments.getSummary uses
+    // for totalDue (everything not paid and not cancelled) so the two figures can
+    // never disagree. Best-effort: an unreachable payments plugin leaves the
+    // lines blank rather than printing a wrong balance.
+    const { payments: siblings } = await this.call('payments', 'getByStudent', { studentId: studentRef }).catch(() => ({
+      payments: [],
+    }));
+    const outstanding = (feeType: string) =>
+      ((siblings as any[]) ?? [])
+        .filter((p) => p.feeType === feeType && p.status !== 'paid' && p.status !== 'cancelled')
+        .reduce((sum, p) => sum + Number(p.amount ?? 0), 0)
+        .toFixed(2);
+    return {
+      ...(payer
+        ? await this.identityTokens(payer, header)
+        : { schoolName: header.schoolName, printDate: new Date().toISOString().slice(0, 10) }),
+      // The payment's own resolved name wins over the student record's: it is
+      // what the payments module shows next to this row.
+      studentName: payment.studentName ?? payer?.name ?? '',
+      amount: Number(payment.amount).toFixed(2),
+      // The number staff quote is the invoice number the app assigns
+      // (INV-YYYY-######); the row id is only a fallback for legacy rows
+      // imported before invoice numbering existed.
+      receiptNumber: String(payment.invoiceNumber ?? payment.id),
+      invoiceNumber: String(payment.invoiceNumber ?? payment.id),
+      paymentDate: payment.paymentDate ?? '',
+      paymentMethod: PAYMENT_METHOD_LABELS[payment.paymentMethod] ?? payment.paymentMethod ?? '',
+      reference: payment.reference ?? '',
+      feeType: FEE_TYPE_LABELS[payment.feeType] ?? payment.feeType ?? '',
+      remainingTuition: outstanding('tuition'),
+      remainingRegistration: outstanding('registration'),
+      dueDate: payment.dueDate ?? '',
+      status: payment.status ?? '',
+      description: payment.description ?? '',
+      schoolName: header.schoolName,
+    };
+  }
+
+  /** Full student record (CIN / date of birth / place of birth), or the narrow list row if `get` is unavailable. */
+  private async fullStudent(id: string, fallback: () => Promise<any>): Promise<any> {
+    const { student } = await this.call('students', 'get', { id }).catch(() => ({ student: null }));
+    return student ?? (await fallback());
   }
 
   // ------------------------------------------------------------ types ------
@@ -149,18 +338,27 @@ export class DocumentsController {
   @Roles('Admin')
   @Feature('documents')
   @Post('types/:id/template')
-  uploadTypeTemplate(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+  async uploadTypeTemplate(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const originalName = String(body?.originalName ?? '').trim();
     const data = String(body?.dataBase64 ?? '').replace(/\s+/g, '');
     if (!originalName || !data) throw new BadRequestException('originalName and dataBase64 are required');
     const buf = Buffer.from(data, 'base64');
     if (!buf.length) throw new BadRequestException('data does not contain any file bytes');
     if (buf.length > this.MAX_TEMPLATE_BYTES) throw new BadRequestException('file is larger than 5MB');
+    // The plugin only stores bytes — parsing the file to find its {{token}}s
+    // (docx) or AcroForm field names (pdf) needs mammoth/pdf-lib, which live
+    // gateway-side. A file the parser doesn't recognise (not .docx/.pdf, or
+    // an unreadable one) just gets an empty list — honest, not an error; the
+    // upload itself still succeeds and the file is still store-and-attach.
+    const ext = originalName.toLowerCase().split('.').pop();
+    const fileType = ext === 'docx' || ext === 'pdf' ? ext : null;
+    const placeholders = fileType ? await this.renderer.extractPlaceholders(buf, fileType).catch(() => []) : [];
     return this.call('documents', 'uploadTypeTemplate', {
       id,
       originalName,
       ...(typeof body?.mimeType === 'string' && body.mimeType.trim() ? { mimeType: body.mimeType.trim() } : {}),
       data,
+      placeholders,
     }); // { type }
   }
 
@@ -181,6 +379,36 @@ export class DocumentsController {
   @Delete('types/:id/template')
   deleteTypeTemplate(@Param('id') id: string) {
     return this.call('documents', 'deleteTypeTemplate', { id }); // { type }
+  }
+
+  /**
+   * Render the template with SAMPLE data (each known placeholder/field filled
+   * with its own bracketed name, e.g. `{{studentName}}` → `[studentName]`) —
+   * lets an Admin verify extraction + rendering right after uploading,
+   * without touching any real student record.
+   */
+  @UseGuards(RolesGuard)
+  @Roles('Admin')
+  @Feature('documents')
+  @Post('types/:id/preview')
+  async previewTypeTemplate(@Param('id') id: string, @Res() res: any) {
+    const { types } = await this.call('documents', 'listTypes', {});
+    const t = ((types ?? []) as any[]).find((x) => String(x.id) === String(id));
+    if (!t) throw new NotFoundException('document type not found');
+    if (!t.fileType) throw new BadRequestException('this type has no template file attached');
+    const { template } = await this.call('documents', 'getTypeTemplateFile', { id });
+    const buf = Buffer.from(template.dataBase64, 'base64');
+    const sample: Record<string, string> = {};
+    for (const ph of (t.placeholders ?? []) as string[]) sample[ph] = `[${ph}]`;
+    let pdf: Buffer;
+    try {
+      pdf = t.fileType === 'docx' ? await this.renderer.renderDocxTemplate(buf, sample) : await this.renderer.renderPdfFormTemplate(buf, sample);
+    } catch (err) {
+      throw new BadRequestException(`preview render failed: ${(err as Error).message}`);
+    }
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="preview-${id}.pdf"`);
+    res.end(pdf);
   }
 
   // --------------------------------------------------------- requests ------
@@ -353,8 +581,9 @@ export class DocumentsController {
    *
    * Student-level kinds (?studentId=, authorised with assertStudent):
    *   enrollment-certificate, success-attestation, transcript (?transcriptId=),
-   *   payment-receipt (?paymentId=), attendance-report, grade-report
-   *   (?semester=, computed live from the grades plugin),
+   *   payment-receipt (?paymentId=), payment-certificate (?studentId=, refuses
+   *   unless the student's balance is actually clear), attendance-report,
+   *   grade-report (?semester=, computed live from the grades plugin),
    *   student-card (carte d'étudiant), exam-convocation (?examId=).
    *
    * Class-level kinds (?classId=, authorised with assertClass — these list
@@ -371,6 +600,7 @@ export class DocumentsController {
     @Param('kind') kind: string,
     @Query('studentId') studentId: string | undefined,
     @Query('paymentId') paymentId: string | undefined,
+    @Query('invoiceId') invoiceId: string | undefined,
     @Query('transcriptId') transcriptId: string | undefined,
     @Query('classId') classId: string | undefined,
     @Query('examId') examId: string | undefined,
@@ -417,7 +647,9 @@ export class DocumentsController {
     switch (kind) {
       case 'enrollment-certificate': {
         const s = await findStudent();
-        buffer = await this.pdf.enrollmentCertificate(header, s);
+        buffer =
+          (await this.tryTemplateOverride('enrollment-certificate', await this.identityTokens(await this.fullStudent(String(s.id), async () => s), header))) ??
+          (await this.pdf.enrollmentCertificate(header, s));
         filename = `certificat-scolarite-${s.id}.pdf`;
         break;
       }
@@ -460,18 +692,89 @@ export class DocumentsController {
         // student.
         this.scope.assertNoTeacherMoney(pdfScope);
         this.scope.assertStudent(pdfScope, payment.studentId ?? payment.student_id);
-        buffer = await this.pdf.paymentReceipt(header, payment, payment.studentName ?? null);
+        buffer =
+          (await this.tryTemplateOverride('payment-receipt', await this.paymentTokens(payment, header))) ??
+          (await this.pdf.paymentReceipt(header, payment, payment.studentName ?? null));
         filename = `recu-paiement-${payment.id}.pdf`;
         break;
       }
+      /**
+       * Attestation de paiement — unlike payment-receipt (one specific
+       * payment), this attests the student's tuition is SETTLED overall, so
+       * it is keyed by studentId (assertStudent already ran above) and
+       * refuses rather than print a false claim when the balance isn't
+       * actually clear — same honesty posture as deliberation-emargement
+       * refusing without a seating plan.
+       */
+      case 'payment-certificate': {
+        const { student: full } = studentId
+          ? await this.call('students', 'get', { id: studentId }).catch(() => ({ student: null }))
+          : { student: null };
+        const s = (full as any) ?? (await findStudent());
+        const { summary } = await this.call('payments', 'getSummary', { studentId: s.id }).catch(() => ({ summary: null }));
+        const totalDue = (summary as any)?.totalDue ?? 0;
+        const totalPaid = (summary as any)?.totalPaid ?? 0;
+        if (totalPaid <= 0 || totalDue > 0) {
+          throw new BadRequestException("cet étudiant n'a pas soldé ses frais de scolarité — aucune attestation de paiement ne peut être délivrée");
+        }
+        const tokens = await this.identityTokens(s, header);
+        buffer =
+          (await this.tryTemplateOverride('payment-certificate', tokens)) ??
+          (await this.pdf.paymentCertificate(
+            header,
+            {
+              name: s.name,
+              firstName: s.first_name ?? null,
+              lastName: s.last_name ?? null,
+              id: String(s.id),
+              dateOfBirth: s.date_of_birth ?? null,
+              placeOfBirth: s.place_of_birth ?? null,
+              nationality: s.nationality ?? null,
+              cin: s.cin ?? null,
+              programLabel: tokens.programLabel || null,
+            },
+            tokens.academicYear || null,
+          ));
+        filename = `attestation-paiement-${s.id}.pdf`;
+        break;
+      }
+      /**
+       * Single-charge invoice. It renders the SAME payment as `payment-receipt`
+       * (a bill before settlement rather than proof after it), so it fills from
+       * the same token dict — a school that uploads a "Facture" template gets it
+       * honoured here exactly as its receipt template is.
+       *
+       * This was the one payment kind with no template support at all, which is
+       * what reached us as "the generated document isn't like the template":
+       * it is the leftmost action on a payments row, so it is the one a user
+       * reaches for first, and it silently produced the built-in layout while
+       * every sibling kind honoured the school's own file.
+       */
       case 'invoice': {
         if (!paymentId) throw new BadRequestException('paymentId is required');
         const { payment } = await this.call('payments', 'getById', { id: paymentId });
         if (!payment) throw new NotFoundException('payment not found');
         this.scope.assertNoTeacherMoney(pdfScope);
         this.scope.assertStudent(pdfScope, payment.studentId ?? payment.student_id);
-        buffer = await this.pdf.paymentInvoice(header, payment, payment.studentName ?? null);
+        buffer =
+          (await this.tryTemplateOverride('invoice', await this.paymentTokens(payment, header))) ??
+          (await this.pdf.paymentInvoice(header, payment, payment.studentName ?? null));
         filename = `facture-${payment.invoiceNumber ?? payment.id}.pdf`;
+        break;
+      }
+      /**
+       * The multi-line `payments__invoice` entity. Keyed by invoiceId, so the
+       * blanket studentId check above never ran — authorise on the invoice's
+       * OWN student, the same way the receipt path does.
+       */
+      case 'student-invoice': {
+        if (!invoiceId) throw new BadRequestException('invoiceId is required');
+        const { invoice } = await this.call('payments', 'getInvoiceById', { id: invoiceId });
+        if (!invoice) throw new NotFoundException('invoice not found');
+        this.scope.assertNoTeacherMoney(pdfScope);
+        this.scope.assertStudent(pdfScope, invoice.studentId);
+        buffer = await this.pdf.studentInvoice(header, invoice);
+        filename = `facture-${invoice.invoiceNumber}.pdf`;
         break;
       }
       case 'teacher-payslip': {
@@ -495,7 +798,19 @@ export class DocumentsController {
       case 'attendance-report': {
         const s = await findStudent();
         const { sessions } = await this.call('attendance', 'getByStudent', { studentId: s.id });
-        buffer = await this.pdf.attendanceReport(header, s.name, (sessions as any[]) ?? []);
+        const list = (sessions as any[]) ?? [];
+        // The school's own "attestation de présence" is a statement that the
+        // student attends regularly — it carries no session table, so the
+        // template gets the identity block plus the attendance ratio, while
+        // the built-in fallback keeps printing the full session list.
+        const present = list.filter((x) => (x.status ?? x.state) === 'present').length;
+        buffer =
+          (await this.tryTemplateOverride('attendance-report', {
+            ...(await this.identityTokens(await this.fullStudent(String(s.id), async () => s), header)),
+            sessionCount: String(list.length),
+            presentCount: String(present),
+            attendanceRate: list.length ? `${Math.round((present / list.length) * 100)}%` : '',
+          })) ?? (await this.pdf.attendanceReport(header, s.name, list));
         filename = `releve-assiduite-${s.id}.pdf`;
         break;
       }

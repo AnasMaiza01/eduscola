@@ -202,6 +202,61 @@ export class PdfService {
   }
 
   /**
+   * Attestation de paiement — certifies that a student has SETTLED their
+   * tuition for the academic year (distinct from a receipt, which proves one
+   * particular payment). The controller only calls this once it has verified
+   * the student's balance is actually clear (see PDF_KIND_FEATURE /
+   * `payment-certificate` in documents.controller.ts) — this method never
+   * decides that on its own, it only renders what it's told. Content mirrors
+   * `templates/Document_PAIEMENT.docx` (identity block + settlement
+   * statement); it does not literally reuse that file — it has no
+   * MERGEFIELD/placeholder to bind to (hand-typed dotted blanks only) — so the
+   * wording is re-authored here with live data, per the note in
+   * scripts/import-iteam-templates.mjs. Deliberately does not name a
+   * signatory (no "Le Directeur / Dr X"): that is one specific tenant's
+   * director, not a fact this multi-tenant generator can assert for everyone.
+   */
+  async paymentCertificate(
+    header: PdfSchoolHeader,
+    student: {
+      name: string;
+      firstName?: string | null;
+      lastName?: string | null;
+      id: string;
+      dateOfBirth?: string | null;
+      placeOfBirth?: string | null;
+      nationality?: string | null;
+      cin?: string | null;
+      programLabel?: string | null;
+    },
+    academicYear: string | null,
+  ): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'ATTESTATION DE PAIEMENT');
+    doc.text("Nous, soussignés, certifions que l'étudiant(e) :");
+    doc.moveDown(0.4);
+    if (student.lastName || student.firstName) {
+      doc.text(`Nom : ${student.lastName ?? '—'}`);
+      doc.text(`Prénom : ${student.firstName ?? '—'}`);
+    } else {
+      doc.text(`Nom et prénom : ${student.name}`);
+    }
+    if (student.dateOfBirth) doc.text(`Né(e) le : ${student.dateOfBirth}${student.placeOfBirth ? ` à ${student.placeOfBirth}` : ''}`);
+    if (student.nationality) doc.text(`De nationalité : ${student.nationality}`);
+    if (student.cin) doc.text(`Titulaire du CIN N° : ${student.cin}`);
+    doc.moveDown(0.6);
+    doc.text(
+      `Est inscrit(e) en ${student.programLabel ?? "notre établissement"}, s'est acquitté(e) du paiement de ses frais d'études ` +
+        `au titre de l'année universitaire ${academicYear ?? 'en cours'}.`,
+      { align: 'justify', lineGap: 4 },
+    );
+    doc.moveDown(1);
+    doc.text('Cette attestation est délivrée à l’intéressé(e), pour servir et valoir ce que de droit.', { align: 'justify', lineGap: 4 });
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
+  /**
    * Student fee INVOICE — the bill the school hands the family (distinct from
    * the receipt, which proves a payment was received). Carries the unique
    * invoice number, payment method and optional bank-transfer reference.
@@ -240,6 +295,71 @@ export class PdfService {
   }
 
   /**
+   * Multi-line invoice — the `payments__invoice` entity, which bills several
+   * charges on one document. Distinct from `paymentInvoice` above, which
+   * renders ONE charge and therefore has no line table at all; both are kept
+   * because the single-charge document is what `invoice_number` on a payment
+   * row has always produced and existing links still point at it.
+   */
+  async studentInvoice(
+    header: PdfSchoolHeader,
+    invoice: {
+      invoiceNumber: string;
+      studentName: string | null;
+      issuedOn: string;
+      dueDate?: string | null;
+      status: string;
+      notes?: string | null;
+      items: Array<{ description: string; amount: number }>;
+      total: number;
+    },
+  ): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'FACTURE');
+    doc.text(`Facture n° : ${invoice.invoiceNumber}`);
+    doc.text(`Étudiant(e) : ${invoice.studentName ?? '—'}`);
+    doc.text(`Date d'émission : ${invoice.issuedOn}`);
+    if (invoice.dueDate) doc.text(`Échéance : ${invoice.dueDate}`);
+    doc.moveDown(0.8);
+
+    // Two columns: designation left, amount right-aligned on the same baseline.
+    const left = doc.page.margins.left;
+    const right = doc.page.width - doc.page.margins.right;
+    const amountWidth = 110;
+    doc.font('Helvetica-Bold').fontSize(10);
+    let y = doc.y;
+    doc.text('Désignation', left, y);
+    doc.text('Montant', right - amountWidth, y, { width: amountWidth, align: 'right' });
+    doc.moveTo(left, doc.y + 2).lineTo(right, doc.y + 2).strokeColor('#cccccc').stroke();
+    doc.moveDown(0.5);
+
+    doc.font('Helvetica').fontSize(11);
+    for (const item of invoice.items) {
+      y = doc.y;
+      doc.text(item.description, left, y, { width: right - left - amountWidth - 12 });
+      doc.text(`${Number(item.amount).toFixed(2)} DT`, right - amountWidth, y, { width: amountWidth, align: 'right' });
+      doc.moveDown(0.2);
+    }
+
+    doc.moveDown(0.4);
+    doc.moveTo(left, doc.y).lineTo(right, doc.y).strokeColor('#cccccc').stroke();
+    doc.moveDown(0.5);
+    y = doc.y;
+    doc.font('Helvetica-Bold').fontSize(12);
+    doc.text('Total', left, y);
+    doc.text(`${Number(invoice.total).toFixed(2)} DT`, right - amountWidth, y, { width: amountWidth, align: 'right' });
+    doc.font('Helvetica').fontSize(11);
+    doc.moveDown(1);
+    doc.text(`Statut : ${invoice.status}`, left);
+    if (invoice.notes) {
+      doc.moveDown(0.4);
+      doc.text(invoice.notes, { align: 'justify', lineGap: 3 });
+    }
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
+  /**
    * Teacher payslip — honorarium invoice with the period, hours and the hourly
    * rate SNAPSHOT the amount was computed from.
    */
@@ -253,6 +373,8 @@ export class PdfService {
       periodEnd?: string;
       totalHours?: number;
       ratePerHour?: number | null;
+      deductions?: number;
+      netAmount?: number;
       status: string;
       paymentMethod?: string;
       description?: string | null;
@@ -268,7 +390,16 @@ export class PdfService {
     doc.text(`Heures : ${Number(payment.totalHours ?? 0).toFixed(2)}`);
     if (payment.ratePerHour != null) doc.text(`Taux horaire : ${Number(payment.ratePerHour).toFixed(2)} DT/h`);
     doc.moveDown(0.3);
-    doc.font('Helvetica-Bold').fontSize(13).text(`Montant : ${Number(payment.amount).toFixed(2)} DT`);
+    // Gross / deductions / net. `amount` is always the GROSS figure; net is
+    // derived, never stored, so the two cannot drift apart. The deductions line
+    // is omitted entirely when there are none rather than printing "0.00 DT",
+    // which reads like a withholding that happened to be zero.
+    const deductions = Number(payment.deductions ?? 0);
+    doc.text(`Montant brut : ${Number(payment.amount).toFixed(2)} DT`);
+    if (deductions > 0) doc.text(`Retenues : ${deductions.toFixed(2)} DT`);
+    doc.font('Helvetica-Bold').fontSize(13).text(
+      `Net à payer : ${Number(payment.netAmount ?? Number(payment.amount) - deductions).toFixed(2)} DT`,
+    );
     doc.font('Helvetica').fontSize(11);
     doc.moveDown(0.4);
     doc.text(`Moyen de paiement : ${PdfService.methodLabel(payment.paymentMethod)}`);

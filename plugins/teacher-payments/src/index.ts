@@ -77,6 +77,7 @@ interface PaymentRow {
   payment_method: string;
   invoice_number: string | null;
   rate_per_hour: number | null;
+  deductions: number | null;
   payment_date: string | null;
   deleted_at: string | null;
   academic_year_id: string | null;
@@ -92,7 +93,7 @@ const FEE_CONFIG_COLUMNS = `id, name, description, calculation_type, qualificati
 const PAYMENT_COLUMNS = `id, teacher_id, amount::float8 AS amount,
   period_start::text AS period_start, period_end::text AS period_end,
   total_hours::float8 AS total_hours, description, status, payment_method,
-  invoice_number, rate_per_hour::float8 AS rate_per_hour,
+  invoice_number, rate_per_hour::float8 AS rate_per_hour, deductions::float8 AS deductions,
   payment_date::text AS payment_date, deleted_at::text AS deleted_at,
   academic_year_id, created_at, updated_at`;
 
@@ -155,6 +156,9 @@ async function resolvePayments(ctx: PluginExecutionContext, rows: PaymentRow[]):
     status: r.status,
     paymentMethod: r.payment_method as TeacherPaymentResponse['paymentMethod'],
     ratePerHour: r.rate_per_hour,
+    deductions: r.deductions ?? 0,
+    // Derived on read so gross and net can never disagree in storage.
+    netAmount: Math.round(((r.amount ?? 0) - (r.deductions ?? 0)) * 100) / 100,
     invoiceNumber: r.invoice_number,
     paymentDate: r.payment_date,
     deletedAt: r.deleted_at,
@@ -292,6 +296,11 @@ const teacherPayments: PluginModule = {
       {
         // iteam parity (database-parity-report.md §C.3): reusable named fee
         // templates, richer than teacher_payments__rate's plain rate history.
+        id: '0007_payment_deductions',
+        up: `ALTER TABLE teacher_payments__payment ADD COLUMN IF NOT EXISTS deductions NUMERIC NOT NULL DEFAULT 0;`,
+        down: `ALTER TABLE teacher_payments__payment DROP COLUMN IF EXISTS deductions;`,
+      },
+      {
         id: '0006_fee_configuration',
         up: `
           CREATE TABLE IF NOT EXISTS teacher_payments__fee_configuration (
@@ -427,8 +436,8 @@ const teacherPayments: PluginModule = {
         id = await ctx.tx(async (t) => {
           const rows = await t.query<{ id: string }>(
             `INSERT INTO teacher_payments__payment
-               (teacher_id, amount, period_start, period_end, total_hours, description, status, payment_method, rate_per_hour, invoice_number, academic_year_id)
-             VALUES ($1,$2,$3::date,$4::date,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+               (teacher_id, amount, period_start, period_end, total_hours, description, status, payment_method, rate_per_hour, invoice_number, academic_year_id, deductions)
+             VALUES ($1,$2,$3::date,$4::date,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
             [
               p.teacherId,
               p.amount,
@@ -441,6 +450,7 @@ const teacherPayments: PluginModule = {
               ratePerHour,
               p.invoiceNumber?.trim() ?? null,
               academicYearId,
+              p.deductions ?? 0,
             ],
           );
           // Backfill a generated payslip number when none was supplied. Same
@@ -550,6 +560,7 @@ const teacherPayments: PluginModule = {
                     rate_per_hour  = COALESCE($11, rate_per_hour),
                     invoice_number = COALESCE($12, invoice_number),
                     payment_date   = CASE WHEN $13::boolean THEN $14::date ELSE payment_date END,
+                    deductions     = COALESCE($15, deductions),
                     updated_at     = now()
               WHERE id = $1 AND ${LIVE}
               RETURNING id`,
@@ -568,6 +579,7 @@ const teacherPayments: PluginModule = {
               p.invoiceNumber ?? null,
               p.paymentDate !== undefined,
               p.paymentDate ?? null,
+              p.deductions ?? null,
             ],
           );
           if (!rows[0]) throw new Error('payment not found');

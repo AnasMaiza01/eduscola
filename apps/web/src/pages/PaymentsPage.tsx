@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { Wallet, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, X, CheckCircle2, AlertTriangle, Download, Receipt, Ban } from 'lucide-react';
+import { Wallet, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, CheckCircle2, AlertTriangle, Download, Receipt, Ban } from 'lucide-react';
 import {
   apiListPayments,
   apiCreatePayment,
@@ -9,6 +9,10 @@ import {
   apiPaymentSummary,
   apiListStudents,
   apiOpenDocumentPdf,
+  apiCreateReceipt,
+  apiDeleteReceipt,
+  apiPaymentSettlement,
+  PaymentSettlement,
   Payment,
   PaymentInput,
   PaymentStatus,
@@ -23,7 +27,7 @@ import { useModuleLabel } from '../hooks/useModuleLabel';
 import { downloadCsv } from '../utils/exportCsv';
 import { money } from '../utils/format';
 import { Badge } from '../components/ui/Badge';
-import { Overlay } from '../components/ui/Modal';
+import { Modal, Overlay } from '../components/ui/Modal';
 
 const PAGE_SIZE = 8;
 
@@ -81,6 +85,7 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
   const [editing, setEditing] = useState<{ payment: Payment | null } | null>(null);
   const [deleting, setDeleting] = useState<Payment | null>(null);
   const [marking, setMarking] = useState<Payment | null>(null);
+  const [collecting, setCollecting] = useState<Payment | null>(null);
 
   useEffect(() => {
     apiListStudents().then(setStudents).catch(() => setStudents([]));
@@ -299,6 +304,15 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
                             <>
                               {p.status !== 'paid' && p.status !== 'cancelled' && (
                                 <button
+                                  className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
+                                  title="Record money received against this fee"
+                                  onClick={() => setCollecting(p)}
+                                >
+                                  Encaisser
+                                </button>
+                              )}
+                              {p.status !== 'paid' && p.status !== 'cancelled' && (
+                                <button
                                   className="grid h-8 w-8 place-items-center rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10"
                                   title="Mark paid"
                                   onClick={() => setMarking(p)}
@@ -378,6 +392,16 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
 
       {deleting && <ConfirmDelete payment={deleting} onCancel={() => setDeleting(null)} onConfirm={onDeleteConfirmed} />}
       {marking && <ConfirmMarkPaid payment={marking} onCancel={() => setMarking(null)} onConfirm={onMarkConfirmed} />}
+      {collecting && (
+        <CollectPaymentModal
+          payment={collecting}
+          onClose={() => setCollecting(null)}
+          onRecorded={async () => {
+            setCollecting(null);
+            await reload();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -438,6 +462,36 @@ function PaymentModal({
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof PaymentInput>(k: K, v: PaymentInput[K]) => setForm((f) => ({ ...f, [k]: v }));
 
+  // A plain <select> of every student was unusable on a tenant with thousands
+  // of them (reported as a "recording payment" display problem on
+  // iteam_university, 2000+ students) — narrow the option list with a search
+  // box, same idiom as AssignFeeModal's `query`/`filtered` a few tabs over.
+  //
+  // A substring match alone isn't enough at THIS scale: many students share
+  // very common first/last names (verified live — typing "a" only trims
+  // ~2050 down to ~1950), so an unbounded filtered <select> was still a
+  // barely-scrollable wall of near-duplicate names — the follow-up feedback
+  // ("filtering is not working") was reporting exactly this, not a bug in
+  // the filter itself. Cap the visible options the same way the Timetable
+  // class palette solved the identical problem (PALETTE_PAGE = 50 there) and
+  // say so, so "keep typing" is the obvious next step instead of scrolling.
+  const STUDENT_OPTION_CAP = 50;
+  const [studentQuery, setStudentQuery] = useState('');
+  const matchedStudents = useMemo(() => {
+    const q = studentQuery.trim().toLowerCase();
+    return q ? students.filter((s) => (s.name ?? '').toLowerCase().includes(q)) : students;
+  }, [students, studentQuery]);
+  const filteredStudents = useMemo(() => {
+    const capped = matchedStudents.slice(0, STUDENT_OPTION_CAP);
+    // Always keep the currently-selected student in the list even if it no
+    // longer matches the query or fell outside the cap — otherwise typing a
+    // search on an EDIT would silently clear the selection out from under
+    // the <select>.
+    const current = students.find((s) => s.id === form.studentId);
+    if (current && !capped.some((s) => s.id === current.id)) capped.unshift(current);
+    return capped;
+  }, [matchedStudents, students, form.studentId]);
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -468,84 +522,262 @@ function PaymentModal({
   }
 
   return (
-    <Overlay onClose={onClose}>
-      <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{payment ? 'Edit payment' : 'Record payment'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
-            <X size={18} />
-          </button>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Student</label>
-            <select className="field" value={form.studentId} onChange={(e) => set('studentId', e.target.value)} required>
-              <option value="">Select a student…</option>
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Amount (DT)</label>
-            <input className="field" type="number" min={0.01} step="0.01" value={form.amount} onChange={(e) => set('amount', Number(e.target.value))} required />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Due date</label>
-            <input className="field" type="date" value={form.dueDate} onChange={(e) => set('dueDate', e.target.value)} required />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Payment method</label>
-            <select className="field" value={form.paymentMethod} onChange={(e) => set('paymentMethod', e.target.value as PaymentMethod)}>
-              {PAYMENT_METHODS.map((m) => (
-                <option key={m} value={m}>
-                  {PAYMENT_METHOD_LABEL[m]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-              Invoice number <span className="text-surface-400">(blank = auto)</span>
-            </label>
-            <input
-              className="field"
-              value={form.invoiceNumber ?? ''}
-              onChange={(e) => set('invoiceNumber', e.target.value)}
-              placeholder="INV-2026-000123"
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-              Reference <span className="text-surface-400">(optional)</span>
-            </label>
-            <input className="field" value={form.reference ?? ''} onChange={(e) => set('reference', e.target.value)} placeholder="e.g. bank transfer receipt id" />
-          </div>
-          <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
-            <select className="field" value={form.status} onChange={(e) => set('status', e.target.value as PaymentStatus)}>
-              <option value="unpaid">Unpaid</option>
-              <option value="partial">Partial</option>
-              <option value="paid">Paid</option>
-            </select>
-          </div>
-          <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-              Description <span className="text-surface-400">(optional)</span>
-            </label>
-            <input className="field" value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} placeholder="e.g. Term 1 tuition" />
-          </div>
-        </div>
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <div className="flex justify-end gap-2 pt-2">
+    // <Modal> is the shared dialog shell (apps/web/src/components/ui/Modal.tsx):
+    // a fixed header, an internal-scrolling body capped at viewport height, and
+    // a bordered footer that stays put as the body scrolls — exactly the
+    // layout this form needs now that it has grown past a single screen on
+    // smaller viewports. Built once for ~70 modals in this app; prefer it over
+    // hand-rolling scroll/sticky CSS on a single modal.
+    <Modal
+      onClose={onClose}
+      title={payment ? 'Edit payment' : 'Record payment'}
+      onSubmit={onSubmit}
+      footer={
+        <>
           <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>
             Cancel
           </button>
           <button type="submit" className="btn-primary" disabled={saving}>
             {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
             {saving ? 'Saving…' : payment ? 'Save changes' : 'Record payment'}
+          </button>
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        {/* A separate labeled field (not sharing the "Student" label) so
+            `fieldByLabel(modal, 'Student')` in payments.spec.ts still finds
+            the <select> immediately after the "Student" label — see the
+            xpath following::-axis note in tests/utils/ui.ts. */}
+        <div className="sm:col-span-2">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Filter students</label>
+          <input
+            className="field"
+            value={studentQuery}
+            onChange={(e) => setStudentQuery(e.target.value)}
+            placeholder="Search by name…"
+          />
+          {matchedStudents.length > STUDENT_OPTION_CAP && (
+            <p className="mt-1 text-xs text-surface-500">
+              Showing {STUDENT_OPTION_CAP} of {matchedStudents.length} matches — keep typing to narrow further.
+            </p>
+          )}
+        </div>
+        <div className="sm:col-span-2">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Student</label>
+          <select className="field" value={form.studentId} onChange={(e) => set('studentId', e.target.value)} required>
+            <option value="">Select a student…</option>
+            {filteredStudents.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Amount (DT)</label>
+          <input className="field" type="number" min={0.01} step="0.01" value={form.amount} onChange={(e) => set('amount', Number(e.target.value))} required />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Due date</label>
+          <input className="field" type="date" value={form.dueDate} onChange={(e) => set('dueDate', e.target.value)} required />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Payment method</label>
+          <select className="field" value={form.paymentMethod} onChange={(e) => set('paymentMethod', e.target.value as PaymentMethod)}>
+            {PAYMENT_METHODS.map((m) => (
+              <option key={m} value={m}>
+                {PAYMENT_METHOD_LABEL[m]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+            Invoice number <span className="text-surface-400">(blank = auto)</span>
+          </label>
+          <input
+            className="field"
+            value={form.invoiceNumber ?? ''}
+            onChange={(e) => set('invoiceNumber', e.target.value)}
+            placeholder="INV-2026-000123"
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+            Reference <span className="text-surface-400">(optional)</span>
+          </label>
+          <input className="field" value={form.reference ?? ''} onChange={(e) => set('reference', e.target.value)} placeholder="e.g. bank transfer receipt id" />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
+          <select className="field" value={form.status} onChange={(e) => set('status', e.target.value as PaymentStatus)}>
+            <option value="unpaid">Unpaid</option>
+            <option value="partial">Partial</option>
+            <option value="paid">Paid</option>
+          </select>
+        </div>
+        <div className="sm:col-span-2">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+            Description <span className="text-surface-400">(optional)</span>
+          </label>
+          <input className="field" value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} placeholder="e.g. Term 1 tuition" />
+        </div>
+      </div>
+      {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
+    </Modal>
+  );
+}
+
+/**
+ * Record money received against one fee, and show what is already on it.
+ *
+ * This is the workflow "Mark paid" could not express: a family paying 400 of a
+ * 1000 fee left the row flagged `partial` with the 400 recorded nowhere. The
+ * amount defaults to the REMAINING balance (the common case is settling the
+ * rest) and the server refuses anything above it, so an over-payment cannot
+ * quietly create a negative balance.
+ */
+function CollectPaymentModal({
+  payment,
+  onClose,
+  onRecorded,
+}: {
+  payment: Payment;
+  onClose: () => void;
+  onRecorded: () => void | Promise<void>;
+}) {
+  const [settlement, setSettlement] = useState<PaymentSettlement | null>(null);
+  const [amount, setAmount] = useState('');
+  const [method, setMethod] = useState<PaymentMethod>(payment.paymentMethod ?? 'cash');
+  const [reference, setReference] = useState('');
+  const [receivedOn, setReceivedOn] = useState(today());
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    apiPaymentSettlement(payment.id)
+      .then((s) => {
+        if (!alive) return;
+        setSettlement(s);
+        setAmount(s.remaining > 0 ? String(s.remaining) : '');
+      })
+      .catch((e) => alive && setError((e as Error).message));
+    return () => { alive = false; };
+  }, [payment.id]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const value = Number(amount);
+    if (!(value > 0)) { setError('Enter an amount greater than zero.'); return; }
+    setSaving(true);
+    try {
+      await apiCreateReceipt({
+        paymentId: payment.id,
+        amount: value,
+        method,
+        receivedOn,
+        ...(reference.trim() ? { reference: reference.trim() } : {}),
+      });
+      await onRecorded();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeReceipt(id: string) {
+    if (!window.confirm('Delete this receipt? The fee status will be recalculated.')) return;
+    try {
+      await apiDeleteReceipt(id);
+      await onRecorded();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  return (
+    <Overlay onClose={onClose}>
+      <form onSubmit={submit} className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div>
+          <h3 className="text-lg font-semibold">Record a payment</h3>
+          <p className="mt-1 text-sm text-surface-500">
+            {payment.studentName ?? `#${payment.studentId}`} · {money(payment.amount)}
+            {payment.description ? ` · ${payment.description}` : ''}
+          </p>
+        </div>
+
+        {settlement && (
+          <div className="grid grid-cols-3 gap-2 rounded-xl bg-surface-50 p-3 text-center text-sm dark:bg-surface-800/60">
+            <div>
+              <p className="text-xs text-surface-500">Fee</p>
+              <p className="font-semibold">{money(settlement.amount)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-surface-500">Already paid</p>
+              <p className="font-semibold text-emerald-600 dark:text-emerald-400">{money(settlement.amountPaid)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-surface-500">Remaining</p>
+              <p className="font-semibold text-amber-600 dark:text-amber-400">{money(settlement.remaining)}</p>
+            </div>
+          </div>
+        )}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Amount</label>
+            <input className="field" type="number" step="0.01" min="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required autoFocus />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Received on</label>
+            <input className="field" type="date" value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Method</label>
+            <select className="field" value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
+              {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{PAYMENT_METHOD_LABEL[m]}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Reference</label>
+            <input className="field" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Transfer id, cheque no…" />
+          </div>
+        </div>
+
+        {settlement && settlement.receipts.length > 0 && (
+          <div>
+            <p className="mb-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">Payments already recorded</p>
+            <ul className="divide-y divide-surface-100 rounded-xl border border-surface-200 text-sm dark:divide-surface-800 dark:border-surface-800">
+              {settlement.receipts.map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                  <span className="min-w-0 truncate">
+                    <span className="font-mono text-xs text-surface-500">{r.receiptNumber}</span>
+                    <span className="ml-2 text-surface-600 dark:text-surface-300">{r.receivedOn} · {PAYMENT_METHOD_LABEL[r.method] ?? r.method}</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="font-semibold">{money(r.amount)}</span>
+                    <button type="button" className="grid h-7 w-7 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Delete this receipt" onClick={() => removeReceipt(r.id)}>
+                      <Trash2 size={14} />
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+
+        <div className="flex items-center justify-end gap-2">
+          <button type="button" className="rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800" onClick={onClose}>
+            Close
+          </button>
+          <button type="submit" className="btn-primary" disabled={saving}>
+            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null} Record payment
           </button>
         </div>
       </form>

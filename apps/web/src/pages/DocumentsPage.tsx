@@ -1,5 +1,6 @@
 import { useEffect, useState, FormEvent } from 'react';
-import { Archive, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Archive, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useStaffWrite } from '../hooks/useStaffWrite';
 import { downloadCsv } from '../utils/exportCsv';
@@ -15,14 +16,17 @@ import {
   apiListDocumentTypes,
   apiListStudents,
   apiOpenDocumentPdf,
+  apiPreviewDocumentTypeTemplate,
   apiRequestDocument,
   apiRestoreDocumentRequest,
   apiUpdateDocumentRequestStatus,
   apiUpdateDocumentType,
   apiUploadDocumentTypeTemplate,
+  DOCUMENT_TEMPLATE_CATEGORIES,
   DocumentPdfKind,
   DocumentRequest,
   DocumentRequestStatus,
+  DocumentTemplateCategory,
   DocumentType,
   Student,
 } from '../api';
@@ -48,7 +52,7 @@ function readAsBase64(file: File): Promise<string> {
  *  - Types: the document-type catalogue (name, signature requirement, PDF template).
  */
 
-const PDF_KINDS: DocumentPdfKind[] = ['enrollment-certificate', 'success-attestation', 'transcript', 'payment-receipt', 'attendance-report', 'student-card'];
+const PDF_KINDS: DocumentPdfKind[] = ['enrollment-certificate', 'success-attestation', 'transcript', 'payment-receipt', 'payment-certificate', 'invoice', 'attendance-report', 'student-card'];
 const STATUS_CLS: Record<DocumentRequestStatus, string> = {
   requested: 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
   ready: 'bg-brand-100 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300',
@@ -357,8 +361,8 @@ function NewRequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: (
   }
 
   const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800';
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={onClose}>
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
       <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="flex w-full max-w-md flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold">{t('New document request')}</h2>
@@ -397,7 +401,8 @@ function NewRequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: (
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -465,6 +470,19 @@ function TypesTab() {
 
   return (
     <div className="flex flex-col gap-3">
+      {/* This tab IS the template manager: uploading a file here is what makes PDF
+          generation for a matching kind (receipt/certificate/…) use it instead of
+          the built-in layout — but ONLY once it contains {{ }} merge markers.
+          A file with none (e.g. a hand-typed dotted-blank form meant for pen-and-
+          ink signing) is stored for reference/download only; generation keeps
+          using the built-in layout for that kind, deliberately — filling a form
+          that has no fill points would mean printing an unfilled copy. */}
+      <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
+        Uploading a template here only changes generated PDFs once it contains
+        <code className="mx-1 rounded bg-white/60 px-1 font-mono dark:bg-black/20">{'{{ }}'}</code>
+        merge fields (e.g. <code className="rounded bg-white/60 px-1 font-mono dark:bg-black/20">{'{{studentName}}'}</code>). A file with
+        “no fillable fields” below is kept for reference only — that document kind keeps using the app’s built-in layout.
+      </div>
       {mayManage && (
         <div className="flex justify-end">
           <button onClick={() => setCreating(true)} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
@@ -484,17 +502,20 @@ function TypesTab() {
               <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
                 <th className="px-4 py-3">Name</th>
                 <th className="px-4 py-3">Description</th>
+                <th className="px-4 py-3">Category</th>
                 <th className="px-4 py-3">Signature</th>
                 <th className="px-4 py-3">PDF template</th>
                 <th className="px-4 py-3">Custom template</th>
+                <th className="px-4 py-3">Placeholders</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
               {types.map((t) => (
-                <tr key={t.id}>
-                  <td className="px-4 py-3 font-medium">{t.name}</td>
+                <tr key={t.id} className={t.isActive ? undefined : 'opacity-50'}>
+                  <td className="px-4 py-3 font-medium">{t.name}{!t.isActive && <span className="ml-1.5 text-xs font-normal text-surface-400">(inactive)</span>}</td>
                   <td className="px-4 py-3 text-surface-500">{t.description ?? '—'}</td>
+                  <td className="px-4 py-3 text-xs">{t.category ?? '—'}</td>
                   <td className="px-4 py-3 text-xs">{t.requiresSignature ? 'parent signature required' : '—'}</td>
                   <td className="px-4 py-3 text-xs">{t.pdfKind ?? 'manual'}</td>
                   <td className="px-4 py-3">
@@ -507,6 +528,15 @@ function TypesTab() {
                         >
                           <Download size={12} className="shrink-0" /> <span className="truncate">{t.templateFilename}</span>
                         </button>
+                        {t.fileType && (
+                          <button
+                            onClick={() => apiPreviewDocumentTypeTemplate(t.id).catch((e) => setError((e as Error).message))}
+                            title="Preview with sample data"
+                            className="rounded-lg p-1 text-surface-400 hover:bg-surface-100 hover:text-brand-600 dark:hover:bg-surface-800"
+                          >
+                            <Eye size={12} />
+                          </button>
+                        )}
                         {mayManage && (
                           <button onClick={() => onRemoveTemplate(t)} title="Remove template" className="rounded-lg p-1 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10">
                             <Trash2 size={12} />
@@ -525,6 +555,19 @@ function TypesTab() {
                       </label>
                     ) : (
                       <span className="text-xs text-surface-400">—</span>
+                    )}
+                  </td>
+                  <td className="max-w-[12rem] px-4 py-3 text-xs text-surface-500">
+                    {t.templateFilename ? (
+                      t.placeholders.length ? (
+                        t.placeholders.join(', ')
+                      ) : (
+                        <span className="text-amber-600 dark:text-amber-400" title="No {{ }} merge fields found in this file — the built-in layout is used for generation instead.">
+                          no fillable fields — built-in layout used
+                        </span>
+                      )
+                    ) : (
+                      '—'
                     )}
                   </td>
                   <td className="px-4 py-3">
@@ -553,6 +596,8 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
   const [description, setDescription] = useState(type?.description ?? '');
   const [requiresSignature, setRequiresSignature] = useState(type?.requiresSignature ?? false);
   const [pdfKind, setPdfKind] = useState<DocumentPdfKind | ''>(type?.pdfKind ?? '');
+  const [category, setCategory] = useState<DocumentTemplateCategory | ''>(type?.category ?? '');
+  const [isActive, setIsActive] = useState(type?.isActive ?? true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -562,9 +607,9 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
     setError(null);
     try {
       if (type) {
-        await apiUpdateDocumentType(type.id, { name, description: description || null, requiresSignature, pdfKind: pdfKind || null });
+        await apiUpdateDocumentType(type.id, { name, description: description || null, requiresSignature, pdfKind: pdfKind || null, category: category || null, isActive });
       } else {
-        await apiCreateDocumentType({ name, description: description || undefined, requiresSignature, pdfKind: pdfKind || undefined });
+        await apiCreateDocumentType({ name, description: description || undefined, requiresSignature, pdfKind: pdfKind || undefined, category: category || undefined, isActive });
       }
       onSaved();
     } catch (err) {
@@ -574,8 +619,8 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
   }
 
   const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800';
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={onClose}>
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
       <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="flex w-full max-w-md flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold">{type ? 'Edit document type' : 'New document type'}</h2>
@@ -600,6 +645,17 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
             {PDF_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
           </select>
         </label>
+        <label className="text-sm font-medium">
+          Category <span className="font-normal text-surface-400">(for organizing the catalogue only)</span>
+          <select value={category} onChange={(e) => setCategory(e.target.value as DocumentTemplateCategory | '')} className={input}>
+            <option value="">none</option>
+            {DOCUMENT_TEMPLATE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} className="rounded" />
+          Active <span className="font-normal text-surface-400">(uncheck to stop this template's file from overriding the generated PDF, without deleting it)</span>
+        </label>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">Cancel</button>
@@ -608,6 +664,7 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }

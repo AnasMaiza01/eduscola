@@ -46,3 +46,4 @@ apps/web/tests/.artifacts/
 # are only needed to RE-run an import — place them back by hand when you do.
 data/
 templates/
+.tmp-doc-render/

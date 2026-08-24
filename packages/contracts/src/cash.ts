@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
-export const EXPENSE_CATEGORIES = ['supplies', 'utilities', 'maintenance', 'travel', 'equipment', 'services', 'other'] as const;
+/**
+ * `salaries` and `rent` are the two largest lines in a school's real expense
+ * ledger and were missing, so both were being filed under `other` — which made
+ * the per-category report useless for exactly the figures a director looks at
+ * first. The column is plain TEXT, so extending this list needs no migration;
+ * existing rows are untouched.
+ */
+export const EXPENSE_CATEGORIES = ['salaries', 'rent', 'supplies', 'utilities', 'maintenance', 'travel', 'equipment', 'services', 'other'] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 
 export const EXPENSE_STATUSES = ['pending', 'approved', 'paid', 'rejected'] as const;

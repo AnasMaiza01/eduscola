@@ -23,6 +23,16 @@ import {
   ListFeeTemplatesSchema,
   AssignFeeTemplateSchema,
   FeeTemplateResponse,
+  ScholarshipStatus,
+  CreateReceiptSchema,
+  ListReceiptsSchema,
+  DeleteReceiptSchema,
+  ReceiptResponse,
+  CreateInvoiceSchema,
+  UpdateInvoiceSchema,
+  ListInvoicesSchema,
+  InvoiceResponse,
+  InvoiceStatus,
   zodMessage
 } from '@eduscola/contracts';
 
@@ -75,8 +85,46 @@ interface ScholarshipRow {
   provider: string | null;
   start_date: string | null;
   end_date: string | null;
+  percentage: number | null;
+  status: ScholarshipStatus;
   created_at: string;
   updated_at: string;
+}
+
+interface ReceiptRow {
+  id: string;
+  payment_id: string;
+  student_id: string;
+  amount: number;
+  received_on: string;
+  method: string;
+  reference: string | null;
+  note: string | null;
+  receipt_number: string;
+  created_at: string;
+}
+
+interface InvoiceRow {
+  id: string;
+  student_id: string;
+  invoice_number: string;
+  total: number;
+  issued_on: string;
+  due_date: string | null;
+  status: InvoiceStatus;
+  notes: string | null;
+  deleted_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface InvoiceItemRow {
+  id: string;
+  invoice_id: string;
+  description: string;
+  amount: number;
+  payment_id: string | null;
+  position: number;
 }
 
 interface FeeTemplateRow {
@@ -100,7 +148,19 @@ const COLUMNS = `id, student_id, amount::float8 AS amount, due_date::text AS due
 
 const SCHOLARSHIP_COLUMNS = `id, student_id, amount::float8 AS amount,
   academic_year_id::text AS academic_year_id, description, type, provider,
-  start_date::text AS start_date, end_date::text AS end_date, created_at, updated_at`;
+  start_date::text AS start_date, end_date::text AS end_date,
+  percentage::float8 AS percentage, status, created_at, updated_at`;
+
+const RECEIPT_COLUMNS = `id, payment_id, student_id, amount::float8 AS amount,
+  received_on::text AS received_on, method, reference, note, receipt_number, created_at`;
+
+/** The same columns qualified for the `payments__receipt r` alias used by listReceipts' join. */
+const RECEIPT_COLUMNS_R = `r.id, r.payment_id, r.student_id, r.amount::float8 AS amount,
+  r.received_on::text AS received_on, r.method, r.reference, r.note, r.receipt_number, r.created_at`;
+
+const INVOICE_COLUMNS = `id, student_id, invoice_number, total::float8 AS total,
+  issued_on::text AS issued_on, due_date::text AS due_date, status, notes,
+  deleted_at::text AS deleted_at, created_at, updated_at`;
 
 const FEE_TEMPLATE_COLUMNS = `id, name, fee_type, amount::float8 AS amount, program_id,
   academic_year_id::text AS academic_year_id, is_required, level, amount_eur::float8 AS amount_eur,
@@ -158,9 +218,130 @@ function mapScholarship(r: ScholarshipRow): ScholarshipResponse {
     provider: r.provider,
     startDate: r.start_date,
     endDate: r.end_date,
+    percentage: r.percentage,
+    status: r.status,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
+}
+
+function mapReceipt(r: ReceiptRow, studentName: string | null): ReceiptResponse {
+  return {
+    id: r.id,
+    paymentId: r.payment_id,
+    studentId: r.student_id,
+    studentName,
+    amount: r.amount,
+    receivedOn: r.received_on,
+    method: r.method as ReceiptResponse['method'],
+    reference: r.reference,
+    note: r.note,
+    receiptNumber: r.receipt_number,
+    createdAt: r.created_at,
+  };
+}
+
+/**
+ * Re-derive a charge's settlement state from its receipts and write it back.
+ * The ONLY place `status`/`payment_date` change once receipts exist — a manual
+ * markPaid on a charge that has any receipt would put the two out of step, and
+ * a badge that disagrees with the ledger is worse than no badge.
+ *
+ * `cancelled` is never overwritten: a waived fee stays waived even if a receipt
+ * was recorded against it before the waiver (that money is a refund question,
+ * not a status question, and silently un-cancelling would hide it).
+ */
+async function syncChargeStatus(t: { query<T>(sql: string, params?: unknown[]): Promise<T[]> }, paymentId: string): Promise<void> {
+  await t.query(
+    `UPDATE payments__payment p
+        SET status = CASE
+              WHEN p.status = 'cancelled' THEN 'cancelled'
+              WHEN r.paid >= p.amount THEN 'paid'
+              WHEN r.paid > 0 THEN 'partial'
+              WHEN p.due_date < CURRENT_DATE THEN 'overdue'
+              ELSE 'unpaid'
+            END,
+            payment_date = CASE WHEN r.paid >= p.amount THEN COALESCE(r.last_on, CURRENT_DATE) ELSE NULL END,
+            updated_at = now()
+       FROM (SELECT COALESCE(SUM(amount), 0)::numeric AS paid, MAX(received_on) AS last_on
+               FROM payments__receipt WHERE payment_id = $1) r
+      WHERE p.id = $1`,
+    [paymentId],
+  );
+}
+
+/**
+ * What a student's ACTIVE awards actually discount, given the fees they carry.
+ *
+ * A `full` award clears the whole outstanding amount and a `percentage` one
+ * takes its share of it — neither can be resolved to a number when the award is
+ * granted, because the fees it applies to are not all known yet. A flat
+ * `amount` is used as-is. The total is capped at what is owed: a discount
+ * larger than the bill is a credit note, which this module does not model, and
+ * letting it through would produce a negative balance that every roll-up above
+ * silently inherits.
+ */
+async function scholarshipDiscount(
+  ctx: PluginExecutionContext,
+  studentId: string,
+  academicYearId: string | null,
+  outstanding: number,
+): Promise<number> {
+  const params: unknown[] = [studentId];
+  let yearFilter = '';
+  if (academicYearId) { params.push(academicYearId); yearFilter = ` AND academic_year_id = $${params.length}`; }
+  const rows = await ctx.db.query<{ amount: number; percentage: number | null; type: ScholarshipType }>(
+    `SELECT amount::float8 AS amount, percentage::float8 AS percentage, type
+       FROM payments__scholarship
+      WHERE student_id = $1${yearFilter} AND status = 'active'`,
+    params,
+  );
+  let discount = 0;
+  for (const s of rows) {
+    if (s.type === 'full') discount += outstanding;
+    else if (s.percentage != null) discount += (s.percentage / 100) * outstanding;
+    else discount += Number(s.amount ?? 0);
+  }
+  return Math.round(Math.min(discount, outstanding) * 100) / 100;
+}
+
+/**
+ * Retry a transaction that mints a document number when it loses the race for
+ * one. `nextDocumentNumber` reads MAX()+1, so two cashiers recording receipts at
+ * the same moment compute the SAME number and the unique index rejects the
+ * loser — correct, but the loser sees a crash for something the system can just
+ * redo. The retry re-reads MAX() inside a fresh transaction; anything that is
+ * not a duplicate-number violation propagates untouched.
+ *
+ * A sequence would avoid the race, but numbering restarts per YEAR and per
+ * tenant schema, which a single sequence cannot express.
+ */
+async function withNumberRetry<T>(run: () => Promise<T>, attempts = 4): Promise<T> {
+  for (let i = 1; ; i += 1) {
+    try {
+      return await run();
+    } catch (err) {
+      const msg = String((err as Error)?.message ?? err);
+      const isDuplicateNumber = /uniq_payments__(receipt|invoice)_number|duplicate key/i.test(msg);
+      if (!isDuplicateNumber || i >= attempts) throw err;
+    }
+  }
+}
+
+/** `PREFIX-YYYY-000001`, sequential per tenant per year. Races are handled by withNumberRetry. */
+async function nextDocumentNumber(
+  t: { query<T>(sql: string, params?: unknown[]): Promise<T[]> },
+  table: 'payments__receipt' | 'payments__invoice',
+  column: 'receipt_number' | 'invoice_number',
+  prefix: string,
+): Promise<string> {
+  const year = new Date().getFullYear();
+  const rows = await t.query<{ n: number }>(
+    `SELECT COALESCE(MAX(NULLIF(regexp_replace(${column}, '^.*-', ''), '')::int), 0) + 1 AS n
+       FROM ${table} WHERE ${column} LIKE $1`,
+    [`${prefix}-${year}-%`],
+  );
+  return `${prefix}-${year}-${String(rows[0]?.n ?? 1).padStart(6, '0')}`;
 }
 
 /** Resolve programName for a set of fee-template rows — one programs.list call, deduped. */
@@ -213,6 +394,9 @@ const payments: PluginModule = {
       { type: 'payments.payment.updated', version: 1 },
       // NB: event-type segments are hyphen-only (no underscores) per the manifest contract.
       { type: 'payments.payment.marked-paid', version: 1 },
+      { type: 'payments.receipt.recorded', version: 1 },
+      { type: 'payments.invoice.created', version: 1 },
+      { type: 'payments.invoice.updated', version: 1 },
     ],
     subscribes: ['payments.payment.created.v1'],
     rpc: [
@@ -236,6 +420,15 @@ const payments: PluginModule = {
       { operation: 'updateFeeTemplate', version: 1 },
       { operation: 'deleteFeeTemplate', version: 1 },
       { operation: 'assignFeeTemplate', version: 1 },
+      { operation: 'listReceipts', version: 1 },
+      { operation: 'createReceipt', version: 1 },
+      { operation: 'deleteReceipt', version: 1 },
+      { operation: 'getSettlement', version: 1 },
+      { operation: 'listInvoices', version: 1 },
+      { operation: 'getInvoiceById', version: 1 },
+      { operation: 'createInvoice', version: 1 },
+      { operation: 'updateInvoice', version: 1 },
+      { operation: 'deleteInvoice', version: 1 },
     ],
     entitlement: 'payments',
     migrations: [
@@ -419,6 +612,93 @@ const payments: PluginModule = {
           DROP INDEX IF EXISTS uniq_payments__fee_template_scope;
           ALTER TABLE payments__fee_template DROP COLUMN IF EXISTS level, DROP COLUMN IF EXISTS amount_eur;`,
       },
+      {
+        // A proportional award ("50% of tuition") cannot be stored as a flat
+        // amount at grant time — the fees it discounts are not all known yet,
+        // and a figure derived once goes stale the moment a fee is added.
+        // `status` lets an award be suspended without destroying the record.
+        id: '0011_scholarship_percentage_status',
+        up: `
+          ALTER TABLE payments__scholarship
+            ADD COLUMN IF NOT EXISTS percentage NUMERIC,
+            ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';`,
+        down: `
+          ALTER TABLE payments__scholarship
+            DROP COLUMN IF EXISTS percentage,
+            DROP COLUMN IF EXISTS status;`,
+      },
+      {
+        /**
+         * The receipt ledger — money actually received against a charge.
+         * Before this, `payments__payment.status = 'partial'` recorded THAT a
+         * fee was part-settled but not how much, so nothing could report what
+         * the school had actually collected.
+         *
+         * No FK to students (cross-plugin refs are never FKs here), but a real
+         * FK to the charge: a receipt without its charge is meaningless, and
+         * charges are soft-deleted, so nothing legitimately orphans a receipt.
+         */
+        id: '0012_receipt',
+        up: `
+          CREATE TABLE IF NOT EXISTS payments__receipt (
+            id             BIGSERIAL PRIMARY KEY,
+            payment_id     BIGINT NOT NULL REFERENCES payments__payment(id) ON DELETE CASCADE,
+            student_id     TEXT NOT NULL,
+            amount         NUMERIC NOT NULL CHECK (amount > 0),
+            received_on    DATE NOT NULL DEFAULT CURRENT_DATE,
+            method         TEXT NOT NULL DEFAULT 'cash',
+            reference      TEXT,
+            note           TEXT,
+            receipt_number TEXT NOT NULL,
+            created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_payments__receipt_payment ON payments__receipt (payment_id);
+          CREATE INDEX IF NOT EXISTS idx_payments__receipt_student ON payments__receipt (student_id);
+          CREATE INDEX IF NOT EXISTS idx_payments__receipt_date ON payments__receipt (received_on);
+          CREATE UNIQUE INDEX IF NOT EXISTS uniq_payments__receipt_number ON payments__receipt (receipt_number);`,
+        down: `DROP TABLE IF EXISTS payments__receipt;`,
+      },
+      {
+        /**
+         * Multi-line invoices. `payments__payment.invoice_number` numbers ONE
+         * charge and can never render more than one line, so a bill listing
+         * "tuition + lab + library" needs its own entity.
+         *
+         * Items live in their own table rather than a JSONB blob because a line
+         * REFERENCES the charge it bills (`payment_id`), which is what lets
+         * marking an invoice paid settle the real charges; a blob would make
+         * that reference unqueryable.
+         */
+        id: '0013_invoice',
+        up: `
+          CREATE TABLE IF NOT EXISTS payments__invoice (
+            id             BIGSERIAL PRIMARY KEY,
+            student_id     TEXT NOT NULL,
+            invoice_number TEXT NOT NULL,
+            total          NUMERIC NOT NULL DEFAULT 0,
+            issued_on      DATE NOT NULL DEFAULT CURRENT_DATE,
+            due_date       DATE,
+            status         TEXT NOT NULL DEFAULT 'draft',
+            notes          TEXT,
+            deleted_at     TIMESTAMPTZ,
+            created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE UNIQUE INDEX IF NOT EXISTS uniq_payments__invoice_number ON payments__invoice (invoice_number);
+          CREATE INDEX IF NOT EXISTS idx_payments__invoice_student ON payments__invoice (student_id);
+          CREATE TABLE IF NOT EXISTS payments__invoice_item (
+            id          BIGSERIAL PRIMARY KEY,
+            invoice_id  BIGINT NOT NULL REFERENCES payments__invoice(id) ON DELETE CASCADE,
+            description TEXT NOT NULL,
+            amount      NUMERIC NOT NULL,
+            payment_id  BIGINT REFERENCES payments__payment(id) ON DELETE SET NULL,
+            position    INT NOT NULL DEFAULT 0
+          );
+          CREATE INDEX IF NOT EXISTS idx_payments__invoice_item_invoice ON payments__invoice_item (invoice_id);`,
+        down: `
+          DROP TABLE IF EXISTS payments__invoice_item;
+          DROP TABLE IF EXISTS payments__invoice;`,
+      },
     ],
   },
 
@@ -542,16 +822,33 @@ const payments: PluginModule = {
       if (studentId) { params.push(studentId); where.push(`student_id = $${params.length}`); }
       if (academicYearId) { params.push(academicYearId); where.push(`academic_year_id = $${params.length}`); }
       const whereSql = 'WHERE ' + where.join(' AND ');
-      const rows = await ctx.db.query<{ total_due: number; total_paid: number; overdue_count: number }>(
-        `SELECT
-           COALESCE(SUM(amount) FILTER (WHERE status NOT IN ('paid', 'cancelled')), 0)::float8 AS total_due,
-           COALESCE(SUM(amount) FILTER (WHERE status = 'paid'), 0)::float8  AS total_paid,
+      // Same definition of "due" as getBalance: the UNSETTLED part of each
+      // charge, net of receipts. The two are read side by side (a student's
+      // balance next to the tenant roll-up) and must never disagree.
+      const rows = await ctx.db.query<{ total_due: number; total_paid: number; total_received: number; overdue_count: number }>(
+        `WITH charge AS (
+           SELECT p.id, p.amount, p.status, p.due_date,
+                  COALESCE((SELECT SUM(r.amount) FROM payments__receipt r WHERE r.payment_id = p.id), 0) AS received
+             FROM payments__payment p ${whereSql}
+         )
+         SELECT
+           COALESCE(SUM(CASE WHEN status = 'paid' THEN 0 ELSE GREATEST(amount - received, 0) END)
+                    FILTER (WHERE status <> 'cancelled'), 0)::float8 AS total_due,
+           COALESCE(SUM(amount) FILTER (WHERE status = 'paid'), 0)::float8 AS total_paid,
+           COALESCE(SUM(received) FILTER (WHERE status <> 'cancelled'), 0)::float8 AS total_received,
            COUNT(*) FILTER (WHERE status NOT IN ('paid', 'cancelled') AND due_date < CURRENT_DATE)::int AS overdue_count
-         FROM payments__payment ${whereSql}`,
+           FROM charge`,
         params,
       );
       const r = rows[0];
-      return { summary: { totalDue: r?.total_due ?? 0, totalPaid: r?.total_paid ?? 0, overdueCount: r?.overdue_count ?? 0 } };
+      return {
+        summary: {
+          totalDue: r?.total_due ?? 0,
+          totalPaid: r?.total_paid ?? 0,
+          totalReceived: r?.total_received ?? 0,
+          overdueCount: r?.overdue_count ?? 0,
+        },
+      };
     });
 
     /**
@@ -621,23 +918,38 @@ const payments: PluginModule = {
       const params: unknown[] = [studentId];
       let yearFilter = '';
       if (academicYearId) { params.push(academicYearId); yearFilter = ` AND academic_year_id = $${params.length}`; }
-      const rows = await ctx.db.query<{ total_due: number; total_paid: number; overdue_count: number }>(
-        `SELECT
-           COALESCE(SUM(amount) FILTER (WHERE status NOT IN ('paid', 'cancelled')), 0)::float8 AS total_due,
-           COALESCE(SUM(amount) FILTER (WHERE status = 'paid'), 0)::float8  AS total_paid,
+      /**
+       * `total_due` nets out what has actually been RECEIVED against each
+       * charge, not just the ones whose status reached 'paid'. Before the
+       * receipt ledger existed there was nowhere to read that from, so a fee
+       * settled 90% still counted as fully owed and every balance on the screen
+       * overstated what the family owed.
+       *
+       * A charge already marked 'paid' contributes 0 REGARDLESS of its
+       * receipts, and that short-circuit is load-bearing rather than an
+       * optimisation: `markPaid` settles a charge without writing any receipt,
+       * and every row settled before this ledger existed (the whole imported
+       * iTeam history) has none. Netting those purely from receipts would
+       * resurrect thousands of long-settled fees as outstanding debt.
+       */
+      const rows = await ctx.db.query<{ total_due: number; total_paid: number; total_received: number; overdue_count: number }>(
+        `WITH charge AS (
+           SELECT p.id, p.amount, p.status, p.due_date,
+                  COALESCE((SELECT SUM(r.amount) FROM payments__receipt r WHERE r.payment_id = p.id), 0) AS received
+             FROM payments__payment p
+            WHERE p.${LIVE} AND p.student_id = $1${yearFilter}
+         )
+         SELECT
+           COALESCE(SUM(CASE WHEN status = 'paid' THEN 0 ELSE GREATEST(amount - received, 0) END)
+                    FILTER (WHERE status <> 'cancelled'), 0)::float8 AS total_due,
+           COALESCE(SUM(amount) FILTER (WHERE status = 'paid'), 0)::float8 AS total_paid,
+           COALESCE(SUM(received) FILTER (WHERE status <> 'cancelled'), 0)::float8 AS total_received,
            COUNT(*) FILTER (WHERE status NOT IN ('paid', 'cancelled') AND due_date < CURRENT_DATE)::int AS overdue_count
-         FROM payments__payment
-        WHERE ${LIVE} AND student_id = $1${yearFilter}`,
+           FROM charge`,
         params,
       );
-      const srows = await ctx.db.query<{ total: number }>(
-        `SELECT COALESCE(SUM(amount), 0)::float8 AS total
-           FROM payments__scholarship
-          WHERE student_id = $1${yearFilter}`,
-        params,
-      );
-      const r = rows[0] ?? { total_due: 0, total_paid: 0, overdue_count: 0 };
-      const scholarship = Number(srows[0]?.total ?? 0);
+      const r = rows[0] ?? { total_due: 0, total_paid: 0, total_received: 0, overdue_count: 0 };
+      const scholarship = await scholarshipDiscount(ctx, studentId, academicYearId ?? null, r.total_due);
       const balance = Math.max(0, Math.round((r.total_due - scholarship) * 100) / 100);
       return {
         balance: {
@@ -645,6 +957,7 @@ const payments: PluginModule = {
           academicYearId: academicYearId ?? null,
           totalDue: r.total_due,
           totalPaid: r.total_paid,
+          totalReceived: r.total_received,
           scholarship,
           balance,
           overdueCount: r.overdue_count,
@@ -669,8 +982,10 @@ const payments: PluginModule = {
           ? String(p.academicYearId).trim()
           : await resolveActiveYearId(ctx);
       const id = await ctx.tx(async (t) => {
-        if (p.amount <= 0) {
-          // amount 0 = clear the discount, whatever year it applied to.
+        // amount 0 = clear the discount, whatever year it applied to — UNLESS a
+        // percentage was supplied: a "50% of tuition" award legitimately carries
+        // no flat amount, and treating it as a clear would silently discard it.
+        if (p.amount <= 0 && !p.percentage) {
           await t.query('DELETE FROM payments__scholarship WHERE student_id = $1', [p.studentId]);
           return null;
         }
@@ -685,8 +1000,8 @@ const payments: PluginModule = {
         // an UPDATE still preserves the existing value instead of blanking it.
         const sql =
           academicYearId == null
-            ? `INSERT INTO payments__scholarship (student_id, amount, academic_year_id, description, type, provider, start_date, end_date)
-               VALUES ($1,$2,$3,$4, COALESCE($5,'other'), $6, $7::date, $8::date)
+            ? `INSERT INTO payments__scholarship (student_id, amount, academic_year_id, description, type, provider, start_date, end_date, percentage, status)
+               VALUES ($1,$2,$3,$4, COALESCE($5,'other'), $6, $7::date, $8::date, $13::numeric, COALESCE($15,'active'))
                ON CONFLICT (student_id) WHERE academic_year_id IS NULL
                DO UPDATE SET amount = EXCLUDED.amount,
                              description = CASE WHEN EXCLUDED.description IS NULL THEN payments__scholarship.description ELSE EXCLUDED.description END,
@@ -694,10 +1009,12 @@ const payments: PluginModule = {
                              provider = CASE WHEN $10::boolean THEN $6 ELSE payments__scholarship.provider END,
                              start_date = CASE WHEN $11::boolean THEN $7::date ELSE payments__scholarship.start_date END,
                              end_date = CASE WHEN $12::boolean THEN $8::date ELSE payments__scholarship.end_date END,
+                             percentage = CASE WHEN $14::boolean THEN $13::numeric ELSE payments__scholarship.percentage END,
+                             status = CASE WHEN $16::boolean THEN COALESCE($15,'active') ELSE payments__scholarship.status END,
                              updated_at = now()
                RETURNING id`
-            : `INSERT INTO payments__scholarship (student_id, amount, academic_year_id, description, type, provider, start_date, end_date)
-               VALUES ($1,$2,$3,$4, COALESCE($5,'other'), $6, $7::date, $8::date)
+            : `INSERT INTO payments__scholarship (student_id, amount, academic_year_id, description, type, provider, start_date, end_date, percentage, status)
+               VALUES ($1,$2,$3,$4, COALESCE($5,'other'), $6, $7::date, $8::date, $13::numeric, COALESCE($15,'active'))
                ON CONFLICT (student_id, academic_year_id)
                DO UPDATE SET amount = EXCLUDED.amount,
                              description = CASE WHEN EXCLUDED.description IS NULL THEN payments__scholarship.description ELSE EXCLUDED.description END,
@@ -705,6 +1022,8 @@ const payments: PluginModule = {
                              provider = CASE WHEN $10::boolean THEN $6 ELSE payments__scholarship.provider END,
                              start_date = CASE WHEN $11::boolean THEN $7::date ELSE payments__scholarship.start_date END,
                              end_date = CASE WHEN $12::boolean THEN $8::date ELSE payments__scholarship.end_date END,
+                             percentage = CASE WHEN $14::boolean THEN $13::numeric ELSE payments__scholarship.percentage END,
+                             status = CASE WHEN $16::boolean THEN COALESCE($15,'active') ELSE payments__scholarship.status END,
                              updated_at = now()
                RETURNING id`;
         const rows = await t.query<{ id: string }>(sql, [
@@ -720,6 +1039,10 @@ const payments: PluginModule = {
           p.provider !== undefined,
           p.startDate !== undefined,
           p.endDate !== undefined,
+          p.percentage ?? null,
+          p.percentage !== undefined,
+          p.status ?? null,
+          p.status !== undefined,
         ]);
         return rows[0].id;
       });
@@ -994,6 +1317,292 @@ const payments: PluginModule = {
       });
       ctx.logger.info('payment deleted', { id: deletedId });
       return { id: deletedId, deleted: true };
+    });
+
+    // ---------------------------------------------------------- receipts ---
+
+    /** One students.list call for a batch of receipts, deduped — same shape as resolvePayments. */
+    const resolveReceipts = async (ctx: PluginExecutionContext, rows: ReceiptRow[]): Promise<ReceiptResponse[]> => {
+      const names = new Map<string, string>();
+      if (rows.length) {
+        const sres = await ctx.request('students', 'list', 1, {});
+        if (sres.ok) {
+          for (const s of (sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []) {
+            names.set(String(s.id), s.name);
+          }
+        }
+      }
+      return rows.map((r) => mapReceipt(r, names.get(String(r.student_id)) ?? null));
+    };
+
+    reg.onRequest('listReceipts', 1, async (payload, ctx) => {
+      const parsed = ListReceiptsSchema.safeParse(payload ?? {});
+      if (!parsed.success) throw new Error(zodMessage(parsed.error, 'invalid receipt filters'));
+      const f = parsed.data;
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (f.paymentId) { params.push(f.paymentId); where.push(`r.payment_id = $${params.length}`); }
+      if (f.studentId) { params.push(f.studentId); where.push(`r.student_id = $${params.length}`); }
+      if (f.method) { params.push(f.method); where.push(`r.method = $${params.length}`); }
+      if (f.from) { params.push(f.from); where.push(`r.received_on >= $${params.length}::date`); }
+      if (f.to) { params.push(f.to); where.push(`r.received_on <= $${params.length}::date`); }
+      // Receipts of a SOFT-DELETED charge are hidden, like every other read
+      // path in this plugin. The FK cascade only fires on a hard delete, so
+      // without this join a deleted fee's money stayed visible in the till
+      // ledger while the fee itself was gone from every other screen.
+      const rows = await ctx.db.query<ReceiptRow>(
+        `SELECT ${RECEIPT_COLUMNS_R}
+           FROM payments__receipt r
+           JOIN payments__payment p ON p.id = r.payment_id AND p.${LIVE}
+          ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+          ORDER BY r.received_on DESC, r.id DESC`,
+        params,
+      );
+      return { receipts: await resolveReceipts(ctx, rows) };
+    });
+
+    /**
+     * Record money received against a charge. Refuses to over-settle: the sum of
+     * a charge's receipts may not exceed its amount. Without that guard a typo
+     * turns into a negative balance that every downstream total silently
+     * inherits, and a refund (which this module does not model) is the only way
+     * back out.
+     */
+    reg.onRequest('createReceipt', 1, async (payload, ctx) => {
+      const parsed = CreateReceiptSchema.safeParse(payload);
+      if (!parsed.success) throw new Error(zodMessage(parsed.error, 'paymentId and a positive amount are required'));
+      const p = parsed.data;
+      const id = await withNumberRetry(() => ctx.tx(async (t) => {
+        const charge = (
+          await t.query<{ id: string; student_id: string; amount: number; status: PaymentStatus }>(
+            `SELECT id, student_id, amount::float8 AS amount, status FROM payments__payment
+              WHERE id = $1 AND ${LIVE} FOR UPDATE`,
+            [p.paymentId],
+          )
+        )[0];
+        if (!charge) throw new Error('payment not found');
+        if (charge.status === 'cancelled') throw new Error('this fee was cancelled — no payment can be recorded against it');
+        // A charge settled by `markPaid` carries no receipts, so `remaining`
+        // below would compute as the FULL amount and let money be recorded
+        // against an already-settled fee — which then re-derives the status
+        // from paid back down to partial, looking exactly like corruption.
+        // Refusing is explicit; correcting a wrongly-settled fee means changing
+        // its status first, deliberately.
+        if (charge.status === 'paid') throw new Error('this fee is already settled — reopen it before recording another payment');
+        const paid = Number(
+          (await t.query<{ s: number }>(
+            `SELECT COALESCE(SUM(amount), 0)::float8 AS s FROM payments__receipt WHERE payment_id = $1`,
+            [p.paymentId],
+          ))[0]?.s ?? 0,
+        );
+        const remaining = Math.round((charge.amount - paid) * 100) / 100;
+        if (p.amount > remaining) {
+          throw new Error(`amount exceeds the ${remaining.toFixed(2)} still outstanding on this fee`);
+        }
+        const receiptNumber = await nextDocumentNumber(t, 'payments__receipt', 'receipt_number', 'REC');
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO payments__receipt (payment_id, student_id, amount, received_on, method, reference, note, receipt_number)
+           VALUES ($1,$2,$3,COALESCE($4::date, CURRENT_DATE),$5,$6,$7,$8) RETURNING id`,
+          [p.paymentId, charge.student_id, p.amount, p.receivedOn ?? null, p.method, p.reference ?? null, p.note ?? null, receiptNumber],
+        );
+        await syncChargeStatus(t, p.paymentId);
+        t.emit('payments.receipt.recorded', 1, { id: rows[0].id, paymentId: p.paymentId, amount: p.amount });
+        return rows[0].id;
+      }));
+      const row = (await ctx.db.query<ReceiptRow>(`SELECT ${RECEIPT_COLUMNS} FROM payments__receipt WHERE id = $1`, [id]))[0];
+      ctx.logger.info('receipt recorded', { id, paymentId: p.paymentId, amount: p.amount });
+      return { receipt: (await resolveReceipts(ctx, [row]))[0] };
+    });
+
+    /**
+     * Hard delete — a receipt is a correction target, not an audit record (the
+     * audit plugin already records who did it). Deleting one re-derives the
+     * charge's status, so reversing a mistyped receipt cannot leave a fee
+     * stuck on 'paid'.
+     */
+    reg.onRequest('deleteReceipt', 1, async (payload, ctx) => {
+      const parsed = DeleteReceiptSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('id is required');
+      const deleted = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string; payment_id: string }>(
+          `DELETE FROM payments__receipt WHERE id = $1 RETURNING id, payment_id`,
+          [parsed.data.id],
+        );
+        if (!rows[0]) throw new Error('receipt not found');
+        await syncChargeStatus(t, rows[0].payment_id);
+        return rows[0];
+      });
+      ctx.logger.info('receipt deleted', { id: deleted.id });
+      return { id: deleted.id, deleted: true };
+    });
+
+    /** A charge plus every receipt against it — what the Paiements tab expands into. */
+    reg.onRequest('getSettlement', 1, async (payload, ctx) => {
+      const paymentId = String((payload as { paymentId?: unknown }).paymentId ?? '').trim();
+      if (!paymentId) throw new Error('paymentId is required');
+      const charge = (
+        await ctx.db.query<{ amount: number; status: PaymentStatus }>(
+          `SELECT amount::float8 AS amount, status FROM payments__payment WHERE id = $1 AND ${LIVE}`,
+          [paymentId],
+        )
+      )[0];
+      if (!charge) throw new Error('payment not found');
+      const rows = await ctx.db.query<ReceiptRow>(
+        `SELECT ${RECEIPT_COLUMNS} FROM payments__receipt WHERE payment_id = $1 ORDER BY received_on, id`,
+        [paymentId],
+      );
+      const amountPaid = Math.round(rows.reduce((s, r) => s + Number(r.amount), 0) * 100) / 100;
+      return {
+        settlement: {
+          paymentId,
+          amount: charge.amount,
+          amountPaid,
+          remaining: Math.max(0, Math.round((charge.amount - amountPaid) * 100) / 100),
+          status: charge.status,
+          receipts: await resolveReceipts(ctx, rows),
+        },
+      };
+    });
+
+    // ---------------------------------------------------------- invoices ---
+
+    const loadInvoices = async (ctx: PluginExecutionContext, rows: InvoiceRow[]): Promise<InvoiceResponse[]> => {
+      if (!rows.length) return [];
+      const items = await ctx.db.query<InvoiceItemRow>(
+        `SELECT id, invoice_id, description, amount::float8 AS amount, payment_id, position
+           FROM payments__invoice_item WHERE invoice_id = ANY($1::bigint[]) ORDER BY invoice_id, position, id`,
+        [rows.map((r) => r.id)],
+      );
+      const names = new Map<string, string>();
+      const sres = await ctx.request('students', 'list', 1, {});
+      if (sres.ok) {
+        for (const s of (sres.payload as { students?: Array<{ id: string; name: string }> }).students ?? []) {
+          names.set(String(s.id), s.name);
+        }
+      }
+      return rows.map((r) => ({
+        id: r.id,
+        studentId: r.student_id,
+        studentName: names.get(String(r.student_id)) ?? null,
+        invoiceNumber: r.invoice_number,
+        items: items
+          .filter((i) => String(i.invoice_id) === String(r.id))
+          .map((i) => ({ id: i.id, description: i.description, amount: i.amount, paymentId: i.payment_id })),
+        total: r.total,
+        issuedOn: r.issued_on,
+        dueDate: r.due_date,
+        status: r.status,
+        notes: r.notes,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      }));
+    };
+
+    /** Replace an invoice's lines and recompute its total, inside the caller's tx. */
+    const writeItems = async (
+      t: { query<T>(sql: string, params?: unknown[]): Promise<T[]> },
+      invoiceId: string,
+      items: Array<{ description: string; amount: number; paymentId?: string | null }>,
+    ): Promise<number> => {
+      await t.query(`DELETE FROM payments__invoice_item WHERE invoice_id = $1`, [invoiceId]);
+      let position = 0;
+      for (const item of items) {
+        await t.query(
+          `INSERT INTO payments__invoice_item (invoice_id, description, amount, payment_id, position)
+           VALUES ($1,$2,$3,$4,$5)`,
+          [invoiceId, item.description.trim(), item.amount, item.paymentId ?? null, position++],
+        );
+      }
+      const total = Math.round(items.reduce((s, i) => s + Number(i.amount), 0) * 100) / 100;
+      await t.query(`UPDATE payments__invoice SET total = $2, updated_at = now() WHERE id = $1`, [invoiceId, total]);
+      return total;
+    };
+
+    reg.onRequest('listInvoices', 1, async (payload, ctx) => {
+      const parsed = ListInvoicesSchema.safeParse(payload ?? {});
+      if (!parsed.success) throw new Error(zodMessage(parsed.error, 'invalid invoice filters'));
+      const where = [LIVE];
+      const params: unknown[] = [];
+      if (parsed.data.studentId) { params.push(parsed.data.studentId); where.push(`student_id = $${params.length}`); }
+      if (parsed.data.status) { params.push(parsed.data.status); where.push(`status = $${params.length}`); }
+      const rows = await ctx.db.query<InvoiceRow>(
+        `SELECT ${INVOICE_COLUMNS} FROM payments__invoice WHERE ${where.join(' AND ')} ORDER BY issued_on DESC, id DESC`,
+        params,
+      );
+      return { invoices: await loadInvoices(ctx, rows) };
+    });
+
+    reg.onRequest('getInvoiceById', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query<InvoiceRow>(
+        `SELECT ${INVOICE_COLUMNS} FROM payments__invoice WHERE id = $1 AND ${LIVE}`,
+        [id],
+      );
+      if (!rows[0]) throw new Error('invoice not found');
+      return { invoice: (await loadInvoices(ctx, rows))[0] };
+    });
+
+    reg.onRequest('createInvoice', 1, async (payload, ctx) => {
+      const parsed = CreateInvoiceSchema.safeParse(payload);
+      if (!parsed.success) throw new Error(zodMessage(parsed.error, 'studentId and at least one line item are required'));
+      const p = parsed.data;
+      // Same best-effort existence check the charge path already does: a typo'd
+      // studentId would otherwise bill a student who does not exist.
+      const sres = await ctx.request('students', 'get', 1, { id: p.studentId });
+      if (!sres.ok) throw new Error('student not found');
+      const id = await withNumberRetry(() => ctx.tx(async (t) => {
+        const invoiceNumber = await nextDocumentNumber(t, 'payments__invoice', 'invoice_number', 'FAC');
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO payments__invoice (student_id, invoice_number, issued_on, due_date, status, notes)
+           VALUES ($1,$2,COALESCE($3::date, CURRENT_DATE),$4::date,$5,$6) RETURNING id`,
+          [p.studentId, invoiceNumber, p.issuedOn ?? null, p.dueDate ?? null, p.status, p.notes ?? null],
+        );
+        await writeItems(t, rows[0].id, p.items);
+        t.emit('payments.invoice.created', 1, { id: rows[0].id, studentId: p.studentId });
+        return rows[0].id;
+      }));
+      ctx.logger.info('invoice created', { id, studentId: p.studentId, lines: p.items.length });
+      const rows = await ctx.db.query<InvoiceRow>(`SELECT ${INVOICE_COLUMNS} FROM payments__invoice WHERE id = $1`, [id]);
+      return { invoice: (await loadInvoices(ctx, rows))[0] };
+    });
+
+    reg.onRequest('updateInvoice', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const parsed = UpdateInvoiceSchema.safeParse(payload);
+      if (!parsed.success) throw new Error(zodMessage(parsed.error, 'at least one field is required'));
+      const p = parsed.data;
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `UPDATE payments__invoice
+              SET due_date = CASE WHEN $2::boolean THEN $3::date ELSE due_date END,
+                  status   = COALESCE($4, status),
+                  notes    = CASE WHEN $5::boolean THEN $6 ELSE notes END,
+                  updated_at = now()
+            WHERE id = $1 AND ${LIVE}
+          RETURNING id`,
+          [id, p.dueDate !== undefined, p.dueDate ?? null, p.status ?? null, p.notes !== undefined, p.notes ?? null],
+        );
+        if (!rows[0]) throw new Error('invoice not found');
+        if (p.items) await writeItems(t, id, p.items);
+        t.emit('payments.invoice.updated', 1, { id });
+      });
+      ctx.logger.info('invoice updated', { id });
+      const rows = await ctx.db.query<InvoiceRow>(`SELECT ${INVOICE_COLUMNS} FROM payments__invoice WHERE id = $1`, [id]);
+      return { invoice: (await loadInvoices(ctx, rows))[0] };
+    });
+
+    reg.onRequest('deleteInvoice', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query<{ id: string }>(
+        `UPDATE payments__invoice SET deleted_at = now(), updated_at = now() WHERE id = $1 AND ${LIVE} RETURNING id`,
+        [id],
+      );
+      if (!rows[0]) throw new Error('invoice not found');
+      ctx.logger.info('invoice deleted', { id });
+      return { id, deleted: true };
     });
 
     reg.onEvent('payments.payment.created', 1, async (payload, ctx) => {

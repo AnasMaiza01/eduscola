@@ -2797,8 +2797,12 @@ export interface PaymentInput {
 }
 
 export interface PaymentSummary {
+  /** Σ of the UNSETTLED part of every live charge, net of its receipts. */
   totalDue: number;
+  /** Σ amount of charges whose status reached 'paid'. */
   totalPaid: number;
+  /** Σ receipts recorded — money actually collected. See `Receipt`. */
+  totalReceived: number;
   overdueCount: number;
 }
 
@@ -2825,6 +2829,76 @@ export interface Scholarship {
   provider: string | null;
   startDate: string | null;
   endDate: string | null;
+  /** 0–100 when the award is proportional; null when it is a flat `amount`. */
+  percentage: number | null;
+  status: ScholarshipStatus;
+}
+
+/** Mirrors SCHOLARSHIP_STATUSES in packages/contracts (apps/web never imports contracts). */
+export type ScholarshipStatus = 'active' | 'inactive';
+
+/**
+ * One act of payment against a CHARGE (a `Payment` row). This is the half of
+ * the money model that a `status: 'partial'` badge could not express: it records
+ * how much was actually received, when, and how. A charge's status is DERIVED
+ * from its receipts server-side — never set from here once one exists.
+ */
+export interface Receipt {
+  id: string;
+  paymentId: string;
+  studentId: string;
+  studentName: string | null;
+  amount: number;
+  receivedOn: string;
+  method: PaymentMethod;
+  reference: string | null;
+  note: string | null;
+  receiptNumber: string;
+  createdAt: string;
+}
+
+/** A charge with its receipts — what a row in the Paiements tab expands into. */
+export interface PaymentSettlement {
+  paymentId: string;
+  amount: number;
+  amountPaid: number;
+  remaining: number;
+  status: PaymentStatus;
+  receipts: Receipt[];
+}
+
+export type InvoiceStatus = 'draft' | 'sent' | 'paid' | 'cancelled';
+
+export interface InvoiceItem {
+  id: string;
+  description: string;
+  amount: number;
+  /** The charge this line bills, when it bills one. */
+  paymentId: string | null;
+}
+
+export interface Invoice {
+  id: string;
+  studentId: string;
+  studentName: string | null;
+  invoiceNumber: string;
+  items: InvoiceItem[];
+  total: number;
+  issuedOn: string;
+  dueDate: string | null;
+  status: InvoiceStatus;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InvoiceInput {
+  studentId: string;
+  items: Array<{ description: string; amount: number; paymentId?: string | null }>;
+  issuedOn?: string;
+  dueDate?: string | null;
+  status?: InvoiceStatus;
+  notes?: string | null;
 }
 
 /** A fee-template catalogue entry — assigning it stamps out payment rows. */
@@ -2974,6 +3048,9 @@ export async function apiSetScholarship(input: {
   provider?: string | null;
   startDate?: string | null;
   endDate?: string | null;
+  /** 0–100. When set it wins over `amount`, resolved against the student's real fees. */
+  percentage?: number | null;
+  status?: ScholarshipStatus;
 }): Promise<Scholarship | null> {
   const res = await fetch(`${BASE}/payments/scholarship`, {
     method: 'PUT',
@@ -3061,9 +3138,99 @@ export async function apiPaymentReport(filters?: { from?: string; to?: string })
   return (await res.json()).report as PaymentReport;
 }
 
+// --- Receipts (money actually received) -------------------------------------
+
+/** GET /payments/receipts — the till ledger, filterable by charge/student/method/date. */
+export async function apiListReceipts(filters?: {
+  paymentId?: string;
+  studentId?: string;
+  method?: PaymentMethod;
+  from?: string;
+  to?: string;
+}): Promise<Receipt[]> {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(filters ?? {})) if (v) qs.set(k, String(v));
+  const q = qs.toString();
+  const res = await fetch(`${BASE}/payments/receipts${q ? `?${q}` : ''}`, { headers: authHeader() });
+  if (!res.ok) return paymentError(res, 'Failed to load receipts');
+  return (await res.json()).receipts as Receipt[];
+}
+
+/** POST /payments/receipts — record money received. Refused server-side if it over-settles the charge. */
+export async function apiCreateReceipt(input: {
+  paymentId: string;
+  amount: number;
+  receivedOn?: string;
+  method?: PaymentMethod;
+  reference?: string;
+  note?: string;
+}): Promise<Receipt> {
+  const res = await fetch(`${BASE}/payments/receipts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return paymentError(res, 'Failed to record the payment');
+  return (await res.json()).receipt as Receipt;
+}
+
+/** DELETE /payments/receipts/:id — reverses a mistyped receipt and re-derives the charge. */
+export async function apiDeleteReceipt(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/payments/receipts/${id}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) return paymentError(res, 'Failed to delete the receipt');
+}
+
+/** GET /payments/:id/settlement — a charge plus every receipt against it. */
+export async function apiPaymentSettlement(paymentId: string): Promise<PaymentSettlement> {
+  const res = await fetch(`${BASE}/payments/${paymentId}/settlement`, { headers: authHeader() });
+  if (!res.ok) return paymentError(res, 'Failed to load the settlement');
+  return (await res.json()).settlement as PaymentSettlement;
+}
+
+// --- Invoices ---------------------------------------------------------------
+
+export async function apiListInvoices(filters?: { studentId?: string; status?: InvoiceStatus }): Promise<Invoice[]> {
+  const qs = new URLSearchParams();
+  if (filters?.studentId) qs.set('studentId', filters.studentId);
+  if (filters?.status) qs.set('status', filters.status);
+  const q = qs.toString();
+  const res = await fetch(`${BASE}/payments/invoices${q ? `?${q}` : ''}`, { headers: authHeader() });
+  if (!res.ok) return paymentError(res, 'Failed to load invoices');
+  return (await res.json()).invoices as Invoice[];
+}
+
+export async function apiCreateInvoice(input: InvoiceInput): Promise<Invoice> {
+  const res = await fetch(`${BASE}/payments/invoices`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return paymentError(res, 'Failed to create the invoice');
+  return (await res.json()).invoice as Invoice;
+}
+
+export async function apiUpdateInvoice(
+  id: string,
+  input: Partial<Pick<InvoiceInput, 'items' | 'dueDate' | 'status' | 'notes'>>,
+): Promise<Invoice> {
+  const res = await fetch(`${BASE}/payments/invoices/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return paymentError(res, 'Failed to update the invoice');
+  return (await res.json()).invoice as Invoice;
+}
+
+export async function apiDeleteInvoice(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/payments/invoices/${id}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) return paymentError(res, 'Failed to delete the invoice');
+}
+
 // --- Cash (Caisse) ----------------------------------------------------------
 
-export const EXPENSE_CATEGORIES = ['supplies', 'utilities', 'maintenance', 'travel', 'equipment', 'services', 'other'] as const;
+/** Hand-mirrors EXPENSE_CATEGORIES in packages/contracts (apps/web never imports contracts). */
+export const EXPENSE_CATEGORIES = ['salaries', 'rent', 'supplies', 'utilities', 'maintenance', 'travel', 'equipment', 'services', 'other'] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 export const EXPENSE_STATUSES = ['pending', 'approved', 'paid', 'rejected'] as const;
 export type ExpenseStatus = (typeof EXPENSE_STATUSES)[number];
@@ -3261,6 +3428,10 @@ export interface TeacherPayment {
   paymentMethod: PaymentMethod;
   invoiceNumber: string | null;
   ratePerHour: number | null;
+  /** Withheld from `amount`, which is the GROSS figure. 0 on legacy rows. */
+  deductions: number;
+  /** `amount - deductions`, derived server-side on read so it cannot drift. */
+  netAmount: number;
   paymentDate: string | null;
   deletedAt: string | null;
   academicYearId: string | null;
@@ -3279,6 +3450,7 @@ export interface TeacherPaymentInput {
   paymentMethod?: PaymentMethod;
   invoiceNumber?: string;
   ratePerHour?: number | null;
+  deductions?: number;
   academicYearId?: string | null;
 }
 
@@ -5541,7 +5713,8 @@ export async function apiDeleteInternshipDocument(internshipId: string, docId: s
 // --- Documents ------------------------------------------------------------------
 
 export type DocumentRequestStatus = 'requested' | 'ready' | 'delivered' | 'rejected';
-export type DocumentPdfKind = 'enrollment-certificate' | 'success-attestation' | 'transcript' | 'payment-receipt' | 'attendance-report' | 'student-card';
+/** Hand-mirrors DOCUMENT_PDF_KINDS in packages/contracts (apps/web never imports contracts). */
+export type DocumentPdfKind = 'enrollment-certificate' | 'success-attestation' | 'transcript' | 'payment-receipt' | 'payment-certificate' | 'invoice' | 'attendance-report' | 'student-card';
 /**
  * The jury printables. Deliberately NOT part of `DocumentPdfKind`: that union is
  * what an Admin can attach to a student-requestable document TYPE, and these are
@@ -5549,17 +5722,24 @@ export type DocumentPdfKind = 'enrollment-certificate' | 'success-attestation' |
  * union would offer "Procès-verbal" in the student document-request catalogue.
  */
 export type DeliberationPdfKind = 'deliberation-pv' | 'deliberation-emargement' | 'deliberation-laureat' | 'deliberation-rattrapage';
+export const DOCUMENT_TEMPLATE_CATEGORIES = ['payment', 'certificate', 'internship', 'attendance', 'enrollment'] as const;
+export type DocumentTemplateCategory = (typeof DOCUMENT_TEMPLATE_CATEGORIES)[number];
 export interface DocumentType {
   id: string;
   name: string;
   description: string | null;
   requiresSignature: boolean;
   pdfKind: DocumentPdfKind | null;
+  category: DocumentTemplateCategory | null;
+  isActive: boolean;
   createdAt: string;
   templateFilename: string | null;
   templateMimeType: string | null;
   templateSizeBytes: number;
   templateUploadedAt: string | null;
+  /** `{{token}}` names (docx) or AcroForm field names (pdf) found at upload time — empty when the file has neither. */
+  placeholders: string[];
+  fileType: 'docx' | 'pdf' | null;
 }
 export interface DocumentRequest {
   id: string;
@@ -5590,12 +5770,12 @@ export async function apiListDocumentTypes(): Promise<DocumentType[]> {
   if (!res.ok) return documentError(res, 'Failed to load document types');
   return (await res.json()).types as DocumentType[];
 }
-export async function apiCreateDocumentType(input: { name: string; description?: string; requiresSignature?: boolean; pdfKind?: DocumentPdfKind }): Promise<DocumentType> {
+export async function apiCreateDocumentType(input: { name: string; description?: string; requiresSignature?: boolean; pdfKind?: DocumentPdfKind; category?: DocumentTemplateCategory; isActive?: boolean }): Promise<DocumentType> {
   const res = await fetch(`${BASE}/documents/types`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
   if (!res.ok) return documentError(res, 'Failed to create document type');
   return (await res.json()).type as DocumentType;
 }
-export async function apiUpdateDocumentType(id: string, patch: { name?: string; description?: string | null; requiresSignature?: boolean; pdfKind?: DocumentPdfKind | null }): Promise<DocumentType> {
+export async function apiUpdateDocumentType(id: string, patch: { name?: string; description?: string | null; requiresSignature?: boolean; pdfKind?: DocumentPdfKind | null; category?: DocumentTemplateCategory | null; isActive?: boolean }): Promise<DocumentType> {
   const res = await fetch(`${BASE}/documents/types/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
   if (!res.ok) return documentError(res, 'Failed to update document type');
   return (await res.json()).type as DocumentType;
@@ -5622,6 +5802,15 @@ export async function apiDeleteDocumentTypeTemplate(id: string): Promise<Documen
   const res = await fetch(`${BASE}/documents/types/${id}/template`, { method: 'DELETE', headers: authHeader() });
   if (!res.ok) return documentError(res, 'Failed to remove the template');
   return (await res.json()).type as DocumentType;
+}
+/** Render the template with sample data (each placeholder filled with its own bracketed name) — never real student data. Opens the PDF in a new tab. */
+export async function apiPreviewDocumentTypeTemplate(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/documents/types/${id}/preview`, { method: 'POST', headers: authHeader() });
+  if (!res.ok) return documentError(res, 'Failed to render the preview');
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 export async function apiListDocumentRequests(filters?: { status?: DocumentRequestStatus; studentId?: string }): Promise<DocumentRequest[]> {
   const params = new URLSearchParams();
@@ -5720,11 +5909,12 @@ export async function apiDeleteStudentDocument(id: string): Promise<void> {
  * in `DocumentPdfKind` on purpose: a convocation needs an exam+student, a class
  * grade sheet is a class-wide document, and a module sheet is curriculum data.
  */
-export type FinancePdfKind = 'invoice' | 'teacher-payslip';
+/** `invoice` renders ONE charge; `student-invoice` renders the multi-line invoice entity. */
+export type FinancePdfKind = 'invoice' | 'student-invoice' | 'teacher-payslip';
 export type AdditionalPdfKind = 'exam-convocation' | 'class-grade-sheet' | 'module-sheet' | 'course-sheet';
 export async function apiOpenDocumentPdf(
   kind: DocumentPdfKind | DeliberationPdfKind | FinancePdfKind | AdditionalPdfKind,
-  params: { studentId?: string; paymentId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string },
+  params: { studentId?: string; paymentId?: string; invoiceId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string },
 ): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
   const res = await fetch(`${BASE}/documents/pdf/${kind}?${qs}`, { headers: authHeader() });
@@ -5744,7 +5934,7 @@ export async function apiOpenDocumentPdf(
  */
 export async function apiDownloadDocumentPdf(
   kind: DocumentPdfKind | DeliberationPdfKind | FinancePdfKind | AdditionalPdfKind,
-  params: { studentId?: string; paymentId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string },
+  params: { studentId?: string; paymentId?: string; invoiceId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string },
   filename: string,
 ): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);

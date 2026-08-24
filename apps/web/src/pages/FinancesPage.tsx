@@ -19,6 +19,11 @@ import {
   Receipt,
   Ban,
   Send,
+  LayoutDashboard,
+  TrendingUp,
+  TrendingDown,
+  AlertTriangle,
+  Users,
 } from 'lucide-react';
 import {
   apiListFeeTemplates,
@@ -36,6 +41,12 @@ import {
   apiDeleteScholarship,
   apiPaymentReport,
   apiTeacherPaymentSummary,
+  apiListInvoices,
+  apiCreateInvoice,
+  apiUpdateInvoice,
+  apiDeleteInvoice,
+  apiListReceipts,
+  apiPaymentSummary,
   FeeTemplate,
   FeeTemplateInput,
   Program,
@@ -49,7 +60,11 @@ import {
   SCHOLARSHIP_TYPES,
   PaymentReport,
   TeacherPaymentSummary,
+  Invoice,
+  InvoiceStatus,
+  Receipt as ReceiptRecord,
 } from '../api';
+import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from 'recharts';
 import { useToast } from '../toast';
 import { downloadCsv } from '../utils/exportCsv';
 import { PaymentsPage } from './PaymentsPage';
@@ -81,8 +96,31 @@ import { Overlay } from '../components/ui/Modal';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+/**
+ * French labels for the stored payment-method slugs. The enum is English
+ * (`bank_transfer`) and this page is French — a receipt row reading
+ * "bank_transfer" is a defect, not a cosmetic detail. An unmapped value falls
+ * through to the raw slug rather than rendering blank.
+ */
+const PAYMENT_METHOD_LABEL: Record<string, string> = {
+  cash: 'Espèces',
+  cheque: 'Chèque',
+  bank_transfer: 'Virement bancaire',
+  versement: 'Versement',
+  western_union: 'Western Union',
+  mobile_money: 'Paiement mobile',
+  card: 'Carte bancaire',
+};
+
+const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
+  draft: 'Brouillon',
+  sent: 'Envoyée',
+  paid: 'Payée',
+  cancelled: 'Annulée',
+};
+
 type Tab =
-  | 'fees' | 'payments' | 'documents' | 'scholarships' | 'reports'
+  | 'dashboard' | 'fees' | 'payments' | 'invoices' | 'documents' | 'scholarships' | 'reports'
   | 'payroll' | 'expenses' | 'register' | 'installments';
 
 /**
@@ -101,10 +139,12 @@ type Tab =
  * a tab that renders a permissions banner.
  */
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode; feature: string }> = [
+  { key: 'dashboard', label: 'Tableau de bord', icon: <LayoutDashboard size={16} />, feature: 'student-payments' },
   { key: 'fees', label: 'Frais de scolarité', icon: <ClipboardList size={16} />, feature: 'student-payments' },
   { key: 'payments', label: 'Paiements', icon: <Wallet size={16} />, feature: 'student-payments' },
   { key: 'installments', label: 'Échéanciers', icon: <CalendarClock size={16} />, feature: 'cash' },
-  { key: 'documents', label: 'Factures & Reçus', icon: <FileText size={16} />, feature: 'student-payments' },
+  { key: 'invoices', label: 'Factures & Reçus', icon: <FileText size={16} />, feature: 'student-payments' },
+  { key: 'documents', label: 'Échéances facturées', icon: <Receipt size={16} />, feature: 'student-payments' },
   { key: 'scholarships', label: 'Bourses', icon: <Award size={16} />, feature: 'student-payments' },
   { key: 'payroll', label: 'Horaire enseignants', icon: <Banknote size={16} />, feature: 'teacher-payments' },
   { key: 'expenses', label: 'Dépenses', icon: <CreditCard size={16} />, feature: 'cash' },
@@ -161,9 +201,11 @@ export function FinancesPage() {
           </button>
         ))}
       </div>
+      {tab === 'dashboard' && <DashboardTab />}
       {tab === 'fees' && <FeesTab />}
       {tab === 'payments' && <PaymentsPage embedded />}
       {tab === 'installments' && <InstallmentsPage embedded />}
+      {tab === 'invoices' && <InvoicesTab />}
       {tab === 'documents' && <DocumentsTab />}
       {tab === 'scholarships' && <ScholarshipsTab />}
       {tab === 'reports' && <ReportsTab />}
@@ -173,6 +215,474 @@ export function FinancesPage() {
       </>
       )}
     </PageContainer>
+  );
+}
+
+/* ======================= 0. Tableau de bord ======================= */
+
+/** The month-to-date window every dashboard figure is scoped to. */
+function monthRange(): { from: string; to: string } {
+  return { from: monthStart(), to: today() };
+}
+
+/**
+ * Finance dashboard — the one summary surface the page was missing.
+ *
+ * Every figure here is scoped to the current month EXCEPT "reste à recouvrer",
+ * which is a standing balance and would be meaningless windowed (a fee raised
+ * last term is still owed today). The labels say which is which, because a
+ * month-to-date income figure sitting next to an all-time debt figure is
+ * exactly the kind of pair a reader silently adds up.
+ */
+function DashboardTab() {
+  const toast = useToast();
+  const [report, setReport] = useState<PaymentReport | null>(null);
+  const [summary, setSummary] = useState<{ totalDue: number; totalReceived: number; overdueCount: number } | null>(null);
+  const [receipts, setReceipts] = useState<ReceiptRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const { from, to } = monthRange();
+      try {
+        const [r, s, rec] = await Promise.all([
+          apiPaymentReport({ from, to }),
+          apiPaymentSummary(),
+          apiListReceipts({ from, to }),
+        ]);
+        if (!alive) return;
+        setReport(r);
+        setSummary(s);
+        // Newest first, and only the handful the panel shows.
+        setReceipts([...rec].sort((a, b) => b.receivedOn.localeCompare(a.receivedOn)).slice(0, 8));
+      } catch (e) {
+        if (alive) toast((e as Error).message, 'error');
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (loading) {
+    return <div className="flex items-center justify-center gap-2 py-16 text-surface-500"><Loader2 size={18} className="animate-spin" /> Chargement…</div>;
+  }
+
+  const cards = [
+    { label: 'Recettes (ce mois)', value: report?.incomeTotal ?? 0, icon: <TrendingUp size={18} />, tone: 'text-emerald-600 dark:text-emerald-400' },
+    { label: 'Dépenses (ce mois)', value: report?.expenseTotal ?? 0, icon: <TrendingDown size={18} />, tone: 'text-red-600 dark:text-red-400' },
+    { label: 'Solde net (ce mois)', value: report?.netTotal ?? 0, icon: <Wallet size={18} />, tone: (report?.netTotal ?? 0) >= 0 ? 'text-brand-700 dark:text-brand-300' : 'text-red-600 dark:text-red-400' },
+    { label: 'Reste à recouvrer (tout l’historique)', value: summary?.totalDue ?? 0, icon: <AlertTriangle size={18} />, tone: 'text-amber-600 dark:text-amber-400' },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {cards.map((c) => (
+          <div key={c.label} className="card">
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-sm text-surface-500">{c.label}</p>
+              <span className={c.tone}>{c.icon}</span>
+            </div>
+            <p className={`mt-2 text-2xl font-bold ${c.tone}`}>{money(c.value)}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="card lg:col-span-2">
+          <h3 className="mb-3 text-sm font-semibold text-surface-800 dark:text-surface-200">Trésorerie du mois</h3>
+          <CashFlowChart byDate={report?.byDate ?? []} />
+        </div>
+
+        <div className="card">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">Encaissements récents</h3>
+            <Users size={15} className="text-surface-400" />
+          </div>
+          {receipts.length === 0 ? (
+            <p className="py-8 text-center text-sm text-surface-400">Aucun encaissement ce mois.</p>
+          ) : (
+            <ul className="divide-y divide-surface-100 text-sm dark:divide-surface-800">
+              {receipts.map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-3 py-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-surface-800 dark:text-surface-200">{r.studentName ?? `#${r.studentId}`}</p>
+                    <p className="truncate text-xs text-surface-400">{r.receivedOn} · {PAYMENT_METHOD_LABEL[r.method] ?? r.method}</p>
+                  </div>
+                  <span className="shrink-0 font-semibold text-emerald-600 dark:text-emerald-400">{money(r.amount)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="card">
+          <p className="text-sm text-surface-500">Total encaissé</p>
+          <p className="mt-2 text-xl font-bold text-surface-800 dark:text-surface-200">{money(summary?.totalReceived ?? 0)}</p>
+          {/* `apiPaymentSummary` takes no date range, so this is all-time and is
+              NOT comparable to the month-to-date cards above it. */}
+          <p className="mt-0.5 text-xs text-surface-400">Registre des reçus — tout l’historique</p>
+        </div>
+        <div className="card">
+          <p className="text-sm text-surface-500">Échéances en retard</p>
+          <p className="mt-2 text-xl font-bold text-amber-600 dark:text-amber-400">{summary?.overdueCount ?? 0}</p>
+        </div>
+        <div className="card">
+          <p className="text-sm text-surface-500">Jours avec mouvement (ce mois)</p>
+          <p className="mt-2 text-xl font-bold text-surface-800 dark:text-surface-200">{report?.byDate.length ?? 0}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Daily income vs expense over the selected range. Shared by the dashboard and
+ * the reports tab so the two can never draw the same data differently.
+ */
+function CashFlowChart({ byDate }: { byDate: PaymentReport['byDate'] }) {
+  if (byDate.length === 0) {
+    return <p className="py-16 text-center text-sm text-surface-400">Aucun mouvement sur la période.</p>;
+  }
+  const data = byDate.map((d) => ({ date: d.date.slice(5), Recettes: d.collected, Dépenses: d.spent, Net: d.collected - d.spent }));
+  return (
+    <div className="h-64 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+          <defs>
+            <linearGradient id="fin-in" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#10b981" stopOpacity={0.35} />
+              <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+            </linearGradient>
+            <linearGradient id="fin-out" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#ef4444" stopOpacity={0.3} />
+              <stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid strokeDasharray="3 3" className="stroke-surface-200 dark:stroke-surface-800" vertical={false} />
+          <XAxis dataKey="date" tick={{ fontSize: 11 }} stroke="currentColor" className="text-surface-400" />
+          <YAxis tick={{ fontSize: 11 }} stroke="currentColor" className="text-surface-400" width={56} />
+          <Tooltip
+            formatter={(v: number | string) => money(Number(v))}
+            contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid rgb(var(--brand-600) / 0.2)' }}
+          />
+          <Legend wrapperStyle={{ fontSize: 12 }} />
+          <Area type="monotone" dataKey="Recettes" stroke="#10b981" fill="url(#fin-in)" strokeWidth={2} />
+          <Area type="monotone" dataKey="Dépenses" stroke="#ef4444" fill="url(#fin-out)" strokeWidth={2} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/* ======================= 0b. Factures ======================= */
+
+/**
+ * Real multi-line invoices. The neighbouring "Échéances facturées" tab lists
+ * CHARGES (one row, one amount, the `invoice_number` on a payment); this tab is
+ * the document that bills several of them at once, which a charge row can never
+ * represent however it is styled.
+ */
+function InvoicesTab() {
+  const toast = useToast();
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [statusFilter, setStatusFilter] = useState<'' | InvoiceStatus>('');
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState<{ invoice: Invoice | null } | null>(null);
+
+  async function reload() {
+    setLoading(true);
+    try {
+      setInvoices(await apiListInvoices(statusFilter ? { status: statusFilter } : undefined));
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => { reload(); }, [statusFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function setStatus(inv: Invoice, status: InvoiceStatus) {
+    try {
+      await apiUpdateInvoice(inv.id, { status });
+      toast(`Facture ${inv.invoiceNumber} — ${INVOICE_STATUS_LABEL[status].toLowerCase()}`, 'success');
+      await reload();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  }
+
+  async function remove(inv: Invoice) {
+    if (!window.confirm(`Supprimer la facture ${inv.invoiceNumber} ?`)) return;
+    try {
+      await apiDeleteInvoice(inv.id);
+      await reload();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  }
+
+  const exportCsv = () => downloadCsv('factures', invoices, [
+    { header: 'Numéro', value: (i) => i.invoiceNumber },
+    { header: 'Étudiant', value: (i) => i.studentName ?? i.studentId },
+    { header: 'Lignes', value: (i) => i.items.length },
+    { header: 'Total', value: (i) => i.total },
+    { header: 'Émise le', value: (i) => i.issuedOn },
+    { header: 'Échéance', value: (i) => i.dueDate ?? '' },
+    { header: 'Statut', value: (i) => i.status },
+  ]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="w-48">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Statut</label>
+          <select className="field" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as '' | InvoiceStatus)}>
+            <option value="">Tous les statuts</option>
+            {(Object.keys(INVOICE_STATUS_LABEL) as InvoiceStatus[]).map((s) => (
+              <option key={s} value={s}>{INVOICE_STATUS_LABEL[s]}</option>
+            ))}
+          </select>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
+            onClick={exportCsv}
+            disabled={invoices.length === 0}
+          >
+            <Download size={16} className="mr-1.5" /> Exporter
+          </button>
+          <button className="btn-primary" onClick={() => setEditing({ invoice: null })}>
+            <Plus size={16} className="mr-1.5" /> Nouvelle facture
+          </button>
+        </div>
+      </div>
+
+      <div className="card p-0 overflow-hidden">
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Chargement…</div>
+        ) : invoices.length === 0 ? (
+          <div className="py-12 text-center text-sm text-surface-400">Aucune facture pour l’instant.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                  <th className="px-4 py-2">Numéro</th>
+                  <th className="px-4 py-2">Étudiant</th>
+                  <th className="px-4 py-2">Lignes</th>
+                  <th className="px-4 py-2 text-right">Total</th>
+                  <th className="px-4 py-2">Échéance</th>
+                  <th className="px-4 py-2">Statut</th>
+                  <th className="px-4 py-2 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                {invoices.map((inv) => (
+                  <tr key={inv.id}>
+                    <td className="px-4 py-2 font-mono text-xs">{inv.invoiceNumber}</td>
+                    <td className="px-4 py-2 font-medium">{inv.studentName ?? `#${inv.studentId}`}</td>
+                    <td className="px-4 py-2 text-surface-500">
+                      <span title={inv.items.map((i) => `${i.description} — ${money(i.amount)}`).join('\n')}>
+                        {inv.items.length} ligne{inv.items.length > 1 ? 's' : ''}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2 text-right font-semibold">{money(inv.total)}</td>
+                    <td className="px-4 py-2 text-surface-500">{inv.dueDate ?? '—'}</td>
+                    <td className="px-4 py-2"><StatusBadge status={inv.status} label={INVOICE_STATUS_LABEL[inv.status]} /></td>
+                    <td className="px-4 py-2">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                          title="Télécharger la facture (PDF)"
+                          onClick={() => apiOpenDocumentPdf('student-invoice', { invoiceId: inv.id }).catch((e) => toast((e as Error).message, 'error'))}
+                        >
+                          <Download size={15} />
+                        </button>
+                        {inv.status === 'draft' && (
+                          <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setStatus(inv, 'sent')}>
+                            <Send size={13} className="mr-1 inline" /> Envoyer
+                          </button>
+                        )}
+                        {inv.status !== 'paid' && inv.status !== 'cancelled' && (
+                          <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-500/10" onClick={() => setStatus(inv, 'paid')}>
+                            Marquer payée
+                          </button>
+                        )}
+                        {inv.status !== 'cancelled' && (
+                          <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Annuler" onClick={() => setStatus(inv, 'cancelled')}>
+                            <Ban size={15} />
+                          </button>
+                        )}
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Modifier" onClick={() => setEditing({ invoice: inv })}>
+                          <Pencil size={15} />
+                        </button>
+                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Supprimer" onClick={() => remove(inv)}>
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {editing && (
+        <InvoiceModal
+          invoice={editing.invoice}
+          onClose={() => setEditing(null)}
+          onSaved={async () => { setEditing(null); await reload(); }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Create/edit an invoice with dynamically added line items. */
+function InvoiceModal({ invoice, onClose, onSaved }: { invoice: Invoice | null; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [students, setStudents] = useState<Student[]>([]);
+  const [studentId, setStudentId] = useState(invoice?.studentId ?? '');
+  const [dueDate, setDueDate] = useState(invoice?.dueDate ?? '');
+  const [notes, setNotes] = useState(invoice?.notes ?? '');
+  const [items, setItems] = useState<Array<{ description: string; amount: string }>>(
+    invoice?.items.length ? invoice.items.map((i) => ({ description: i.description, amount: String(i.amount) })) : [{ description: '', amount: '' }],
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Only needed when creating: an existing invoice cannot be re-pointed at
+    // another student, so the picker is read-only then and the list is not used.
+    if (invoice) return;
+    apiListStudents().then(setStudents).catch(() => setStudents([]));
+  }, [invoice]);
+
+  const total = items.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+
+  const setItem = (idx: number, patch: Partial<{ description: string; amount: string }>) =>
+    setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const clean = items
+      .map((i) => ({ description: i.description.trim(), amount: Number(i.amount) }))
+      .filter((i) => i.description && Number.isFinite(i.amount));
+    if (!clean.length) { setError('Ajoutez au moins une ligne avec une description et un montant.'); return; }
+    if (!invoice && !studentId) { setError('Sélectionnez un étudiant.'); return; }
+    setSaving(true);
+    try {
+      if (invoice) {
+        await apiUpdateInvoice(invoice.id, { items: clean, dueDate: dueDate || null, notes: notes.trim() || null });
+      } else {
+        await apiCreateInvoice({ studentId, items: clean, dueDate: dueDate || null, notes: notes.trim() || undefined });
+      }
+      toast(invoice ? 'Facture mise à jour' : 'Facture créée', 'success');
+      onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Overlay onClose={onClose}>
+      <form onSubmit={submit} className="w-full max-w-2xl space-y-4 rounded-2xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-semibold">{invoice ? `Facture ${invoice.invoiceNumber}` : 'Nouvelle facture'}</h3>
+          <button type="button" className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Étudiant</label>
+            {invoice ? (
+              <p className="field bg-surface-50 text-surface-500 dark:bg-surface-800">{invoice.studentName ?? `#${invoice.studentId}`}</p>
+            ) : (
+              <select className="field" value={studentId} onChange={(e) => setStudentId(e.target.value)} required>
+                <option value="">Sélectionner…</option>
+                {students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            )}
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Échéance</label>
+            <input className="field" type="date" value={dueDate ?? ''} onChange={(e) => setDueDate(e.target.value)} />
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <label className="block text-sm font-medium text-surface-700 dark:text-surface-300">Lignes</label>
+          {items.map((it, idx) => (
+            <div key={idx} className="flex items-center gap-2">
+              <input
+                className="field flex-1"
+                placeholder="Désignation (ex. Frais de scolarité — S1)"
+                value={it.description}
+                onChange={(e) => setItem(idx, { description: e.target.value })}
+              />
+              <input
+                className="field w-32"
+                type="number"
+                step="0.01"
+                placeholder="Montant"
+                value={it.amount}
+                onChange={(e) => setItem(idx, { amount: e.target.value })}
+              />
+              <button
+                type="button"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-red-500 hover:bg-red-50 disabled:opacity-30 dark:hover:bg-red-500/10"
+                title="Retirer la ligne"
+                disabled={items.length === 1}
+                onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
+              >
+                <Trash2 size={15} />
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="inline-flex items-center rounded-lg border border-dashed border-surface-300 px-3 py-2 text-sm font-medium text-surface-600 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
+            onClick={() => setItems((prev) => [...prev, { description: '', amount: '' }])}
+          >
+            <Plus size={15} className="mr-1.5" /> Ajouter une ligne
+          </button>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Note (facultative)</label>
+          <textarea className="field" rows={2} value={notes ?? ''} onChange={(e) => setNotes(e.target.value)} />
+        </div>
+
+        <div className="flex items-center justify-between border-t border-surface-200 pt-4 dark:border-surface-800">
+          <div className="text-sm">
+            <span className="text-surface-500">Total </span>
+            <span className="text-lg font-bold text-surface-900 dark:text-surface-100">{money(total)}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" className="rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800" onClick={onClose}>
+              Annuler
+            </button>
+            <button type="submit" className="btn-primary" disabled={saving}>
+              {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null} {invoice ? 'Enregistrer' : 'Créer la facture'}
+            </button>
+          </div>
+        </div>
+
+        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      </form>
+    </Overlay>
   );
 }
 
@@ -597,6 +1107,15 @@ function DocumentsTab() {
                             <Receipt size={15} />
                           </button>
                         )}
+                        {p.status === 'paid' && (
+                          <button
+                            className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                            title="Attestation de paiement (PDF) — only if the student's balance is fully settled"
+                            onClick={() => apiOpenDocumentPdf('payment-certificate', { studentId: p.studentId }).catch((e) => toast((e as Error).message, 'error'))}
+                          >
+                            <Award size={15} />
+                          </button>
+                        )}
                         {p.status !== 'cancelled' && (
                           <button className="grid h-8 w-8 place-items-center rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-500/10" title="Cancel" onClick={() => voidDoc(p)}>
                             <Ban size={15} />
@@ -946,6 +1465,13 @@ function ReportsTab() {
               <p className="mt-2 text-2xl font-bold text-surface-700 dark:text-surface-200">{money(payroll?.totalPaid ?? 0)}</p>
               <p className="mt-0.5 text-xs text-surface-400">All time — not filtered by the range above</p>
             </div>
+          </div>
+
+          {/* Daily cash-flow curve — the same component the dashboard draws, so
+              the two surfaces can never render the same range differently. */}
+          <div className="card">
+            <h3 className="mb-3 text-sm font-semibold text-surface-800 dark:text-surface-200">Recettes et dépenses par jour</h3>
+            <CashFlowChart byDate={report.byDate} />
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">

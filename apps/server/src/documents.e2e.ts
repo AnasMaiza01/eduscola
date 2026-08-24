@@ -123,6 +123,14 @@ async function main(): Promise<void> {
   });
   const certType = typeRes.body.type;
   check('createType → 2xx with pdfKind', typeRes.ok && certType?.pdfKind === 'enrollment-certificate');
+  // `invoice` is the single-charge FACTURE — the leftmost action on a payments
+  // row, and for a long time the only payment kind MISSING from this enum, so a
+  // school could not link a template to it and always got the built-in layout
+  // however many templates it had uploaded. Reported by a real tenant as "the
+  // generated document isn't like the template".
+  const invoiceType = await send('POST', '/documents/types', acme, { name: 'Facture de frais', pdfKind: 'invoice' });
+  check('a template can be linked to the invoice kind', invoiceType.ok && invoiceType.body.type?.pdfKind === 'invoice');
+  await send('DELETE', `/documents/types/${invoiceType.body.type.id}`, acme);
   const signType = (await send('POST', '/documents/types', acme, { name: 'Autorisation de sortie', requiresSignature: true })).body.type;
   check('createType with requiresSignature', signType?.requiresSignature === true);
   check('duplicate type name → 400', (await send('POST', '/documents/types', acme, { name: 'Certificat de scolarité' })).status === 400);

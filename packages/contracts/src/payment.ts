@@ -127,8 +127,12 @@ export interface PaymentResponse {
  * payments whose dueDate is in the past.
  */
 export interface PaymentSummaryResponse {
+  /** Σ of the UNSETTLED part of every live charge, net of its receipts. */
   totalDue: number;
+  /** Σ amount of charges whose status reached 'paid'. */
   totalPaid: number;
+  /** Σ receipts recorded — money actually collected. See ReceiptResponse. */
+  totalReceived: number;
   overdueCount: number;
 }
 
@@ -234,9 +238,21 @@ export interface AssignFeeTemplateResponse {
 
 // --- scholarships & balance ---------------------------------------------------
 
-/** Broad category — drives the Bourses tab's filter and the award description. */
+/**
+ * Broad category — drives the Bourses tab's filter and the award description.
+ *
+ * `full` is the one type with BEHAVIOUR attached: it clears the student's whole
+ * outstanding balance, ignoring `amount`. Before the balance maths understood
+ * award types, a "full" award discounted only whatever flat `amount` happened to
+ * be stored on it, which is not what anyone means by a full scholarship. No live
+ * tenant held a scholarship row when this changed, so no existing balance moved.
+ */
 export const SCHOLARSHIP_TYPES = ['full', 'partial', 'merit', 'need', 'external', 'other'] as const;
 export type ScholarshipType = (typeof SCHOLARSHIP_TYPES)[number];
+
+/** Only an `active` award is netted off a balance; `inactive` keeps the record. */
+export const SCHOLARSHIP_STATUSES = ['active', 'inactive'] as const;
+export type ScholarshipStatus = (typeof SCHOLARSHIP_STATUSES)[number];
 
 /**
  * A scholarship is a discount on what a student owes for an academic year. It
@@ -255,6 +271,16 @@ export const SetScholarshipSchema = z.object({
   provider: z.string().min(1).nullable().optional(),
   startDate: z.string().min(1).nullable().optional(),
   endDate: z.string().min(1).nullable().optional(),
+  /**
+   * A percentage award (0–100) instead of a flat amount. When set it WINS over
+   * `amount` at balance time, because the fees it discounts are not known when
+   * the award is granted — "50% of tuition" has to be resolved against whatever
+   * the student is actually charged, and re-deriving a flat figure at grant time
+   * would silently go stale the moment a fee is added.
+   */
+  percentage: z.number().min(0).max(100).nullable().optional(),
+  /** `inactive` suspends the discount without destroying the award record. */
+  status: z.enum(SCHOLARSHIP_STATUSES).optional(),
 });
 export type SetScholarshipDto = z.infer<typeof SetScholarshipSchema>;
 
@@ -286,6 +312,9 @@ export interface ScholarshipResponse {
   provider: string | null;
   startDate: string | null;
   endDate: string | null;
+  /** 0–100 when the award is proportional; null when it is a flat `amount`. */
+  percentage: number | null;
+  status: ScholarshipStatus;
   createdAt: string;
   updatedAt: string;
 }
@@ -310,4 +339,157 @@ export interface StudentBalanceResponse {
   /** Outstanding after the discount — what the family actually still owes. */
   balance: number;
   overdueCount: number;
+  /**
+   * Σ receipts recorded against this student's charges (`payments__receipt`).
+   * Distinct from `totalPaid`, which counts the FULL amount of charges whose
+   * status reached 'paid' — on a part-settled charge the two differ, and this
+   * is the one that reflects money actually in the till.
+   */
+  totalReceived: number;
+}
+
+// --- receipts (money actually received) -----------------------------------
+
+/**
+ * A RECEIPT is one act of payment: cash handed over, a transfer that landed, a
+ * cheque cleared. It points at the CHARGE it settles (`payments__payment`, the
+ * row a fee-template assignment stamps out) and is the half of the model that
+ * did not exist before: `status = 'partial'` on a charge recorded that a fee was
+ * part-settled but never HOW MUCH, so no report could say what the school had
+ * actually collected, and `getSummary` still counted a 90%-settled fee as fully
+ * due.
+ *
+ * The charge's `status` and `payment_date` are DERIVED from its receipts —
+ * never set by hand once a receipt exists — so the two can never disagree.
+ * Several receipts may settle one charge (an instalment plan paid over months);
+ * a receipt never spans two charges, because splitting one transfer across fees
+ * is an allocation decision a human has to make explicitly, one receipt each.
+ */
+export const CreateReceiptSchema = blankToUndefined(
+  z.object({
+    /** The charge being settled. */
+    paymentId: z.string().min(1),
+    amount: z.number().positive(),
+    /** Defaults to today, server-side — never from the client's clock. */
+    receivedOn: z.string().min(1).optional(),
+    method: z.enum(PAYMENT_METHODS).default('cash'),
+    /** Bank-transfer id, cheque number, mobile-money confirmation, … */
+    reference: z.string().min(1).optional(),
+    note: z.string().min(1).optional(),
+  }),
+);
+export type CreateReceiptDto = z.infer<typeof CreateReceiptSchema>;
+
+export const ListReceiptsSchema = z.object({
+  paymentId: z.string().min(1).optional(),
+  studentId: z.string().min(1).optional(),
+  method: z.enum(PAYMENT_METHODS).optional(),
+  from: z.string().min(1).optional(),
+  to: z.string().min(1).optional(),
+});
+export type ListReceiptsDto = z.infer<typeof ListReceiptsSchema>;
+
+export const DeleteReceiptSchema = z.object({ id: z.string().min(1) });
+export type DeleteReceiptDto = z.infer<typeof DeleteReceiptSchema>;
+
+export interface ReceiptResponse {
+  id: string;
+  paymentId: string;
+  studentId: string;
+  studentName: string | null;
+  amount: number;
+  receivedOn: string;
+  method: PaymentMethod;
+  reference: string | null;
+  note: string | null;
+  /** Unique, sequential per tenant: `REC-YYYY-######`. */
+  receiptNumber: string;
+  createdAt: string;
+}
+
+/** What one charge looks like once its receipts are taken into account. */
+export interface PaymentSettlementResponse {
+  paymentId: string;
+  amount: number;
+  amountPaid: number;
+  remaining: number;
+  status: PaymentStatus;
+  receipts: ReceiptResponse[];
+}
+
+// --- invoices -------------------------------------------------------------
+
+export const INVOICE_STATUSES = ['draft', 'sent', 'paid', 'cancelled'] as const;
+export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
+
+/**
+ * A multi-line invoice — the bill a school hands a family, listing several
+ * charges on one document ("tuition 3000 + lab 200 + library 50"). The existing
+ * `payments__payment.invoice_number` is NOT this: it numbers a single charge,
+ * so it can never render more than one line, which is why a real invoice entity
+ * is needed rather than another column.
+ *
+ * Line items may each REFERENCE a charge (`paymentId`), which is what lets
+ * "mark this invoice paid" settle the underlying charges instead of just
+ * recolouring a badge. A free-text line with no `paymentId` is allowed (a
+ * one-off item that was never stamped out as a charge) and simply settles
+ * nothing.
+ */
+export const InvoiceItemSchema = z.object({
+  description: z.string().min(1),
+  amount: z.number(),
+  /** Optional link to the charge this line bills. */
+  paymentId: z.string().min(1).nullable().optional(),
+});
+export type InvoiceItemDto = z.infer<typeof InvoiceItemSchema>;
+
+export const CreateInvoiceSchema = blankToUndefined(
+  z.object({
+    studentId: z.string().min(1),
+    items: z.array(InvoiceItemSchema).min(1, 'an invoice needs at least one line'),
+    issuedOn: z.string().min(1).optional(),
+    dueDate: z.string().min(1).optional(),
+    status: z.enum(INVOICE_STATUSES).default('draft'),
+    notes: z.string().min(1).optional(),
+  }),
+);
+export type CreateInvoiceDto = z.infer<typeof CreateInvoiceSchema>;
+
+export const UpdateInvoiceSchema = z
+  .object({
+    items: z.array(InvoiceItemSchema).min(1).optional(),
+    dueDate: z.string().min(1).nullable().optional(),
+    status: z.enum(INVOICE_STATUSES).optional(),
+    notes: z.string().min(1).nullable().optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' });
+export type UpdateInvoiceDto = z.infer<typeof UpdateInvoiceSchema>;
+
+export const ListInvoicesSchema = z.object({
+  studentId: z.string().min(1).optional(),
+  status: z.enum(INVOICE_STATUSES).optional(),
+});
+export type ListInvoicesDto = z.infer<typeof ListInvoicesSchema>;
+
+export interface InvoiceItemResponse {
+  id: string;
+  description: string;
+  amount: number;
+  paymentId: string | null;
+}
+
+export interface InvoiceResponse {
+  id: string;
+  studentId: string;
+  studentName: string | null;
+  /** Unique, sequential per tenant: `FAC-YYYY-######`. */
+  invoiceNumber: string;
+  items: InvoiceItemResponse[];
+  total: number;
+  issuedOn: string;
+  dueDate: string | null;
+  status: InvoiceStatus;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
 }

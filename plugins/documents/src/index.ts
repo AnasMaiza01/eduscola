@@ -39,6 +39,9 @@ interface TypeRow {
   description: string | null;
   requires_signature: boolean;
   pdf_kind: DocumentPdfKind | null;
+  category: string | null;
+  is_active: boolean;
+  placeholders: string[];
   created_at: string;
   template: string | null;
   template_mime_type: string | null;
@@ -67,8 +70,14 @@ const REQUEST_FROM = `FROM documents__document_request r JOIN documents__documen
 
 /** Excludes template_data (BYTEA) — list/CRUD responses stay light; the file's
  *  bytes are only fetched by the dedicated getTypeTemplateFile operation. */
-const TYPE_COLUMNS = `id, name, description, requires_signature, pdf_kind, created_at,
+const TYPE_COLUMNS = `id, name, description, requires_signature, pdf_kind, category, is_active, placeholders, created_at,
   template, template_mime_type, template_size_bytes, template_uploaded_at`;
+
+/** '.docx'/'.pdf' → 'docx'/'pdf'; null when there's no filename (no file attached) or an unrecognised extension. */
+function fileTypeOf(filename: string | null): 'docx' | 'pdf' | null {
+  const ext = (filename ?? '').toLowerCase().split('.').pop();
+  return ext === 'docx' || ext === 'pdf' ? ext : null;
+}
 
 const toType = (r: TypeRow): DocumentTypeResponse => ({
   id: r.id,
@@ -76,11 +85,15 @@ const toType = (r: TypeRow): DocumentTypeResponse => ({
   description: r.description,
   requiresSignature: r.requires_signature,
   pdfKind: r.pdf_kind,
+  category: (r.category as DocumentTypeResponse['category']) ?? null,
+  isActive: r.is_active,
   createdAt: r.created_at,
   templateFilename: r.template,
   templateMimeType: r.template_mime_type,
   templateSizeBytes: r.template_size_bytes ?? 0,
   templateUploadedAt: r.template_uploaded_at,
+  placeholders: r.placeholders ?? [],
+  fileType: fileTypeOf(r.template),
 });
 
 /** Allowed lifecycle transitions (same status is a no-op and allowed). */
@@ -117,6 +130,7 @@ const documents: PluginModule = {
       { operation: 'uploadTypeTemplate', version: 1 },
       { operation: 'getTypeTemplateFile', version: 1 },
       { operation: 'deleteTypeTemplate', version: 1 },
+      { operation: 'getTypeByPdfKind', version: 1 },
       { operation: 'request', version: 1 },
       { operation: 'listRequests', version: 1 },
       { operation: 'getRequestById', version: 1 },
@@ -213,6 +227,26 @@ const documents: PluginModule = {
             DROP COLUMN IF EXISTS template_data,
             DROP COLUMN IF EXISTS template_uploaded_at;`,
       },
+      {
+        // Placeholder/merge-engine metadata: `category` groups a type for the
+        // admin UI (payment/certificate/internship/attendance/enrollment,
+        // informational only); `is_active` lets an Admin retire a template as
+        // a render source without deleting it; `placeholders` is the list of
+        // `{{token}}` names (docx) or AcroForm field names (pdf) found in the
+        // uploaded file at upload time — computed gateway-side (TemplateRenderer),
+        // this plugin only stores what it's given.
+        id: '0006_document_type_template_metadata',
+        up: `
+          ALTER TABLE documents__document_type
+            ADD COLUMN IF NOT EXISTS category TEXT,
+            ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true,
+            ADD COLUMN IF NOT EXISTS placeholders JSONB NOT NULL DEFAULT '[]'::jsonb;`,
+        down: `
+          ALTER TABLE documents__document_type
+            DROP COLUMN IF EXISTS category,
+            DROP COLUMN IF EXISTS is_active,
+            DROP COLUMN IF EXISTS placeholders;`,
+      },
     ],
   },
 
@@ -264,9 +298,9 @@ const documents: PluginModule = {
         const dup = await t.query('SELECT 1 FROM documents__document_type WHERE name = $1', [p.name.trim()]);
         if (dup.length) throw new Error('a document type with that name already exists');
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO documents__document_type (name, description, requires_signature, pdf_kind)
-           VALUES ($1,$2,$3,$4) RETURNING id`,
-          [p.name.trim(), p.description?.trim() ?? null, p.requiresSignature, p.pdfKind ?? null],
+          `INSERT INTO documents__document_type (name, description, requires_signature, pdf_kind, category, is_active)
+           VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+          [p.name.trim(), p.description?.trim() ?? null, p.requiresSignature, p.pdfKind ?? null, p.category ?? null, p.isActive ?? true],
         );
         t.emit('documents.type.created', 1, { id: rows[0].id, name: p.name });
         return rows[0].id;
@@ -297,10 +331,16 @@ const documents: PluginModule = {
               SET name = COALESCE($2, name),
                   description = CASE WHEN $3::boolean THEN $4 ELSE description END,
                   requires_signature = COALESCE($5, requires_signature),
-                  pdf_kind = CASE WHEN $6::boolean THEN $7 ELSE pdf_kind END
+                  pdf_kind = CASE WHEN $6::boolean THEN $7 ELSE pdf_kind END,
+                  category = CASE WHEN $8::boolean THEN $9 ELSE category END,
+                  is_active = COALESCE($10, is_active)
             WHERE id = $1
           RETURNING id`,
-          [id, p.name?.trim() ?? null, p.description !== undefined, p.description?.trim() ?? null, p.requiresSignature ?? null, p.pdfKind !== undefined, p.pdfKind ?? null],
+          [
+            id, p.name?.trim() ?? null, p.description !== undefined, p.description?.trim() ?? null,
+            p.requiresSignature ?? null, p.pdfKind !== undefined, p.pdfKind ?? null,
+            p.category !== undefined, p.category ?? null, p.isActive ?? null,
+          ],
         );
         if (!rows[0]) throw new Error('document type not found');
         t.emit('documents.type.updated', 1, { id });
@@ -321,8 +361,9 @@ const documents: PluginModule = {
     });
 
     // A type's OWN uploaded template file (e.g. the school's own "attestation"
-    // letterhead) — store-and-attach only, no placeholder/merge engine. Same
-    // 5MB cap and base64-over-the-bus approach as student document uploads.
+    // letterhead) — store-and-attach, plus (since the merge engine landed) an
+    // optional list of placeholder/field names. Same 5MB cap and
+    // base64-over-the-bus approach as student document uploads.
     const MAX_TEMPLATE_BYTES = 5 * 1024 * 1024;
 
     reg.onRequest('uploadTypeTemplate', 1, async (payload, ctx) => {
@@ -335,19 +376,25 @@ const documents: PluginModule = {
       const buf = Buffer.from(base64, 'base64');
       if (!buf.length) throw new Error('data does not contain any file bytes');
       if (buf.length > MAX_TEMPLATE_BYTES) throw new Error('file is larger than 5MB');
+      // Not part of the public schema — the GATEWAY computes this by actually
+      // parsing the file (mammoth/pdf-lib; a plugin may only depend on
+      // @eduscola/contracts) and passes it through internally. Missing/wrong
+      // shape just means "no placeholders known", never an error here.
+      const rawPlaceholders = (payload as { placeholders?: unknown }).placeholders;
+      const placeholders = Array.isArray(rawPlaceholders) ? rawPlaceholders.filter((x) => typeof x === 'string') : [];
       await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
           `UPDATE documents__document_type
               SET template = $2, template_mime_type = $3, template_size_bytes = $4,
-                  template_data = $5, template_uploaded_at = now()
+                  template_data = $5, template_uploaded_at = now(), placeholders = $6::jsonb
             WHERE id = $1
           RETURNING id`,
-          [id, p.originalName.slice(0, 255), p.mimeType ?? null, buf.length, buf],
+          [id, p.originalName.slice(0, 255), p.mimeType ?? null, buf.length, buf, JSON.stringify(placeholders)],
         );
         if (!rows[0]) throw new Error('document type not found');
         t.emit('documents.type.updated', 1, { id });
       });
-      ctx.logger.info('document type template uploaded', { id, bytes: buf.length });
+      ctx.logger.info('document type template uploaded', { id, bytes: buf.length, placeholders: placeholders.length });
       const row = (await ctx.db.query<TypeRow>(`SELECT ${TYPE_COLUMNS} FROM documents__document_type WHERE id = $1`, [id]))[0];
       return { type: toType(row) };
     });
@@ -363,6 +410,43 @@ const documents: PluginModule = {
       return { template: { filename: row.template, mimeType: row.template_mime_type, dataBase64: row.template_data.toString('base64') } };
     });
 
+    /**
+     * The single active, template-bearing type for a given pdf_kind — how the
+     * gateway's renderPdf decides whether a real template overrides that
+     * kind's hardcoded PdfService layout. `null` (not an error) when there's
+     * no match: absent kind, inactive type, a type with no file attached, OR
+     * a file with an EMPTY placeholders list are all just "use the hardcoded
+     * renderer", the same as today.
+     *
+     * The `placeholders` check is load-bearing, not an optimisation: a
+     * template with nothing to fill (every real file imported from
+     * templates/ so far — hand-typed dotted blanks, not `{{token}}`s) would
+     * otherwise get "rendered" as-is, i.e. reproduce the ORIGINAL BLANK
+     * document instead of falling back to the hardcoded generator that
+     * actually fills in the student's data. Caught in prod verification:
+     * `payment-certificate` linked to Document_PAIEMENT.docx (0 placeholders)
+     * silently served an entirely unfilled attestation.
+     */
+    reg.onRequest('getTypeByPdfKind', 1, async (payload, ctx) => {
+      const pdfKind = String((payload as { pdfKind?: unknown }).pdfKind ?? '').trim();
+      if (!pdfKind) throw new Error('pdfKind is required');
+      const rows = await ctx.db.query<TypeRow & { template_data: Buffer | null }>(
+        `SELECT ${TYPE_COLUMNS}, template_data FROM documents__document_type
+          WHERE pdf_kind = $1 AND is_active = true AND template_data IS NOT NULL
+                AND jsonb_array_length(placeholders) > 0
+          ORDER BY id LIMIT 1`,
+        [pdfKind],
+      );
+      const row = rows[0];
+      if (!row) return { type: null };
+      return {
+        type: {
+          ...toType(row),
+          templateDataBase64: row.template_data!.toString('base64'),
+        },
+      };
+    });
+
     reg.onRequest('deleteTypeTemplate', 1, async (payload, ctx) => {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
@@ -370,7 +454,7 @@ const documents: PluginModule = {
         const rows = await t.query<{ id: string }>(
           `UPDATE documents__document_type
               SET template = NULL, template_mime_type = NULL, template_size_bytes = 0,
-                  template_data = NULL, template_uploaded_at = NULL
+                  template_data = NULL, template_uploaded_at = NULL, placeholders = '[]'::jsonb
             WHERE id = $1
           RETURNING id`,
           [id],
