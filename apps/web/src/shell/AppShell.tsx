@@ -677,7 +677,21 @@ export function AppShell() {
             is what keeps navigation inside the shell: lazy page chunks suspend
             just this main area, so the sidebar/header stay mounted instead of
             the whole window being replaced by the root fallback. */}
-        <main ref={mainRef} className="flex-1 overflow-auto overscroll-x-none p-4 sm:p-6">
+        <main
+          ref={mainRef}
+          className={
+            'flex-1 overflow-auto overscroll-x-none p-4 sm:p-6 ' +
+            // A MARGIN, not padding: padding-bottom only adds space after the
+            // scrolled content, so anything visible without scrolling (most
+            // pages, most of the time) still sat behind the buttons. A margin
+            // shrinks this flex item's own box, so the visible viewport for
+            // page content always ends above the floating feedback/AI-
+            // assistant buttons (bottom-right, fixed) — on every page, with
+            // or without scrolling. The stack is taller when the assistant is
+            // present (the feedback button moves up to make room for it).
+            (hasFeature('ai') ? 'mb-40' : 'mb-24')
+          }
+        >
           <MfaReminderBanner isAdmin={user?.role === 'Admin'} />
           {/* "Académique / Pédagogiques"-style trail for the current page,
               derived from the same grouped nav tree above — reflects the new
