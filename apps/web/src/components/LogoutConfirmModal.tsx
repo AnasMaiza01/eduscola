@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { LogOut, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 
@@ -8,8 +10,17 @@ import { useI18n } from '../i18n';
  */
 export function LogoutConfirmModal({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
   const { t } = useI18n();
-  return (
-    <div className="fixed inset-0 z-[60] grid place-items-center overflow-auto bg-black/40 p-4" onMouseDown={onCancel}>
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
+  return createPortal(
+    <div className="fixed inset-0 z-[60] grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onMouseDown={onCancel}>
       <div
         className="w-full max-w-sm overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-elevated dark:border-surface-700 dark:bg-surface-900"
         onMouseDown={(e) => e.stopPropagation()}
@@ -31,6 +42,7 @@ export function LogoutConfirmModal({ onCancel, onConfirm }: { onCancel: () => vo
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

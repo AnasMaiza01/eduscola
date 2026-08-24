@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CalendarClock, CalendarDays, CalendarRange, DoorOpen, FileSpreadsheet, ShieldCheck, Timer, AlertTriangle, X, Loader2 } from 'lucide-react';
 import { apiListExams, apiAssignInvigilators, apiListTeachers, Exam, Teacher } from '../api';
 import { useI18n } from '../i18n';
@@ -235,6 +236,14 @@ function SupervisorModal({ exam, teachers, onClose, onSaved }: { exam: Exam; tea
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   async function save() {
     setSaving(true);
     setError(null);
@@ -248,8 +257,8 @@ function SupervisorModal({ exam, teachers, onClose, onSaved }: { exam: Exam; tea
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{t('Supervisors')} — {exam.name}</h2>
@@ -280,6 +289,7 @@ function SupervisorModal({ exam, teachers, onClose, onSaved }: { exam: Exam; tea
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

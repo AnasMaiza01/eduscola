@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
   Users, BookOpen, CalendarDays, Mail, ClipboardList, CalendarClock,
@@ -394,6 +395,14 @@ function SendConvocationsModal({ exam, onClose }: { exam: Exam; onClose: () => v
 
   useEffect(() => { apiListClasses().then(setClasses).catch(() => undefined); }, []);
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   async function send() {
     setSending(true);
     setError(null);
@@ -409,8 +418,8 @@ function SendConvocationsModal({ exam, onClose }: { exam: Exam; onClose: () => v
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-[60] grid place-items-center overflow-auto bg-black/40 p-4" onMouseDown={onClose}>
+  return createPortal(
+    <div className="fixed inset-0 z-[60] grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onMouseDown={onClose}>
       <div
         className="w-full max-w-lg overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-elevated dark:border-surface-700 dark:bg-surface-900"
         onMouseDown={(e) => e.stopPropagation()}
@@ -475,7 +484,8 @@ function SendConvocationsModal({ exam, onClose }: { exam: Exam; onClose: () => v
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

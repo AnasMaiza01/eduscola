@@ -1,4 +1,5 @@
 import { useEffect, useState, FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, Search, UserPlus, X, Wand2, Link2, UserMinus, ShieldOff, ShieldCheck, KeyRound, Eye, EyeOff, UserCog } from 'lucide-react';
 import {
@@ -35,6 +36,15 @@ export function UsersPage() {
   const [showAdd, setShowAdd] = useState(false);
   const [adding, setAdding] = useState(false);
   const [addForm, setAddForm] = useState({ email: '', roleId: '' });
+
+  useEffect(() => {
+    if (!showCreate && !showAdd) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [showCreate, showAdd]);
   const [removing, setRemoving] = useState<string | null>(null);
   const [suspending, setSuspending] = useState<string | null>(null);
   const [resetting, setResetting] = useState<UserAccount | null>(null);
@@ -565,9 +575,9 @@ export function UsersPage() {
         />
       )}
 
-      {showAdd && (
+      {showAdd && createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-auto bg-black/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
           onClick={(e) => {
             if (e.target === e.currentTarget && !adding) setShowAdd(false);
           }}
@@ -630,12 +640,13 @@ export function UsersPage() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
-      {showCreate && (
+      {showCreate && createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-auto bg-black/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
           onClick={(e) => {
             if (e.target === e.currentTarget && !creating) setShowCreate(false);
           }}
@@ -719,7 +730,8 @@ export function UsersPage() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
@@ -750,6 +762,14 @@ export function ResetPasswordModal({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ emailed: boolean } | null>(null);
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   function generate() {
     const pw = generatePassword();
     setPassword(pw);
@@ -773,9 +793,9 @@ export function ResetPasswordModal({
     }
   }
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-auto bg-black/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) (done ? onDone() : onClose());
       }}
@@ -862,6 +882,7 @@ export function ResetPasswordModal({
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

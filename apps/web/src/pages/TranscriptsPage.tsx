@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FileText, Loader2, FilePlus2, Eye, Trash2, X, Printer } from 'lucide-react';
 import {
   apiListStudents,
@@ -207,9 +208,18 @@ export function TranscriptsPage() {
 /** Clean, printable transcript layout. */
 function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClose: () => void }) {
   const d = transcript.data;
-  return (
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
+      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -293,6 +303,7 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

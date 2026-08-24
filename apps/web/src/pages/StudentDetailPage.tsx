@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Loader2, Pencil, Save, X, User, Trash2, AlertTriangle, Repeat, Download, Plus,
@@ -195,6 +196,15 @@ export function StudentDetailPage() {
   const [enrolling, setEnrolling] = useState(false);
 
   useEffect(() => {
+    if (!confirmingDelete && !showEnroll) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [confirmingDelete, showEnroll]);
+
+  useEffect(() => {
     let live = true;
     setLoading(true);
     setError(null);
@@ -378,9 +388,9 @@ export function StudentDetailPage() {
         </div>
       </div>
 
-      {confirmingDelete && (
+      {confirmingDelete && createPortal(
         <div
-          className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
+          className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
           onClick={(e) => {
             if (e.target === e.currentTarget) setConfirmingDelete(false);
           }}
@@ -411,12 +421,13 @@ export function StudentDetailPage() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
-      {showEnroll && (
+      {showEnroll && createPortal(
         <div
-          className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
+          className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowEnroll(false);
           }}
@@ -459,7 +470,8 @@ export function StudentDetailPage() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {error && (

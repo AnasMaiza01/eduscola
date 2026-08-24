@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Bug, Image as ImageIcon, Loader2, MessagesSquare, ScrollText, Wrench, X } from 'lucide-react';
 import { apiAdminListFeedback, apiUpdateFeedbackStatus, Feedback, FeedbackStatus, FeedbackType } from '../api';
 
@@ -68,6 +69,15 @@ export function FeedbackAdminPage() {
   useEffect(() => {
     reload();
   }, [filter]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
 
   // Poll while the fixer is working so statuses flip live.
   useEffect(() => {
@@ -166,8 +176,8 @@ export function FeedbackAdminPage() {
       </div>
 
       {/* Detail drawer: full description, screenshot, resolution log, manual status. */}
-      {open && (
-        <div className="fixed inset-0 z-40 flex justify-end bg-black/30" onClick={() => setOpen(null)}>
+      {open && createPortal(
+        <div className="fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-sm" onClick={() => setOpen(null)}>
           <div className="flex h-full w-full max-w-lg flex-col overflow-hidden bg-white shadow-elevated dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-surface-200 px-5 py-4 dark:border-surface-800">
               <div className="flex items-center gap-2 font-semibold"><MessagesSquare size={18} /> Feedback #{open.id}</div>
@@ -206,7 +216,8 @@ export function FeedbackAdminPage() {
               </select>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

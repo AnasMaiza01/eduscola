@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ClipboardList, Loader2, Save, History, X, Download, Upload, FileUp, CheckCircle2, XCircle } from 'lucide-react';
 import {
   apiListClasses,
@@ -807,11 +808,19 @@ function StudentHistory({ student, onClose }: { student: RosterStudent; onClose:
       .catch((e) => setError((e as Error).message));
   }, [student.id]);
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   const avg = grades ? weightedAverage(grades) : null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
+      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -871,6 +880,7 @@ function StudentHistory({ student, onClose }: { student: RosterStudent; onClose:
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

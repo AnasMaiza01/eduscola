@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Archive, ArchiveRestore, Inbox, Loader2, Mail, MailOpen, Paperclip, PenSquare, Reply, Send, Star, Trash2, X } from 'lucide-react';
 import {
   apiArchiveMessage,
@@ -294,6 +295,14 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
     apiMessageDirectory().then(setDirectory).catch(() => undefined);
   }, [replyTo]);
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   function onPickFiles(files: FileList | null) {
     if (!files) return;
     setError(null);
@@ -334,8 +343,8 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
 
   const options = directory.filter((d) => d.email !== myEmail);
 
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={onClose}>
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
       <form
         onSubmit={onSubmit}
         onClick={(e) => e.stopPropagation()}
@@ -412,6 +421,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }

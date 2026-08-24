@@ -1,4 +1,5 @@
-import { useState, FormEvent } from 'react';
+import { useState, useEffect, FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { KeyRound, Loader2, X, Wand2, Eye, EyeOff } from 'lucide-react';
 import { apiAdminSetPassword, SettableRole } from '../api';
 import { generatePassword } from '../utils/generatePassword';
@@ -32,6 +33,14 @@ export function SetPasswordModal({
 
   const email = (person.email ?? '').trim();
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   // Fill BOTH fields with a strong password and reveal it so the admin can copy
   // it (the confirm field is a typo guard, so a generated pair always matches).
   function generate() {
@@ -58,8 +67,8 @@ export function SetPasswordModal({
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-auto bg-black/40 p-4" onClick={() => onClose(!!done)}>
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={() => onClose(!!done)}>
       <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-elevated dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-start justify-between">
           <div>
@@ -145,6 +154,7 @@ export function SetPasswordModal({
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

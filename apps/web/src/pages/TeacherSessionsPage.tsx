@@ -1,4 +1,5 @@
 import { useEffect, useState, FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { CalendarClock, CheckCircle2, Loader2, Play, Plus, Square, Trash2, X, XCircle } from 'lucide-react';
 import {
   apiCreateTeacherSession,
@@ -190,6 +191,14 @@ function SessionModal({ teachers, onClose, onSaved }: { teachers: Teacher[]; onC
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -211,8 +220,8 @@ function SessionModal({ teachers, onClose, onSaved }: { teachers: Teacher[]; onC
   }
 
   const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800';
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={onClose}>
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
       <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="flex w-full max-w-md flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold">Plan a session</h2>
@@ -257,7 +266,8 @@ function SessionModal({ teachers, onClose, onSaved }: { teachers: Teacher[]; onC
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { UserPlus, Loader2, Search, X, CheckCircle2, XCircle, FileCheck2, Trash2, ChevronLeft, ChevronRight, ExternalLink, GraduationCap } from 'lucide-react';
 import {
   apiListApplicants, apiApplicantStats, apiGetApplicant, apiUpdateApplicant, apiDeleteApplicant, apiVerifyDocument, apiConvertApplicant,
@@ -212,6 +213,14 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
   }
   useEffect(() => { load(); }, [applicantId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   async function run(fn: () => Promise<Applicant | void>) {
     setBusy(true);
     setError(null);
@@ -227,8 +236,8 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="h-full w-full max-w-md overflow-auto bg-white p-6 shadow-xl dark:bg-surface-900">
         {!applicant ? (
           <div className="flex items-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
@@ -302,7 +311,8 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useState, FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Inbox, Loader2, Trash2, X, Mail, Phone, Reply, CheckCheck } from 'lucide-react';
 import { apiListInquiries, apiUpdateInquiry, apiDeleteInquiry, ContactInquiry, ContactStatus } from '../api';
 
@@ -154,6 +155,14 @@ function InquiryDrawer({ inquiry, onClose, onSaved }: { inquiry: ContactInquiry;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   async function onReply(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -168,8 +177,8 @@ function InquiryDrawer({ inquiry, onClose, onSaved }: { inquiry: ContactInquiry;
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="flex h-full w-full max-w-md flex-col overflow-auto bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-start justify-between">
           <div>
@@ -202,14 +211,24 @@ function InquiryDrawer({ inquiry, onClose, onSaved }: { inquiry: ContactInquiry;
           </button>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
 function ConfirmDelete({ inquiry, onCancel, onConfirm }: { inquiry: ContactInquiry; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
   const [busy, setBusy] = useState(false);
-  return (
-    <div className="fixed inset-0 z-[60] grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
+  return createPortal(
+    <div className="fixed inset-0 z-[60] grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <h2 className="text-lg font-semibold">Delete message?</h2>
         <p className="text-sm text-surface-600 dark:text-surface-300">This permanently removes the message from <span className="font-medium">{inquiry.name}</span>. This cannot be undone.</p>
@@ -220,6 +239,7 @@ function ConfirmDelete({ inquiry, onCancel, onConfirm }: { inquiry: ContactInqui
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CalendarCheck, Loader2, Plus, CheckCircle2, XCircle, X, Sun, History, Search, ShieldCheck, BarChart3, TrendingUp, AlertTriangle, Award } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, LineChart, Line, CartesianGrid } from 'recharts';
 import {
@@ -420,6 +421,14 @@ function TakeAttendance({ session, onClose, onSaved }: { session: AttendanceSess
     })();
   }, [session.id, session.classId]);
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   function toggle(id: string) {
     setPresent((prev) => {
       const next = new Set(prev);
@@ -442,9 +451,9 @@ function TakeAttendance({ session, onClose, onSaved }: { session: AttendanceSess
     }
   }
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
+      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -515,7 +524,8 @@ function TakeAttendance({ session, onClose, onSaved }: { session: AttendanceSess
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -928,6 +938,14 @@ function JustifyModal({ entry, onClose, onSaved }: { entry: AttendanceHistoryEnt
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   async function save() {
     setSaving(true);
     setError(null);
@@ -941,8 +959,8 @@ function JustifyModal({ entry, onClose, onSaved }: { entry: AttendanceHistoryEnt
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{entry.studentName ?? `#${entry.studentId}`}</h2>
@@ -968,6 +986,7 @@ function JustifyModal({ entry, onClose, onSaved }: { entry: AttendanceHistoryEnt
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

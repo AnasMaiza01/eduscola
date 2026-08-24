@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   ArrowLeft, Loader2, Pencil, Trash2, GraduationCap, Plus, BookMarked, Users, Banknote, Layers,
@@ -30,6 +31,15 @@ export function ProgramDetailPage() {
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (!confirmingDelete) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [confirmingDelete]);
 
   const reload = () => {
     setLoading(true);
@@ -211,9 +221,9 @@ export function ProgramDetailPage() {
         />
       )}
 
-      {confirmingDelete && (
+      {confirmingDelete && createPortal(
         <div
-          className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
+          className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
           onClick={(e) => {
             if (e.target === e.currentTarget) setConfirmingDelete(false);
           }}
@@ -242,7 +252,8 @@ export function ProgramDetailPage() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

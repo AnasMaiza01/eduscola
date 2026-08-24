@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, Loader2, ScrollText, Trash2 } from 'lucide-react';
 import {
   apiAuditStats,
@@ -179,6 +180,15 @@ function ErrorsTab() {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<ErrorLog | null>(null);
 
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
+
   async function reload() {
     setLoading(true);
     setError(null);
@@ -268,14 +278,15 @@ function ErrorsTab() {
         )}
       </div>
 
-      {open && (
-        <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={() => setOpen(null)}>
+      {open && createPortal(
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={() => setOpen(null)}>
           <div onClick={(e) => e.stopPropagation()} className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
             <h2 className="mb-2 text-lg font-bold">{open.message}</h2>
             <p className="mb-3 text-xs text-surface-400">{open.url} — {new Date(open.createdAt).toLocaleString()}</p>
             <pre className="overflow-x-auto rounded-lg bg-surface-50 p-3 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300">{open.stack ?? 'no stack trace'}</pre>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

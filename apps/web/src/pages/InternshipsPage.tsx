@@ -1,4 +1,5 @@
 import { useEffect, useState, FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Award, Briefcase, CheckCircle2, Download, FileText, Loader2, PenLine, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import {
   apiCreateInternship,
@@ -272,6 +273,14 @@ function ReportModal({ internship, onClose, onError, onSaved }: { internship: In
   const [uploading, setUploading] = useState(false);
   const [file, setFile] = useState<File | null>(null);
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   async function onUpload() {
     if (!file) return;
     setUploading(true);
@@ -286,8 +295,8 @@ function ReportModal({ internship, onClose, onError, onSaved }: { internship: In
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={onClose}>
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()} className="flex w-full max-w-md flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold">Internship report</h2>
@@ -347,7 +356,8 @@ function ReportModal({ internship, onClose, onError, onSaved }: { internship: In
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -365,6 +375,14 @@ function DocumentsModal({ internship, onClose, onError }: { internship: Internsh
     reloadDocs();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [internship.id]);
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
 
   async function open(kind: InternshipDocumentKind) {
     setGenerating(kind);
@@ -413,8 +431,8 @@ function DocumentsModal({ internship, onClose, onError }: { internship: Internsh
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={onClose}>
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()} className="flex max-h-[85vh] w-full max-w-xl flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold">Internship paperwork</h2>
@@ -485,7 +503,8 @@ function DocumentsModal({ internship, onClose, onError }: { internship: Internsh
           ))}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -523,6 +542,14 @@ function InternshipModal({ internship, onClose, onSaved }: { internship: Interns
     apiListTeachers().then(setTeachers).catch(() => undefined);
   }, []);
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -543,8 +570,8 @@ function InternshipModal({ internship, onClose, onSaved }: { internship: Interns
 
   const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800';
 
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={onClose}>
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
       <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="flex max-h-[90vh] w-full max-w-lg flex-col gap-3 overflow-y-auto rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold">{internship ? 'Edit internship' : 'New internship'}</h2>
@@ -629,7 +656,8 @@ function InternshipModal({ internship, onClose, onSaved }: { internship: Interns
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -638,6 +666,14 @@ function EvaluateModal({ internship, onClose, onSaved }: { internship: Internshi
   const [validated, setValidated] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -652,8 +688,8 @@ function EvaluateModal({ internship, onClose, onSaved }: { internship: Internshi
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={onClose}>
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
       <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="flex w-full max-w-sm flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <h2 className="text-lg font-bold">Evaluate internship</h2>
         <p className="text-sm text-surface-500">{internship.studentName ?? internship.studentId} — {internship.company}</p>
@@ -682,6 +718,7 @@ function EvaluateModal({ internship, onClose, onSaved }: { internship: Internshi
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   LayoutDashboard,
   BookOpen,
@@ -318,6 +319,14 @@ function EnrollmentsModal({ course, configured, onClose }: { course: LmsCourseMa
   const reload = () => apiElearningEnrollments(course.classId).then(setEnrollments).catch((e) => toast((e as Error).message, 'error'));
   useEffect(() => { reload(); }, [course.classId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   async function syncAll() {
     setSyncing(true);
     try {
@@ -331,8 +340,8 @@ function EnrollmentsModal({ course, configured, onClose }: { course: LmsCourseMa
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="flex max-h-[80vh] w-full max-w-lg flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold">Enrollments — {course.className ?? course.classId}</h2>
@@ -366,7 +375,8 @@ function EnrollmentsModal({ course, configured, onClose }: { course: LmsCourseMa
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

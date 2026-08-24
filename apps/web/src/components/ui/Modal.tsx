@@ -1,4 +1,5 @@
 import { ReactNode, useCallback, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { twMerge } from 'tailwind-merge';
 
@@ -21,6 +22,25 @@ import { twMerge } from 'tailwind-merge';
  * Backdrop-click-to-close is preserved deliberately: the Playwright suite
  * closes modals that way (`closeOverlay` in tests/utils/ui.ts), and changing
  * it would break every spec that opens one.
+ *
+ * **Rendered via `createPortal` into `document.body`, not inline.** Both
+ * components used to return their JSX directly into wherever the caller's
+ * component tree happened to place them — which meant the backdrop was a
+ * plain DOM sibling of whatever else that page renders. Confirmed live: on
+ * a page whose content wrapper uses `space-y-*` (a Tailwind sibling-margin
+ * utility — `margin-top` on every child but the first), the modal being a
+ * non-first child there got a real `margin-top` applied to its own box.
+ * `position: fixed` does NOT cancel out margin — `top: 0` positions the
+ * MARGIN edge — so a `space-y-6` ancestor silently pushed the fixed backdrop
+ * down by 24px, leaving a bare strip of unstyled page at the top of the
+ * viewport while the modal was open. This is not a one-page bug: it depends
+ * on whatever spacing/layout classes the CALLING page happens to use, so any
+ * of the ~70 modals built on this file could hit the same thing depending on
+ * where they're opened from. A portal sidesteps the entire category — the
+ * backdrop is a child of `<body>`, with no sibling relationship to page
+ * content, immune to that page's `space-y-*`, flex `gap`, or (had it existed)
+ * a `transform`/`filter`-bearing ancestor trapping `position: fixed` into a
+ * local containing block instead of the viewport.
  */
 
 const SIZES = {
@@ -103,9 +123,9 @@ export function Modal({
 
   const Panel = onSubmit ? 'form' : 'div';
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
+      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -149,7 +169,8 @@ export function Modal({
           </div>
         )}
       </Panel>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -197,9 +218,9 @@ export function Overlay({ children, onClose }: { children: React.ReactNode; onCl
     };
   }, [onClose]);
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4"
+      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -225,7 +246,8 @@ export function Overlay({ children, onClose }: { children: React.ReactNode; onCl
       >
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
