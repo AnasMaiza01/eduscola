@@ -577,4 +577,22 @@ export const FR: Catalogue = {
   'Role in the institution': 'Fonction dans l’établissement',
   'Director, registrar, IT manager…': 'Direction, scolarité, responsable informatique…',
   'Professional email': 'Email professionnel',
+
+  // ── homepage: the capability figures (STATS in LandingPage.tsx) ──────────
+  // These four were never in the catalogue, so the French homepage was showing
+  // them in English. «Isolé» is the value of the isolation tile, which states a
+  // property rather than counting one — see the comment on STATS itself.
+  'Integrated modules': 'Modules intégrés',
+  'Student records, finance, planning, communication and more':
+    'Scolarité, finance, planning, communication et plus',
+  Isolated: 'Isolé',
+  'Per institution': 'Par établissement',
+  'A dedicated database schema, never shared with another establishment':
+    'Un schéma de base de données dédié, jamais partagé avec un autre établissement',
+  'Built-in roles': 'Rôles prédéfinis',
+  'Admin, Manager, Teacher, Parent and Student, customisable screen by screen':
+    'Admin, Gestionnaire, Enseignant, Parent et Étudiant, personnalisables écran par écran',
+  'Quality management ready': 'Prêt pour le management de la qualité',
+  'Requirements, supporting evidence, audits and compliance status':
+    'Exigences, preuves à l’appui, audits et état de conformité',
 };

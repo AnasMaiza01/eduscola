@@ -37,6 +37,7 @@ import {
   ListChecks,
   HardDrive,
   Handshake,
+  Database,
 } from 'lucide-react';
 import { ContactSection, CONTACT_EMAIL } from '../components/ContactSection';
 import { Logo } from '../components/Logo';
@@ -295,13 +296,13 @@ function Hero() {
               `text-balance` then evens those lines out instead of leaving a
               single orphaned word on the last one. Unsupported browsers simply
               wrap as before — there is nothing to fall back to. */}
-          <h1 className="text-balance text-4xl font-semibold leading-[1.08] tracking-tight text-surface-900 sm:text-5xl lg:text-[3.25rem]">
+          <h1 className="text-balance text-4xl font-bold leading-[1.06] tracking-tight text-surface-900 sm:text-5xl lg:text-[3.4rem]">
             Run your institution on{' '}
             <span className="bg-gradient-to-r from-brand-600 to-accent-500 bg-clip-text text-transparent">
               one unified educational platform
             </span>
           </h1>
-          <p className="mt-5 max-w-xl text-pretty text-lg text-surface-500">
+          <p className="mt-6 max-w-xl text-pretty text-lg leading-relaxed text-surface-500">
             EduScola brings student administration, teaching, online learning, quality, competencies and
             decision support together in an ERP designed for higher education and vocational training.
           </p>
@@ -320,7 +321,7 @@ function Hero() {
               "Se connecter à EduScola". §6 adds the navigation rule that the
               demonstration button must be MORE visible than the Neivos
               administration access — hence primary, outline, plain link. */}
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+          <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <Link to="/demo" className="block">
               <Button size="lg" className="w-full sm:w-auto">
                 Request a demonstration <ArrowRight className="h-4 w-4" />
@@ -414,7 +415,7 @@ const PROBLEMS = [
 
 function Problems() {
   return (
-    <section id="problems" className="scroll-mt-16 border-y border-surface-200 bg-surface-50/70 py-16 sm:py-20">
+    <section id="problems" className="scroll-mt-16 border-y border-surface-200 bg-surface-50/70 py-20 sm:py-28">
       <div className="mx-auto max-w-6xl px-4 lg:px-6">
         <SectionHeading
           eyebrow="The starting point"
@@ -437,7 +438,7 @@ function Problems() {
 /** §7 Zone 7 — «Migration», with the message the CDC proposes. */
 function MigrationTeaser() {
   return (
-    <section className="py-16 sm:py-20">
+    <section className="py-20 sm:py-28">
       <div className="mx-auto max-w-6xl px-4 lg:px-6">
         <div className="rounded-2xl border border-surface-200 bg-gradient-to-br from-brand-50/70 to-white p-8 sm:p-10">
           <div className="grid gap-8 lg:grid-cols-[1.1fr_1fr] lg:items-center">
@@ -483,7 +484,7 @@ function MigrationTeaser() {
  */
 function References() {
   return (
-    <section className="border-t border-surface-200 bg-surface-50/70 py-16 sm:py-20">
+    <section className="border-t border-surface-200 bg-surface-50/70 py-20 sm:py-28">
       <div className="mx-auto max-w-6xl px-4 lg:px-6">
         <SectionHeading
           eyebrow="Proof"
@@ -507,13 +508,13 @@ function References() {
 function MultiTenancy() {
   return (
     <section id="multitenancy" className="scroll-mt-16 border-y border-surface-200/70 bg-surface-50">
-      <div className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+      <div className="mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
         <SectionHeading
           eyebrow="Built for multi-tenancy"
           title="Designed for scale & isolation"
           subtitle="One platform serving many institutions — each in its own fully isolated space, never sharing data."
         />
-        <div className="mt-10 grid gap-5 sm:mt-12 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-12 grid gap-5 sm:mt-14 sm:grid-cols-2 lg:grid-cols-4">
           {TENANCY.map((f, i) => (
             <motion.div key={f.title} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.05 }}>
               <div className="card h-full transition hover:shadow-elevated">
@@ -538,22 +539,71 @@ function MultiTenancy() {
 // ── Stats ────────────────────────────────────────────────────────────────────
 // Platform capability figures — verifiable facts about what ships, NOT customer
 // counts (we don't publish numbers we can't stand behind).
+//
+// `value` is NOT always a number, and the isolation stat is why. As "1" it was
+// the weakest tile on the page — a lone 1 reads as a shortage next to "14" and
+// "ISO 21001", when the point it is making is the opposite: that an
+// institution's data sits in a schema of its own and is never co-mingled.
+// Stated as a word ("Isolated" → «Isolé») it asserts the property instead of
+// counting it.
+//
+// Copy here stays ENGLISH, like the rest of this file: the public site serves
+// French from the validated catalogue in i18n/marketing-fr.ts, keyed on these
+// exact English strings. A French literal in this array would leak French into
+// the English site AND be unreachable as a catalogue key.
 const STATS = [
-  { icon: Layers, value: '14', label: 'Integrated modules' },
-  { icon: Building2, value: '1', label: 'Isolated schema per institution' },
-  { icon: Users, value: '5', label: 'Built-in roles, fully customisable' },
-  { icon: ShieldCheck, value: 'ISO 21001', label: 'Quality management ready' },
+  {
+    icon: Layers,
+    value: '14',
+    label: 'Integrated modules',
+    detail: 'Student records, finance, planning, communication and more',
+  },
+  {
+    icon: Database,
+    value: 'Isolated',
+    label: 'Per institution',
+    detail: 'A dedicated database schema, never shared with another establishment',
+  },
+  {
+    icon: Users,
+    value: '5',
+    label: 'Built-in roles',
+    detail: 'Admin, Manager, Teacher, Parent and Student, customisable screen by screen',
+  },
+  {
+    icon: BadgeCheck,
+    value: 'ISO 21001',
+    label: 'Quality management ready',
+    // Each noun here maps to something the iso-competency plugin actually
+    // stores: iso_requirement (clause/title), its `evidence` JSONB, the
+    // `audit` table, and the `status` + `kpi` columns. "Improvement plans" was
+    // deliberately NOT included — no table, column or handler backs it, and
+    // this section is the page's trust signal.
+    detail: 'Requirements, supporting evidence, audits and compliance status',
+  },
 ];
 
 function Stats() {
   return (
     <section className="mx-auto max-w-6xl px-4 py-12 lg:px-6">
-      <div className="grid gap-6 rounded-2xl border border-surface-200 bg-white p-8 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
         {STATS.map((s, i) => (
-          <motion.div key={s.label} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.05 }} className="text-center">
-            <s.icon className="mx-auto h-5 w-5 text-brand-500" />
-            <p className="mt-2 text-2xl font-semibold tracking-tight text-surface-900">{s.value}</p>
-            <p className="mt-1 text-sm text-surface-500">{s.label}</p>
+          // The lift lives on the INNER div, not on this one: framer-motion
+          // animates the outer element's transform on scroll-in, and a hover
+          // translate on the same node fights it.
+          <motion.div key={s.label} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.05 }}>
+            <div className="card flex h-full flex-col transition duration-300 hover:-translate-y-1 hover:shadow-elevated motion-reduce:transform-none motion-reduce:transition-none">
+              <span className="grid h-11 w-11 place-items-center rounded-lg bg-brand-50 text-brand-600">
+                <s.icon className="h-5 w-5" />
+              </span>
+              {/* `text-3xl`, not the 4xl a pure-number row could carry: these
+                  values are mixed words and numbers ("Isolated", "ISO 21001"),
+                  and the longest of them has to fit a quarter-width card
+                  without wrapping mid-word. */}
+              <p className="mt-4 text-3xl font-bold tracking-tight text-surface-900">{s.value}</p>
+              <p className="mt-1 text-sm font-semibold text-surface-700">{s.label}</p>
+              <p className="mt-2 text-sm text-surface-500">{s.detail}</p>
+            </div>
           </motion.div>
         ))}
       </div>
@@ -572,11 +622,20 @@ function Stats() {
 // requires roadmap items to be distinguished from operational ones (§7, Page
 // Migration) and forbids fictitious content outright (§18). Before flipping any
 // module to shipped, check that a plugin actually backs it.
-const MODULES: { icon: typeof Building2; title: string; body: string; roadmap?: boolean }[] = [
+//
+// `feature: true` is PRESENTATION ONLY — it makes a card span two columns so
+// the grid reads as a bento layout rather than fifteen identical boxes. Which
+// three carry it is arithmetic, not taste: 15 cards over 3 columns is 5 even
+// rows, so every extra column a card takes has to be paid back or the last row
+// ends up with a gap in it. Three double-wide cards give 18 column-units = 6
+// clean rows. If you add, remove or re-flag a module, re-check that the total
+// (cards + one per `feature`) stays divisible by 3.
+const MODULES: { icon: typeof Building2; title: string; body: string; roadmap?: boolean; feature?: boolean }[] = [
   {
     icon: LayoutDashboard,
     title: 'Dashboard',
     body: 'A live overview of enrolment, attendance, results and revenue the moment you sign in.',
+    feature: true,
   },
   {
     icon: BarChart3,
@@ -602,6 +661,7 @@ const MODULES: { icon: typeof Building2; title: string; body: string; roadmap?: 
     icon: ClipboardCheck,
     title: 'Assessment',
     body: 'Grades, exams with seating plans, attendance, transcripts and full jury deliberations with PV export.',
+    feature: true,
   },
   {
     icon: Wallet,
@@ -632,6 +692,7 @@ const MODULES: { icon: typeof Building2; title: string; body: string; roadmap?: 
     icon: Brain,
     title: 'Educational intelligence',
     body: 'AI over your own data: performance analysis, at-risk student detection and actionable recommendations.',
+    feature: true,
   },
   {
     icon: Briefcase,
@@ -653,24 +714,48 @@ const MODULES: { icon: typeof Building2; title: string; body: string; roadmap?: 
 
 function Modules() {
   return (
-    <section id="features" className="scroll-mt-16 mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+    <section id="features" className="scroll-mt-16 mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
       <SectionHeading
         eyebrow="Platform modules"
         title="Everything your institution runs on"
         subtitle="Fourteen integrated modules in production, from admissions to accreditation — each institution with its own structure and data. Module availability depends on the chosen offer."
       />
-      <div className="mt-10 grid gap-5 sm:mt-12 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mt-12 grid gap-5 sm:mt-14 sm:grid-cols-2 lg:grid-cols-3">
         {MODULES.map((f, i) => (
-          <motion.div key={f.title} {...fadeUp} transition={{ duration: 0.5, delay: (i % 3) * 0.04 }}>
-            <div className="card h-full transition hover:shadow-elevated">
+          <motion.div
+            key={f.title}
+            {...fadeUp}
+            transition={{ duration: 0.5, delay: (i % 3) * 0.04 }}
+            // The bento span, from `lg` up only: at `sm` the grid is two
+            // columns, where a two-column card is just a full-width band and
+            // the layout stops reading as deliberate.
+            className={f.feature ? 'lg:col-span-2' : undefined}
+          >
+            <div
+              className={
+                'flex h-full flex-col transition hover:shadow-elevated ' +
+                (f.feature
+                  ? 'card bg-gradient-to-br from-brand-50/80 via-white to-white ring-1 ring-brand-100'
+                  : 'card')
+              }
+            >
               <div className="flex items-start justify-between gap-2">
-                <span className="grid h-11 w-11 place-items-center rounded-lg bg-brand-50 text-brand-600">
-                  <f.icon className="h-5 w-5" />
+                <span
+                  className={
+                    'grid place-items-center rounded-lg ' +
+                    (f.feature
+                      ? 'h-12 w-12 bg-gradient-to-br from-brand-500 to-accent-500 text-white shadow-sm'
+                      : 'h-11 w-11 bg-brand-50 text-brand-600')
+                  }
+                >
+                  <f.icon className={f.feature ? 'h-6 w-6' : 'h-5 w-5'} />
                 </span>
                 {f.roadmap && <Badge className="whitespace-nowrap">On the roadmap</Badge>}
               </div>
-              <h3 className="mt-4 text-base font-semibold text-surface-900">{f.title}</h3>
-              <p className="mt-2 text-sm text-surface-500">{f.body}</p>
+              <h3 className={'mt-4 font-semibold text-surface-900 ' + (f.feature ? 'text-lg' : 'text-base')}>
+                {f.title}
+              </h3>
+              <p className={'mt-2 text-surface-500 ' + (f.feature ? 'max-w-xl text-base' : 'text-sm')}>{f.body}</p>
             </div>
           </motion.div>
         ))}
@@ -712,13 +797,13 @@ const NEIVOS_PILLARS = [
 function NeivosEcosystem() {
   return (
     <section className="border-y border-surface-200/70 bg-surface-50">
-      <div className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+      <div className="mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
         <SectionHeading
           eyebrow="Powered by the Neivos ecosystem"
           title="Engineered on Neivos Groupe's enterprise foundation"
           subtitle="EduScola is Neivos Groupe's flagship product — the same infrastructure discipline, AI practice and architecture the group brings to every enterprise engagement."
         />
-        <div className="mt-10 grid gap-5 sm:mt-12 sm:grid-cols-3">
+        <div className="mt-12 grid gap-5 sm:mt-14 sm:grid-cols-3">
           {NEIVOS_PILLARS.map((p, i) => (
             <motion.div key={p.title} {...fadeUp} transition={{ duration: 0.5, delay: i * 0.05 }}>
               <div className="card h-full transition hover:shadow-elevated">
@@ -770,7 +855,7 @@ const HOW_STEPS = [
 
 function HowItWorks() {
   return (
-    <section id="how" className="scroll-mt-16 bg-surface-50/60 py-16 sm:py-20">
+    <section id="how" className="scroll-mt-16 bg-surface-50/60 py-20 sm:py-28">
       <div className="mx-auto max-w-6xl px-4 lg:px-6">
         <SectionHeading
           eyebrow="How it works"
@@ -903,7 +988,7 @@ const AUDIENCES: { icon: typeof GraduationCap; title: string; expects: string; m
 
 function Audiences() {
   return (
-    <section id="solutions" className="scroll-mt-16 mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+    <section id="solutions" className="scroll-mt-16 mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
       <SectionHeading
         eyebrow="Solutions"
         title="What each role gets out of it"
@@ -1014,7 +1099,7 @@ const PLANS: {
 
 function Pricing() {
   return (
-    <section id="pricing" className="bg-surface-50/60 py-16 sm:py-20">
+    <section id="pricing" className="bg-surface-50/60 py-20 sm:py-28">
       <div className="mx-auto max-w-6xl px-4 lg:px-6">
         <SectionHeading
           eyebrow="Offers"
@@ -1113,7 +1198,7 @@ const FAQS = [
 
 function FAQ() {
   return (
-    <section id="faq" className="bg-surface-50/60 py-16 sm:py-20">
+    <section id="faq" className="bg-surface-50/60 py-20 sm:py-28">
       <div className="mx-auto max-w-3xl px-4 lg:px-6">
         <SectionHeading eyebrow="FAQ" title="Questions, answered" />
         {/* §15 structured data: a FAQPage is declared ONLY here, where the
@@ -1166,7 +1251,7 @@ const VALUES = [
 function About() {
   return (
     <section id="about" className="scroll-mt-16 border-y border-surface-200/70 bg-surface-50">
-      <div className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+      <div className="mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
         <SectionHeading
           eyebrow="About us"
           title="Built in Tunisia, for schools everywhere"
@@ -1200,7 +1285,7 @@ function About() {
 function Contact() {
   return (
     <section id="contact" className="scroll-mt-16 bg-white">
-      <div className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+      <div className="mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
         <ContactSection />
       </div>
     </section>
@@ -1209,7 +1294,7 @@ function Contact() {
 
 function CTA() {
   return (
-    <section className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+    <section className="mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-brand-600 to-accent-600 px-6 py-12 text-center text-white sm:px-8 sm:py-14">
         <div className="bg-grid absolute inset-0 opacity-20" />
         <div className="relative">
@@ -1272,7 +1357,7 @@ function InAction() {
   const video = demoVideo();
   return (
     <section id="in-action" className="scroll-mt-16 border-y border-surface-200/70 bg-surface-50">
-      <div className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+      <div className="mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
         <SectionHeading
           eyebrow="See it working"
           title="Discover EduScola in action"
@@ -1359,7 +1444,7 @@ const INSTITUTION_TYPES = [
 
 function InstitutionTypes() {
   return (
-    <section id="institutions" className="scroll-mt-16 mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+    <section id="institutions" className="scroll-mt-16 mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
       <SectionHeading
         eyebrow="Who it is built for"
         title="A platform designed for different kinds of institution"
@@ -1429,7 +1514,7 @@ const SECURITY = [
 function Security() {
   return (
     <section id="security" className="scroll-mt-16 border-y border-surface-200/70 bg-surface-50">
-      <div className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+      <div className="mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
         <SectionHeading
           eyebrow="Trust"
           title="Security and data protection"
@@ -1480,7 +1565,7 @@ const USE_CASE_AFTER = [
 
 function UseCase() {
   return (
-    <section className="mx-auto max-w-6xl px-4 py-16 sm:py-20 lg:px-6">
+    <section className="mx-auto max-w-6xl px-4 py-20 sm:py-28 lg:px-6">
       <SectionHeading
         eyebrow="Use case"
         title="What changes, concretely"
@@ -1730,9 +1815,9 @@ function Badge({ children, className = '' }: { children: ReactNode; className?: 
 function SectionHeading({ eyebrow, title, subtitle }: { eyebrow: string; title: string; subtitle?: ReactNode }) {
   return (
     <motion.div {...fadeUp} className="mx-auto max-w-2xl text-center">
-      <p className="text-sm font-semibold uppercase tracking-wider text-brand-600">{eyebrow}</p>
-      <h2 className="mt-2 text-3xl font-semibold tracking-tight text-surface-900">{title}</h2>
-      {subtitle && <p className="mt-3 text-surface-500">{subtitle}</p>}
+      <p className="text-sm font-semibold uppercase tracking-[0.14em] text-brand-600">{eyebrow}</p>
+      <h2 className="mt-3 text-3xl font-bold tracking-tight text-surface-900 sm:text-4xl">{title}</h2>
+      {subtitle && <p className="mt-4 text-lg leading-relaxed text-surface-500">{subtitle}</p>}
     </motion.div>
   );
 }
