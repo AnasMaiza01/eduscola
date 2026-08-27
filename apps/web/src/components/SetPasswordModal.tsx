@@ -1,5 +1,6 @@
 import { useState, useEffect, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from './ui/Modal';
 import { KeyRound, Loader2, X, Wand2, Eye, EyeOff } from 'lucide-react';
 import { apiAdminSetPassword, SettableRole } from '../api';
 import { generatePassword } from '../utils/generatePassword';
@@ -155,6 +156,6 @@ export function SetPasswordModal({
         )}
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }

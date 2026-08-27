@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import { UserPlus, Loader2, Search, X, CheckCircle2, XCircle, FileCheck2, Trash2, ChevronLeft, ChevronRight, ExternalLink, GraduationCap } from 'lucide-react';
 import {
   apiListApplicants, apiApplicantStats, apiGetApplicant, apiUpdateApplicant, apiDeleteApplicant, apiVerifyDocument, apiConvertApplicant,
@@ -312,7 +313,7 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
         )}
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }
 

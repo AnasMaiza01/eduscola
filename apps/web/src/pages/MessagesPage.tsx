@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import { Archive, ArchiveRestore, Inbox, Loader2, Mail, MailOpen, Paperclip, PenSquare, Reply, Send, Star, Trash2, X } from 'lucide-react';
 import {
   apiArchiveMessage,
@@ -422,6 +423,6 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
         </div>
       </form>
     </div>,
-    document.body,
+    modalHost(),
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import { useNavigate } from 'react-router-dom';
 import { Users, Plus, Loader2, KeyRound, Pencil, ChevronRight, Download, Trash2, AlertTriangle } from 'lucide-react';
 import {
@@ -598,7 +599,7 @@ export function StudentsPage() {
             </div>
           </div>
         </div>,
-        document.body,
+        modalHost(),
       )}
     </div>
   );

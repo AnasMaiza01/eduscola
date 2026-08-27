@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Loader2, Pencil, Save, X, User, Trash2, AlertTriangle, Repeat, Download, Plus,
@@ -427,7 +428,7 @@ export function StudentDetailPage() {
             </div>
           </div>
         </div>,
-        document.body,
+        modalHost(),
       )}
 
       {showEnroll && createPortal(
@@ -475,7 +476,7 @@ export function StudentDetailPage() {
             </div>
           </div>
         </div>,
-        document.body,
+        modalHost(),
       )}
 
       {error && (

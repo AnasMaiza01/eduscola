@@ -1,5 +1,6 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import { CalendarClock, CheckCircle2, Loader2, Play, Plus, Square, Trash2, X, XCircle } from 'lucide-react';
 import {
   apiCreateTeacherSession,
@@ -267,7 +268,7 @@ function SessionModal({ teachers, onClose, onSaved }: { teachers: Teacher[]; onC
         </div>
       </form>
     </div>,
-    document.body,
+    modalHost(),
   );
 }
 

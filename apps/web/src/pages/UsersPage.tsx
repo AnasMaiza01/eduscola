@@ -9,7 +9,7 @@ import {
 import { generatePassword } from '../utils/generatePassword';
 import { useToast } from '../toast';
 import { useAuth } from '../auth';
-import { Modal } from '../components/ui/Modal';
+import { Modal, modalHost } from '../components/ui/Modal';
 import { SelectField } from '../components/ui/Field';
 
 /**
@@ -641,7 +641,7 @@ export function UsersPage() {
             </div>
           </div>
         </div>,
-        document.body,
+        modalHost(),
       )}
 
       {showCreate && createPortal(
@@ -731,7 +731,7 @@ export function UsersPage() {
             </div>
           </div>
         </div>,
-        document.body,
+        modalHost(),
       )}
     </div>
   );
@@ -883,6 +883,6 @@ export function ResetPasswordModal({
         )}
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }

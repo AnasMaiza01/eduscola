@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import { CalendarCheck, Loader2, Plus, CheckCircle2, XCircle, X, Sun, History, Search, ShieldCheck, BarChart3, TrendingUp, AlertTriangle, Award } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, LineChart, Line, CartesianGrid } from 'recharts';
 import {
@@ -529,7 +530,7 @@ function TakeAttendance({ session, onClose, onSaved }: { session: AttendanceSess
         </div>
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }
 
@@ -991,6 +992,6 @@ function JustifyModal({ entry, onClose, onSaved }: { entry: AttendanceHistoryEnt
         </div>
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }

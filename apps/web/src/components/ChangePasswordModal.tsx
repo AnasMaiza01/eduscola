@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from './ui/Modal';
 import { KeyRound, Loader2, X, CheckCircle2 } from 'lucide-react';
 import { apiChangePassword } from '../api';
 
@@ -72,6 +73,6 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
         )}
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }

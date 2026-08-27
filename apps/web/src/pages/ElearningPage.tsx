@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import {
   LayoutDashboard,
   BookOpen,
@@ -376,7 +377,7 @@ function EnrollmentsModal({ course, configured, onClose }: { course: LmsCourseMa
         </div>
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }
 

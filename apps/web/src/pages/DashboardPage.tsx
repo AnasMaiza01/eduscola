@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import { useNavigate } from 'react-router-dom';
 import {
   Users, BookOpen, CalendarDays, Mail, ClipboardList, CalendarClock,
@@ -486,7 +487,7 @@ function SendConvocationsModal({ exam, academicYearId, onClose }: { exam: Exam; 
         )}
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }
 

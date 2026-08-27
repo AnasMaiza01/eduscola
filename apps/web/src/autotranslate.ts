@@ -108,7 +108,6 @@ function collectAttrs(root: HTMLElement, lang: string): AttrTarget[] {
   return out;
 }
 
-let running = false;
 /**
  * Bumped by every start/stop. A translation pass awaits the network, and the
  * language can change while it is in flight — an old pass must never apply its
@@ -116,10 +115,24 @@ let running = false;
  */
 let generation = 0;
 
+/**
+ * Passes run one at a time, chained rather than dropped.
+ *
+ * This used to be a `running` boolean that made an overlapping pass return
+ * immediately. With a single root that was harmless — the observer fired again
+ * moments later. With SEVERAL roots it is not: the modal root's pass would be
+ * dropped whenever <main> happened to be mid-flight, and nothing rescheduled
+ * it, so a dialog could stay untranslated indefinitely. Chaining keeps the
+ * "one network batch at a time" property without ever losing a pass.
+ */
+let queue: Promise<void> = Promise.resolve();
+function schedule(root: HTMLElement, lang: string, gen: number): void {
+  queue = queue.then(() => translateRoot(root, lang, gen)).catch(() => undefined);
+}
+
 async function translateRoot(root: HTMLElement, lang: string, gen: number): Promise<void> {
-  if (running || gen !== generation) return;
-  running = true;
-  try {
+  if (gen !== generation) return;
+  {
     const nodes = collectNodes(root, lang);
     const attrs = collectAttrs(root, lang);
     if (!nodes.length && !attrs.length) return;
@@ -181,8 +194,6 @@ async function translateRoot(root: HTMLElement, lang: string, gen: number): Prom
       }
       el[`__mt_${a.attr}`] = lang;
     }
-  } finally {
-    running = false;
   }
 }
 
@@ -223,11 +234,20 @@ function restoreRoot(root: HTMLElement): void {
   });
 }
 
-let observer: MutationObserver | null = null;
+let observers: MutationObserver[] = [];
 let debounce: ReturnType<typeof setTimeout> | null = null;
 
 /**
- * Start auto-translating the given root (the page's <main>) into `lang`.
+ * Start auto-translating the given roots into `lang`.
+ *
+ * SEVERAL roots, not one, because dialogs are portaled OUT of the page content:
+ * `<main>` is one root and the body-level modal host (`modalHost()` in
+ * components/ui/Modal) is the other. Before this, the translator only walked
+ * <main>, so every modal in the dashboard stayed in English while the page
+ * around it was translated (feedback #411). The modal host cannot simply live
+ * inside <main> instead: a `position: fixed` backdrop breaks if any ancestor
+ * carries a transform, which is the bug that put these portals on <body> in the
+ * first place.
  *
  * Returns a cleanup function that puts the English source back, so callers can
  * switch language by simply re-running this effect: the outgoing language's
@@ -235,22 +255,28 @@ let debounce: ReturnType<typeof setTimeout> | null = null;
  * English itself there is nothing to translate — the previous language's
  * cleanup has already restored the source.
  */
-export function startAutoTranslate(root: HTMLElement | null, lang: string): () => void {
-  if (!root) return () => undefined;
+export function startAutoTranslate(roots: Array<HTMLElement | null>, lang: string): () => void {
+  const live = roots.filter((r): r is HTMLElement => !!r);
+  if (!live.length) return () => undefined;
   generation += 1;
   if (lang === 'en') return () => undefined;
 
   const gen = generation;
+  // One debounce for all roots: a mutation anywhere re-runs every root, and a
+  // root with nothing new returns immediately (its nodes are already marked).
   const run = () => {
-    void translateRoot(root, lang, gen);
+    for (const root of live) schedule(root, lang, gen);
   };
   // Initial pass (let the first render settle), then keep up with re-renders.
   const initial = setTimeout(run, 150);
-  observer = new MutationObserver(() => {
-    if (debounce) clearTimeout(debounce);
-    debounce = setTimeout(run, 250);
+  observers = live.map((root) => {
+    const observer = new MutationObserver(() => {
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(run, 250);
+    });
+    observer.observe(root, { childList: true, subtree: true, characterData: true });
+    return observer;
   });
-  observer.observe(root, { childList: true, subtree: true, characterData: true });
 
   return () => {
     // Bump first: abandons any pass still awaiting the network, so it cannot
@@ -258,8 +284,8 @@ export function startAutoTranslate(root: HTMLElement | null, lang: string): () =
     generation += 1;
     clearTimeout(initial);
     if (debounce) clearTimeout(debounce);
-    observer?.disconnect();
-    observer = null;
-    restoreRoot(root);
+    for (const observer of observers) observer.disconnect();
+    observers = [];
+    for (const root of live) restoreRoot(root);
   };
 }

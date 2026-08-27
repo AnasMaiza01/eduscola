@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import { CalendarClock, CalendarDays, CalendarRange, CalendarPlus, DoorOpen, FileSpreadsheet, ShieldCheck, Timer, AlertTriangle, X, Loader2 } from 'lucide-react';
 import { apiListExams, apiAssignInvigilators, apiListTeachers, Exam, Teacher } from '../api';
 import { useAcademicYear } from '../academic-year';
@@ -295,6 +296,6 @@ function SupervisorModal({ exam, teachers, onClose, onSaved }: { exam: Exam; tea
         </div>
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }

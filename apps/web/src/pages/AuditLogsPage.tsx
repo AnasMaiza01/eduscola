@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import { AlertTriangle, Loader2, ScrollText, Trash2 } from 'lucide-react';
 import {
   apiAuditStats,
@@ -286,7 +287,7 @@ function ErrorsTab() {
             <pre className="overflow-x-auto rounded-lg bg-surface-50 p-3 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300">{open.stack ?? 'no stack trace'}</pre>
           </div>
         </div>,
-        document.body,
+        modalHost(),
       )}
     </div>
   );

@@ -34,7 +34,7 @@ import { useAcademicYear } from '../academic-year';
 import { downloadCsv } from '../utils/exportCsv';
 import { useAuth } from '../auth';
 import { useChild } from '../child-context';
-import { Overlay } from '../components/ui/Modal';
+import { Overlay, modalHost } from '../components/ui/Modal';
 
 const fmt = (n: number | null) => (n === null ? '—' : n.toFixed(2));
 
@@ -887,6 +887,6 @@ function StudentHistory({ student, onClose, academicYearId }: { student: RosterS
         </div>
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }

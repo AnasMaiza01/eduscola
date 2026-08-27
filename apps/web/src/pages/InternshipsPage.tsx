@@ -1,5 +1,6 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import { Award, Briefcase, CheckCircle2, Download, FileText, Loader2, PenLine, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import {
   apiCreateInternship,
@@ -357,7 +358,7 @@ function ReportModal({ internship, onClose, onError, onSaved }: { internship: In
         )}
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }
 
@@ -504,7 +505,7 @@ function DocumentsModal({ internship, onClose, onError }: { internship: Internsh
         </div>
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }
 
@@ -657,7 +658,7 @@ function InternshipModal({ internship, onClose, onSaved }: { internship: Interns
         </div>
       </form>
     </div>,
-    document.body,
+    modalHost(),
   );
 }
 
@@ -719,6 +720,6 @@ function EvaluateModal({ internship, onClose, onSaved }: { internship: Internshi
         </div>
       </form>
     </div>,
-    document.body,
+    modalHost(),
   );
 }

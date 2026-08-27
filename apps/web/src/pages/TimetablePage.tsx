@@ -11,7 +11,7 @@ import { useTimetableHistory } from '../hooks/useTimetableHistory';
 import { predictConflicts, existingConflictIds, conflictReason, reasonLabel, Candidate } from '../utils/timetableConflicts';
 import { useAuth } from '../auth';
 import { useAcademicYear } from '../academic-year';
-import { Overlay } from '../components/ui/Modal';
+import { Overlay, ConfirmModal } from '../components/ui/Modal';
 
 /** Just the shape of AcademicYear this page reads — avoids importing the type. */
 type AcademicYearLike = { id: string; startDate: string; endDate: string; name: string };
@@ -780,6 +780,9 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
   });
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // Deleting a slot used to fire the moment the button was pressed, with no
+  // prompt — one mis-click destroyed a scheduled session (feedback #411).
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<TimetableSlot[] | null>(null);
   const [checking, setChecking] = useState(false);
@@ -840,7 +843,7 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
     }
   }
 
-  async function onDeleteClick() {
+  async function onDeleteConfirmed() {
     if (!slot) return;
     setDeleting(true);
     try {
@@ -850,6 +853,7 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
     } catch (err) {
       setError((err as Error).message);
       setDeleting(false);
+      setConfirmingDelete(false);
     }
   }
 
@@ -936,7 +940,7 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex items-center justify-between pt-2">
           {slot ? (
-            <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10" onClick={onDeleteClick} disabled={deleting || saving}>
+            <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10" onClick={() => setConfirmingDelete(true)} disabled={deleting || saving}>
               {deleting ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />} Delete
             </button>
           ) : <span />}
@@ -946,6 +950,20 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
           </div>
         </div>
       </form>
+      {/* Stacked ON TOP of the slot form rather than replacing it: cancelling
+          must put the user back in the form they were editing, with their
+          unsaved changes intact. Both portal to <body> at z-50, so the later
+          one paints above. */}
+      {confirmingDelete && slot && (
+        <ConfirmModal
+          title="Delete this slot?"
+          description={`${slot.className ?? `Class #${slot.classId}`} · ${DAY_LABELS[slot.dayOfWeek]} ${slot.startTime}–${slot.endTime}${slot.roomName ? ` · ${slot.roomName}` : ''}. You can undo this from the timetable toolbar.`}
+          confirmLabel="Delete"
+          busy={deleting}
+          onConfirm={() => void onDeleteConfirmed()}
+          onClose={() => setConfirmingDelete(false)}
+        />
+      )}
     </Overlay>
   );
 }

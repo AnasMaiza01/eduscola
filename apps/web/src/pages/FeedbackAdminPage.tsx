@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import { Bug, Image as ImageIcon, Loader2, MessagesSquare, ScrollText, Wrench, X } from 'lucide-react';
 import { apiAdminListFeedback, apiUpdateFeedbackStatus, Feedback, FeedbackStatus, FeedbackType } from '../api';
 
@@ -217,7 +218,7 @@ export function FeedbackAdminPage() {
             </div>
           </div>
         </div>,
-        document.body,
+        modalHost(),
       )}
     </div>
   );

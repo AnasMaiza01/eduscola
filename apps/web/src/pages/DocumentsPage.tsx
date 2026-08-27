@@ -1,5 +1,6 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import { Archive, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useStaffWrite } from '../hooks/useStaffWrite';
@@ -402,7 +403,7 @@ function NewRequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: (
         </div>
       </form>
     </div>,
-    document.body,
+    modalHost(),
   );
 }
 
@@ -665,6 +666,6 @@ function TypeModal({ type, onClose, onSaved }: { type: DocumentType | null; onCl
         </div>
       </form>
     </div>,
-    document.body,
+    modalHost(),
   );
 }

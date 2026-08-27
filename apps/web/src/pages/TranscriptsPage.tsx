@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import { FileText, Loader2, FilePlus2, Eye, Trash2, X, Printer } from 'lucide-react';
 import {
   apiListStudents,
@@ -304,6 +305,6 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
         )}
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }

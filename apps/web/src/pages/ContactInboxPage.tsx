@@ -1,5 +1,6 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import { Inbox, Loader2, Trash2, X, Mail, Phone, Reply, CheckCheck } from 'lucide-react';
 import { apiListInquiries, apiUpdateInquiry, apiDeleteInquiry, ContactInquiry, ContactStatus } from '../api';
 
@@ -212,7 +213,7 @@ function InquiryDrawer({ inquiry, onClose, onSaved }: { inquiry: ContactInquiry;
         </form>
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }
 
@@ -240,6 +241,6 @@ function ConfirmDelete({ inquiry, onCancel, onConfirm }: { inquiry: ContactInqui
         </div>
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }

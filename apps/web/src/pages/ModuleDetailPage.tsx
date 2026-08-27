@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from '../components/ui/Modal';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   ArrowLeft, Loader2, Pencil, Trash2, Boxes, Plus, BookMarked, Layers, Clock, ListOrdered, CalendarDays, Printer,
@@ -324,7 +325,7 @@ export function ModuleDetailPage() {
             </div>
           </div>
         </div>,
-        document.body,
+        modalHost(),
       )}
     </div>
   );

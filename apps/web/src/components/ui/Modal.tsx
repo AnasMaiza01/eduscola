@@ -3,6 +3,33 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { twMerge } from 'tailwind-merge';
 
+const MODAL_HOST_ID = 'eduscola-modal-host';
+
+/**
+ * The body-level element every dialog portals into (created on first use).
+ *
+ * Why a named host rather than `document.body` directly: the dashboard's
+ * auto-translator walks a set of ROOTS, and a dialog portaled straight onto
+ * <body> sat outside all of them — so every modal stayed in English while the
+ * page around it was translated (feedback #411). AppShell passes this host to
+ * `startAutoTranslate` alongside <main>.
+ *
+ * It stays a direct child of <body>, NOT of <main>: a `position: fixed`
+ * backdrop is positioned against the nearest transformed ancestor, and the
+ * shell's mobile drawer transforms, which would confine the modal to the
+ * content box. That is exactly the bug these portals were introduced to fix.
+ * The host itself is an empty unstyled div, so it occupies no layout space.
+ */
+export function modalHost(): HTMLElement {
+  let el = document.getElementById(MODAL_HOST_ID);
+  if (!el) {
+    el = document.createElement('div');
+    el.id = MODAL_HOST_ID;
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
 /**
  * The one modal.
  *
@@ -170,7 +197,7 @@ export function Modal({
         )}
       </Panel>
     </div>,
-    document.body,
+    modalHost(),
   );
 }
 
@@ -247,7 +274,7 @@ export function Overlay({ children, onClose }: { children: React.ReactNode; onCl
         {children}
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }
 

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { modalHost } from './ui/Modal';
 import { LogOut, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 
@@ -20,7 +21,12 @@ export function LogoutConfirmModal({ onCancel, onConfirm }: { onCancel: () => vo
   }, []);
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onMouseDown={onCancel}>
+    // data-no-translate: every string here already comes from the validated FR
+    // map via t(). Now that dialogs sit inside a translation root, without this
+    // the auto-translator would re-translate text that is already French.
+    // Modals that mix t() with literal English are deliberately NOT excluded —
+    // there the auto-translator is what makes the English half work.
+    <div data-no-translate className="fixed inset-0 z-[60] grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onMouseDown={onCancel}>
       <div
         className="w-full max-w-sm overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-elevated dark:border-surface-700 dark:bg-surface-900"
         onMouseDown={(e) => e.stopPropagation()}
@@ -43,6 +49,6 @@ export function LogoutConfirmModal({ onCancel, onConfirm }: { onCancel: () => vo
         </div>
       </div>
     </div>,
-    document.body,
+    modalHost(),
   );
 }

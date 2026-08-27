@@ -9,6 +9,7 @@ import { AiAssistant } from '../components/AiAssistant';
 import { FeedbackWidget } from '../components/FeedbackWidget';
 import { NotificationsMenu } from '../components/NotificationsMenu';
 import { NotificationBell } from '../components/NotificationBell';
+import { modalHost } from '../components/ui/Modal';
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
 import { LogoutConfirmModal } from '../components/LogoutConfirmModal';
 import { PageSkeleton } from '../components/Skeleton';
@@ -62,7 +63,11 @@ export function AppShell() {
 
   // Whole-page auto-translation of the content area when the language isn't
   // English (the shell nav/header is handled instantly by t()).
-  useEffect(() => startAutoTranslate(mainRef.current, lang), [lang]);
+  //
+  // The modal host is a SECOND root: dialogs portal out to <body>, so they sat
+  // outside <main> and every one of them stayed in English while the page
+  // around it was translated (feedback #411).
+  useEffect(() => startAutoTranslate([mainRef.current, modalHost()], lang), [lang]);
 
   /**
    * Mobile drawer behaviour. The drawer was the one overlay in the app with no
