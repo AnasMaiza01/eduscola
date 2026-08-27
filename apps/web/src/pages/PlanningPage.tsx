@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
-import { CalendarClock, CalendarDays, CalendarRange, CalendarPlus, DoorOpen, FileSpreadsheet, ShieldCheck, Timer, AlertTriangle, X, Loader2 } from 'lucide-react';
+import { CalendarDays, CalendarRange, CalendarPlus, DoorOpen, FileSpreadsheet, ShieldCheck, Timer, AlertTriangle, X, Loader2 } from 'lucide-react';
 import { apiListExams, apiAssignInvigilators, apiListTeachers, Exam, Teacher } from '../api';
 import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
-import { TimetablePage } from './TimetablePage';
 import { DailyPlanningPage } from './DailyPlanningPage';
 import { RoomsPage } from './RoomsPage';
 import { CalendarPage } from './CalendarPage';
@@ -15,6 +14,15 @@ import { ExamsPage } from './ExamsPage';
 import { SeancesTab } from './planning/SeancesTab';
 
 /**
+ * The "Emplois du temps" tab (the drag-and-drop grid) was RETIRED from this
+ * umbrella: the school reported it twice as unusable (feedback #407 "a refaire :
+ * emploi du temps", #412 "this page is not useful") and the Séances tab now
+ * covers the same job. `/dashboard/timetable` stays a real route — Teacher,
+ * Student and Parent reach their own schedule through it from the sidebar, and
+ * only STAFF navigation went through this tab. Do not re-add it here without
+ * deciding what happens to the two sources of truth: séances and timetable
+ * slots are separate tables and nothing syncs them.
+ *
  * Planning — a staff-only umbrella page over seven already-complete surfaces
  * (Timetable builder, Daily planning, Rooms, Calendar, Teacher sessions,
  * Exams) plus one genuinely new one (Surveillance/supervision). Every tab but
@@ -33,11 +41,10 @@ import { SeancesTab } from './planning/SeancesTab';
  * same pages via the tabs below). See AppShell.tsx.
  */
 
-type Tab = 'seances' | 'timetable' | 'daily' | 'rooms' | 'calendar' | 'sessions' | 'evaluation' | 'supervision';
+type Tab = 'seances' | 'daily' | 'rooms' | 'calendar' | 'sessions' | 'evaluation' | 'supervision';
 
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'seances', label: 'Séances', icon: <CalendarPlus size={16} /> },
-  { key: 'timetable', label: 'Emplois du temps', icon: <CalendarClock size={16} /> },
   { key: 'daily', label: 'Planning journalier', icon: <CalendarDays size={16} /> },
   { key: 'rooms', label: 'Salles', icon: <DoorOpen size={16} /> },
   { key: 'calendar', label: 'Calendrier', icon: <CalendarRange size={16} /> },
@@ -53,7 +60,7 @@ export function PlanningPage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t('Planning')}</h1>
-        <p className="mt-1 text-surface-500">{t('Timetables, rooms, calendar, daily planning, teacher sessions, exams and supervision — in one place.')}</p>
+        <p className="mt-1 text-surface-500">{t('Sessions, rooms, calendar, daily planning, teacher sessions, exams and supervision — in one place.')}</p>
       </div>
       <div className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800">
         {TABS.map((tb) => (
@@ -67,7 +74,6 @@ export function PlanningPage() {
         ))}
       </div>
       {tab === 'seances' && <SeancesTab />}
-      {tab === 'timetable' && <TimetablePage />}
       {tab === 'daily' && <DailyPlanningPage />}
       {tab === 'rooms' && <RoomsPage />}
       {tab === 'calendar' && <CalendarPage />}
