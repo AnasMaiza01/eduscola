@@ -6644,3 +6644,232 @@ export async function apiGetBackupStatus(): Promise<{ configured: boolean; backu
   if (!res.ok) return administrationError(res, 'Failed to load backup status');
   return res.json();
 }
+
+/* ============================== Planning (séances) ========================= */
+
+/**
+ * A séance is a RECURRING WEEKLY TEMPLATE — day-of-week + start/end time, bound
+ * to an academic year — not a one-off dated event. `apiPlanningWeek` expands the
+ * templates onto one concrete week, which is where holidays and per-date
+ * cancellations apply.
+ *
+ * `dayOfWeek` is 1 = Monday … 7 = Sunday (the timetable module's own slots use
+ * 0-6; the two never mix).
+ */
+export interface Seance {
+  id: string;
+  matiereId: string;
+  matiereName: string | null;
+  professeurId: string;
+  professeurName: string | null;
+  classeId: string;
+  classeName: string | null;
+  academicYearId: string;
+  salleId: string | null;
+  salleName: string | null;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  weekParity: 'all' | 'even' | 'odd';
+  validFrom: string | null;
+  validTo: string | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SeanceInput {
+  matiereId: string;
+  professeurId: string;
+  classeId: string;
+  academicYearId: string;
+  salleId?: string | null;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  weekParity?: 'all' | 'even' | 'odd';
+  validFrom?: string | null;
+  validTo?: string | null;
+  notes?: string | null;
+  /** Save despite conflicts — what "Enregistrer quand même" sends. */
+  force?: boolean;
+}
+
+export type SeanceConflictKind = 'professeur' | 'classe' | 'salle';
+export interface SeanceConflict {
+  kind: SeanceConflictKind;
+  seance: Seance;
+}
+
+export interface SeanceOccurrence {
+  seance: Seance;
+  date: string;
+  cancelled: boolean;
+  cancelReason: string | null;
+}
+
+export interface PlanningWeekDay {
+  date: string;
+  dayOfWeek: number;
+  holiday: { id: string; title: string; type: string } | null;
+  occurrences: SeanceOccurrence[];
+}
+
+export interface PlanningWeek {
+  weekStart: string;
+  weekEnd: string;
+  isoWeek: number;
+  weekParity: 'even' | 'odd';
+  days: PlanningWeekDay[];
+}
+
+/**
+ * A `type` rather than an `interface` on purpose: only a type alias gets the
+ * implicit index signature that makes it assignable to Record<string, unknown>,
+ * which is what `planningQuery` iterates.
+ */
+export type PlanningFilters = {
+  academicYearId?: string;
+  classeId?: string;
+  professeurId?: string;
+  matiereId?: string;
+  salleId?: string;
+};
+
+/**
+ * A 409 from a planning write. The clashing séances travel on the error itself
+ * so the modal can SHOW them — "il y a un conflit" with no way to see what
+ * conflicts is not actionable.
+ */
+export class SeanceConflictError extends Error {
+  readonly conflicts: SeanceConflict[];
+  constructor(message: string, conflicts: SeanceConflict[]) {
+    super(message);
+    this.name = 'SeanceConflictError';
+    this.conflicts = conflicts;
+  }
+}
+
+async function planningError(res: Response, fallback: string): Promise<never> {
+  handleUnauthorized(res);
+  const body = await res.json().catch(() => ({}));
+  if (res.status === 409 && Array.isArray(body?.conflicts)) {
+    throw new SeanceConflictError(body.message ?? fallback, body.conflicts as SeanceConflict[]);
+  }
+  throw new Error(body.message ?? fallback);
+}
+
+function planningQuery(filters?: Record<string, unknown>): string {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(filters ?? {})) {
+    if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+  }
+  return qs.toString() ? `?${qs}` : '';
+}
+
+/** GET /planning/week — the weekly grid. `weekStart` may be any date in the week. */
+export async function apiPlanningWeek(
+  weekStart: string,
+  filters?: PlanningFilters,
+  includeWeekend?: boolean,
+): Promise<PlanningWeek> {
+  const suffix = planningQuery({ ...filters, weekStart, ...(includeWeekend ? { includeWeekend: true } : {}) });
+  const res = await fetch(`${BASE}/planning/week${suffix}`, { headers: authHeader() });
+  if (!res.ok) return planningError(res, 'Échec du chargement du planning');
+  return (await res.json()) as PlanningWeek;
+}
+
+/** GET /planning/seances — the séance templates matching the filters. */
+export async function apiListSeances(filters?: PlanningFilters): Promise<Seance[]> {
+  const res = await fetch(`${BASE}/planning/seances${planningQuery(filters)}`, { headers: authHeader() });
+  if (!res.ok) return planningError(res, 'Échec du chargement des séances');
+  return (await res.json()).seances as Seance[];
+}
+
+/** POST /planning/seances — 409 (SeanceConflictError) unless `force` is set. */
+export async function apiCreateSeance(input: SeanceInput): Promise<{ seance: Seance; conflicts: SeanceConflict[] }> {
+  const res = await fetch(`${BASE}/planning/seances`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return planningError(res, "Échec de l'enregistrement de la séance");
+  return (await res.json()) as { seance: Seance; conflicts: SeanceConflict[] };
+}
+
+/** PATCH /planning/seances/:id — 409 (SeanceConflictError) unless `force` is set. */
+export async function apiUpdateSeance(
+  id: string,
+  patch: Partial<SeanceInput>,
+): Promise<{ seance: Seance; conflicts: SeanceConflict[] }> {
+  const res = await fetch(`${BASE}/planning/seances/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) return planningError(res, 'Échec de la mise à jour de la séance');
+  return (await res.json()) as { seance: Seance; conflicts: SeanceConflict[] };
+}
+
+/** DELETE /planning/seances/:id — soft delete. */
+export async function apiDeleteSeance(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/planning/seances/${id}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) await planningError(res, 'Échec de la suppression de la séance');
+}
+
+/** POST /planning/seances/:id/duplicate — copy to another day/time. */
+export async function apiDuplicateSeance(
+  id: string,
+  target?: { dayOfWeek?: number; startTime?: string; endTime?: string; weekParity?: 'all' | 'even' | 'odd'; force?: boolean },
+): Promise<{ seance: Seance; conflicts: SeanceConflict[] }> {
+  const res = await fetch(`${BASE}/planning/seances/${id}/duplicate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(target ?? {}),
+  });
+  if (!res.ok) return planningError(res, 'Échec de la duplication');
+  return (await res.json()) as { seance: Seance; conflicts: SeanceConflict[] };
+}
+
+/** POST /planning/conflicts — preview, no write. */
+export async function apiCheckSeanceConflicts(input: {
+  academicYearId: string;
+  professeurId?: string;
+  classeId?: string;
+  salleId?: string;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  weekParity?: 'all' | 'even' | 'odd';
+  validFrom?: string;
+  validTo?: string;
+  excludeSeanceId?: string;
+}): Promise<{ hasConflict: boolean; conflicts: SeanceConflict[] }> {
+  const res = await fetch(`${BASE}/planning/conflicts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return planningError(res, 'Échec de la vérification des conflits');
+  return (await res.json()) as { hasConflict: boolean; conflicts: SeanceConflict[] };
+}
+
+/** POST /planning/seances/:id/cancel — cancel ONE date, keeping the template. */
+export async function apiCancelSeanceOccurrence(id: string, date: string, reason?: string): Promise<void> {
+  const res = await fetch(`${BASE}/planning/seances/${id}/cancel`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ date, ...(reason ? { reason } : {}) }),
+  });
+  if (!res.ok) await planningError(res, "Échec de l'annulation");
+}
+
+/** POST /planning/seances/:id/restore — undo a per-date cancellation. */
+export async function apiRestoreSeanceOccurrence(id: string, date: string): Promise<void> {
+  const res = await fetch(`${BASE}/planning/seances/${id}/restore`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ date }),
+  });
+  if (!res.ok) await planningError(res, 'Échec de la restauration');
+}

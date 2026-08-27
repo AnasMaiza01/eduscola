@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarClock, CalendarDays, CalendarRange, DoorOpen, FileSpreadsheet, ShieldCheck, Timer, AlertTriangle, X, Loader2 } from 'lucide-react';
+import { CalendarClock, CalendarDays, CalendarRange, CalendarPlus, DoorOpen, FileSpreadsheet, ShieldCheck, Timer, AlertTriangle, X, Loader2 } from 'lucide-react';
 import { apiListExams, apiAssignInvigilators, apiListTeachers, Exam, Teacher } from '../api';
 import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
@@ -11,6 +11,7 @@ import { RoomsPage } from './RoomsPage';
 import { CalendarPage } from './CalendarPage';
 import { TeacherSessionsPage } from './TeacherSessionsPage';
 import { ExamsPage } from './ExamsPage';
+import { SeancesTab } from './planning/SeancesTab';
 
 /**
  * Planning — a staff-only umbrella page over seven already-complete surfaces
@@ -31,9 +32,10 @@ import { ExamsPage } from './ExamsPage';
  * same pages via the tabs below). See AppShell.tsx.
  */
 
-type Tab = 'timetable' | 'daily' | 'rooms' | 'calendar' | 'sessions' | 'evaluation' | 'supervision';
+type Tab = 'seances' | 'timetable' | 'daily' | 'rooms' | 'calendar' | 'sessions' | 'evaluation' | 'supervision';
 
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
+  { key: 'seances', label: 'Séances', icon: <CalendarPlus size={16} /> },
   { key: 'timetable', label: 'Emplois du temps', icon: <CalendarClock size={16} /> },
   { key: 'daily', label: 'Planning journalier', icon: <CalendarDays size={16} /> },
   { key: 'rooms', label: 'Salles', icon: <DoorOpen size={16} /> },
@@ -45,7 +47,7 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
 
 export function PlanningPage() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<Tab>('timetable');
+  const [tab, setTab] = useState<Tab>('seances');
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
@@ -63,6 +65,7 @@ export function PlanningPage() {
           </button>
         ))}
       </div>
+      {tab === 'seances' && <SeancesTab />}
       {tab === 'timetable' && <TimetablePage />}
       {tab === 'daily' && <DailyPlanningPage />}
       {tab === 'rooms' && <RoomsPage />}

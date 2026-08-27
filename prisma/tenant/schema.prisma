@@ -1602,3 +1602,55 @@ model ImportStagedFileImport {
 
   @@map("import__staged_file_import")
 }
+
+// ---------------------------------------------------------------- planning ---
+// Weekly class sessions ("séances"). Twin of plugins/planning migration
+// 0001_planning_seance.
+//
+// matiere_id / professeur_id / classe_id / academic_year_id / salle_id are plain
+// String scalars with NO @relation: those rows belong to the courses, teachers,
+// classes and scheduling plugins, and a cross-plugin FK is exactly what the
+// boundaries gate forbids. They are resolved over the bus at read time.
+
+model PlanningSeance {
+  id               BigInt    @id @default(autoincrement())
+  matiere_id       String
+  professeur_id    String
+  classe_id        String
+  academic_year_id String
+  salle_id         String?
+  /// 1 = Monday … 7 = Sunday (NOT the 0-6 scheduling__timetable_slot uses).
+  day_of_week      Int
+  start_time       DateTime  @db.Time(6)
+  end_time         DateTime  @db.Time(6)
+  week_parity      String    @default("all")
+  valid_from       DateTime? @db.Date
+  valid_to         DateTime? @db.Date
+  notes            String?
+  deleted_at       DateTime? @db.Timestamptz(6)
+  created_at       DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime  @default(now()) @db.Timestamptz(6)
+
+  exceptions PlanningSeanceException[]
+
+  @@index([academic_year_id], map: "idx_planning__seance_year")
+  @@index([classe_id], map: "idx_planning__seance_classe")
+  @@index([professeur_id], map: "idx_planning__seance_professeur")
+  @@index([salle_id], map: "idx_planning__seance_salle")
+  @@index([day_of_week, start_time], map: "idx_planning__seance_day")
+  @@map("planning__seance")
+}
+
+model PlanningSeanceException {
+  id         BigInt   @id @default(autoincrement())
+  seance_id  BigInt
+  date       DateTime @db.Date
+  reason     String?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  seance PlanningSeance @relation(fields: [seance_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([seance_id, date])
+  @@index([date], map: "idx_planning__seance_exception_date")
+  @@map("planning__seance_exception")
+}

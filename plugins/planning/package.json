@@ -1,0 +1,11 @@
+{
+  "name": "@eduscola/plugin-planning",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Planning business plugin. Weekly class sessions (\"séances\"): matière + professeur + classe + salle on a weekly slot, expanded onto real dates with conflict detection. Depends only on @eduscola/contracts.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@eduscola/contracts": "0.1.0"
+  }
+}
