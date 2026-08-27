@@ -289,12 +289,27 @@ async function main(): Promise<void> {
 
   // ==========================================================================
   banner('10. Tenant isolation');
+  // Charge ids are per-tenant BIGSERIAL — acme can legitimately own a charge
+  // with the same NUMERIC id as globex's `gCharge.id`, so comparing ids across
+  // tenants proves nothing (and falsely failed whenever the two sequences
+  // happened to align). Isolation is asserted by EFFECT instead: globex's write
+  // must not appear in acme's ledger, and acme's write attempt must never touch
+  // globex's row — landing on acme's own same-numbered charge IS isolation.
   const gAda = await mkStudent(globex, 'Grace Hopper', 'grace@fin.test');
   const gCharge = await mkCharge(globex, gAda.id, 300, '2026-12-01');
+  const acmeLedgerBefore = ((await send('GET', '/payments/receipts', acme)).body.receipts as any[]).length;
   await send('POST', '/payments/receipts', globex, { paymentId: gCharge.id, amount: 100 });
-  const acmeReceipts = (await send('GET', '/payments/receipts', acme)).body.receipts as any[];
-  check('each tenant sees only its own receipts', acmeReceipts.every((r) => String(r.paymentId) !== String(gCharge.id)));
-  check('cross-tenant receipt write → 4xx', (await send('POST', '/payments/receipts', acme, { paymentId: gCharge.id, amount: 5 })).status >= 400);
+  const acmeLedgerAfter = ((await send('GET', '/payments/receipts', acme)).body.receipts as any[]).length;
+  check('each tenant sees only its own receipts', acmeLedgerAfter === acmeLedgerBefore);
+  const crossWrite = await send('POST', '/payments/receipts', acme, { paymentId: gCharge.id, amount: 5 });
+  const gReceipts = (await send('GET', `/payments/receipts?paymentId=${gCharge.id}`, globex)).body.receipts as any[];
+  check(
+    "cross-tenant receipt write never reaches the other tenant's charge",
+    gReceipts.length === 1 && Number(gReceipts[0]?.amount) === 100,
+  );
+  // If acme happened to own a same-numbered charge, the attempt legitimately
+  // landed on ACME's OWN row — undo it so later sections and reruns stay clean.
+  if (crossWrite.ok && crossWrite.body.receipt?.id) await send('DELETE', `/payments/receipts/${crossWrite.body.receipt.id}`, acme);
   check('receipt numbering restarts per tenant', /000001$/.test(((await send('GET', '/payments/receipts', globex)).body.receipts as any[])[0]?.receiptNumber ?? ''));
 
   // ==========================================================================

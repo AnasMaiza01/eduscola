@@ -27,6 +27,7 @@ import {
 import { useI18n } from '../i18n';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
+import { useAcademicYear } from '../academic-year';
 import { Overlay } from '../components/ui/Modal';
 
 const PAGE_SIZE = 5;
@@ -44,6 +45,9 @@ export function ClassesPage() {
   // and `canWrite` hides every mutating control (the backend enforces too).
   const mayWrite = useSubscription().canWrite('classes');
   const { t } = useI18n();
+  // Scopes the cohort fallback to the header's selected year; real classes have
+  // no year column and are returned regardless (they scope by start/end date).
+  const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +62,7 @@ export function ClassesPage() {
     setLoading(true);
     setError(null);
     try {
-      setClasses(await apiListClasses());
+      setClasses(await apiListClasses(academicYearId));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -68,7 +72,7 @@ export function ClassesPage() {
 
   useEffect(() => {
     reload();
-  }, []);
+  }, [academicYearId]);
 
   const pageCount = Math.max(1, Math.ceil(classes.length / PAGE_SIZE));
   const current = useMemo(() => classes.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [classes, page]);
@@ -215,6 +219,7 @@ export function ClassesPage() {
             setEditing(null);
             await reload();
           }}
+          academicYearId={academicYearId}
         />
       )}
 
@@ -223,6 +228,7 @@ export function ClassesPage() {
           klass={roster}
           onClose={() => setRoster(null)}
           onChanged={reload}
+          academicYearId={academicYearId}
         />
       )}
 
@@ -230,6 +236,7 @@ export function ClassesPage() {
         <CourseTeachersModal
           klass={assigning}
           onClose={() => setAssigning(null)}
+          academicYearId={academicYearId}
         />
       )}
 
@@ -242,10 +249,12 @@ function ClassModal({
   item,
   onClose,
   onSaved,
+  academicYearId,
 }: {
   item: ClassItem | null;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
+  academicYearId?: string;
 }) {
   const { t } = useI18n();
   const [form, setForm] = useState<ClassInput>({
@@ -276,7 +285,7 @@ function ClassModal({
   const [formulaMsg, setFormulaMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    apiListCourses().then(setCourses).catch(() => setCourses([]));
+    apiListCourses({ academicYearId }).then(setCourses).catch(() => setCourses([]));
     apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
     if (item) {
       apiGetGradingFormula(item.id)
@@ -286,7 +295,7 @@ function ClassModal({
         })
         .catch(() => undefined);
     }
-  }, [item]);
+  }, [item, academicYearId]);
 
   /** Typing one weight fills the other, because they must total 100. */
   function setCc(v: string) {
@@ -469,7 +478,7 @@ function ClassModal({
   );
 }
 
-function RosterModal({ klass, onClose, onChanged }: { klass: ClassItem; onClose: () => void; onChanged: () => void | Promise<void> }) {
+function RosterModal({ klass, onClose, onChanged, academicYearId }: { klass: ClassItem; onClose: () => void; onChanged: () => void | Promise<void>; academicYearId?: string }) {
   const { t } = useI18n();
   const [roster, setRoster] = useState<RosterStudent[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -488,8 +497,8 @@ function RosterModal({ klass, onClose, onChanged }: { klass: ClassItem; onClose:
 
   useEffect(() => {
     reloadRoster();
-    apiListStudents().then(setStudents).catch(() => setStudents([]));
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    apiListStudents(academicYearId).then(setStudents).catch(() => setStudents([]));
+  }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const enrolledIds = new Set(roster.map((r) => r.id));
   const available = students.filter((s) => !enrolledIds.has(String(s.id)));
@@ -589,7 +598,7 @@ function RosterModal({ klass, onClose, onChanged }: { klass: ClassItem; onClose:
  * override — most useful on a cohort, which has no single course/teacher of
  * its own (its course_id/teacher_id come back empty from the fallback).
  */
-function CourseTeachersModal({ klass, onClose }: { klass: ClassItem; onClose: () => void }) {
+function CourseTeachersModal({ klass, onClose, academicYearId }: { klass: ClassItem; onClose: () => void; academicYearId?: string }) {
   const { t } = useI18n();
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
@@ -615,10 +624,10 @@ function CourseTeachersModal({ klass, onClose }: { klass: ClassItem; onClose: ()
     setLoading(true);
     Promise.all([
       reloadAssignments(),
-      apiListCourses().then(setCourses).catch(() => setCourses([])),
+      apiListCourses({ academicYearId }).then(setCourses).catch(() => setCourses([])),
       apiListTeachers().then(setTeachers).catch(() => setTeachers([])),
     ]).finally(() => setLoading(false));
-  }, [klass.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [klass.id, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function assign() {
     if (!courseId || !teacherId) return;

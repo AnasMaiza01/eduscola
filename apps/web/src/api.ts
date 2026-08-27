@@ -1016,9 +1016,9 @@ export async function apiAssignStudentsBatch(input: { studentIds: string[]; clas
   return res.json();
 }
 
-// --- Student requests (leave / document / change / other) -------------------
+// --- Student requests (document / change / other) ---------------------------
 
-export const STUDENT_REQUEST_TYPES = ['leave', 'document', 'change', 'other'] as const;
+export const STUDENT_REQUEST_TYPES = ['document', 'change', 'other'] as const;
 export type StudentRequestType = (typeof STUDENT_REQUEST_TYPES)[number];
 export const STUDENT_REQUEST_STATUSES = ['pending', 'approved', 'rejected'] as const;
 export type StudentRequestStatus = (typeof STUDENT_REQUEST_STATUSES)[number];
@@ -2779,6 +2779,7 @@ export interface Payment {
   reference: string | null;
   deletedAt: string | null;
   academicYearId: string | null;
+  templateFields?: Record<string, string>;
   createdAt: string;
   updatedAt: string;
 }
@@ -2794,6 +2795,27 @@ export interface PaymentInput {
   invoiceNumber?: string;
   reference?: string | null;
   academicYearId?: string | null;
+  /** Values for the template's custom {{placeholders}} (see apiGetTemplateFields). */
+  templateFields?: Record<string, string>;
+}
+
+/** One `{{placeholder}}` of a pdf kind's selected template, classified for form generation. */
+export interface TemplateField {
+  token: string;
+  /** auto = the platform fills it; input = a standard form input (`input` names it); custom = free text stored in templateFields. */
+  source: 'auto' | 'input' | 'custom';
+  input?: string;
+}
+export interface TemplateFieldsResponse {
+  template: { id: string; name: string; filename: string | null } | null;
+  fields: TemplateField[];
+}
+
+/** GET /documents/template-fields/:kind — what the selected template of this kind needs, token by token. */
+export async function apiGetTemplateFields(kind: string): Promise<TemplateFieldsResponse> {
+  const res = await fetch(`${BASE}/documents/template-fields/${kind}`, { headers: authHeader() });
+  if (!res.ok) return documentError(res, 'Failed to load the template fields');
+  return (await res.json()) as TemplateFieldsResponse;
 }
 
 export interface PaymentSummary {
@@ -3811,6 +3833,67 @@ async function schedulingError(res: Response, fallback: string): Promise<never> 
   handleUnauthorized(res);
   const body = await res.json().catch(() => ({}));
   throw new Error(body.message ?? fallback);
+}
+
+// --- Scheduling: Academic years ---------------------------------------------
+
+export interface AcademicYear {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AcademicYearInput {
+  name: string;
+  startDate: string;
+  endDate: string;
+  isActive?: boolean;
+}
+
+/** GET /academic-years — this tenant's academic years. */
+export async function apiListAcademicYears(): Promise<AcademicYear[]> {
+  const res = await fetch(`${BASE}/academic-years`, { headers: authHeader() });
+  if (!res.ok) return schedulingError(res, 'Failed to load academic years');
+  return (await res.json()).years as AcademicYear[];
+}
+
+/** GET /academic-years/active — the active year (or null). */
+export async function apiActiveAcademicYear(): Promise<AcademicYear | null> {
+  const res = await fetch(`${BASE}/academic-years/active`, { headers: authHeader() });
+  if (!res.ok) return schedulingError(res, 'Failed to load active year');
+  return (await res.json()).year as AcademicYear | null;
+}
+
+/** POST /academic-years — create a year (setting active deactivates the others). */
+export async function apiCreateAcademicYear(input: AcademicYearInput): Promise<AcademicYear> {
+  const res = await fetch(`${BASE}/academic-years`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return schedulingError(res, 'Failed to create academic year');
+  return (await res.json()).year as AcademicYear;
+}
+
+/** PATCH /academic-years/:id — update a year (setting active deactivates the others). */
+export async function apiUpdateAcademicYear(id: string, patch: Partial<AcademicYearInput>): Promise<AcademicYear> {
+  const res = await fetch(`${BASE}/academic-years/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) return schedulingError(res, 'Failed to update academic year');
+  return (await res.json()).year as AcademicYear;
+}
+
+/** DELETE /academic-years/:id — remove a year. */
+export async function apiDeleteAcademicYear(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/academic-years/${id}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) await schedulingError(res, 'Failed to delete academic year');
 }
 
 /** GET /rooms — this tenant's rooms. */
@@ -5714,7 +5797,9 @@ export async function apiDeleteInternshipDocument(internshipId: string, docId: s
 
 export type DocumentRequestStatus = 'requested' | 'ready' | 'delivered' | 'rejected';
 /** Hand-mirrors DOCUMENT_PDF_KINDS in packages/contracts (apps/web never imports contracts). */
-export type DocumentPdfKind = 'enrollment-certificate' | 'success-attestation' | 'transcript' | 'payment-receipt' | 'payment-certificate' | 'invoice' | 'attendance-report' | 'student-card';
+export type DocumentPdfKind = 'enrollment-certificate' | 'success-attestation' | 'transcript' | 'payment-receipt' | 'payment-certificate' | 'invoice' | 'teacher-payslip' | 'attendance-report' | 'student-card';
+/** Hand-mirrors FINANCE_TEMPLATE_KINDS — the pdf_kinds the Finances page's template picker covers (flat-token merge engine only; the multi-line student-invoice stays on the built-in layout). */
+export const FINANCE_TEMPLATE_KINDS: DocumentPdfKind[] = ['payment-receipt', 'payment-certificate', 'invoice', 'teacher-payslip'];
 /**
  * The jury printables. Deliberately NOT part of `DocumentPdfKind`: that union is
  * what an Admin can attach to a student-requestable document TYPE, and these are
@@ -5740,6 +5825,8 @@ export interface DocumentType {
   /** `{{token}}` names (docx) or AcroForm field names (pdf) found at upload time — empty when the file has neither. */
   placeholders: string[];
   fileType: 'docx' | 'pdf' | null;
+  /** Whether this type is the chosen template for its pdf_kind on the Finances page, when more than one type shares that kind. */
+  isDefaultForFinance: boolean;
 }
 export interface DocumentRequest {
   id: string;
@@ -5783,6 +5870,12 @@ export async function apiUpdateDocumentType(id: string, patch: { name?: string; 
 export async function apiDeleteDocumentType(id: string): Promise<void> {
   const res = await fetch(`${BASE}/documents/types/${id}`, { method: 'DELETE', headers: authHeader() });
   if (!res.ok) await documentError(res, 'Failed to delete document type');
+}
+/** Choose (or clear) this type as the one used for its pdf_kind whenever several types share it — the Finances page picker. */
+export async function apiSetDocumentTypeFinanceDefault(id: string, value: boolean): Promise<DocumentType> {
+  const res = await fetch(`${BASE}/documents/types/${id}/finance-default`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ value }) });
+  if (!res.ok) return documentError(res, 'Failed to set the finance template default');
+  return (await res.json()).type as DocumentType;
 }
 /** Upload/replace a document type's own template file (e.g. a custom "attestation" letterhead). Store-and-attach only. */
 export async function apiUploadDocumentTypeTemplate(id: string, input: { originalName: string; mimeType?: string; dataBase64: string }): Promise<DocumentType> {

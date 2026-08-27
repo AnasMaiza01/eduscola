@@ -16,7 +16,7 @@ import { PluginExecutionContext, PluginModule, PluginRegistration } from '@edusc
  * Beyond the core CRUD this plugin now also owns:
  *   - the full enrolment record (migration 0004 — every column the iTeam import
  *     uses, and the fields the task brief adds: international-student extras)
- *   - student requests (leave / document / change / other) with an admin
+ *   - student requests (document / change / other) with an admin
  *     response loop — students__student_request
  *   - re-enrolment: enrollStudent copies a student's personal record into a NEW
  *     row for the target academic year, linked back via previous_student_id, so
@@ -24,7 +24,7 @@ import { PluginExecutionContext, PluginModule, PluginRegistration } from '@edusc
  */
 
 /** Student request types and statuses (see packages/contracts for mirrors). */
-export const STUDENT_REQUEST_TYPES = ['leave', 'document', 'change', 'other'] as const;
+export const STUDENT_REQUEST_TYPES = ['document', 'change', 'other'] as const;
 export const STUDENT_REQUEST_STATUSES = ['pending', 'approved', 'rejected'] as const;
 
 /**
@@ -851,7 +851,7 @@ const students: PluginModule = {
         updatedAt: r.updated_at,
       }));
 
-    // A student submits a request (leave / document / change / other). The row
+    // A student submits a request (document / change / other). The row
     // is validated against the SAME schema (self-join), so no bus round-trip.
     reg.onRequest('createRequest', 1, async (payload, ctx) => {
       const studentId = String((payload as { studentId?: unknown }).studentId ?? '').trim();

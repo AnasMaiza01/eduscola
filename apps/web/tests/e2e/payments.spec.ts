@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures/auth';
-import { fieldByLabel, selectByText } from '../utils/ui';
+import { fieldByLabel } from '../utils/ui';
 
 /**
  * Money journey across two roles: an Admin records a payment and marks it paid,
@@ -21,7 +21,9 @@ test.describe('payments', () => {
 
     const modal = adminPage.locator('div.fixed.inset-0.z-50');
     await expect(modal.getByRole('heading', { name: 'Record payment' })).toBeVisible();
-    await selectByText(fieldByLabel(modal, 'Student'), student.name);
+    // The student field is a searchable combobox: type, then pick the option.
+    await fieldByLabel(modal, 'Student').fill(student.name);
+    await modal.getByRole('option', { name: student.name }).first().click();
     await fieldByLabel(modal, 'Amount').fill('99.5');
     await modal.getByPlaceholder('e.g. Term 1 tuition').fill(description);
     await modal.getByRole('button', { name: 'Record payment' }).click();

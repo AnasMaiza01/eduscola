@@ -19,25 +19,36 @@
 --   - DROP TABLE internships__document (a real, unrelated table)
 -- The ONE index drop that IS intentional (modules__module_code_key, replaced
 -- by the partial-unique equivalent — see §D/F of the report) was kept.
+--
+-- IDEMPOTENT (2026-08-27): every statement below is guarded (IF NOT EXISTS /
+-- pg_constraint check). This file was the one Prisma-generated migration that
+-- was NOT, and it broke `scripts/prisma-migrate-tenants.sh` on every tenant
+-- re-provisioned by the e2e suites: the script first ALIGNS such a tenant to
+-- the full current template (which already carries these columns/tables),
+-- baselines 0_init, then replays the later migrations — so a bare
+-- `ADD COLUMN` here hit "already exists" and halted deploy.sh. Same
+-- statements, same effect; only the guards were added (prisma/README.md rule).
 
 -- DropConstraint (NOT DropIndex: "modules__module_code_key" backs a UNIQUE
 -- table constraint, not a standalone index — `DROP INDEX` errors on those.)
 ALTER TABLE "modules__module" DROP CONSTRAINT IF EXISTS "modules__module_code_key";
 
 -- AlterTable
-ALTER TABLE "admissions__applicant" ADD COLUMN     "academic_year_id" TEXT,
-ADD COLUMN     "bac_mention" TEXT,
-ADD COLUMN     "bac_type" TEXT,
-ADD COLUMN     "bac_year" INTEGER,
-ADD COLUMN     "deleted_at" TIMESTAMPTZ(6),
-ADD COLUMN     "document_verification" JSONB,
-ADD COLUMN     "level" TEXT,
-ADD COLUMN     "previous_education" TEXT;
+ALTER TABLE "admissions__applicant"
+  ADD COLUMN IF NOT EXISTS "academic_year_id" TEXT,
+  ADD COLUMN IF NOT EXISTS "bac_mention" TEXT,
+  ADD COLUMN IF NOT EXISTS "bac_type" TEXT,
+  ADD COLUMN IF NOT EXISTS "bac_year" INTEGER,
+  ADD COLUMN IF NOT EXISTS "deleted_at" TIMESTAMPTZ(6),
+  ADD COLUMN IF NOT EXISTS "document_verification" JSONB,
+  ADD COLUMN IF NOT EXISTS "level" TEXT,
+  ADD COLUMN IF NOT EXISTS "previous_education" TEXT;
 
 -- AlterTable
-ALTER TABLE "attendance__record" ADD COLUMN     "duration" TEXT,
-ADD COLUMN     "justified" BOOLEAN NOT NULL DEFAULT false,
-ADD COLUMN     "notes" TEXT;
+ALTER TABLE "attendance__record"
+  ADD COLUMN IF NOT EXISTS "duration" TEXT,
+  ADD COLUMN IF NOT EXISTS "justified" BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS "notes" TEXT;
 
 -- CreateTable (this table previously existed only via the Prisma baseline —
 -- t_scopet never got it, since no plugin ever created it at runtime until now.)
@@ -57,46 +68,49 @@ CREATE TABLE IF NOT EXISTS "classes__class_course_teacher" (
 ALTER TABLE "classes__class_course_teacher" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP;
 
 -- AlterTable
-ALTER TABLE "documents__document_type" ADD COLUMN     "deleted_at" TIMESTAMPTZ(6),
-ADD COLUMN     "template" TEXT;
+ALTER TABLE "documents__document_type"
+  ADD COLUMN IF NOT EXISTS "deleted_at" TIMESTAMPTZ(6),
+  ADD COLUMN IF NOT EXISTS "template" TEXT;
 
 -- AlterTable
 ALTER TABLE "internships__internship"
-ADD COLUMN     "attendance_sheet" TEXT,
-ADD COLUMN     "company_contact_position" TEXT,
-ADD COLUMN     "company_evaluation" TEXT,
-ADD COLUMN     "convention_document" TEXT,
-ADD COLUMN     "duration_weeks" INTEGER,
-ADD COLUMN     "evaluation_document" TEXT,
-ADD COLUMN     "is_paid" BOOLEAN NOT NULL DEFAULT false,
-ADD COLUMN     "is_remote" BOOLEAN NOT NULL DEFAULT false,
-ADD COLUMN     "notes" TEXT,
-ADD COLUMN     "objectives" TEXT,
-ADD COLUMN     "report_document" TEXT,
-ADD COLUMN     "salary" DECIMAL(12,2),
-ADD COLUMN     "skills" TEXT,
-ADD COLUMN     "supervisor_comments" TEXT,
-ADD COLUMN     "tasks" TEXT;
+  ADD COLUMN IF NOT EXISTS "attendance_sheet" TEXT,
+  ADD COLUMN IF NOT EXISTS "company_contact_position" TEXT,
+  ADD COLUMN IF NOT EXISTS "company_evaluation" TEXT,
+  ADD COLUMN IF NOT EXISTS "convention_document" TEXT,
+  ADD COLUMN IF NOT EXISTS "duration_weeks" INTEGER,
+  ADD COLUMN IF NOT EXISTS "evaluation_document" TEXT,
+  ADD COLUMN IF NOT EXISTS "is_paid" BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS "is_remote" BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS "notes" TEXT,
+  ADD COLUMN IF NOT EXISTS "objectives" TEXT,
+  ADD COLUMN IF NOT EXISTS "report_document" TEXT,
+  ADD COLUMN IF NOT EXISTS "salary" DECIMAL(12,2),
+  ADD COLUMN IF NOT EXISTS "skills" TEXT,
+  ADD COLUMN IF NOT EXISTS "supervisor_comments" TEXT,
+  ADD COLUMN IF NOT EXISTS "tasks" TEXT;
 
 -- AlterTable
-ALTER TABLE "scheduling__academic_year" ADD COLUMN     "deleted_at" TIMESTAMPTZ(6);
+ALTER TABLE "scheduling__academic_year" ADD COLUMN IF NOT EXISTS "deleted_at" TIMESTAMPTZ(6);
 
 -- AlterTable
-ALTER TABLE "teacher_payments__payment" ADD COLUMN     "type" TEXT NOT NULL DEFAULT 'salary';
+ALTER TABLE "teacher_payments__payment" ADD COLUMN IF NOT EXISTS "type" TEXT NOT NULL DEFAULT 'salary';
 
 -- AlterTable
-ALTER TABLE "teacher_sessions__attendance" ADD COLUMN     "academic_year_id" TEXT,
-ADD COLUMN     "course_id" TEXT,
-ADD COLUMN     "deleted_at" TIMESTAMPTZ(6),
-ADD COLUMN     "duration" TEXT,
-ADD COLUMN     "justified" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "teacher_sessions__attendance"
+  ADD COLUMN IF NOT EXISTS "academic_year_id" TEXT,
+  ADD COLUMN IF NOT EXISTS "course_id" TEXT,
+  ADD COLUMN IF NOT EXISTS "deleted_at" TIMESTAMPTZ(6),
+  ADD COLUMN IF NOT EXISTS "duration" TEXT,
+  ADD COLUMN IF NOT EXISTS "justified" BOOLEAN NOT NULL DEFAULT false;
 
 -- AlterTable
-ALTER TABLE "teacher_sessions__session" ADD COLUMN     "course_id" TEXT,
-ADD COLUMN     "schedule_id" TEXT;
+ALTER TABLE "teacher_sessions__session"
+  ADD COLUMN IF NOT EXISTS "course_id" TEXT,
+  ADD COLUMN IF NOT EXISTS "schedule_id" TEXT;
 
 -- CreateTable
-CREATE TABLE "scheduling__equipment" (
+CREATE TABLE IF NOT EXISTS "scheduling__equipment" (
     "id" BIGSERIAL NOT NULL,
     "name" TEXT NOT NULL,
     "description" TEXT,
@@ -110,7 +124,7 @@ CREATE TABLE "scheduling__equipment" (
 );
 
 -- CreateTable
-CREATE TABLE "scheduling__room_equipment" (
+CREATE TABLE IF NOT EXISTS "scheduling__room_equipment" (
     "room_id" BIGINT NOT NULL,
     "equipment_id" BIGINT NOT NULL,
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -119,7 +133,7 @@ CREATE TABLE "scheduling__room_equipment" (
 );
 
 -- CreateTable
-CREATE TABLE "teacher_payments__fee_configuration" (
+CREATE TABLE IF NOT EXISTS "teacher_payments__fee_configuration" (
     "id" BIGSERIAL NOT NULL,
     "name" TEXT NOT NULL,
     "description" TEXT,
@@ -139,7 +153,7 @@ CREATE TABLE "teacher_payments__fee_configuration" (
 );
 
 -- CreateTable
-CREATE TABLE "courses__course_teacher" (
+CREATE TABLE IF NOT EXISTS "courses__course_teacher" (
     "course_id" TEXT NOT NULL,
     "teacher_id" TEXT NOT NULL,
 
@@ -147,7 +161,7 @@ CREATE TABLE "courses__course_teacher" (
 );
 
 -- CreateTable
-CREATE TABLE "import__file" (
+CREATE TABLE IF NOT EXISTS "import__file" (
     "id" BIGSERIAL NOT NULL,
     "original_name" TEXT NOT NULL,
     "stored_name" TEXT NOT NULL,
@@ -170,7 +184,7 @@ CREATE TABLE "import__file" (
 );
 
 -- CreateTable
-CREATE TABLE "import__script" (
+CREATE TABLE IF NOT EXISTS "import__script" (
     "id" BIGSERIAL NOT NULL,
     "name" TEXT NOT NULL,
     "description" TEXT,
@@ -189,7 +203,7 @@ CREATE TABLE "import__script" (
 );
 
 -- CreateTable
-CREATE TABLE "import__staging_workspace" (
+CREATE TABLE IF NOT EXISTS "import__staging_workspace" (
     "id" BIGSERIAL NOT NULL,
     "name" TEXT NOT NULL,
     "description" TEXT,
@@ -205,7 +219,7 @@ CREATE TABLE "import__staging_workspace" (
 );
 
 -- CreateTable
-CREATE TABLE "import__staged_entity" (
+CREATE TABLE IF NOT EXISTS "import__staged_entity" (
     "id" BIGSERIAL NOT NULL,
     "workspace_id" BIGINT NOT NULL,
     "entity_type" TEXT NOT NULL,
@@ -232,7 +246,7 @@ CREATE TABLE "import__staged_entity" (
 );
 
 -- CreateTable
-CREATE TABLE "import__staged_file_import" (
+CREATE TABLE IF NOT EXISTS "import__staged_file_import" (
     "id" BIGSERIAL NOT NULL,
     "workspace_id" BIGINT NOT NULL,
     "import_file_id" BIGINT NOT NULL,
@@ -250,27 +264,27 @@ CREATE TABLE "import__staged_file_import" (
 );
 
 -- CreateIndex
-CREATE UNIQUE INDEX "import__file_stored_name_key" ON "import__file"("stored_name");
+CREATE UNIQUE INDEX IF NOT EXISTS "import__file_stored_name_key" ON "import__file"("stored_name");
 
 -- CreateIndex
-CREATE INDEX "import__staged_entity_workspace_id_entity_type_idx" ON "import__staged_entity"("workspace_id", "entity_type");
+CREATE INDEX IF NOT EXISTS "import__staged_entity_workspace_id_entity_type_idx" ON "import__staged_entity"("workspace_id", "entity_type");
 
 -- CreateIndex
-CREATE INDEX "import__staged_entity_workspace_id_entity_type_status_idx" ON "import__staged_entity"("workspace_id", "entity_type", "status");
+CREATE INDEX IF NOT EXISTS "import__staged_entity_workspace_id_entity_type_status_idx" ON "import__staged_entity"("workspace_id", "entity_type", "status");
 
 -- CreateIndex
-CREATE INDEX "import__staged_entity_workspace_id_fingerprint_idx" ON "import__staged_entity"("workspace_id", "fingerprint");
+CREATE INDEX IF NOT EXISTS "import__staged_entity_workspace_id_fingerprint_idx" ON "import__staged_entity"("workspace_id", "fingerprint");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "classes__class_course_teacher_class_id_course_id_key" ON "classes__class_course_teacher"("class_id", "course_id");
+CREATE UNIQUE INDEX IF NOT EXISTS "classes__class_course_teacher_class_id_course_id_key" ON "classes__class_course_teacher"("class_id", "course_id");
 
--- CreateIndex (Prisma's schema DSL cannot express a WHERE clause, so
--- schema.prisma's @@index declaration is a deliberately lossy plain index —
--- written here as the REAL partial-unique index instead, matching exactly
--- what the modules plugin's own runtime migration 0005 creates, so a future
--- plugin re-enable/upgrade cycle just no-ops on this already-existing index.
+-- CreateIndex (Prisma's schema DSL cannot express a WHERE clause, so this
+-- partial-unique index is deliberately NOT declared in schema.prisma — it is
+-- written here as the REAL partial-unique index, matching exactly what the
+-- modules plugin's own runtime migration 0005 creates, so a future plugin
+-- re-enable/upgrade cycle just no-ops on this already-existing index.
 -- Verified no duplicate active codes exist on any current tenant.)
-CREATE UNIQUE INDEX "modules__module_code_active_key" ON "modules__module"("code") WHERE "deleted_at" IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS "modules__module_code_active_key" ON "modules__module"("code") WHERE "deleted_at" IS NULL;
 
 -- students__student_email_active_key is intentionally NOT created here.
 -- t_iteam_university has 10 pairs of active students sharing an email
@@ -282,20 +296,24 @@ CREATE UNIQUE INDEX "modules__module_code_active_key" ON "modules__module"("code
 -- going forward); deploying it here platform-wide needs a data decision
 -- first — see database-parity-report.md's follow-up note.
 
--- AddForeignKey
-ALTER TABLE "scheduling__room_equipment" ADD CONSTRAINT "scheduling__room_equipment_room_id_fkey" FOREIGN KEY ("room_id") REFERENCES "scheduling__room"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
-
--- AddForeignKey
-ALTER TABLE "scheduling__room_equipment" ADD CONSTRAINT "scheduling__room_equipment_equipment_id_fkey" FOREIGN KEY ("equipment_id") REFERENCES "scheduling__equipment"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
-
--- AddForeignKey
-ALTER TABLE "import__staged_entity" ADD CONSTRAINT "import__staged_entity_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "import__staging_workspace"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
-
--- AddForeignKey
-ALTER TABLE "import__staged_entity" ADD CONSTRAINT "import__staged_entity_source_file_id_fkey" FOREIGN KEY ("source_file_id") REFERENCES "import__file"("id") ON DELETE SET NULL ON UPDATE NO ACTION;
-
--- AddForeignKey
-ALTER TABLE "import__staged_file_import" ADD CONSTRAINT "import__staged_file_import_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "import__staging_workspace"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
-
--- AddForeignKey
-ALTER TABLE "import__staged_file_import" ADD CONSTRAINT "import__staged_file_import_import_file_id_fkey" FOREIGN KEY ("import_file_id") REFERENCES "import__file"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+-- AddForeignKey (guarded: Postgres has no ADD CONSTRAINT IF NOT EXISTS)
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'scheduling__room_equipment_room_id_fkey') THEN
+    ALTER TABLE "scheduling__room_equipment" ADD CONSTRAINT "scheduling__room_equipment_room_id_fkey" FOREIGN KEY ("room_id") REFERENCES "scheduling__room"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'scheduling__room_equipment_equipment_id_fkey') THEN
+    ALTER TABLE "scheduling__room_equipment" ADD CONSTRAINT "scheduling__room_equipment_equipment_id_fkey" FOREIGN KEY ("equipment_id") REFERENCES "scheduling__equipment"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'import__staged_entity_workspace_id_fkey') THEN
+    ALTER TABLE "import__staged_entity" ADD CONSTRAINT "import__staged_entity_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "import__staging_workspace"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'import__staged_entity_source_file_id_fkey') THEN
+    ALTER TABLE "import__staged_entity" ADD CONSTRAINT "import__staged_entity_source_file_id_fkey" FOREIGN KEY ("source_file_id") REFERENCES "import__file"("id") ON DELETE SET NULL ON UPDATE NO ACTION;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'import__staged_file_import_workspace_id_fkey') THEN
+    ALTER TABLE "import__staged_file_import" ADD CONSTRAINT "import__staged_file_import_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "import__staging_workspace"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'import__staged_file_import_import_file_id_fkey') THEN
+    ALTER TABLE "import__staged_file_import" ADD CONSTRAINT "import__staged_file_import_import_file_id_fkey" FOREIGN KEY ("import_file_id") REFERENCES "import__file"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+  END IF;
+END $$;

@@ -159,6 +159,42 @@ export const GetCalendarEventsSchema = z.object({
 });
 export type GetCalendarEventsDto = z.infer<typeof GetCalendarEventsSchema>;
 
+// --- academic year ----------------------------------------------------------
+
+export const AcademicYearSchema = z
+  .object({
+    name: z.string().min(1),
+    startDate: z.string().min(1),
+    endDate: z.string().min(1),
+    isActive: z.boolean().optional(),
+  })
+  .refine((v) => v.startDate < v.endDate, { message: 'startDate must be before endDate', path: ['endDate'] });
+export type AcademicYearDto = z.infer<typeof AcademicYearSchema>;
+
+export const UpdateAcademicYearSchema = z
+  .object({
+    name: z.string().min(1).optional(),
+    startDate: z.string().min(1).optional(),
+    endDate: z.string().min(1).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' })
+  .refine((v) => v.startDate === undefined || v.endDate === undefined || v.startDate < v.endDate, {
+    message: 'startDate must be before endDate',
+    path: ['endDate'],
+  });
+export type UpdateAcademicYearDto = z.infer<typeof UpdateAcademicYearSchema>;
+
+export interface AcademicYearResponse {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 // --- timetable (Phase 8 Step 2) ---------------------------------------------
 
 export const CreateTimetableSlotSchema = blankToUndefined(

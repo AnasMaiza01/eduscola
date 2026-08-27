@@ -1,0 +1,37 @@
+{
+  "name": "@eduscola/doc-gen",
+  "version": "1.0.0",
+  "description": "DOCX template renderer for EduScola - fills [……Field……] placeholders (port of Python doc-gen prototype)",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "eduscola-docgen": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "cli": "tsx src/cli.ts",
+    "generate": "tsx src/cli.ts",
+    "e2e": "tsx scripts/e2e-check.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "import:templates": "tsx scripts/import-templates.ts"
+  },
+  "dependencies": {
+    "commander": "^12.1.0",
+    "pizzip": "^3.1.7",
+    "xlsx": "^0.18.5"
+  },
+  "peerDependencies": {
+    "@prisma/client": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@prisma/client": { "optional": true }
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

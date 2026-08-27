@@ -18,6 +18,7 @@ import { useVisibleModules } from '../hooks/useModuleLabel';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { ChildSelector } from '../child-context';
 import { useI18n, LanguageSwitcher } from '../i18n';
+import { AcademicYearSelector } from '../academic-year';
 import { SchoolSwitcher } from '../school-switcher';
 import { apiAuthMe, apiPaymentSummary, apiTeacherPaymentSummary, apiUnreadCount, AuthMeResponse } from '../api';
 
@@ -529,7 +530,8 @@ export function AppShell() {
           </button>
         </div>
         {/* Mobile/tablet-only: controls that live in the header on desktop (≥lg) */}
-        <div className="mb-4 flex items-center gap-2 lg:hidden">
+        <div className="mb-4 flex flex-wrap items-center gap-2 lg:hidden">
+          <AcademicYearSelector />
           <LanguageSwitcher />
         </div>
         <nav className="-mr-2 min-h-0 flex-1 space-y-4 overflow-y-auto pb-4 pr-2">
@@ -615,6 +617,7 @@ export function AppShell() {
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-3">
             {/* Below lg these live in the nav drawer instead. */}
+            <div className="hidden lg:block"><AcademicYearSelector /></div>
             <div className="hidden lg:block"><LanguageSwitcher /></div>
             {hasFeature('ai') && <div className="hidden xl:block"><GlobalSearch /></div>}
             {/* In-app notifications bell (portal roles only) — distinct from the
@@ -677,21 +680,7 @@ export function AppShell() {
             is what keeps navigation inside the shell: lazy page chunks suspend
             just this main area, so the sidebar/header stay mounted instead of
             the whole window being replaced by the root fallback. */}
-        <main
-          ref={mainRef}
-          className={
-            'flex-1 overflow-auto overscroll-x-none p-4 sm:p-6 ' +
-            // A MARGIN, not padding: padding-bottom only adds space after the
-            // scrolled content, so anything visible without scrolling (most
-            // pages, most of the time) still sat behind the buttons. A margin
-            // shrinks this flex item's own box, so the visible viewport for
-            // page content always ends above the floating feedback/AI-
-            // assistant buttons (bottom-right, fixed) — on every page, with
-            // or without scrolling. The stack is taller when the assistant is
-            // present (the feedback button moves up to make room for it).
-            (hasFeature('ai') ? 'mb-40' : 'mb-24')
-          }
-        >
+        <main ref={mainRef} className="flex-1 overflow-auto overscroll-x-none p-4 sm:p-6">
           <MfaReminderBanner isAdmin={user?.role === 'Admin'} />
           {/* "Académique / Pédagogiques"-style trail for the current page,
               derived from the same grouped nav tree above — reflects the new
@@ -721,6 +710,21 @@ export function AppShell() {
           <Suspense fallback={<PageSkeleton />}>
             <Outlet />
           </Suspense>
+          {/*
+            Reserve room for the floating feedback / AI-assistant buttons
+            (bottom-right, fixed) as a SPACER at the end of the scroll content —
+            not a margin on <main> and not padding. A margin shrank <main>'s box,
+            leaving a permanent full-width empty band even on short pages (the
+            buttons occupy only the bottom-RIGHT corner, so a full-width dead band
+            read as "empty space covering the page" — feedback #409,
+            /dashboard/finances). Padding-bottom would be silently overridden by
+            the `sm:p-6` shorthand above on desktop. A flow spacer keeps <main>
+            full height (no band on short pages; the buttons just float in the
+            corner) while still lifting the LAST content above the stack when a
+            tall page is scrolled to the bottom. Taller when the assistant is
+            present (the feedback button moves up to make room for it).
+          */}
+          <div aria-hidden className={hasFeature('ai') ? 'h-40' : 'h-24'} />
         </main>
       </div>
 

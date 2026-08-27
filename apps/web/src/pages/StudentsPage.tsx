@@ -11,6 +11,7 @@ import { SetPasswordModal } from '../components/SetPasswordModal';
 import { downloadCsv } from '../utils/exportCsv';
 import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
+import { useAcademicYear } from '../academic-year';
 
 /**
  * Real Students page: lists this tenant's students in a table and lets you add
@@ -26,6 +27,9 @@ export function StudentsPage() {
   const { canWrite } = useSubscription();
   const mayWrite = canWrite('students');
   const navigate = useNavigate();
+  // The whole list is scoped to the header's selected academic year (omitting it
+  // would return EVERY year's students — the admin-friendly default).
+  const { academicYearId } = useAcademicYear();
   // The detail record is Admin/Manager only (GET /students/:id is role-gated),
   // so only staff get clickable rows — a Teacher clicking through would 403.
   const { user } = useAuth();
@@ -160,6 +164,7 @@ export function StudentsPage() {
     try {
       setStudents(
         await apiListStudents({
+          ...(academicYearId ? { academicYearId } : {}),
           ...(classFilter ? { classId: classFilter } : {}),
           ...(nationalityFilter ? { nationality: nationalityFilter } : {}),
         }),
@@ -185,14 +190,14 @@ export function StudentsPage() {
 
   useEffect(() => {
     reload();
-    apiListPrograms()
+    apiListPrograms(undefined, academicYearId)
       .then(setPrograms)
       .catch(() => setPrograms([]));
     // Staff-only endpoint; for anyone else it 403s and the Class column simply
     // stays blank rather than showing a raw id.
-    if (isStaff) apiListCohorts().then(setCohorts).catch(() => setCohorts([]));
+    if (isStaff) apiListCohorts(academicYearId).then(setCohorts).catch(() => setCohorts([]));
     // Reload when a filter changes (the class/nationality filters are SERVER-side).
-  }, [isStaff, classFilter, nationalityFilter]);
+  }, [isStaff, academicYearId, classFilter, nationalityFilter]);
 
   const cohortName = useMemo(() => {
     const m = new Map(cohorts.map((c) => [String(c.id), c.name]));
@@ -204,7 +209,7 @@ export function StudentsPage() {
     setSaving(true);
     setError(null);
     try {
-      const fields = { name: name.trim(), email: email.trim(), ...(programId ? { programId } : {}) };
+      const fields = { name: name.trim(), email: email.trim(), ...(programId ? { programId } : {}), ...(academicYearId ? { academicYearId } : {}) };
       if (emailLogin) {
         // Welcome email path: the gateway provisions the Student login (creating
         // it if needed) and emails the credentials. The student row is created

@@ -27,6 +27,7 @@ import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAuth } from '../auth';
 import { useChild } from '../child-context';
+import { useAcademicYear } from '../academic-year';
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
@@ -60,6 +61,7 @@ export function AttendancePage() {
 function MyAttendance({ moduleTitle }: { moduleTitle: string }) {
   const { user } = useAuth();
   const { isParent, selectedChildId, children } = useChild();
+  const { academicYearId } = useAcademicYear();
   const [sessions, setSessions] = useState<AttendanceSession[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,13 +74,13 @@ function MyAttendance({ moduleTitle }: { moduleTitle: string }) {
     // student never has to know their own studentId (they cannot read
     // /students at all).
     const load = isParent
-      ? (selectedChildId ? apiParentChildAttendance(selectedChildId).then((r) => r.sessions) : Promise.resolve([]))
-      : apiStudentAttendance().then((r) => r.sessions);
+      ? (selectedChildId ? apiParentChildAttendance(selectedChildId, academicYearId).then((r) => r.sessions) : Promise.resolve([]))
+      : apiStudentAttendance(academicYearId).then((r) => r.sessions);
     load
       .then((rows) => { if (live) setSessions(rows); })
       .catch((e) => { if (live) { setError((e as Error).message); setSessions([]); } });
     return () => { live = false; };
-  }, [isParent, selectedChildId, user?.role]);
+  }, [isParent, selectedChildId, academicYearId, user?.role]);
 
   // A record is per (session, student); for a learner the API returns only
   // their own, so the first record IS their status for that session.
@@ -202,6 +204,8 @@ function SessionsTab() {
   // Students/parents never reach this component (see AttendancePage above);
   // `canWrite` still gates a read-only staff role such as a restricted Manager.
   const mayWrite = useSubscription().canWrite('attendance');
+  // Sessions are scoped to the header's selected year.
+  const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [myTeacherId, setMyTeacherId] = useState<string | null>(null);
   const [selectedClass, setSelectedClass] = useState('');
@@ -217,7 +221,7 @@ function SessionsTab() {
   useEffect(() => {
     (async () => {
       try {
-        const [cls, me, teachers] = await Promise.all([apiListClasses(), apiAuthMe(), apiListTeachers()]);
+        const [cls, me, teachers] = await Promise.all([apiListClasses(academicYearId), apiAuthMe(), apiListTeachers()]);
         setClasses(cls);
         const mine = teachers.find((t) => t.email === me.email);
         setMyTeacherId(mine ? mine.id : null);
@@ -226,7 +230,7 @@ function SessionsTab() {
         setError((e as Error).message);
       }
     })();
-  }, []);
+  }, [academicYearId]);
 
   const visibleClasses = useMemo(
     () => (myTeacherId ? classes.filter((c) => c.teacher_id === myTeacherId) : classes),
@@ -242,7 +246,7 @@ function SessionsTab() {
     }
     setLoading(true);
     try {
-      setSessions(await apiListSessions({ classId }));
+      setSessions(await apiListSessions({ classId, academicYearId }));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -255,7 +259,7 @@ function SessionsTab() {
     setCreating(true);
     setError(null);
     try {
-      await apiCreateSession({ classId: selectedClass, date: newDate, time: newTime || undefined, teacherId: myTeacherId ?? undefined });
+      await apiCreateSession({ classId: selectedClass, date: newDate, time: newTime || undefined, teacherId: myTeacherId ?? undefined, academicYearId });
       await loadSessions(selectedClass);
       if (newDate === todayStr()) setTodaySessions(await apiTodaySessions(myTeacherId ?? undefined));
     } catch (e) {

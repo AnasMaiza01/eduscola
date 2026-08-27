@@ -16,6 +16,7 @@ import {
 } from '../api';
 import { useSubscription } from '../subscription';
 import { CourseModal, CourseDeleteConfirm } from '../components/CourseModal';
+import { useAcademicYear } from '../academic-year';
 
 const MAX_MATERIAL_BYTES = 5 * 1024 * 1024;
 
@@ -39,6 +40,8 @@ export function CourseDetailPage() {
   // course's documents, but never write to them). `mayUpload` mirrors the
   // gateway's ScopeService `assertMayWrite`.
   const mayUpload = canWrite('course-materials');
+
+  const { years } = useAcademicYear();
 
   const [course, setCourse] = useState<Course | null>(null);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -177,6 +180,8 @@ export function CourseDetailPage() {
     );
   }
   if (!course) return null;
+
+  const year = years.find((y) => String(y.id) === String(course.academic_year_id));
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -382,7 +387,7 @@ export function CourseDetailPage() {
           <div>
             <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">Academic year</dt>
             <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">
-              {course.academic_year_id ? `#${course.academic_year_id}` : '—'}
+              {year ? year.name : course.academic_year_id ? `#${course.academic_year_id}` : '—'}
             </dd>
           </div>
         </dl>

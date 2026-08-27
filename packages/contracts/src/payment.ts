@@ -32,6 +32,15 @@ export type PaymentFeeType = (typeof PAYMENT_FEE_TYPES)[number];
 export const PAYMENT_METHODS = ['cash', 'cheque', 'bank_transfer', 'versement', 'western_union', 'mobile_money', 'card'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
+/**
+ * Values for the CUSTOM `{{placeholders}}` of the school's own document
+ * template (a token the platform has no data for — `{{cashierName}}`, …).
+ * Keyed by token name; the gateway merges them into the document data with the
+ * LOWEST precedence, so a custom value can never shadow a platform field.
+ */
+export const TemplateFieldsSchema = z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/), z.string().max(500));
+export type TemplateFields = z.infer<typeof TemplateFieldsSchema>;
+
 export const CreatePaymentSchema = blankToUndefined(
   z.object({
   studentId: z.string().min(1),
@@ -46,6 +55,7 @@ export const CreatePaymentSchema = blankToUndefined(
   /** Optional explicit invoice number; when omitted one is generated server-side. */
   invoiceNumber: z.string().min(1).optional(),
   academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
+  templateFields: TemplateFieldsSchema.optional(),
 }),
 );
 export type CreatePaymentDto = z.infer<typeof CreatePaymentSchema>;
@@ -63,6 +73,11 @@ export const UpdatePaymentSchema = z
     reference: z.string().min(1).nullable().optional(),
     invoiceNumber: z.string().min(1).optional(),
     paymentDate: z.string().min(1).nullable().optional(),
+    // Re-pin a charge to an academic year (same precedent as UpdateProgramSchema):
+    // rows created before the year selector existed carry no year and are
+    // invisible on every year-scoped list until they are tagged.
+    academicYearId: z.string().min(1).optional(),
+    templateFields: TemplateFieldsSchema.optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' });
 export type UpdatePaymentDto = z.infer<typeof UpdatePaymentSchema>;
@@ -117,6 +132,8 @@ export interface PaymentResponse {
   deletedAt: string | null;
   /** The scheduling__academic_year this payment belongs to (null when un-scoped). */
   academicYearId: string | null;
+  /** Values for the template's custom placeholders (see TemplateFieldsSchema). */
+  templateFields: Record<string, string>;
   createdAt: string;
   updatedAt: string;
 }

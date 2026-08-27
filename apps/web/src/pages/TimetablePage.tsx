@@ -10,7 +10,29 @@ import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useTimetableHistory } from '../hooks/useTimetableHistory';
 import { predictConflicts, existingConflictIds, conflictReason, reasonLabel, Candidate } from '../utils/timetableConflicts';
 import { useAuth } from '../auth';
+import { useAcademicYear } from '../academic-year';
 import { Overlay } from '../components/ui/Modal';
+
+/** Just the shape of AcademicYear this page reads — avoids importing the type. */
+type AcademicYearLike = { id: string; startDate: string; endDate: string; name: string };
+
+/**
+ * Does this class belong to the selected academic year?
+ *  - Cohorts carry `academic_year_id` (matches an AcademicYear id) → exact match.
+ *  - Real classes have no year id but a NOT-NULL start/end date → range overlap.
+ *  - Anything with neither (unassigned placeholder cohorts, the "Classe N" rows)
+ *    cannot be placed in a year, so it is hidden while the year filter is on.
+ */
+function classMatchesYear(c: ClassItem, year: AcademicYearLike | null): boolean {
+  if (!year) return true;
+  if (c.academic_year_id) return String(c.academic_year_id) === String(year.id);
+  const cs = (c.start_date || '').slice(0, 10);
+  const ce = (c.end_date || '').slice(0, 10);
+  const ys = (year.startDate || '').slice(0, 10);
+  const ye = (year.endDate || '').slice(0, 10);
+  if (cs && ce && ys && ye) return cs <= ye && ce >= ys;
+  return false;
+}
 
 const DAY_LABELS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const HOURS = Array.from({ length: 12 }, (_, i) => 8 + i); // 08:00 – 19:00
@@ -100,8 +122,12 @@ export function TimetablePage() {
   const [view, setView] = useState<ViewMode>('all');
   const [viewId, setViewId] = useState('');
 
-  // --- class palette controls (search / paging) ------------------------------
+  const { selected: selectedYear, years: academicYears } = useAcademicYear();
+  const academicYearId = selectedYear ? String(selectedYear.id) : undefined;
+
+  // --- class palette controls (search / year filter / paging) ---------------
   const [classSearch, setClassSearch] = useState('');
+  const [thisYearOnly, setThisYearOnly] = useState(true);
   const [paletteLimit, setPaletteLimit] = useState(PALETTE_PAGE);
 
   const [editing, setEditing] = useState<{ slot: TimetableSlot | null; day?: number; start?: string; end?: string; classId?: string } | null>(null);
@@ -147,23 +173,23 @@ export function TimetablePage() {
     // Only the view selector needs these, and apiListTeachers 403s for a
     // Student — so a learner must not request them at all.
     if (learner) return;
-    apiListClasses().then(setClasses).catch(() => setClasses([]));
+    apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([]));
     apiListRooms().then(setRooms).catch(() => setRooms([]));
     apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const reload = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const grid = view !== 'all' && viewId ? await apiTimetableBy(view, viewId) : await apiListTimetable();
+      const grid = view !== 'all' && viewId ? await apiTimetableBy(view, viewId) : await apiListTimetable({ academicYearId });
       setSlots(grid.slots);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
     }
-  }, [view, viewId]);
+  }, [view, viewId, academicYearId]);
 
   useEffect(() => {
     reload();
@@ -255,6 +281,9 @@ export function TimetablePage() {
           dayOfWeek: cand.dayOfWeek,
           startTime: cand.startTime,
           endTime: cand.endTime,
+          // New slots default their term + year to the header's selected year.
+          term: selectedYear?.name ?? undefined,
+          academicYearId,
         };
         const created = await apiCreateSlot(input);
         const box = history.boxFor(String(created.id));
@@ -273,7 +302,7 @@ export function TimetablePage() {
     } finally {
       setBusy(false);
     }
-  }, [history, reload, flash]);
+  }, [history, reload, flash, selectedYear, academicYearId]);
 
   /** Drop handler: authoritative server check, then commit or park for a decision. */
   const onDropCell = useCallback(async (day: number, hour: number) => {
@@ -364,14 +393,22 @@ export function TimetablePage() {
   // The palette can hold hundreds of cohorts. Narrow by the search box, then
   // cap the number rendered — with a running "showing X of Y" count.
   const allClasses = useMemo(() => classes.filter((c) => !!c.id), [classes]);
+  // The palette can hold hundreds of cohorts. Narrow by academic year (default
+  // on, only when years exist and something would remain), then by the search
+  // box, then cap the number rendered — with a running "showing X of Y" count.
+  const yearFilterOn = thisYearOnly && !!selectedYear && academicYears.length > 0;
+  const yearFiltered = useMemo(
+    () => (yearFilterOn ? allClasses.filter((c) => classMatchesYear(c, selectedYear)) : allClasses),
+    [allClasses, yearFilterOn, selectedYear],
+  );
   const matched = useMemo(
-    () => allClasses.filter((c) => classMatchesSearch(c, classSearch.trim())),
-    [allClasses, classSearch],
+    () => yearFiltered.filter((c) => classMatchesSearch(c, classSearch.trim())),
+    [yearFiltered, classSearch],
   );
   const visibleClasses = matched.slice(0, paletteLimit);
 
   // Reset paging whenever the filter set changes, so "Load more" starts fresh.
-  useEffect(() => { setPaletteLimit(PALETTE_PAGE); }, [classSearch]);
+  useEffect(() => { setPaletteLimit(PALETTE_PAGE); }, [classSearch, thisYearOnly, selectedYear]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -417,6 +454,12 @@ export function TimetablePage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {academicYears.length > 0 && selectedYear && (
+                <label className="flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-surface-600 dark:text-surface-300">
+                  <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={thisYearOnly} onChange={(e) => setThisYearOnly(e.target.checked)} />
+                  {selectedYear.name} only
+                </label>
+              )}
               <div className="relative">
                 <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" />
                 <input
@@ -431,7 +474,8 @@ export function TimetablePage() {
           </div>
           {visibleClasses.length === 0 ? (
             <p className="py-1 text-sm text-surface-500">
-              No classes match{classSearch ? ` “${classSearch}”` : ''}.
+              No classes match{classSearch ? ` “${classSearch}”` : ''}{yearFilterOn ? ` in ${selectedYear?.name}` : ''}.
+              {yearFilterOn ? ' Untick the year filter to see other years.' : ''}
             </p>
           ) : (
             <>
@@ -628,6 +672,7 @@ export function TimetablePage() {
 
       {showGenerate && (
         <GenerateModal
+          academicYearId={academicYearId}
           onClose={() => setShowGenerate(false)}
           onGenerated={async (msg) => { setShowGenerate(false); flash(msg); await reload(); }}
         />
@@ -642,6 +687,7 @@ export function TimetablePage() {
           defaultClassId={editing.classId}
           classes={classes}
           rooms={rooms}
+          academicYearId={academicYearId}
           onClose={() => setEditing(null)}
           onDelete={deleteSlot}
           onSaved={async (msg) => { setEditing(null); flash(msg); await reload(); }}
@@ -701,7 +747,7 @@ function ConflictDialog({ pending, onCancel, onAdjust }: { pending: PendingDrop;
   );
 }
 
-function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId, classes, rooms, onClose, onSaved, onDelete }: {
+function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId, classes, rooms, academicYearId, onClose, onSaved, onDelete }: {
   slot: TimetableSlot | null;
   defaultDay?: number;
   defaultStart?: string;
@@ -709,10 +755,13 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
   defaultClassId?: string;
   classes: ClassItem[];
   rooms: Room[];
+  academicYearId?: string;
   onClose: () => void;
   onSaved: (message: string) => void | Promise<void>;
   onDelete: (slot: TimetableSlot) => Promise<void>;
 }) {
+  // New slots default their term to the academic year selected in the header.
+  const { selected: selectedYear } = useAcademicYear();
   // Defaults WIN over the slot's own values: when the form is opened from a
   // rejected drop it must show where the user was trying to put the slot, not
   // where it currently sits. Defaults are only ever passed with that intent.
@@ -724,7 +773,7 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
     startTime: startInit,
     endTime: endInit,
     roomId: slot?.roomId ?? '',
-    term: slot?.term ?? '',
+    term: slot?.term ?? (selectedYear?.name ?? ''),
     weekParity: slot?.weekParity ?? 'all',
     scheduleType: slot?.scheduleType ?? 'regular',
     specificDate: slot?.specificDate ?? undefined,
@@ -782,7 +831,7 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
         specificDate: form.specificDate ?? undefined,
       };
       if (slot) await apiUpdateSlot(slot.id, payload);
-      else await apiCreateSlot({ ...payload, roomId: payload.roomId ?? undefined, term: payload.term ?? undefined });
+      else await apiCreateSlot({ ...payload, roomId: payload.roomId ?? undefined, term: payload.term ?? undefined, academicYearId });
       await onSaved('Saved');
     } catch (err) {
       setError((err as Error).message);
@@ -908,7 +957,8 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
  * free; TP courses prefer tp_lab rooms. Skipped classes are listed, never
  * forced — the server refuses to write a conflicting slot.
  */
-function GenerateModal({ onClose, onGenerated }: {
+function GenerateModal({ academicYearId, onClose, onGenerated }: {
+  academicYearId?: string;
   onClose: () => void;
   onGenerated: (message: string) => void | Promise<void>;
 }) {
@@ -929,7 +979,7 @@ function GenerateModal({ onClose, onGenerated }: {
     setError(null);
     setResult(null);
     try {
-      setResult(await apiGenerateTimetable(opts));
+      setResult(await apiGenerateTimetable({ ...opts, academicYearId }));
     } catch (e) {
       setError((e as Error).message);
     } finally {

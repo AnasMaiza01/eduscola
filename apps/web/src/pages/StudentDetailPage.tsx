@@ -16,7 +16,7 @@ import {
   StudentDocument, StudentDocumentCategory, STUDENT_DOCUMENT_CATEGORIES,
   apiListDocumentRequests, apiListDocumentTypes, apiRequestDocument, apiUpdateDocumentRequestStatus,
   apiGradesByStudent, weightedAverage, Grade,
-  apiReenrollStudent,
+  apiListAcademicYears, apiReenrollStudent,
 } from '../api';
 import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
@@ -149,7 +149,6 @@ const FEE_TYPE_LABEL: Record<PaymentFeeType, string> = {
 };
 
 const REQUEST_TYPE_LABEL: Record<StudentRequestType, string> = {
-  leave: 'Leave',
   document: 'Document',
   change: 'Change',
   other: 'Other',
@@ -192,6 +191,7 @@ export function StudentDetailPage() {
 
   // Re-enrol modal
   const [showEnroll, setShowEnroll] = useState(false);
+  const [academicYears, setAcademicYears] = useState<Array<{ id: string; name: string }>>([]);
   const [enrollYear, setEnrollYear] = useState('');
   const [enrolling, setEnrolling] = useState(false);
 
@@ -216,8 +216,13 @@ export function StudentDetailPage() {
     // with raw ids instead of names.
     apiListPrograms().then((p) => live && setPrograms(p)).catch(() => undefined);
     apiListCohorts().then((c) => live && setCohorts(c)).catch(() => undefined);
+    if (isStaff) {
+      apiListAcademicYears()
+        .then((y) => live && setAcademicYears(y.map((a) => ({ id: String(a.id), name: a.name }))))
+        .catch(() => undefined);
+    }
     return () => { live = false; };
-  }, [id]);
+  }, [id, isStaff]);
 
   const programName = useMemo(() => {
     const m = new Map(programs.map((p) => [String(p.id), `${p.code} — ${p.name}`]));
@@ -442,15 +447,14 @@ export function StudentDetailPage() {
             </p>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-                Target academic year ID
+                Target academic year
               </label>
-              <input
-                className="field"
-                value={enrollYear}
-                onChange={(e) => setEnrollYear(e.target.value)}
-                placeholder="e.g. 2026-2027"
-                required
-              />
+              <select className="field" value={enrollYear} onChange={(e) => setEnrollYear(e.target.value)} required>
+                <option value="">Select a year…</option>
+                {academicYears.map((y) => (
+                  <option key={y.id} value={y.id}>{y.name}</option>
+                ))}
+              </select>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -593,7 +597,7 @@ export function StudentDetailPage() {
 function RequestsTab({ studentId, staff }: { studentId: string; staff: boolean }) {
   const [requests, setRequests] = useState<StudentRequest[]>([]);
   const [loading, setLoading] = useState(true);
-  const [type, setType] = useState<StudentRequestType>('leave');
+  const [type, setType] = useState<StudentRequestType>('document');
   const [message, setMessage] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

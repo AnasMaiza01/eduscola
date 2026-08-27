@@ -23,6 +23,7 @@ import { ModuleModal } from '../components/ModuleModal';
 import { CourseModal } from '../components/CourseModal';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
+import { useAcademicYear } from '../academic-year';
 import { Skeleton } from '../components/Skeleton';
 import { Overlay } from '../components/ui/Modal';
 
@@ -85,6 +86,7 @@ export function PedagogiquesPage() {
 
 function StructureTab() {
   const { t } = useI18n();
+  const { academicYearId } = useAcademicYear();
   const [programs, setPrograms] = useState<Program[] | null>(null);
   const [modules, setModules] = useState<Module[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
@@ -177,9 +179,9 @@ function StructureTab() {
           })}
         </div>
       )}
-      {editingProgram && <ProgramModal program={editingProgram.program} onClose={() => setEditingProgram(null)} onSaved={async () => { setEditingProgram(null); await reload(); }} />}
-      {editingModule && <ModuleModal module={editingModule.module} programs={programs ?? []} defaultProgramId={editingModule.programId} onClose={() => setEditingModule(null)} onSaved={async () => { setEditingModule(null); await reload(); }} />}
-      {editingCourse && <CourseModal course={editingCourse.course} defaultProgramId={editingCourse.programId} defaultModuleId={editingCourse.moduleId} onClose={() => setEditingCourse(null)} onSaved={async () => { setEditingCourse(null); await reload(); }} />}
+      {editingProgram && <ProgramModal program={editingProgram.program} academicYearId={academicYearId} onClose={() => setEditingProgram(null)} onSaved={async () => { setEditingProgram(null); await reload(); }} />}
+      {editingModule && <ModuleModal module={editingModule.module} programs={programs ?? []} academicYearId={academicYearId} defaultProgramId={editingModule.programId} onClose={() => setEditingModule(null)} onSaved={async () => { setEditingModule(null); await reload(); }} />}
+      {editingCourse && <CourseModal course={editingCourse.course} academicYearId={academicYearId} defaultProgramId={editingCourse.programId} defaultModuleId={editingCourse.moduleId} onClose={() => setEditingCourse(null)} onSaved={async () => { setEditingCourse(null); await reload(); }} />}
     </div>
   );
 }
@@ -356,6 +358,7 @@ function AbsencesTab() {
 function StudentAbsences() {
   const { t } = useI18n();
   const toast = useToast();
+  const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [classId, setClassId] = useState('');
   const [sessions, setSessions] = useState<AttendanceSession[]>([]);
@@ -368,14 +371,14 @@ function StudentAbsences() {
   const [reportSessions, setReportSessions] = useState<AttendanceSession[] | null>(null);
   const [students, setStudents] = useState<Student[]>([]);
 
-  useEffect(() => { apiListClasses().then(setClasses).catch(() => undefined); apiListStudents().then(setStudents).catch(() => undefined); }, []);
-  useEffect(() => { if (classId) apiListSessions({ classId }).then(setSessions).catch(() => setSessions([])); }, [classId]);
+  useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => undefined); apiListStudents().then(setStudents).catch(() => undefined); }, [academicYearId]);
+  useEffect(() => { if (classId) apiListSessions({ classId, academicYearId }).then(setSessions).catch(() => setSessions([])); }, [classId, academicYearId]);
 
   async function onCreateSession(e: FormEvent) {
     e.preventDefault();
     if (!classId) return;
     try {
-      const session = await apiCreateSession({ classId, date });
+      const session = await apiCreateSession({ classId, date, academicYearId });
       setSessions((s) => [session, ...s]);
       const r = await apiListStudents({ classId });
       setRoster(r);
@@ -393,7 +396,7 @@ function StudentAbsences() {
       await apiMarkAttendance(marking.id, presentIds);
       toast(t('Attendance recorded'), 'success');
       setMarking(null);
-      if (classId) apiListSessions({ classId }).then(setSessions).catch(() => undefined);
+      if (classId) apiListSessions({ classId, academicYearId }).then(setSessions).catch(() => undefined);
     } catch (err) {
       toast((err as Error).message, 'error');
     }
@@ -402,7 +405,7 @@ function StudentAbsences() {
   async function onLoadReport() {
     if (!reportStudentId) return;
     setReportSessions(null);
-    try { setReportSessions(await apiAttendanceByStudent(reportStudentId)); } catch { setReportSessions([]); }
+    try { setReportSessions(await apiAttendanceByStudent(reportStudentId, { academicYearId })); } catch { setReportSessions([]); }
   }
 
   const reportAbsenceCount = useMemo(() => (reportSessions ?? []).reduce((n, s) => n + (s.records.find((r) => r.studentId === reportStudentId)?.status === 'absent' ? 1 : 0), 0), [reportSessions, reportStudentId]);
@@ -722,6 +725,7 @@ function TeacherAssignment() {
 function PlanningTab() {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [classId, setClassId] = useState('');
@@ -730,8 +734,8 @@ function PlanningTab() {
   const [conflictResult, setConflictResult] = useState<ConflictCheck | null>(null);
   const [checking, setChecking] = useState(false);
 
-  useEffect(() => { apiListClasses().then(setClasses).catch(() => undefined); apiListTeachers().then(setTeachers).catch(() => undefined); }, []);
-  useEffect(() => { if (classId) apiListTimetable({ classId }).then((g) => setSlots(g.slots)).catch(() => setSlots([])); else setSlots(null); }, [classId]);
+  useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => undefined); apiListTeachers().then(setTeachers).catch(() => undefined); }, [academicYearId]);
+  useEffect(() => { if (classId) apiListTimetable({ classId, academicYearId }).then((g) => setSlots(g.slots)).catch(() => setSlots([])); else setSlots(null); }, [classId, academicYearId]);
 
   async function onCheck() {
     setChecking(true);

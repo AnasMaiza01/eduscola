@@ -296,7 +296,7 @@ model DocumentsDocumentType {
   // iteam parity (database-parity-report.md §D). `template` is the uploaded
   // template file's ORIGINAL FILENAME; the bytes/mime/size/timestamp below
   // complete it into an actual stored file (0005_document_type_template_file).
-  template             String?
+  template             String?                    @db.VarChar
   deleted_at           DateTime?                  @db.Timestamptz(6)
   template_mime_type   String?
   template_size_bytes  Int                         @default(0)
@@ -306,6 +306,9 @@ model DocumentsDocumentType {
   category             String?
   is_active            Boolean                     @default(true)
   placeholders         Json                        @default("[]")
+  // Finance template picker (0007_document_type_finance_default): which type
+  // wins when several share a pdf_kind, at most one per kind (partial unique index).
+  is_default_for_finance Boolean                   @default(false)
 
   @@map("documents__document_type")
 }
@@ -331,6 +334,8 @@ model DocumentsDocumentRequest {
   processed_date   DateTime? @db.Date
   delivered_date   DateTime? @db.Date
   deleted_at       DateTime? @db.Timestamptz(6)
+  /// Archived requests are hidden from the queue but kept (documents 0005 at runtime).
+  archived_at      DateTime? @db.Timestamptz(6)
 
   @@map("documents__document_request")
 }
@@ -508,18 +513,19 @@ model InternshipsInternship {
   is_remote                      Boolean  @default(false)
   is_paid                        Boolean  @default(false)
   salary                         Decimal? @db.Decimal(12, 2)
+  applications                   InternshipsApplication[]
 
   @@map("internships__internship")
 }
 
 /// Stages module: a real Company entity, distinct from the free-text
 /// `company` string internships have always carried (kept for back-compat).
-/// company_id/offer_id/internship_id below are plain scalar columns, not
-/// Prisma `@relation`s (matching this schema's general convention of
-/// string/id references without formal relations) — the raw migration.sql
-/// DOES add real FK constraints for these (same-plugin tables), so
-/// `prisma:drift` reports them as "removed foreign key" on every run; that is
-/// benign (drift is a diagnostic only, never auto-applied) and not a defect.
+/// company_id/offer_id below are plain scalar columns, not Prisma
+/// `@relation`s (matching this schema's general convention of string/id
+/// references without formal relations). internship_id IS modelled (see
+/// InternshipsApplication) because migration 20260813050000 adds a real FK for
+/// it — the template must describe what the database has, or the tenant
+/// align in scripts/prisma-migrate-tenants.sh sees a DROP and refuses.
 model InternshipsCompany {
   id             BigInt    @id @default(autoincrement())
   name           String
@@ -567,6 +573,9 @@ model InternshipsApplication {
   motivation    String?
   status        String   @default("submitted")
   internship_id BigInt?
+  /// Real FK (migration 20260813050000: ON DELETE SET NULL) — modelled so the
+  /// template matches the database and `prisma:drift` stays clean.
+  internship    InternshipsInternship? @relation(fields: [internship_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   applied_at    DateTime @default(now()) @db.Timestamptz(6)
   created_at    DateTime @default(now()) @db.Timestamptz(6)
   updated_at    DateTime @default(now()) @db.Timestamptz(6)
@@ -817,7 +826,8 @@ model ModulesModule {
   academic_year_id         String?
 
   @@index([academic_year_id], map: "idx_modules__module_academic_year")
-  @@index([code], map: "modules__module_code_active_key")
+  /// `modules__module_code_active_key` (UNIQUE code WHERE deleted_at IS NULL, modules 0005)
+  /// is a partial index Prisma cannot express — deliberately not declared (see PaymentsPayment).
   @@map("modules__module")
 }
 
@@ -857,6 +867,8 @@ model PaymentsPayment {
   reference      String?
   deleted_at     DateTime? @db.Timestamptz(6)
   academic_year_id String?
+  /// Values for the custom {{placeholders}} of the school's receipt/invoice template (payments 0014).
+  template_fields Json     @default("{}")
   created_at     DateTime  @default(now()) @db.Timestamptz(6)
   updated_at     DateTime  @default(now()) @db.Timestamptz(6)
   /// This charge is the CHARGE half of the model; its receipts are the other.
@@ -864,12 +876,12 @@ model PaymentsPayment {
   invoice_lines  PaymentsInvoiceItem[]
 
   @@index([academic_year_id], map: "idx_payments__payment_academic_year")
-  /// Really a PARTIAL UNIQUE index (WHERE invoice_number IS NOT NULL) — Prisma's
-  /// schema DSL cannot express that, so this plain @@index is a deliberately
-  /// lossy declaration. The real definition lives in migration.sql (and the
-  /// payments plugin's own runtime migration 0009); `prisma:drift` will ALWAYS
-  /// report an "added index" here — that is expected, not something to fix.
-  @@index([invoice_number], map: "uniq_payments__payment_invoice_number")
+  /// `uniq_payments__payment_invoice_number` is a PARTIAL UNIQUE index (WHERE
+  /// invoice_number IS NOT NULL) that Prisma's DSL cannot express and does not
+  /// introspect. It is deliberately NOT declared here: a lossy plain @@index
+  /// under the same name made every tenant-align diff emit a CREATE INDEX that
+  /// collided with the real one ("already exists") and broke deploy.sh. The
+  /// index lives in migration.sql and the payments plugin's runtime 0009.
   @@map("payments__payment")
 }
 
@@ -897,7 +909,8 @@ model PaymentsScholarship {
   /// Really a PARTIAL UNIQUE index (WHERE academic_year_id IS NULL — the "catch-
   /// all" scholarship case) — same Prisma DSL limitation as the invoice-number
   /// index above. `prisma:drift` will ALWAYS report an "added index" here.
-  @@index([student_id], map: "payments__scholarship_student_null_year_key")
+  /// `payments__scholarship_student_null_year_key` (UNIQUE student_id WHERE academic_year_id IS NULL)
+  /// is a partial index Prisma cannot express — deliberately not declared (see PaymentsPayment).
   @@map("payments__scholarship")
 }
 
@@ -911,13 +924,15 @@ model PaymentsReceipt {
   payment_id     BigInt
   student_id     String
   amount         Decimal         @db.Decimal
-  received_on    DateTime        @default(now()) @db.Date
+  received_on    DateTime        @default(dbgenerated("CURRENT_DATE")) @db.Date
   method         String          @default("cash")
   reference      String?
   note           String?
   receipt_number String
   created_at     DateTime        @default(now()) @db.Timestamptz(6)
-  payment        PaymentsPayment @relation(fields: [payment_id], references: [id], onDelete: Cascade)
+  /// onUpdate NoAction = what `REFERENCES … ON DELETE CASCADE` creates at runtime (payments 0012);
+  /// Prisma's default (Cascade) would make every align diff drop + re-create the FK.
+  payment        PaymentsPayment @relation(fields: [payment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([receipt_number], map: "uniq_payments__receipt_number")
   @@index([payment_id], map: "idx_payments__receipt_payment")
@@ -933,7 +948,7 @@ model PaymentsInvoice {
   student_id     String
   invoice_number String
   total          Decimal               @default(0) @db.Decimal
-  issued_on      DateTime              @default(now()) @db.Date
+  issued_on      DateTime              @default(dbgenerated("CURRENT_DATE")) @db.Date
   due_date       DateTime?             @db.Date
   status         String                @default("draft")
   notes          String?
@@ -957,8 +972,8 @@ model PaymentsInvoiceItem {
   amount      Decimal          @db.Decimal
   payment_id  BigInt?
   position    Int              @default(0)
-  invoice     PaymentsInvoice  @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
-  payment     PaymentsPayment? @relation(fields: [payment_id], references: [id], onDelete: SetNull)
+  invoice     PaymentsInvoice  @relation(fields: [invoice_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  payment     PaymentsPayment? @relation(fields: [payment_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([invoice_id], map: "idx_payments__invoice_item_invoice")
   @@map("payments__invoice_item")
@@ -1199,7 +1214,8 @@ model StudentsStudent {
   visa_expiry               DateTime? @db.Date
   equivalence_assessment    String?
   language_proficiency      String?
-  previous_student_id       BigInt?
+  /// TEXT at runtime (students 0006) — declaring BigInt made every align diff DROP + re-add the column.
+  previous_student_id       String?
   // lifecycle (Phase 29 — Scolarité)
   status                    String   @default("registered")
   is_international          Boolean  @default(false)
@@ -1207,7 +1223,9 @@ model StudentsStudent {
 
   @@index([academic_year_id], map: "idx_students__student_academic_year")
   @@index([status], map: "idx_students__student_status")
-  @@index([email], map: "students__student_email_active_key")
+  @@index([previous_student_id], map: "idx_students__student_previous")
+  /// `students__student_email_active_key` (UNIQUE email WHERE deleted_at IS NULL) is a
+  /// partial index Prisma cannot express — deliberately not declared (see PaymentsPayment).
   @@map("students__student")
 }
 
@@ -1226,6 +1244,7 @@ model StudentsStudentRequest {
   updated_at    DateTime  @default(now()) @db.Timestamptz(6)
 
   @@index([student_id], map: "idx_students__student_request_student")
+  @@index([status], map: "idx_students__student_request_status")
   @@map("students__student_request")
 }
 
@@ -1253,10 +1272,8 @@ model TeacherPaymentsPayment {
   type           String    @default("salary")
 
   @@index([academic_year_id], map: "idx_teacher_payments__payment_academic_year")
-  /// Really a PARTIAL UNIQUE index (WHERE invoice_number IS NOT NULL) — same
-  /// Prisma DSL limitation as PaymentsPayment's invoice_number index above.
-  /// `prisma:drift` will ALWAYS report an "added index" here — expected.
-  @@index([invoice_number], map: "uniq_teacher_payments__payment_invoice_number")
+  /// `uniq_teacher_payments__payment_invoice_number` (partial UNIQUE WHERE invoice_number IS NOT NULL)
+  /// is deliberately not declared — same reason as PaymentsPayment's.
   @@map("teacher_payments__payment")
 }
 

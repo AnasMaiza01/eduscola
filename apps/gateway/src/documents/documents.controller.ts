@@ -61,6 +61,53 @@ import { TemplateRenderer } from './template-renderer.service';
  * Students whose role grants deliberately do not list every key above.
  * Row-level authorisation is unchanged — ScopeService still runs per kind.
  */
+/** Which layout produced a `pdf/:kind` response — surfaced as `X-Document-Source`. */
+type TemplateOutcome = { source: 'builtin' | 'template' };
+
+/**
+ * Token classification for `GET /documents/template-fields/:kind` — kept next
+ * to the token builders (`identityTokens` / `paymentTokens` / `payslipTokens`)
+ * that actually produce these keys. When a builder gains a key, add it here or
+ * the form will wrongly offer it as a "custom" text input.
+ */
+const COMMON_AUTO_TOKENS = ['printDate', 'schoolName', 'academicYear'];
+const IDENTITY_AUTO_TOKENS = [
+  'studentName', 'firstName', 'lastName', 'studentCode', 'dateOfBirth', 'placeOfBirth', 'nationality', 'cin', 'passport', 'programLabel',
+];
+const PAYMENT_AUTO_TOKENS = [...IDENTITY_AUTO_TOKENS, 'receiptNumber', 'invoiceNumber', 'paymentDate', 'remainingTuition', 'remainingRegistration', 'status'];
+const KIND_AUTO_TOKENS: Record<string, string[]> = {
+  'enrollment-certificate': IDENTITY_AUTO_TOKENS,
+  'attendance-report': [...IDENTITY_AUTO_TOKENS, 'sessionCount', 'presentCount', 'attendanceRate'],
+  'payment-certificate': PAYMENT_AUTO_TOKENS,
+  'payment-receipt': PAYMENT_AUTO_TOKENS,
+  invoice: PAYMENT_AUTO_TOKENS,
+  'teacher-payslip': ['teacherName', 'invoiceNumber', 'periodStart', 'periodEnd', 'totalHours', 'ratePerHour', 'grossAmount', 'deductions', 'netAmount', 'paymentMethod', 'status', 'description'],
+};
+/** Tokens that come from a standard input of the charge form, by pdf kind. */
+const PAYMENT_INPUT_TOKENS: Record<string, string> = {
+  amount: 'amount',
+  feeType: 'feeType',
+  dueDate: 'dueDate',
+  description: 'description',
+  paymentMethod: 'paymentMethod',
+  reference: 'reference',
+};
+const KIND_INPUT_TOKENS: Record<string, Record<string, string>> = {
+  'payment-receipt': PAYMENT_INPUT_TOKENS,
+  'payment-certificate': PAYMENT_INPUT_TOKENS,
+  invoice: PAYMENT_INPUT_TOKENS,
+};
+
+/** Sanitised copy of a charge's stored custom-token values (defensive: the column is free JSON). */
+function customTokens(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(k) && (typeof v === 'string' || typeof v === 'number')) out[k] = String(v).slice(0, 500);
+  }
+  return out;
+}
+
 const PDF_KIND_FEATURE: Record<string, string> = {
   'enrollment-certificate': 'students',
   'student-card': 'students',
@@ -148,22 +195,25 @@ export class DocumentsController {
    * already be the fully assembled, already-authorized value dict for this
    * request (built the same way the hardcoded renderer's arguments are) —
    * this never fetches its own data, so it inherits whatever scope checks
-   * already ran above it in the switch. Returns null (never throws) on
-   * absence OR any render failure — every call site must fall back to its
-   * existing PdfService call, exactly as if this method didn't exist.
+   * already ran above it in the switch. Returns null ONLY when the kind has no
+   * template configured (the ordinary state for most tenants) — every call
+   * site then falls back to its existing PdfService call, exactly as if this
+   * method didn't exist.
    *
-   * Falling back is only SILENT when there is no template to use (the ordinary
-   * state for most tenants). A template that exists and then fails to render,
-   * or one carrying a placeholder this kind has no mapping for at all, is a
-   * misconfiguration someone has to fix — those warn, naming the type and the
-   * tokens, because the caller still gets a valid PDF and would otherwise never
-   * find out.
+   * A template that EXISTS and fails to render is a hard 400, never a silent
+   * fallback (feedback #408): the school explicitly attached/selected that
+   * file, and quietly substituting the generic built-in layout produced
+   * non-conforming official documents with nothing but a server-side warning
+   * to say so. The error names the file and the reason so the admin can fix
+   * the template (or detach it to deliberately return to the built-in layout).
    *
-   * A key that IS mapped but resolves to an empty string does NOT warn: a cash
-   * payment has no bank reference, and reporting that as a defect on every
-   * receipt would bury the real mapping bugs in noise.
+   * A template carrying a placeholder this kind has no mapping for still only
+   * WARNS (it renders empty — a data-mapping gap, not a broken file), and a
+   * key that IS mapped but resolves to an empty string does not even warn: a
+   * cash payment has no bank reference, and reporting that as a defect on
+   * every receipt would bury the real mapping bugs in noise.
    */
-  private async tryTemplateOverride(pdfKind: string, data: Record<string, string>): Promise<Buffer | null> {
+  private async tryTemplateOverride(pdfKind: string, data: Record<string, string>, outcome?: TemplateOutcome): Promise<Buffer | null> {
     let type: any = null;
     try {
       ({ type } = await this.call('documents', 'getTypeByPdfKind', { pdfKind }));
@@ -182,13 +232,22 @@ export class DocumentsController {
     }
     try {
       const buf = Buffer.from(type.templateDataBase64, 'base64');
-      return type.fileType === 'docx' ? await this.renderer.renderDocxTemplate(buf, data) : await this.renderer.renderPdfFormTemplate(buf, data);
+      const rendered =
+        type.fileType === 'docx' ? await this.renderer.renderDocxTemplate(buf, data) : await this.renderer.renderPdfFormTemplate(buf, data);
+      if (outcome) outcome.source = 'template';
+      return rendered;
     } catch (err) {
       this.logger.warn(
-        `template "${type.templateFilename}" (type ${type.id}, kind "${pdfKind}") failed to render — ` +
-          `falling back to the built-in layout: ${(err as Error).message}`,
+        `template "${type.templateFilename}" (type ${type.id}, kind "${pdfKind}") failed to render: ${(err as Error).message}`,
       );
-      return null;
+      // NO silent fallback (feedback #408): the admin attached this template, so
+      // handing out the generic built-in layout instead would misrepresent an
+      // official document. Fail loudly with an actionable message.
+      throw new BadRequestException(
+        `Le modèle sélectionné (« ${type.templateFilename ?? type.name ?? `type ${type.id}`} ») n'a pas pu être généré : ` +
+          `${(err as Error).message}. Vérifiez que le fichier est valide et contient des espaces réservés {{token}}, ` +
+          `ou retirez le modèle de ce type de document pour revenir à la mise en page intégrée.`,
+      );
     }
   }
 
@@ -266,6 +325,9 @@ export class DocumentsController {
         .reduce((sum, p) => sum + Number(p.amount ?? 0), 0)
         .toFixed(2);
     return {
+      // The school's own extra tokens FIRST (lowest precedence): a custom
+      // {{cashierName}} fills its slot, but can never shadow a platform field.
+      ...customTokens(payment.templateFields),
       ...(payer
         ? await this.identityTokens(payer, header)
         : { schoolName: header.schoolName, printDate: new Date().toISOString().slice(0, 10) }),
@@ -291,10 +353,83 @@ export class DocumentsController {
     };
   }
 
+  /**
+   * The token dict for a teacher payslip — mirrors `PdfService.teacherPaymentInvoice`'s
+   * fields (gross/deductions/net) so a school's own payslip template fills exactly what
+   * the built-in layout would print. `netAmount` is derived the same way the PDF service
+   * derives it (never stored, so the two can't drift apart).
+   */
+  private payslipTokens(
+    payment: {
+      id: string;
+      invoiceNumber?: string | null;
+      amount: number;
+      periodStart?: string;
+      periodEnd?: string;
+      totalHours?: number;
+      ratePerHour?: number | null;
+      deductions?: number;
+      netAmount?: number;
+      status: string;
+      paymentMethod?: string;
+      description?: string | null;
+    },
+    teacherName: string | null,
+    header: { schoolName: string },
+  ): Record<string, string> {
+    const gross = Number(payment.amount ?? 0);
+    const deductions = Number(payment.deductions ?? 0);
+    return {
+      teacherName: teacherName ?? '',
+      invoiceNumber: String(payment.invoiceNumber ?? payment.id),
+      periodStart: payment.periodStart ?? '',
+      periodEnd: payment.periodEnd ?? '',
+      totalHours: Number(payment.totalHours ?? 0).toFixed(2),
+      ratePerHour: payment.ratePerHour != null ? Number(payment.ratePerHour).toFixed(2) : '',
+      grossAmount: gross.toFixed(2),
+      deductions: deductions.toFixed(2),
+      netAmount: Number(payment.netAmount ?? gross - deductions).toFixed(2),
+      paymentMethod: PAYMENT_METHOD_LABELS[payment.paymentMethod ?? ''] ?? payment.paymentMethod ?? '',
+      status: payment.status ?? '',
+      description: payment.description ?? '',
+      schoolName: header.schoolName,
+      printDate: new Date().toISOString().slice(0, 10),
+    };
+  }
+
   /** Full student record (CIN / date of birth / place of birth), or the narrow list row if `get` is unavailable. */
   private async fullStudent(id: string, fallback: () => Promise<any>): Promise<any> {
     const { student } = await this.call('students', 'get', { id }).catch(() => ({ student: null }));
     return student ?? (await fallback());
+  }
+
+  // -------------------------------------------------- template fields ------
+  /**
+   * What the selected template of a pdf kind needs, token by token — so a form
+   * can GENERATE its fields from the school's own document instead of
+   * hard-coding them. Each `{{placeholder}}` extracted at upload is classified:
+   *  - `auto`   — the platform fills it (student name, receipt number, print
+   *               date, balances…); nothing to type.
+   *  - `input`  — it comes from a standard input the form already has
+   *               (amount, fee type, method, reference…), named in `input`.
+   *  - `custom` — the platform has NO data for it ({{cashierName}}); the form
+   *               renders a text input and the value travels in
+   *               `templateFields` on the charge.
+   * Answers `template: null` when the kind has no template (built-in layout).
+   */
+  @Feature('documents')
+  @Get('template-fields/:kind')
+  async templateFields(@Param('kind') kind: string) {
+    const { type } = await this.call('documents', 'getTypeByPdfKind', { pdfKind: kind }).catch(() => ({ type: null }));
+    if (!type) return { template: null, fields: [] };
+    const auto = new Set<string>([...COMMON_AUTO_TOKENS, ...(KIND_AUTO_TOKENS[kind] ?? [])]);
+    const inputs = KIND_INPUT_TOKENS[kind] ?? {};
+    const fields = ((type.placeholders as string[]) ?? []).map((token) => {
+      if (inputs[token]) return { token, source: 'input' as const, input: inputs[token] };
+      if (auto.has(token)) return { token, source: 'auto' as const };
+      return { token, source: 'custom' as const };
+    });
+    return { template: { id: String(type.id), name: type.name, filename: type.templateFilename ?? null }, fields };
   }
 
   // ------------------------------------------------------------ types ------
@@ -326,6 +461,15 @@ export class DocumentsController {
   @Delete('types/:id')
   deleteType(@Param('id') id: string) {
     return this.call('documents', 'deleteType', { id });
+  }
+
+  /** Which template wins when several types share a finance pdf_kind (Finances page picker). */
+  @UseGuards(RolesGuard)
+  @Roles('Admin')
+  @Feature('documents')
+  @Patch('types/:id/finance-default')
+  setFinanceDefault(@Param('id') id: string, @Body() body: { value?: boolean }) {
+    return this.call('documents', 'setDefaultForFinance', { id, value: !!body.value });
   }
 
   // A type's OWN uploaded template file (e.g. the school's own "attestation"
@@ -642,13 +786,17 @@ export class DocumentsController {
       return s;
     };
 
+    // Which layout actually produced the bytes — reported on the response so a
+    // template that silently fell back is visible to the caller, not only in a
+    // server log nobody reads (feedback #404: "the attestations don't match").
+    const outcome: TemplateOutcome = { source: 'builtin' };
     let buffer: Buffer;
     let filename: string;
     switch (kind) {
       case 'enrollment-certificate': {
         const s = await findStudent();
         buffer =
-          (await this.tryTemplateOverride('enrollment-certificate', await this.identityTokens(await this.fullStudent(String(s.id), async () => s), header))) ??
+          (await this.tryTemplateOverride('enrollment-certificate', await this.identityTokens(await this.fullStudent(String(s.id), async () => s), header), outcome)) ??
           (await this.pdf.enrollmentCertificate(header, s));
         filename = `certificat-scolarite-${s.id}.pdf`;
         break;
@@ -693,7 +841,7 @@ export class DocumentsController {
         this.scope.assertNoTeacherMoney(pdfScope);
         this.scope.assertStudent(pdfScope, payment.studentId ?? payment.student_id);
         buffer =
-          (await this.tryTemplateOverride('payment-receipt', await this.paymentTokens(payment, header))) ??
+          (await this.tryTemplateOverride('payment-receipt', await this.paymentTokens(payment, header), outcome)) ??
           (await this.pdf.paymentReceipt(header, payment, payment.studentName ?? null));
         filename = `recu-paiement-${payment.id}.pdf`;
         break;
@@ -719,7 +867,7 @@ export class DocumentsController {
         }
         const tokens = await this.identityTokens(s, header);
         buffer =
-          (await this.tryTemplateOverride('payment-certificate', tokens)) ??
+          (await this.tryTemplateOverride('payment-certificate', tokens, outcome)) ??
           (await this.pdf.paymentCertificate(
             header,
             {
@@ -757,7 +905,7 @@ export class DocumentsController {
         this.scope.assertNoTeacherMoney(pdfScope);
         this.scope.assertStudent(pdfScope, payment.studentId ?? payment.student_id);
         buffer =
-          (await this.tryTemplateOverride('invoice', await this.paymentTokens(payment, header))) ??
+          (await this.tryTemplateOverride('invoice', await this.paymentTokens(payment, header), outcome)) ??
           (await this.pdf.paymentInvoice(header, payment, payment.studentName ?? null));
         filename = `facture-${payment.invoiceNumber ?? payment.id}.pdf`;
         break;
@@ -791,7 +939,9 @@ export class DocumentsController {
           const { teachers } = await this.call('teachers', 'list', {});
           teacherName = ((teachers as any[]) ?? []).find((t) => String(t.id) === String(payment.teacherId))?.name ?? null;
         }
-        buffer = await this.pdf.teacherPaymentInvoice(header, payment, teacherName);
+        buffer =
+          (await this.tryTemplateOverride('teacher-payslip', this.payslipTokens(payment, teacherName, header), outcome)) ??
+          (await this.pdf.teacherPaymentInvoice(header, payment, teacherName));
         filename = `fiche-paie-${payment.invoiceNumber ?? payment.id}.pdf`;
         break;
       }
@@ -810,7 +960,7 @@ export class DocumentsController {
             sessionCount: String(list.length),
             presentCount: String(present),
             attendanceRate: list.length ? `${Math.round((present / list.length) * 100)}%` : '',
-          })) ?? (await this.pdf.attendanceReport(header, s.name, list));
+          }, outcome)) ?? (await this.pdf.attendanceReport(header, s.name, list));
         filename = `releve-assiduite-${s.id}.pdf`;
         break;
       }
@@ -1076,6 +1226,8 @@ export class DocumentsController {
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('X-Document-Source', outcome.source);
+    res.setHeader('Access-Control-Expose-Headers', 'X-Document-Source');
     res.end(buffer);
   }
 }

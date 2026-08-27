@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { GraduationCap, Plus, Loader2, Pencil, Trash2, Search, Users, BookMarked } from 'lucide-react';
 import { apiListPrograms, apiDeleteProgram, Program } from '../api';
 import { useI18n } from '../i18n';
+import { useAcademicYear } from '../academic-year';
 import { ProgramModal } from '../components/ProgramModal';
 import { Overlay } from '../components/ui/Modal';
 
@@ -16,6 +17,8 @@ import { Overlay } from '../components/ui/Modal';
 export function ProgramsPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
+  // Programs are scoped to the header's selected year.
+  const { academicYearId } = useAcademicYear();
   const [programs, setPrograms] = useState<Program[]>([]);
   const [search, setSearch] = useState('');
   const [level, setLevel] = useState('');
@@ -28,7 +31,7 @@ export function ProgramsPage() {
     setLoading(true);
     setError(null);
     try {
-      setPrograms(await apiListPrograms(search.trim() || undefined, undefined, level || undefined));
+      setPrograms(await apiListPrograms(search.trim() || undefined, academicYearId, level || undefined));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -39,7 +42,7 @@ export function ProgramsPage() {
   useEffect(() => {
     const t = setTimeout(reload, 200); // debounce the search box
     return () => clearTimeout(t);
-  }, [search, level]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [search, level, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function onDeleteConfirmed() {
     if (!deleting) return;
@@ -187,6 +190,7 @@ export function ProgramsPage() {
       {editing && (
         <ProgramModal
           program={editing.program}
+          academicYearId={academicYearId}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);

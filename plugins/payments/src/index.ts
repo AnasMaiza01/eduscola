@@ -71,6 +71,7 @@ interface PaymentRow {
   reference: string | null;
   deleted_at: string | null;
   academic_year_id: string | null;
+  template_fields: Record<string, string> | null;
   created_at: string;
   updated_at: string;
 }
@@ -144,7 +145,7 @@ interface FeeTemplateRow {
 const COLUMNS = `id, student_id, amount::float8 AS amount, due_date::text AS due_date,
   status, payment_date::text AS payment_date, description, fee_type,
   payment_method, invoice_number, reference, deleted_at::text AS deleted_at,
-  academic_year_id::text AS academic_year_id, created_at, updated_at`;
+  academic_year_id::text AS academic_year_id, template_fields, created_at, updated_at`;
 
 const SCHOLARSHIP_COLUMNS = `id, student_id, amount::float8 AS amount,
   academic_year_id::text AS academic_year_id, description, type, provider,
@@ -202,6 +203,7 @@ async function resolvePayments(ctx: PluginExecutionContext, rows: PaymentRow[]):
     reference: r.reference,
     deletedAt: r.deleted_at,
     academicYearId: r.academic_year_id ?? null,
+    templateFields: r.template_fields ?? {},
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }));
@@ -699,6 +701,16 @@ const payments: PluginModule = {
           DROP TABLE IF EXISTS payments__invoice_item;
           DROP TABLE IF EXISTS payments__invoice;`,
       },
+      {
+        // Values for the CUSTOM placeholders of the school's own receipt /
+        // invoice template ({{cashierName}} and the like — tokens the platform
+        // has no data for). The Finances "Record payment" modal generates one
+        // input per such token from the selected template; stored here and
+        // merged into the document at render time with the lowest precedence.
+        id: '0014_template_fields',
+        up: `ALTER TABLE payments__payment ADD COLUMN IF NOT EXISTS template_fields JSONB NOT NULL DEFAULT '{}'::jsonb;`,
+        down: `ALTER TABLE payments__payment DROP COLUMN IF EXISTS template_fields;`,
+      },
     ],
   },
 
@@ -725,8 +737,8 @@ const payments: PluginModule = {
       try {
         id = await ctx.tx(async (t) => {
           const rows = await t.query<{ id: string }>(
-            `INSERT INTO payments__payment (student_id, amount, due_date, status, description, fee_type, payment_method, reference, invoice_number, academic_year_id)
-             VALUES ($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+            `INSERT INTO payments__payment (student_id, amount, due_date, status, description, fee_type, payment_method, reference, invoice_number, academic_year_id, template_fields)
+             VALUES ($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11::jsonb) RETURNING id`,
             [
               p.studentId,
               p.amount,
@@ -738,6 +750,7 @@ const payments: PluginModule = {
               p.reference?.trim() ?? null,
               p.invoiceNumber?.trim() ?? null,
               academicYearId,
+              JSON.stringify(p.templateFields ?? {}),
             ],
           );
           // Backfill a generated invoice number when none was supplied. Same
@@ -1250,6 +1263,8 @@ const payments: PluginModule = {
                     reference      = CASE WHEN $9::boolean THEN $10 ELSE reference END,
                     description    = CASE WHEN $11::boolean THEN $12 ELSE description END,
                     payment_date   = CASE WHEN $13::boolean THEN $14::date ELSE payment_date END,
+                    academic_year_id = COALESCE($15, academic_year_id),
+                    template_fields  = COALESCE($16::jsonb, template_fields),
                     updated_at     = now()
               WHERE id = $1 AND ${LIVE}
               RETURNING id`,
@@ -1268,6 +1283,8 @@ const payments: PluginModule = {
               p.description ?? null,
               p.paymentDate !== undefined,
               p.paymentDate ?? null,
+              p.academicYearId ?? null,
+              p.templateFields ? JSON.stringify(p.templateFields) : null,
             ],
           );
           if (!rows[0]) throw new Error('payment not found');

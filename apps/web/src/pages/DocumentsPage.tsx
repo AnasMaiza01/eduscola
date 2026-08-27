@@ -52,7 +52,7 @@ function readAsBase64(file: File): Promise<string> {
  *  - Types: the document-type catalogue (name, signature requirement, PDF template).
  */
 
-const PDF_KINDS: DocumentPdfKind[] = ['enrollment-certificate', 'success-attestation', 'transcript', 'payment-receipt', 'payment-certificate', 'invoice', 'attendance-report', 'student-card'];
+const PDF_KINDS: DocumentPdfKind[] = ['enrollment-certificate', 'success-attestation', 'transcript', 'payment-receipt', 'payment-certificate', 'invoice', 'teacher-payslip', 'attendance-report', 'student-card'];
 const STATUS_CLS: Record<DocumentRequestStatus, string> = {
   requested: 'bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
   ready: 'bg-brand-100 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300',

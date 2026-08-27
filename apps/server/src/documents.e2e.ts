@@ -17,7 +17,12 @@ import studentsPlugin from '@eduscola/plugin-students';
 import parentsPlugin from '@eduscola/plugin-parents';
 import transcriptsPlugin from '@eduscola/plugin-transcripts';
 import documentsPlugin from '@eduscola/plugin-documents';
+import paymentsPlugin from '@eduscola/plugin-payments';
 import * as jwt from 'jsonwebtoken';
+import PizZip from 'pizzip';
+import { existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 
 /* eslint-disable no-console */
@@ -74,7 +79,7 @@ async function main(): Promise<void> {
   ] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  const plugins = [studentsPlugin, parentsPlugin, transcriptsPlugin, documentsPlugin];
+  const plugins = [studentsPlugin, parentsPlugin, transcriptsPlugin, documentsPlugin, paymentsPlugin];
   for (const p of plugins) await runtime.register(p);
   for (const t of ['acme', 'globex']) await repo.updateSubscription(t, 'enterprise');
   for (const t of ['acme', 'globex']) {
@@ -267,6 +272,214 @@ async function main(): Promise<void> {
     'request.created + status-changed + signed all published',
     gotCreated && events.some((e) => e.type === 'documents.request.status-changed') && events.some((e) => e.type === 'documents.request.signed'),
   );
+
+  // ==========================================================================
+  banner('10. Finance template default picker');
+  // Direct RPC (bypasses the gateway's docx/pdf parsing — garbage bytes are
+  // fine here since these checks target the SELECTION logic, i.e. which type
+  // getTypeByPdfKind returns, not the render pipeline itself).
+  const rpc = (operation: string, tenantId: string, payload: Record<string, unknown>) =>
+    bus.request({ targetPlugin: 'documents', operation, version: 1, tenantId, source: 'documents-e2e', payload });
+  const fakeTemplate = { originalName: 'modele.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', data: Buffer.from('fake').toString('base64'), placeholders: ['studentName'] };
+
+  const typeA = (await send('POST', '/documents/types', acme, { name: 'Facture A', pdfKind: 'invoice' })).body.type;
+  const typeB = (await send('POST', '/documents/types', acme, { name: 'Facture B', pdfKind: 'invoice' })).body.type;
+  await rpc('uploadTypeTemplate', 'acme', { id: typeA.id, ...fakeTemplate });
+  await rpc('uploadTypeTemplate', 'acme', { id: typeB.id, ...fakeTemplate });
+
+  const beforeDefault = await rpc('getTypeByPdfKind', 'acme', { pdfKind: 'invoice' });
+  check('with no default set, the lowest id wins (unchanged tie-break)', beforeDefault.ok && String((beforeDefault.payload as any).type?.id) === String(typeA.id));
+
+  check(
+    'setting a default on a non-finance kind → 400',
+    (await send('PATCH', `/documents/types/${signType.id}/finance-default`, acme, { value: true })).status === 400,
+  );
+  const noTemplateType = (await send('POST', '/documents/types', acme, { name: 'Reçu sans modèle', pdfKind: 'payment-receipt' })).body.type;
+  check(
+    'setting a default on a type with no usable template → 400',
+    (await send('PATCH', `/documents/types/${noTemplateType.id}/finance-default`, acme, { value: true })).status === 400,
+  );
+
+  const setB = await send('PATCH', `/documents/types/${typeB.id}/finance-default`, acme, { value: true });
+  check('flip the default to typeB → 2xx, isDefaultForFinance true', setB.ok && setB.body.type?.isDefaultForFinance === true);
+  const afterDefault = await rpc('getTypeByPdfKind', 'acme', { pdfKind: 'invoice' });
+  check('getTypeByPdfKind now returns typeB', afterDefault.ok && String((afterDefault.payload as any).type?.id) === String(typeB.id));
+  const listAfter = (await send('GET', '/documents/types', acme)).body.types as any[];
+  check(
+    'typeA is auto-cleared (at most one default per pdf_kind)',
+    listAfter.find((t) => String(t.id) === String(typeA.id))?.isDefaultForFinance === false,
+  );
+
+  const clearB = await send('PATCH', `/documents/types/${typeB.id}/finance-default`, acme, { value: false });
+  check('clearing the default → 2xx, isDefaultForFinance false', clearB.ok && clearB.body.type?.isDefaultForFinance === false);
+  const afterClear = await rpc('getTypeByPdfKind', 'acme', { pdfKind: 'invoice' });
+  check('falls back to the lowest id again once cleared', afterClear.ok && String((afterClear.payload as any).type?.id) === String(typeA.id));
+
+  // ==========================================================================
+  banner('11. Template rendering (real tokenized .docx → Chromium)');
+  // The regression this guards (feedback #404, iteam_university): a template
+  // that EXISTS must produce the document — for months every first render of
+  // the hour silently fell back to the built-in layout — and the response must
+  // SAY which layout it came from. Uses the real tokenized iTeam attestation
+  // (templates/generated/, 9 merge fields), not a synthetic file.
+  const tokenizedDocx = join(process.cwd(), 'templates', 'generated', 'Document_Inscription.docx');
+  const chromiumAvailable =
+    !!process.env.E2E_CHROMIUM ||
+    ['/snap/bin/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome-stable', '/usr/bin/google-chrome'].some((p) => existsSync(p));
+  if (!existsSync(tokenizedDocx)) {
+    console.log('  (skipped: templates/generated/Document_Inscription.docx is absent — run scripts/tokenize-iteam-templates.mjs)');
+  } else {
+    const iteamType = (await send('POST', '/documents/types', acme, { name: 'Attestation (modèle iTeam)', pdfKind: 'enrollment-certificate' })).body.type;
+    const upload = await send('POST', `/documents/types/${iteamType.id}/template`, acme, {
+      originalName: 'Document_Inscription.docx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      dataBase64: readFileSync(tokenizedDocx).toString('base64'),
+    });
+    const placeholders = (upload.body.type?.placeholders ?? []) as string[];
+    check('uploading the tokenized attestation extracts its 9 merge fields', upload.ok && placeholders.length === 9 && placeholders.includes('lastName'));
+    const fetchPdf = async () => {
+      const started = Date.now();
+      const r = await fetch(`${B}/documents/pdf/enrollment-certificate?studentId=${ada.id}`, { headers: { Authorization: `Bearer ${acme}` } });
+      const bytes = Buffer.from(await r.arrayBuffer());
+      return { status: r.status, source: r.headers.get('x-document-source'), bytes, ms: Date.now() - started };
+    };
+    if (chromiumAvailable) {
+      const first = await fetchPdf();
+      const second = await fetchPdf();
+      console.log(`  (render times: first ${first.ms}ms, second ${second.ms}ms)`);
+      check('template-backed kind answers 200 with a PDF', first.status === 200 && first.bytes.subarray(0, 4).toString() === '%PDF');
+      check("X-Document-Source says 'template' — the school's own layout was used", first.source === 'template');
+      // LibreOffice (Writer) when installed, else Chromium (Skia) — never PDFKit,
+      // which is the built-in layout's producer. LibreOffice writes /Producer as
+      // UTF-16 hex, so decode it instead of grepping the raw bytes.
+      const producerOf = (bytes: Buffer): string => {
+        const s = bytes.toString('latin1');
+        const m = /\/Producer\s*(?:\(([^)]*)\)|<([0-9A-Fa-f\s]+)>)/.exec(s);
+        if (!m) return '';
+        if (m[1]) return m[1];
+        const raw = Buffer.from(m[2].replace(/\s/g, ''), 'hex');
+        return raw.subarray(0, 2).toString('hex') === 'feff' ? Buffer.from(raw.subarray(2)).swap16().toString('utf16le') : raw.toString('latin1');
+      };
+      const engine = (bytes: Buffer) => {
+        const p = producerOf(bytes);
+        return /LibreOffice|Skia/i.test(p) && !/PDFKit/i.test(p);
+      };
+      console.log(`  (producer: ${producerOf(first.bytes) || 'unknown'})`);
+      check('the PDF came out of the template engine (LibreOffice/Chromium), not pdfkit', engine(first.bytes));
+      check('a second render also uses the template (engine reused)', second.source === 'template' && engine(second.bytes));
+    } else {
+      // No silent fallback (feedback #408): with a template attached and no way
+      // to render it, the endpoint must ERROR, never quietly serve the built-in.
+      console.log('  (no Chromium on this host — asserting the render fails LOUDLY instead of falling back)');
+      const failed = await fetchPdf();
+      check('without Chromium a template-backed kind is a 400, never a silent built-in', failed.status === 400);
+    }
+    await send('DELETE', `/documents/types/${iteamType.id}`, acme);
+  }
+
+  // ==========================================================================
+  banner('12. Template failures are loud, and an explicit selection is honoured');
+  // (a) A corrupt template that the renderer cannot process must produce a
+  // clear 400 naming the file — NEVER the silent built-in fallback that made a
+  // school's receipts come out in the generic layout (feedback #408). Uploaded
+  // via direct RPC with a fake placeholder list so getTypeByPdfKind selects it
+  // (the gateway upload would honestly extract zero placeholders from garbage).
+  const corruptType = (await send('POST', '/documents/types', acme, { name: 'Attestation corrompue', pdfKind: 'enrollment-certificate' })).body.type;
+  await rpc('uploadTypeTemplate', 'acme', {
+    id: corruptType.id,
+    originalName: 'corrupt.docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    data: Buffer.from('this is not a real docx file').toString('base64'),
+    placeholders: ['lastName'],
+  });
+  const corruptRes = await fetch(`${B}/documents/pdf/enrollment-certificate?studentId=${ada.id}`, { headers: { Authorization: `Bearer ${acme}` } });
+  const corruptBody = (await corruptRes.json().catch(() => ({}))) as { message?: string };
+  check('a corrupt template → 400, not a silent built-in PDF', corruptRes.status === 400);
+  check(
+    'the error names the template and asks the admin to fix or detach it',
+    /corrupt\.docx/.test(corruptBody.message ?? '') && /n'a pas pu être généré/.test(corruptBody.message ?? ''),
+  );
+  await send('DELETE', `/documents/types/${corruptType.id}`, acme);
+
+  // (b) An EXPLICITLY selected finance default keeps winning even after its
+  // file is re-uploaded with zero extracted placeholders — the selection must
+  // not silently evaporate back to the built-in layout (the #408 trap).
+  const chosenType = (await send('POST', '/documents/types', acme, { name: 'Facture choisie', pdfKind: 'invoice' })).body.type;
+  await rpc('uploadTypeTemplate', 'acme', { id: chosenType.id, ...fakeTemplate });
+  const chosen = await send('PATCH', `/documents/types/${chosenType.id}/finance-default`, acme, { value: true });
+  check('selecting the template as the finance default → 2xx', chosen.ok);
+  await rpc('uploadTypeTemplate', 'acme', { id: chosenType.id, originalName: 'modele.docx', mimeType: fakeTemplate.mimeType, data: fakeTemplate.data, placeholders: [] });
+  const stillChosen = await rpc('getTypeByPdfKind', 'acme', { pdfKind: 'invoice' });
+  check(
+    'the explicit selection survives a re-upload that extracts zero placeholders',
+    stillChosen.ok && String((stillChosen.payload as any).type?.id) === String(chosenType.id),
+  );
+  await send('DELETE', `/documents/types/${chosenType.id}`, acme);
+
+  // ==========================================================================
+  banner("13. Template fields — a custom {{token}} in the school's template becomes a form field and renders");
+  // The Finances charge form GENERATES its fields from the selected template:
+  // `GET /documents/template-fields/:kind` classifies each placeholder, the
+  // value typed for a custom one travels as `templateFields` on the charge,
+  // and the renderer merges it into the document. Exercised on the REAL iTeam
+  // receipt template with one extra paragraph — "Caissier : {{cashierName}}" —
+  // injected into its document.xml, so the file stays a genuine Word document.
+  const recuPath = join(process.cwd(), 'templates', 'generated', 'Document_Recu_Paiement.docx');
+  if (!existsSync(recuPath)) {
+    console.log('  (skipped: templates/generated/Document_Recu_Paiement.docx is absent — run scripts/tokenize-iteam-templates.mjs)');
+  } else {
+    const zip = new PizZip(readFileSync(recuPath));
+    const xml = zip.file('word/document.xml')!.asText();
+    const extra = '<w:p><w:r><w:t xml:space="preserve">Caissier : {{cashierName}}</w:t></w:r></w:p>';
+    zip.file('word/document.xml', xml.includes('<w:sectPr') ? xml.replace('<w:sectPr', `${extra}<w:sectPr`) : xml.replace('</w:body>', `${extra}</w:body>`));
+    const patchedDocx = zip.generate({ type: 'nodebuffer' }) as Buffer;
+
+    const recuType = (await send('POST', '/documents/types', acme, { name: 'Reçu avec caissier', pdfKind: 'payment-receipt' })).body.type;
+    const up = await send('POST', `/documents/types/${recuType.id}/template`, acme, {
+      originalName: 'Recu_caissier.docx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      dataBase64: patchedDocx.toString('base64'),
+    });
+    check('the patched receipt template uploads with cashierName among its placeholders', up.ok && ((up.body.type?.placeholders ?? []) as string[]).includes('cashierName'));
+
+    const spec = await send('GET', '/documents/template-fields/payment-receipt', acme);
+    const byToken = Object.fromEntries(((spec.body.fields ?? []) as Array<{ token: string; source: string; input?: string }>).map((f) => [f.token, f]));
+    check('template-fields names the selected template', spec.ok && spec.body.template?.name === 'Reçu avec caissier');
+    check("cashierName is classified 'custom' — a generated form field", byToken.cashierName?.source === 'custom');
+    check("amount is classified 'input' — a standard form field", byToken.amount?.source === 'input' && byToken.amount?.input === 'amount');
+    check("studentName is classified 'auto' — the platform fills it", byToken.studentName?.source === 'auto');
+
+    const charge = await send('POST', '/payments', acme, {
+      studentId: ada.id,
+      amount: 150,
+      dueDate: '2026-12-31',
+      feeType: 'registration',
+      templateFields: { cashierName: 'Mme Trabelsi' },
+    });
+    check('a charge stores its templateFields', charge.ok && charge.body.payment?.templateFields?.cashierName === 'Mme Trabelsi');
+    const badKey = await send('POST', '/payments', acme, { studentId: ada.id, amount: 1, dueDate: '2026-12-31', templateFields: { 'not a token': 'x' } });
+    check('a template field whose key is not token-shaped → 400', badKey.status === 400);
+
+    if (charge.ok) {
+      const r = await fetch(`${B}/documents/pdf/payment-receipt?paymentId=${charge.body.payment.id}`, { headers: { Authorization: `Bearer ${acme}` } });
+      const bytes = Buffer.from(await r.arrayBuffer());
+      check('the receipt renders from the patched template', r.status === 200 && r.headers.get('x-document-source') === 'template');
+      // Ghostscript extracts the (compressed) text; without it, the render check above still stands.
+      let text = '';
+      try {
+        const tmp = join(process.cwd(), '.tmp-doc-render', `e2e-recu-${process.pid}.pdf`);
+        writeFileSync(tmp, bytes);
+        text = execFileSync('gs', ['-q', '-dNOPAUSE', '-dBATCH', '-sDEVICE=txtwrite', '-sOutputFile=-', tmp], { stdio: ['ignore', 'pipe', 'ignore'] }).toString('utf8');
+        rmSync(tmp, { force: true });
+      } catch {
+        text = '';
+      }
+      if (text) check('…and prints the custom value where {{cashierName}} stood', /Mme\s+Trabelsi/.test(text));
+      else console.log('  (Ghostscript unavailable — text of the rendered receipt not inspected)');
+      await send('DELETE', `/payments/${charge.body.payment.id}`, acme);
+    }
+    await send('DELETE', `/documents/types/${recuType.id}`, acme);
+  }
 
   // ==========================================================================
   banner('Documents plugin — E2E');

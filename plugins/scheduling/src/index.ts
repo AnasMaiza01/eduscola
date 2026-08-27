@@ -5,6 +5,7 @@ import {
   RoomResponse,
   CalendarEventResponse,
   CalendarEventType,
+  AcademicYearResponse,
   TimetableSlotResponse,
   CreateRoomSchema,
   UpdateRoomSchema,
@@ -12,6 +13,8 @@ import {
   CreateCalendarEventSchema,
   UpdateCalendarEventSchema,
   GetCalendarEventsSchema,
+  AcademicYearSchema,
+  UpdateAcademicYearSchema,
   CreateTimetableSlotSchema,
   DailyPlanningSchema,
   UpdateTimetableSlotSchema,
@@ -36,13 +39,13 @@ import {
  * references yet — those arrive in Step 2):
  *  - scheduling__room           : physical rooms (code unique per tenant).
  *  - scheduling__calendar_event : holidays / exams / breaks / events.
+ *  - scheduling__academic_year  : academic years, at most ONE active per tenant.
  *
- * The academic-year sub-feature (scheduling__academic_year + its RPCs) was
- * removed from the running code — the table/columns are left in place
- * (never populated going forward) rather than dropped, so every OTHER
- * plugin's now-permanently-null academic_year_id column stays valid.
- * resolveActiveYearId() below always resolves to null as a result — every
- * caller already treats that as "unscoped", by design (best-effort RPC).
+ * The academic-year sub-feature drives the global year selector: every
+ * year-scoped list/create across the app resolves its `academic_year_id`
+ * through the selected year (or `getActiveYear` when a create omits it).
+ * `resolveActiveYearId()` below is the best-effort "which year by default"
+ * lookup used when a create payload carries no explicit year.
  *
  * Isolation is by SCHEMA. Times are stored as TIME and returned 'HH:MM'; dates
  * as DATE returned 'YYYY-MM-DD'; equipment as a JSONB string array.
@@ -102,6 +105,27 @@ const toEvent = (r: EventRow): CalendarEventResponse => ({
   endTime: r.end_time,
   color: r.color,
   academicYearId: r.academic_year_id ?? null,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+// ---------------------------------------------------------- academic year ----
+interface YearRow {
+  id: string;
+  name: string;
+  start_date: string;
+  end_date: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+const YEAR_COLUMNS = `id, name, start_date::text AS start_date, end_date::text AS end_date, is_active, created_at, updated_at`;
+const toYear = (r: YearRow): AcademicYearResponse => ({
+  id: r.id,
+  name: r.name,
+  startDate: r.start_date,
+  endDate: r.end_date,
+  isActive: r.is_active,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
@@ -351,6 +375,7 @@ const scheduling: PluginModule = {
       { type: 'scheduling.calendar-event.created', version: 1 },
       { type: 'scheduling.calendar-event.updated', version: 1 },
       { type: 'scheduling.calendar-event.deleted', version: 1 },
+      { type: 'scheduling.academic-year.set-active', version: 1 },
       // 3-segment rule again: 'timetable-slot', not dotted 'timetable.slot'.
       { type: 'scheduling.timetable-slot.created', version: 1 },
       { type: 'scheduling.timetable-slot.updated', version: 1 },
@@ -368,6 +393,12 @@ const scheduling: PluginModule = {
       { operation: 'getEvent', version: 1 },
       { operation: 'updateEvent', version: 1 },
       { operation: 'deleteEvent', version: 1 },
+      { operation: 'createYear', version: 1 },
+      { operation: 'listYears', version: 1 },
+      { operation: 'getYear', version: 1 },
+      { operation: 'updateYear', version: 1 },
+      { operation: 'deleteYear', version: 1 },
+      { operation: 'getActiveYear', version: 1 },
       { operation: 'createSlot', version: 1 },
       { operation: 'listSlots', version: 1 },
       { operation: 'getSlot', version: 1 },
@@ -737,6 +768,113 @@ const scheduling: PluginModule = {
         return rows[0].id;
       });
       ctx.logger.info('calendar event deleted', { id: deletedId });
+      return { id: deletedId, deleted: true };
+    });
+
+    // =====================================================================
+    // Academic year (at most one active per tenant)
+    // =====================================================================
+    // NB: `deleted_at IS NULL` — the table gained a soft-delete column
+    // (migration 0008) after this feature was first removed, so every read
+    // must exclude soft-deleted years or a "deleted" year would resurface.
+    const fetchYear = (ctx: PluginExecutionContext, id: string) =>
+      ctx.db
+        .query<YearRow>(`SELECT ${YEAR_COLUMNS} FROM scheduling__academic_year WHERE id = $1 AND deleted_at IS NULL`, [id])
+        .then((r) => r[0] ?? null);
+
+    reg.onRequest('createYear', 1, async (payload, ctx) => {
+      const parsed = AcademicYearSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('name and a valid date range (startDate before endDate) are required');
+      const y = parsed.data;
+      const active = y.isActive === true;
+      const id = await ctx.tx(async (t) => {
+        // Only one active year per tenant: deactivate the rest first.
+        if (active) await t.query('UPDATE scheduling__academic_year SET is_active = false WHERE is_active = true');
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO scheduling__academic_year (name, start_date, end_date, is_active)
+           VALUES ($1,$2::date,$3::date,$4) RETURNING id`,
+          [y.name.trim(), y.startDate, y.endDate, active],
+        );
+        if (active) t.emit('scheduling.academic-year.set-active', 1, { id: rows[0].id });
+        return rows[0].id;
+      });
+      ctx.logger.info('academic year created', { id, active });
+      return { year: toYear((await fetchYear(ctx, id))!) };
+    });
+
+    reg.onRequest('listYears', 1, async (_payload, ctx) => {
+      const rows = await ctx.db.query<YearRow>(
+        `SELECT ${YEAR_COLUMNS} FROM scheduling__academic_year WHERE deleted_at IS NULL ORDER BY start_date DESC, id DESC`,
+      );
+      return { years: rows.map(toYear) };
+    });
+
+    reg.onRequest('getYear', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const row = await fetchYear(ctx, id);
+      return { year: row ? toYear(row) : null };
+    });
+
+    reg.onRequest('getActiveYear', 1, async (_payload, ctx) => {
+      const rows = await ctx.db.query<YearRow>(
+        `SELECT ${YEAR_COLUMNS} FROM scheduling__academic_year WHERE is_active = true AND deleted_at IS NULL ORDER BY id DESC LIMIT 1`,
+      );
+      return { year: rows[0] ? toYear(rows[0]) : null };
+    });
+
+    reg.onRequest('updateYear', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const parsed = UpdateAcademicYearSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('at least one field is required (startDate before endDate)');
+      const p = parsed.data;
+      // If activating this year, deactivate every other one first (single active).
+      const activating = p.isActive === true;
+      await ctx.tx(async (t) => {
+        const cur = await t.query<{ start_date: string; end_date: string }>(
+          'SELECT start_date::text AS start_date, end_date::text AS end_date FROM scheduling__academic_year WHERE id = $1 AND deleted_at IS NULL',
+          [id],
+        );
+        if (!cur[0]) throw new Error('academic year not found');
+        // Validate the effective date range after the patch.
+        const startDate = p.startDate ?? cur[0].start_date;
+        const endDate = p.endDate ?? cur[0].end_date;
+        if (startDate >= endDate) throw new Error('startDate must be before endDate');
+
+        if (activating) await t.query('UPDATE scheduling__academic_year SET is_active = false WHERE is_active = true AND id <> $1', [id]);
+        const rows = await t.query<{ id: string }>(
+          `UPDATE scheduling__academic_year
+              SET name       = COALESCE($2, name),
+                  start_date = COALESCE($3::date, start_date),
+                  end_date   = COALESCE($4::date, end_date),
+                  is_active  = COALESCE($5, is_active),
+                  updated_at = now()
+            WHERE id = $1
+          RETURNING id`,
+          [id, p.name ?? null, p.startDate ?? null, p.endDate ?? null, p.isActive ?? null],
+        );
+        if (!rows[0]) throw new Error('academic year not found');
+        if (activating) t.emit('scheduling.academic-year.set-active', 1, { id });
+      });
+      ctx.logger.info('academic year updated', { id });
+      return { year: toYear((await fetchYear(ctx, id))!) };
+    });
+
+    reg.onRequest('deleteYear', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const deletedId = await ctx.tx(async (t) => {
+        // Soft delete (the table has deleted_at); a hard DELETE would orphan
+        // every row keyed on this academic_year_id across the other plugins.
+        const rows = await t.query<{ id: string }>(
+          'UPDATE scheduling__academic_year SET is_active = false, deleted_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING id',
+          [id],
+        );
+        if (!rows[0]) throw new Error('academic year not found');
+        return rows[0].id;
+      });
+      ctx.logger.info('academic year deleted', { id: deletedId });
       return { id: deletedId, deleted: true };
     });
 

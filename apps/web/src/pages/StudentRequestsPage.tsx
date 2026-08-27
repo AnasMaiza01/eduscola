@@ -9,8 +9,8 @@ import {
 import { useAuth } from '../auth';
 
 /**
- * The Admin/Manager queue for student requests (leave / document / change /
- * other). Students submit from the "Demandes" tab of their record; staff
+ * The Admin/Manager queue for student requests (document / change / other).
+ * Students submit from the "Demandes" tab of their record; staff
  * triage the whole tenant here in one place. GET /students/requests is
  * @Roles('Admin', 'Manager') on the gateway, so a Teacher or Student reaching
  * this route would 403 on the fetch — the route is StaffOnly too.

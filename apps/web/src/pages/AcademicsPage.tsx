@@ -8,6 +8,7 @@ import {
   Program, Module, Course,
 } from '../api';
 import { useSubscription } from '../subscription';
+import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
 import { ProgramModal } from '../components/ProgramModal';
 import { ModuleModal } from '../components/ModuleModal';
@@ -28,6 +29,7 @@ import { Overlay } from '../components/ui/Modal';
 export function AcademicsPage() {
   const { t } = useI18n();
   const { canWrite } = useSubscription();
+  const { academicYearId } = useAcademicYear();
   const canWritePrograms = canWrite('programs');
   const canWriteModules = canWrite('modules');
   const canWriteCourses = canWrite('courses');
@@ -109,13 +111,15 @@ export function AcademicsPage() {
     }
   }, []);
 
+  // Programs (Filières) are a standing curriculum track and stay UNSCOPED, but
+  // the courses/modules that make up "this year's curriculum" are year-scoped.
   const loadCourses = useCallback(async () => {
     try {
-      setCourses(await apiListCourses());
+      setCourses(await apiListCourses({ academicYearId }));
     } catch {
       setCourses([]);
     }
-  }, []);
+  }, [academicYearId]);
 
   const loadModules = useCallback(async () => {
     if (!selectedId) {
@@ -126,7 +130,7 @@ export function AcademicsPage() {
     setLoading(true);
     setError(null);
     try {
-      const result = await apiListModules({ programId: selectedId });
+      const result = await apiListModules({ programId: selectedId, academicYearId });
       if (requestId !== modulesRequestId.current) return; // superseded by a newer request
       setModules(result);
     } catch (e) {
@@ -136,7 +140,7 @@ export function AcademicsPage() {
     } finally {
       if (requestId === modulesRequestId.current) setLoading(false);
     }
-  }, [selectedId]);
+  }, [selectedId, academicYearId]);
 
   useEffect(() => {
     Promise.all([loadPrograms(), loadCourses()]).finally(() => setInitialLoading(false));
@@ -174,11 +178,20 @@ export function AcademicsPage() {
 
   const selectedProgram = programs.find((p) => p.id === selectedId) ?? null;
   const programModules = useMemo(() => modules.filter((m) => m.programId === selectedId), [modules, selectedId]);
-  // "Add Semester" action: the next semester number (after the highest present).
-  const nextSemester = useMemo(
-    () => (programModules.length ? Math.max(...programModules.map((m) => m.semester)) + 1 : 1),
-    [programModules],
-  );
+  // A programme runs TWO semesters per academic year, numbered cumulatively over
+  // its whole duration (1ère année → S1/S2, 2ème → S3/S4, …), so a 3-year filière
+  // has semesters 1..6 and semester 7 does not exist. That is how every iTeam
+  // study plan is authored (`data/Plan d'Etude *.xlsx` carries Niveau + Semestre).
+  const semesterCap = selectedProgram ? selectedProgram.durationYears * 2 : 0;
+  // "Add Semester" action: the first semester of the programme that has no module
+  // yet — NOT the highest present plus one. Specialities routinely start midway
+  // (a 2ème-année parcours holds only S4/S5), so "max + 1" both skipped the real
+  // gaps and ran off the end of the programme.
+  const nextSemester = useMemo(() => {
+    const present = new Set(programModules.map((m) => m.semester));
+    for (let s = 1; s <= semesterCap; s += 1) if (!present.has(s)) return s;
+    return null; // every semester of the programme already exists
+  }, [programModules, semesterCap]);
 
   const semesters = useMemo(() => {
     // Every module is grouped by semester FIRST (the desired study-plan shape),
@@ -425,10 +438,12 @@ export function AcademicsPage() {
                   </span>
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
+                      {/* The programme code is deliberately NOT shown here: most are
+                          auto-generated slugs (`LICENCE-EN-SCIENCES--2915`) that mean
+                          nothing to a reader. It stays in the ProgramPicker, whose
+                          options and filter still use it to tell near-identical
+                          filière names apart. */}
                       <h2 className="text-xl font-bold tracking-tight">{selectedProgram.name}</h2>
-                      <span className="rounded bg-surface-100 px-1.5 py-0.5 font-mono text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-300">
-                        {selectedProgram.code}
-                      </span>
                       {selectedProgram.level && (
                         <span className="inline-flex rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
                           {selectedProgram.level}
@@ -467,9 +482,15 @@ export function AcademicsPage() {
                 <div className="border-t border-surface-100 pt-3 dark:border-surface-800">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-medium text-surface-500">{t('Structure')}</span>
-                    <button className="btn-secondary" onClick={() => openModule(nextSemester, null)} title={t('Create the next semester and its first module')}>
-                      <Plus size={14} className="mr-1.5" /> {t('Add Semester')} {nextSemester}
-                    </button>
+                    {nextSemester === null ? (
+                      <span className="text-sm text-surface-400" title={t('This programme already has all of its semesters')}>
+                        {t('All semesters created')} ({semesterCap})
+                      </span>
+                    ) : (
+                      <button className="btn-secondary" onClick={() => openModule(nextSemester, null)} title={t('Create the next semester and its first module')}>
+                        <Plus size={14} className="mr-1.5" /> {t('Add Semester')} {nextSemester}
+                      </button>
+                    )}
                     <button className="btn-secondary" onClick={() => setUnitPrompt(true)} title={t('Create a teaching unit (UE) and its first module')}>
                       <Plus size={14} className="mr-1.5" /> {t('Add Unit')}
                     </button>
@@ -682,6 +703,7 @@ export function AcademicsPage() {
       {programModal && (
         <ProgramModal
           program={programModal.program}
+          academicYearId={academicYearId}
           onClose={() => setProgramModal(null)}
           onSaved={async () => {
             setProgramModal(null);
@@ -694,6 +716,7 @@ export function AcademicsPage() {
         <ModuleModal
           module={moduleModal.module}
           programs={programs}
+          academicYearId={academicYearId}
           defaultProgramId={moduleModal.defaults?.programId}
           defaultUnit={moduleModal.defaults?.unit}
           defaultSemester={moduleModal.defaults?.semester != null ? String(moduleModal.defaults.semester) : undefined}
@@ -708,6 +731,7 @@ export function AcademicsPage() {
       {courseModal && (
         <CourseModal
           course={courseModal.course}
+          academicYearId={academicYearId}
           defaultProgramId={courseModal.defaults?.programId}
           defaultModuleId={courseModal.defaults?.moduleId}
           onClose={() => setCourseModal(null)}

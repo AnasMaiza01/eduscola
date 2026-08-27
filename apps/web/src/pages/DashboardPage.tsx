@@ -22,6 +22,7 @@ import {
 } from '../api';
 import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
+import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { Skeleton } from '../components/Skeleton';
@@ -376,7 +377,7 @@ const CONVOCATION_TARGET_LABELS: Record<ConvocationTarget, string> = {
 };
 
 /** Confirm-then-send dialog: pick a target group, edit the pre-filled subject/message, confirm, send. */
-function SendConvocationsModal({ exam, onClose }: { exam: Exam; onClose: () => void }) {
+function SendConvocationsModal({ exam, academicYearId, onClose }: { exam: Exam; academicYearId?: string; onClose: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
   const [target, setTarget] = useState<ConvocationTarget>('class');
@@ -393,7 +394,7 @@ function SendConvocationsModal({ exam, onClose }: { exam: Exam; onClose: () => v
   const [result, setResult] = useState<SendConvocationResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => { apiListClasses().then(setClasses).catch(() => undefined); }, []);
+  useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => undefined); }, [academicYearId]);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -491,6 +492,7 @@ function SendConvocationsModal({ exam, onClose }: { exam: Exam; onClose: () => v
 
 /** Upcoming exams with a one-click "Convoke" action per row, targeting students/class/teachers/staff. */
 function ExamConvocations() {
+  const { academicYearId } = useAcademicYear();
   const navigate = useNavigate();
   const { t } = useI18n();
   const [exams, setExams] = useState<Exam[] | null>(null);
@@ -501,7 +503,7 @@ function ExamConvocations() {
     let alive = true;
     setExams(null);
     const today = new Date().toISOString().slice(0, 10);
-    apiListExams({ from: today })
+    apiListExams({ from: today }, academicYearId)
       .then((rows) => {
         if (!alive) return;
         setExams([...rows].sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime)).slice(0, 8));
@@ -509,7 +511,7 @@ function ExamConvocations() {
       })
       .catch((e) => { if (alive) { setExams([]); setError((e as Error).message); } });
     return () => { alive = false; };
-  }, []);
+  }, [academicYearId]);
 
   return (
     <div className="card">
@@ -559,7 +561,7 @@ function ExamConvocations() {
           </table>
         </div>
       )}
-      {target && <SendConvocationsModal exam={target} onClose={() => setTarget(null)} />}
+      {target && <SendConvocationsModal exam={target} academicYearId={academicYearId} onClose={() => setTarget(null)} />}
     </div>
   );
 }
@@ -574,6 +576,7 @@ function AdminDashboard() {
   const { user } = useAuth();
   const { t } = useI18n();
   const { usage } = useSubscription();
+  const { academicYearId } = useAcademicYear();
   const navigate = useNavigate();
   const [identity, setIdentity] = useState<AuthMeResponse | null>(null);
   const [unread, setUnread] = useState<number | null>(null);
@@ -588,9 +591,9 @@ function AdminDashboard() {
   useEffect(() => {
     setStats(null);
     setEvents(null);
-    apiGetDashboardStats().then(setStats).catch(() => setStats(null));
-    apiGetDashboardUpcomingEvents().then(setEvents).catch(() => setEvents([]));
-  }, []);
+    apiGetDashboardStats(academicYearId).then(setStats).catch(() => setStats(null));
+    apiGetDashboardUpcomingEvents({ academicYearId }).then(setEvents).catch(() => setEvents([]));
+  }, [academicYearId]);
 
   // A friendly display name from the email local-part (no separate profile source).
   const displayName = useMemo(() => {
@@ -1071,6 +1074,7 @@ function UnreadMessagesWidget() {
  */
 function StudentDashboard() {
   const { user } = useAuth();
+  const { academicYearId } = useAcademicYear();
   const [identity, setIdentity] = useState<AuthMeResponse | null>(null);
   useEffect(() => { apiAuthMe().then(setIdentity).catch(() => undefined); }, []);
   const displayName = useMemo(() => {
@@ -1080,8 +1084,8 @@ function StudentDashboard() {
   }, [identity]);
 
   const classes = useScopedValue(() => apiStudentClasses().then((r) => r.classes));
-  const grades = useScopedValue(() => apiStudentGrades().then((r) => r.grades));
-  const sessions = useScopedValue(() => apiStudentAttendance().then((r) => r.sessions));
+  const grades = useScopedValue(() => apiStudentGrades(academicYearId).then((r) => r.grades), [academicYearId]);
+  const sessions = useScopedValue(() => apiStudentAttendance(academicYearId).then((r) => r.sessions), [academicYearId]);
   const classLabel = classes && classes.length > 0 ? classes.map((c) => c.name).join(', ') : null;
 
   return (

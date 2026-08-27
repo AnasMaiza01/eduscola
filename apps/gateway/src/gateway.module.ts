@@ -45,7 +45,7 @@ import { PaymentsController } from './payments/payments.controller';
 import { CashController } from './cash/cash.controller';
 import { TeacherPaymentsController } from './teacher-payments/teacher-payments.controller';
 import { AdmissionsController } from './admissions/admissions.controller';
-import { RoomsController, CalendarController, TimetableController } from './scheduling/scheduling.controllers';
+import { RoomsController, CalendarController, AcademicYearsController, TimetableController } from './scheduling/scheduling.controllers';
 import { SubscriptionController } from './subscription/subscription.controller';
 import { ParentsController } from './parents/parents.controller';
 import { TeacherPortalController, StudentPortalController, ParentPortalController } from './portal/portal.controllers';
@@ -135,6 +135,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     AdmissionsController,
     RoomsController,
     CalendarController,
+    AcademicYearsController,
     TimetableController,
     SubscriptionController,
     ParentsController,

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Boxes, Plus, Loader2, Pencil, Trash2, Search, BookMarked } from 'lucide-react';
 import { apiListModules, apiDeleteModule, apiListPrograms, Module, Program } from '../api';
+import { useAcademicYear } from '../academic-year';
 import { ModuleModal } from '../components/ModuleModal';
 import { Overlay } from '../components/ui/Modal';
 
@@ -18,6 +19,8 @@ import { Overlay } from '../components/ui/Modal';
 export function ModulesPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  // Modules are scoped to the header's selected year.
+  const { academicYearId } = useAcademicYear();
   const [modules, setModules] = useState<Module[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [search, setSearch] = useState('');
@@ -41,6 +44,7 @@ export function ModulesPage() {
           search: search.trim() || undefined,
           programId: programFilter || undefined,
           semester: semesterFilter ? Number(semesterFilter) : undefined,
+          academicYearId,
         }),
       );
     } catch (e) {
@@ -59,7 +63,7 @@ export function ModulesPage() {
   useEffect(() => {
     const t = setTimeout(reload, 200); // debounce the search box
     return () => clearTimeout(t);
-  }, [search, programFilter, semesterFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [search, programFilter, semesterFilter, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-open the pre-filled "Add module" modal once, then drop the query params.
   useEffect(() => {
@@ -228,6 +232,7 @@ export function ModulesPage() {
         <ModuleModal
           module={editing.module}
           programs={programs}
+          academicYearId={academicYearId}
           defaultProgramId={prefillProgram ?? undefined}
           onClose={() => setEditing(null)}
           onSaved={async () => {

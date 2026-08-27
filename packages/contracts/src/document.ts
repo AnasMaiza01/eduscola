@@ -28,10 +28,26 @@ export const DOCUMENT_PDF_KINDS = [
   // the built-in layout always won. Reported as "the generated document isn't
   // like the template".
   'invoice',
+  // Teacher payslip — a flat record (gross/deductions/net), so unlike
+  // student-invoice (below) it fits the merge engine's flat token substitution.
+  'teacher-payslip',
   'attendance-report',
   'student-card',
 ] as const;
 export type DocumentPdfKind = (typeof DOCUMENT_PDF_KINDS)[number];
+
+/**
+ * The pdf_kinds a school can pick a preferred template for on the Finances page
+ * (`documents__document_type.is_default_for_finance`). Deliberately excludes
+ * `student-invoice`: it is a multi-line `payments__invoice` entity with a
+ * variable number of line items, and the merge engine (`TemplateRenderer`) only
+ * does flat `{{token}}` substitution — no repeating rows — so it stays on the
+ * built-in layout rather than silently dropping line items. Not itself in
+ * `DOCUMENT_PDF_KINDS` for that reason: linking a document type to it would be
+ * a dead end.
+ */
+export const FINANCE_TEMPLATE_KINDS = ['payment-receipt', 'payment-certificate', 'invoice', 'teacher-payslip'] as const;
+export type FinanceTemplateKind = (typeof FINANCE_TEMPLATE_KINDS)[number];
 
 /** Groups a document type for the admin UI / template lookup by kind of document — informational only, no behaviour keys off it directly (the pdf_kind → renderer link does that). */
 export const DOCUMENT_TEMPLATE_CATEGORIES = ['payment', 'certificate', 'internship', 'attendance', 'enrollment'] as const;
@@ -138,6 +154,8 @@ export interface DocumentTypeResponse {
   placeholders: string[];
   /** Derived from `templateFilename`'s extension; null when no file is attached. */
   fileType: 'docx' | 'pdf' | null;
+  /** Whether this type is the chosen template for its pdf_kind on the Finances page, when more than one type shares that kind. */
+  isDefaultForFinance: boolean;
 }
 
 export interface DocumentRequestResponse {

@@ -20,6 +20,7 @@ import { downloadCsv } from '../utils/exportCsv';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { useSubscription } from '../subscription';
+import { useAcademicYear } from '../academic-year';
 import { Skeleton } from '../components/Skeleton';
 import { SetPasswordModal } from '../components/SetPasswordModal';
 import { ParentsPage } from './ParentsPage';
@@ -196,6 +197,7 @@ function StudentsTab() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const { canWrite } = useSubscription();
+  const { academicYearId } = useAcademicYear();
   const mayWrite = canWrite('students');
 
   const [students, setStudents] = useState<Student[] | null>(null);
@@ -225,16 +227,17 @@ function StudentsTab() {
   const [deletingBusy, setDeletingBusy] = useState(false);
 
   useEffect(() => {
-    apiListPrograms().then(setPrograms).catch(() => setPrograms([]));
-    apiListClasses().then(setClasses).catch(() => setClasses([]));
-    apiListCohorts().then(setCohorts).catch(() => setCohorts([]));
-  }, []);
+    apiListPrograms(undefined, academicYearId).then(setPrograms).catch(() => setPrograms([]));
+    apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([]));
+    apiListCohorts(academicYearId).then(setCohorts).catch(() => setCohorts([]));
+  }, [academicYearId]);
 
   async function reload() {
     setLoading(true);
     setError(null);
     try {
       setStudents(await apiListStudents({
+        academicYearId,
         status: status || undefined,
         programId: programId || undefined,
         classId: classId || undefined,
@@ -247,7 +250,7 @@ function StudentsTab() {
       setLoading(false);
     }
   }
-  useEffect(() => { reload(); }, [status, programId, classId, nationalityFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { reload(); }, [academicYearId, status, programId, classId, nationalityFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Search stays client-side (instant, no round trip) over whatever the
   // server-side filters above already narrowed down to.
@@ -281,7 +284,7 @@ function StudentsTab() {
     setSaving(true);
     setError(null);
     try {
-      const fields = { name: name.trim(), email: email.trim(), ...(newProgramId ? { programId: newProgramId } : {}) };
+      const fields = { name: name.trim(), email: email.trim(), ...(newProgramId ? { programId: newProgramId } : {}), ...(academicYearId ? { academicYearId } : {}) };
       if (emailLogin) {
         await apiCreateStudent(fields, { sendEmail: true });
       } else {

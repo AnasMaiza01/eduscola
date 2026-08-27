@@ -61,6 +61,7 @@ export const FR: Record<string, string> = {
   'Are you sure you want to sign out?': 'Voulez-vous vraiment vous déconnecter ?',
   'Toggle theme': 'Changer de thème',
   'Academic year': 'Année académique',
+  'Year': 'Année',
   Academics: 'Académique',
   'Search modules, courses or teachers…': 'Rechercher des modules, des matières ou des enseignants…',
   'Clear search': 'Effacer la recherche',

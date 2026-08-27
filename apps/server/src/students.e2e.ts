@@ -244,7 +244,7 @@ async function main(): Promise<void> {
   );
 
   banner('8. Student requests (create → list → update)');
-  const reqCreated = await call('createRequest', { studentId: intlStudent?.id, type: 'leave', message: 'Sick leave next Monday' });
+  const reqCreated = await call('createRequest', { studentId: intlStudent?.id, type: 'document', message: 'Enrollment certificate please' });
   const request = reqCreated.payload?.request as { id: string; type: string; status: string; studentName: string | null } | undefined;
   check(
     'createRequest returns pending request with resolved student name',
@@ -252,7 +252,7 @@ async function main(): Promise<void> {
   );
   const reqBadType = await call('createRequest', { studentId: intlStudent?.id, type: 'nonsense', message: 'x' });
   check('createRequest rejects an unknown type', reqBadType.ok === false);
-  const reqNoMsg = await call('createRequest', { studentId: intlStudent?.id, type: 'leave' });
+  const reqNoMsg = await call('createRequest', { studentId: intlStudent?.id, type: 'document' });
   check('createRequest requires a message', reqNoMsg.ok === false);
   const reqNoStudent = await call('createRequest', { studentId: '999999', type: 'other', message: 'hello' });
   check('createRequest for unknown student → error', reqNoStudent.ok === false);
@@ -266,7 +266,7 @@ async function main(): Promise<void> {
   check('updateRequest approves + records the response', answered.ok === true && answeredReq?.status === 'approved' && answeredReq?.adminResponse === 'Approved — see the office.');
   const badStatus = await call('updateRequest', { id: request?.id, status: 'banana' });
   check('updateRequest rejects an unknown status', badStatus.ok === false);
-  const listApproved = await call('listRequests', { status: 'approved', type: 'leave' });
+  const listApproved = await call('listRequests', { status: 'approved', type: 'document' });
   const approvedList = (listApproved.payload?.requests as Array<{ id: string }>) ?? [];
   check('listRequests filters combine (status + type)', listApproved.ok === true && approvedList.some((r) => r.id === request?.id));
 

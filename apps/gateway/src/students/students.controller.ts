@@ -41,7 +41,7 @@ import { ScopeService } from '../scope/scope.service';
  */
 
 /** Student request types/statuses — mirror of the plugin + packages/contracts. */
-const REQUEST_TYPES = ['leave', 'document', 'change', 'other'] as const;
+const REQUEST_TYPES = ['document', 'change', 'other'] as const;
 const REQUEST_STATUSES = ['pending', 'approved', 'rejected'] as const;
 
 /** A temporary password that always satisfies the password policy (16 chars,

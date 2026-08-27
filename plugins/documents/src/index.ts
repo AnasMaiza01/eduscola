@@ -6,6 +6,7 @@ import {
   DocumentRequestResponse,
   DocumentRequestStatus,
   DocumentPdfKind,
+  FINANCE_TEMPLATE_KINDS,
   CreateDocumentTypeSchema,
   UpdateDocumentTypeSchema,
   RequestDocumentSchema,
@@ -47,6 +48,7 @@ interface TypeRow {
   template_mime_type: string | null;
   template_size_bytes: number;
   template_uploaded_at: string | null;
+  is_default_for_finance: boolean;
 }
 interface RequestRow {
   id: string;
@@ -71,7 +73,7 @@ const REQUEST_FROM = `FROM documents__document_request r JOIN documents__documen
 /** Excludes template_data (BYTEA) — list/CRUD responses stay light; the file's
  *  bytes are only fetched by the dedicated getTypeTemplateFile operation. */
 const TYPE_COLUMNS = `id, name, description, requires_signature, pdf_kind, category, is_active, placeholders, created_at,
-  template, template_mime_type, template_size_bytes, template_uploaded_at`;
+  template, template_mime_type, template_size_bytes, template_uploaded_at, is_default_for_finance`;
 
 /** '.docx'/'.pdf' → 'docx'/'pdf'; null when there's no filename (no file attached) or an unrecognised extension. */
 function fileTypeOf(filename: string | null): 'docx' | 'pdf' | null {
@@ -94,6 +96,7 @@ const toType = (r: TypeRow): DocumentTypeResponse => ({
   templateUploadedAt: r.template_uploaded_at,
   placeholders: r.placeholders ?? [],
   fileType: fileTypeOf(r.template),
+  isDefaultForFinance: r.is_default_for_finance,
 });
 
 /** Allowed lifecycle transitions (same status is a no-op and allowed). */
@@ -131,6 +134,7 @@ const documents: PluginModule = {
       { operation: 'getTypeTemplateFile', version: 1 },
       { operation: 'deleteTypeTemplate', version: 1 },
       { operation: 'getTypeByPdfKind', version: 1 },
+      { operation: 'setDefaultForFinance', version: 1 },
       { operation: 'request', version: 1 },
       { operation: 'listRequests', version: 1 },
       { operation: 'getRequestById', version: 1 },
@@ -246,6 +250,24 @@ const documents: PluginModule = {
             DROP COLUMN IF EXISTS category,
             DROP COLUMN IF EXISTS is_active,
             DROP COLUMN IF EXISTS placeholders;`,
+      },
+      {
+        // Which template WINS when several active, template-bearing types share
+        // the same pdf_kind — getTypeByPdfKind used to break the tie with
+        // `ORDER BY id`, i.e. whichever was created first, with no way for an
+        // Admin to choose. Scoped to pdf_kind (not one flag per tenant): a
+        // receipt template and an invoice template are necessarily different
+        // files, so each finance kind needs its own default.
+        id: '0007_document_type_finance_default',
+        up: `
+          ALTER TABLE documents__document_type
+            ADD COLUMN IF NOT EXISTS is_default_for_finance BOOLEAN NOT NULL DEFAULT false;
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_documents__document_type_default_per_kind
+            ON documents__document_type (pdf_kind) WHERE is_default_for_finance = true;`,
+        down: `
+          DROP INDEX IF EXISTS idx_documents__document_type_default_per_kind;
+          ALTER TABLE documents__document_type
+            DROP COLUMN IF EXISTS is_default_for_finance;`,
       },
     ],
   },
@@ -430,11 +452,18 @@ const documents: PluginModule = {
     reg.onRequest('getTypeByPdfKind', 1, async (payload, ctx) => {
       const pdfKind = String((payload as { pdfKind?: unknown }).pdfKind ?? '').trim();
       if (!pdfKind) throw new Error('pdfKind is required');
+      // An EXPLICITLY selected default is honoured even with zero extracted
+      // placeholders: the admin chose that file, so it must be used (feedback
+      // #408 — re-uploading a token-less file over a selected template used to
+      // make the selection silently vanish and the built-in layout return with
+      // no signal). The placeholders>0 guard stays for the IMPLICIT lowest-id
+      // pick only, so an untokenized blank form never overrides the built-in
+      // renderer unless someone deliberately selected it.
       const rows = await ctx.db.query<TypeRow & { template_data: Buffer | null }>(
         `SELECT ${TYPE_COLUMNS}, template_data FROM documents__document_type
           WHERE pdf_kind = $1 AND is_active = true AND template_data IS NOT NULL
-                AND jsonb_array_length(placeholders) > 0
-          ORDER BY id LIMIT 1`,
+                AND (is_default_for_finance = true OR jsonb_array_length(placeholders) > 0)
+          ORDER BY is_default_for_finance DESC, id LIMIT 1`,
         [pdfKind],
       );
       const row = rows[0];
@@ -445,6 +474,44 @@ const documents: PluginModule = {
           templateDataBase64: row.template_data!.toString('base64'),
         },
       };
+    });
+
+    /**
+     * Which template a school has explicitly chosen for a given finance
+     * pdf_kind, when more than one active, usable type is linked to it —
+     * without this, getTypeByPdfKind's tie-break was whichever type was
+     * created first, with no way for an Admin to say "use this one instead."
+     * Scoped per pdf_kind (the unique index enforces it): setting the default
+     * for `invoice` never touches `payment-receipt`'s own default.
+     */
+    reg.onRequest('setDefaultForFinance', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const value = Boolean((payload as { value?: unknown }).value);
+      await ctx.tx(async (t) => {
+        const rows = await t.query<{ pdf_kind: string | null; is_active: boolean; template_data: Buffer | null; placeholders: string[] }>(
+          'SELECT pdf_kind, is_active, template_data, placeholders FROM documents__document_type WHERE id = $1',
+          [id],
+        );
+        const row = rows[0];
+        if (!row) throw new Error('document type not found');
+        if (value) {
+          if (!row.pdf_kind || !(FINANCE_TEMPLATE_KINDS as readonly string[]).includes(row.pdf_kind)) {
+            throw new Error('this document type is not linked to a finance document kind');
+          }
+          if (!row.is_active || !row.template_data || !(row.placeholders ?? []).length) {
+            throw new Error('this document type has no usable template file — upload one with fillable placeholders first');
+          }
+          await t.query('UPDATE documents__document_type SET is_default_for_finance = false WHERE pdf_kind = $1 AND id <> $2', [
+            row.pdf_kind,
+            id,
+          ]);
+        }
+        await t.query('UPDATE documents__document_type SET is_default_for_finance = $2 WHERE id = $1', [id, value]);
+        t.emit('documents.type.updated', 1, { id });
+      });
+      const row = (await ctx.db.query<TypeRow>(`SELECT ${TYPE_COLUMNS} FROM documents__document_type WHERE id = $1`, [id]))[0];
+      return { type: toType(row) };
     });
 
     reg.onRequest('deleteTypeTemplate', 1, async (payload, ctx) => {

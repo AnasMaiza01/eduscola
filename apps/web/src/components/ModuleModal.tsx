@@ -43,6 +43,10 @@ export function ModuleModal({
   const [description, setDescription] = useState(module?.description ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Two semesters per academic year, numbered cumulatively across the programme
+  // — a 3-year filière has semesters 1..6, never a 7th. Derived from the
+  // currently-picked programme so it follows the dropdown.
+  const semesterMax = (programs.find((p) => p.id === programId)?.durationYears ?? 0) * 2 || undefined;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -108,8 +112,18 @@ export function ModuleModal({
             <input className="field" value={code} onChange={(e) => setCode(e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Semester</label>
-            <input className="field" type="number" min={1} value={semester} onChange={(e) => setSemester(e.target.value)} required />
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+              Semester {semesterMax ? <span className="text-surface-400">(1–{semesterMax})</span> : null}
+            </label>
+            <input
+              className="field"
+              type="number"
+              min={1}
+              max={semesterMax}
+              value={semester}
+              onChange={(e) => setSemester(e.target.value)}
+              required
+            />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">

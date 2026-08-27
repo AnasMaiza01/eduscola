@@ -47,6 +47,10 @@ import {
   apiDeleteInvoice,
   apiListReceipts,
   apiPaymentSummary,
+  apiListDocumentTypes,
+  apiSetDocumentTypeFinanceDefault,
+  DocumentType,
+  FINANCE_TEMPLATE_KINDS,
   FeeTemplate,
   FeeTemplateInput,
   Program,
@@ -73,11 +77,13 @@ import { ExpensesPage } from './dashboard/caisse/ExpensesPage';
 import { RegisterPage } from './dashboard/caisse/RegisterPage';
 import { InstallmentsPage } from './dashboard/caisse/InstallmentsPage';
 import { useSubscription } from '../subscription';
+import { useAcademicYear } from '../academic-year';
 import { PageContainer, PageHeader } from '../components/ui/Page';
 import { EmptyState } from '../components/ui/States';
 import { money } from '../utils/format';
 import { StatusBadge } from '../components/ui/Badge';
 import { Overlay } from '../components/ui/Modal';
+import { StudentPicker } from '../components/StudentPicker';
 
 /**
  * Finances — the staff-only home for every money surface in the product.
@@ -153,7 +159,7 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode; feature: str
 ];
 
 export function FinancesPage() {
-  const { hasFeature } = useSubscription();
+  const { hasFeature, canWrite } = useSubscription();
   // `?tab=` keeps a tab linkable and survives a refresh — with nine tabs behind
   // one route, "send me the scholarships screen" otherwise has no answer.
   const [params, setParams] = useSearchParams();
@@ -174,6 +180,7 @@ export function FinancesPage() {
         title="Finances"
         subtitle="Tuition fees, payments, instalments, invoices, scholarships, payroll, expenses, the cash register and reports — in one place."
       />
+      {hasFeature('documents') && <FinanceTemplateSettings canEdit={canWrite('documents')} />}
       {visible.length === 0 ? (
         <div className="card p-0">
           <EmptyState
@@ -606,14 +613,13 @@ function InvoiceModal({ invoice, onClose, onSaved }: { invoice: Invoice | null; 
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Étudiant</label>
             {invoice ? (
-              <p className="field bg-surface-50 text-surface-500 dark:bg-surface-800">{invoice.studentName ?? `#${invoice.studentId}`}</p>
+              <>
+                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Étudiant</label>
+                <p className="field bg-surface-50 text-surface-500 dark:bg-surface-800">{invoice.studentName ?? `#${invoice.studentId}`}</p>
+              </>
             ) : (
-              <select className="field" value={studentId} onChange={(e) => setStudentId(e.target.value)} required>
-                <option value="">Sélectionner…</option>
-                {students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
+              <StudentPicker students={students} value={studentId} onChange={setStudentId} label="Étudiant" placeholder="Nom, e-mail ou code…" required />
             )}
           </div>
           <div>
@@ -911,6 +917,7 @@ function AssignFeeModal({
   onClose: () => void;
   onAssigned: (count: number) => void;
 }) {
+  const { academicYearId } = useAcademicYear();
   const [students, setStudents] = useState<Student[]>([]);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -919,10 +926,10 @@ function AssignFeeModal({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiListStudents({ programId: template.programId ?? undefined })
+    apiListStudents({ programId: template.programId ?? undefined, academicYearId })
       .then(setStudents)
       .catch(() => setStudents([]));
-  }, [template.programId]);
+  }, [template.programId, academicYearId]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -1005,6 +1012,7 @@ function AssignFeeModal({
 
 function DocumentsTab() {
   const toast = useToast();
+  const { academicYearId } = useAcademicYear();
   const [payments, setPayments] = useState<Payment[]>([]);
   const [statusFilter, setStatusFilter] = useState<'' | PaymentStatus>('');
   const [loading, setLoading] = useState(true);
@@ -1012,14 +1020,14 @@ function DocumentsTab() {
   async function reload() {
     setLoading(true);
     try {
-      setPayments(await apiListPayments({ status: statusFilter || undefined }));
+      setPayments(await apiListPayments({ status: statusFilter || undefined, academicYearId }));
     } catch (e) {
       toast((e as Error).message, 'error');
     } finally {
       setLoading(false);
     }
   }
-  useEffect(() => { reload(); }, [statusFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { reload(); }, [statusFilter, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function voidDoc(p: Payment) {
     if (!window.confirm(`Cancel invoice ${p.invoiceNumber ?? p.id}? Use this when a fee was waived.`)) return;
@@ -1268,8 +1276,8 @@ function ScholarshipModal({
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
+  const { academicYearId } = useAcademicYear();
   const [studentId, setStudentId] = useState(scholarship?.studentId ?? '');
-  const [query, setQuery] = useState('');
   const [amount, setAmount] = useState(scholarship?.amount ?? 0);
   const [type, setType] = useState<ScholarshipType>(scholarship?.type ?? 'merit');
   const [provider, setProvider] = useState(scholarship?.provider ?? '');
@@ -1278,12 +1286,6 @@ function ScholarshipModal({
   const [description, setDescription] = useState(scholarship?.description ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const filteredStudents = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter((s) => String(s.id) === studentId || (s.name ?? '').toLowerCase().includes(q));
-  }, [students, query, studentId]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -1295,7 +1297,7 @@ function ScholarshipModal({
       await apiSetScholarship({
         studentId,
         amount: Number(amount),
-        academicYearId: scholarship?.academicYearId ?? undefined,
+        academicYearId: scholarship?.academicYearId ?? academicYearId,
         description: description.trim() || undefined,
         type,
         provider: provider.trim() || null,
@@ -1319,17 +1321,13 @@ function ScholarshipModal({
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Student</label>
             {scholarship ? (
-              <input className="field bg-surface-50 dark:bg-surface-800" value={students.find((s) => s.id === studentId)?.name ?? studentId} disabled />
-            ) : (
               <>
-                <input className="field mb-2" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search students by name…" />
-                <select className="field" value={studentId} onChange={(e) => setStudentId(e.target.value)} required>
-                  <option value="">Select a student…</option>
-                  {filteredStudents.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
+                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Student</label>
+                <input className="field bg-surface-50 dark:bg-surface-800" value={students.find((s) => s.id === studentId)?.name ?? studentId} disabled />
               </>
+            ) : (
+              <StudentPicker students={students} value={studentId} onChange={setStudentId} required autoFocus />
             )}
           </div>
           <div>
@@ -1543,6 +1541,94 @@ function ReportsTab() {
         </>
       )}
     </div>
+  );
+}
+
+/* ======================= Finance template picker ======================= */
+
+const FINANCE_KIND_LABEL: Record<string, string> = {
+  'payment-receipt': 'Reçu de paiement',
+  'payment-certificate': 'Attestation de paiement',
+  invoice: 'Facture (paiement unique)',
+  'teacher-payslip': 'Fiche de paie enseignant',
+};
+
+/**
+ * Which document type wins when several are linked to the same finance
+ * pdf_kind — a school with more than one uploaded receipt/invoice/certificate/
+ * payslip template picks the one every future recording in Finances uses,
+ * instead of the plugin silently choosing whichever type was created first.
+ * Hidden entirely for tenants with no usable finance-kind template: a picker
+ * offering only "built-in" has nothing to add. Types are managed (uploaded,
+ * activated) on the Documents admin page — this is selection only.
+ */
+function FinanceTemplateSettings({ canEdit }: { canEdit: boolean }) {
+  const toast = useToast();
+  const [types, setTypes] = useState<DocumentType[] | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiListDocumentTypes().then(setTypes).catch(() => setTypes([]));
+  }, []);
+
+  async function choose(kind: string, current: DocumentType | undefined, id: string) {
+    if (saving || current?.id === id) return;
+    setSaving(kind);
+    try {
+      if (current) await apiSetDocumentTypeFinanceDefault(current.id, false);
+      if (id) await apiSetDocumentTypeFinanceDefault(id, true);
+      setTypes(await apiListDocumentTypes());
+      toast('Modèle mis à jour');
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  if (types === null) return null; // no layout flash before the first load resolves
+  const byKind = FINANCE_TEMPLATE_KINDS
+    .map((kind) => ({
+      kind,
+      label: FINANCE_KIND_LABEL[kind] ?? kind,
+      options: types.filter((t) => t.pdfKind === kind && t.isActive && t.fileType),
+    }))
+    .filter((k) => k.options.length > 0);
+  if (byKind.length === 0) return null;
+
+  return (
+    <section className="card space-y-3">
+      <div>
+        <h2 className="flex items-center gap-2 text-base font-semibold"><FileText size={16} /> Modèle de document</h2>
+        <p className="text-sm text-surface-500">
+          Quand plusieurs modèles sont liés au même type de document, choisissez celui que chaque
+          enregistrement de Finances doit utiliser. « Modèle intégré » revient à la mise en page par défaut.
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {byKind.map(({ kind, label, options }) => {
+          const current = options.find((t) => t.isDefaultForFinance);
+          return (
+            <label key={kind} className="flex flex-col gap-1 text-sm">
+              <span className="text-surface-500">{label}</span>
+              {canEdit ? (
+                <select
+                  className="field"
+                  value={current?.id ?? ''}
+                  disabled={saving === kind}
+                  onChange={(e) => choose(kind, current, e.target.value)}
+                >
+                  <option value="">Modèle intégré (par défaut)</option>
+                  {options.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              ) : (
+                <span className="font-medium">{current?.name ?? 'Modèle intégré (par défaut)'}</span>
+              )}
+            </label>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

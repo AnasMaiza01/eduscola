@@ -20,6 +20,7 @@ import {
   TeacherSession,
 } from '../api';
 import { useSubscription } from '../subscription';
+import { useAcademicYear } from '../academic-year';
 import { toDateInput, FieldDef } from '../components/RecordDetail';
 
 /**
@@ -65,6 +66,7 @@ export function TeacherDetailPage() {
   const { id = '' } = useParams();
   const { canWrite } = useSubscription();
   const mayWrite = canWrite('teachers');
+  const { academicYearId } = useAcademicYear();
 
   const [tab, setTab] = useState<Tab>('info');
   const [teacher, setTeacher] = useState<TeacherDetail | null>(null);
@@ -97,14 +99,15 @@ export function TeacherDetailPage() {
     return () => { live = false; };
   }, [id]);
 
-  // Load the active tab's payload once.
+  // Load the active tab's payload once (and the courses tab re-loads when the
+  // selected academic year changes).
   useEffect(() => {
     if (tab === 'timetable' && !timetable) {
       apiTimetableBy('teacher', id)
         .then((g) => setTimetable({ slots: g.slots, days: g.days }))
         .catch(() => setTimetable({ slots: [], days: [] }));
     } else if (tab === 'courses') {
-      apiListCourses()
+      apiListCourses({ academicYearId })
         .then(setCourses)
         .catch(() => setCourses([]));
     } else if (tab === 'hours' && hours.summary === null && hours.sessions === null) {
@@ -115,7 +118,7 @@ export function TeacherDetailPage() {
         .then((s) => setHours((p) => ({ ...p, sessions: s })))
         .catch(() => setHours((p) => ({ ...p, sessions: [] })));
     }
-  }, [tab, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tab, id, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const optionsFor = (key: string): Array<{ value: string; label: string }> => {
     if (key === 'title') return TEACHER_TITLES.map((t) => ({ value: t, label: t }));

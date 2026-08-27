@@ -38,6 +38,7 @@ import {
   Student,
   DocumentPdfKind,
 } from '../api';
+import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { useAuth } from '../auth';
@@ -134,6 +135,7 @@ const PROGRAM_FORMULAS = ['CC_40_EX_60', 'CC_50_EX_50', 'CC_30_EX_70', 'CC_60_EX
 function FormulasTab() {
   const { t } = useI18n();
   const toast = useToast();
+  const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [classId, setClassId] = useState('');
   const [ccW, setCcW] = useState('');
@@ -143,7 +145,7 @@ function FormulasTab() {
   const [programs, setPrograms] = useState<Program[]>([]);
   const [programSaving, setProgramSaving] = useState<string | null>(null);
 
-  useEffect(() => { apiListClasses().then(setClasses).catch(() => setClasses([])); }, []);
+  useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([])); }, [academicYearId]);
   useEffect(() => { apiListPrograms().then(setPrograms).catch(() => setPrograms([])); }, []);
 
   function loadClass(id: string) {
@@ -282,6 +284,7 @@ const fmt = (n: number | null) => (n === null ? '—' : n.toFixed(2));
 
 function AveragesTab() {
   const { t } = useI18n();
+  const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [classId, setClassId] = useState('');
   const [avg, setAvg] = useState<ClassAverage | null>(null);
@@ -290,7 +293,7 @@ function AveragesTab() {
   const [studentId, setStudentId] = useState('');
   const [studentAvg, setStudentAvg] = useState<StudentAverages | null>(null);
 
-  useEffect(() => { apiListClasses().then(setClasses).catch(() => setClasses([])); }, []);
+  useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([])); }, [academicYearId]);
 
   async function loadClassAvg(id: string) {
     setClassId(id);
@@ -301,7 +304,7 @@ function AveragesTab() {
     setLoading(true);
     setError(null);
     try {
-      setAvg(await apiClassAverage(id));
+      setAvg(await apiClassAverage(id, academicYearId));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -328,7 +331,7 @@ function AveragesTab() {
     setStudentId(id);
     if (!id) { setStudentAvg(null); return; }
     try {
-      setStudentAvg(await apiStudentAverages({ studentId: id }));
+      setStudentAvg(await apiStudentAverages({ studentId: id, academicYearId }));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -425,6 +428,7 @@ function AveragesTab() {
 function RetakesTab() {
   const { t } = useI18n();
   const toast = useToast();
+  const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [classId, setClassId] = useState('');
   const [latest, setLatest] = useState<Deliberation | null>(null);
@@ -432,7 +436,7 @@ function RetakesTab() {
   const [scheduling, setScheduling] = useState(false);
   const [form, setForm] = useState({ date: '', startTime: '', endTime: '', room: '' });
 
-  useEffect(() => { apiListClasses().then(setClasses).catch(() => setClasses([])); }, []);
+  useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([])); }, [academicYearId]);
   useEffect(() => { apiModuleDebts().then(setDebts).catch(() => setDebts([])); }, []);
 
   async function loadClass(id: string) {
@@ -586,6 +590,7 @@ function RetakesTab() {
 function PublicationTab() {
   const { t } = useI18n();
   const toast = useToast();
+  const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [pubs, setPubs] = useState<Map<string, Publication>>(new Map());
   const [loading, setLoading] = useState(true);
@@ -594,7 +599,7 @@ function PublicationTab() {
   useEffect(() => {
     let live = true;
     setLoading(true);
-    Promise.all([apiListClasses(), apiGetPublication()])
+    Promise.all([apiListClasses(academicYearId), apiGetPublication()])
       .then(([cls, allPubs]) => {
         if (!live) return;
         setClasses(cls);
@@ -603,7 +608,7 @@ function PublicationTab() {
       .catch(() => { if (live) { setClasses([]); setPubs(new Map()); } })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, []);
+  }, [academicYearId]);
 
   async function toggle(c: ClassItem) {
     setBusyId(c.id);

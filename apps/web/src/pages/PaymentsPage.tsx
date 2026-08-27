@@ -18,18 +18,41 @@ import {
   PaymentStatus,
   PaymentMethod,
   PAYMENT_METHODS,
+  PaymentFeeType,
+  PAYMENT_FEE_TYPES,
+  apiGetTemplateFields,
+  TemplateFieldsResponse,
   PaymentSummary,
   Student,
 } from '../api';
 import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
+import { useAcademicYear } from '../academic-year';
+import { StudentPicker } from '../components/StudentPicker';
 import { downloadCsv } from '../utils/exportCsv';
 import { money } from '../utils/format';
 import { Badge } from '../components/ui/Badge';
 import { Modal, Overlay } from '../components/ui/Modal';
 
 const PAGE_SIZE = 8;
+
+/** `cashierName` → "Cashier name": a readable label for a template token. */
+function humanizeToken(token: string): string {
+  const spaced = token.replace(/[_]+/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').trim();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
+}
+
+/** What a charge is FOR — printed on the receipt as "Objet : Frais de …". */
+const FEE_TYPE_LABEL: Record<PaymentFeeType, string> = {
+  tuition: 'Tuition',
+  registration: 'Registration',
+  examination: 'Examination',
+  transport: 'Transport',
+  lab: 'Lab',
+  library: 'Library',
+  other: 'Other',
+};
 
 /** Amounts are tracked in Tunisian dinar (matches the app's pricing copy). */
 
@@ -72,6 +95,8 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
   // clutter, even though the API already scopes the list to their own rows.
   const { user } = useAuth();
   const showStudentFilter = user?.role !== 'Student';
+  // Payments are scoped to the header's selected year.
+  const { academicYearId } = useAcademicYear();
   const [payments, setPayments] = useState<Payment[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [summary, setSummary] = useState<PaymentSummary | null>(null);
@@ -88,16 +113,16 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
   const [collecting, setCollecting] = useState<Payment | null>(null);
 
   useEffect(() => {
-    apiListStudents().then(setStudents).catch(() => setStudents([]));
-  }, []);
+    apiListStudents(academicYearId).then(setStudents).catch(() => setStudents([]));
+  }, [academicYearId]);
 
   async function reload() {
     setLoading(true);
     setError(null);
     try {
       const [list, sum] = await Promise.all([
-        apiListPayments({ status: filterStatus || undefined, studentId: filterStudent || undefined }),
-        apiPaymentSummary(filterStudent || undefined),
+        apiListPayments({ status: filterStatus || undefined, studentId: filterStudent || undefined, academicYearId }),
+        apiPaymentSummary(filterStudent || undefined, academicYearId),
       ]);
       setPayments(list);
       setSummary(sum);
@@ -111,7 +136,7 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
 
   useEffect(() => {
     reload();
-  }, [filterStatus, filterStudent]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filterStatus, filterStudent, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pageCount = Math.max(1, Math.ceil(payments.length / PAGE_SIZE));
   const current = useMemo(() => payments.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [payments, page]);
@@ -382,6 +407,7 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
         <PaymentModal
           payment={editing.payment}
           students={students}
+          academicYearId={academicYearId}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -440,57 +466,55 @@ function StatusBadge({ payment }: { payment: Payment }) {
 function PaymentModal({
   payment,
   students,
+  academicYearId,
   onClose,
   onSaved,
 }: {
   payment: Payment | null;
   students: Student[];
+  academicYearId?: string;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
+  // This modal creates a CHARGE (what the student owes) — the fee's TYPE is
+  // what a charge needs (the receipt prints "Objet : Frais de <type>"), and
+  // it used to be missing, so every charge recorded here silently became
+  // "tuition" (feedback #410). Payment method / reference / status belong to
+  // the money RECEIVED, i.e. a receipt: on create they live in the optional
+  // "already received" section below and produce a real receipt (the status
+  // then derives from it, as the ledger requires) instead of a hand-set
+  // "paid" with nothing behind it. On edit, status/reference stay editable
+  // for the legacy rows that predate the receipt ledger.
   const [form, setForm] = useState<PaymentInput>({
     studentId: payment?.studentId ?? '',
     amount: payment?.amount ?? 0,
     dueDate: payment?.dueDate ?? today(),
     description: payment?.description ?? '',
+    feeType: payment?.feeType ?? 'tuition',
     status: payment?.status ?? 'unpaid',
     paymentMethod: payment?.paymentMethod ?? 'cash',
-    invoiceNumber: payment?.invoiceNumber ?? '',
     reference: payment?.reference ?? '',
+    academicYearId,
   });
+  const [collectNow, setCollectNow] = useState(false);
+  const [receivedOn, setReceivedOn] = useState(today());
+  const [receivedMethod, setReceivedMethod] = useState<PaymentMethod>('cash');
+  const [receivedReference, setReceivedReference] = useState('');
+  // The rest of the form is GENERATED from the school's own receipt template:
+  // every {{placeholder}} the platform has no data for becomes a text input,
+  // stored on the charge (`templateFields`) and merged into the document. The
+  // tokens the platform fills itself are listed so the admin knows nothing is
+  // missing. Same shape for a template-less tenant: nothing extra appears.
+  const [templateSpec, setTemplateSpec] = useState<TemplateFieldsResponse | null>(null);
+  const [templateFields, setTemplateFields] = useState<Record<string, string>>(payment?.templateFields ?? {});
+  useEffect(() => {
+    apiGetTemplateFields('payment-receipt').then(setTemplateSpec).catch(() => setTemplateSpec(null));
+  }, []);
+  const customTokens = useMemo(() => (templateSpec?.fields ?? []).filter((f) => f.source === 'custom').map((f) => f.token), [templateSpec]);
+  const autoTokens = useMemo(() => (templateSpec?.fields ?? []).filter((f) => f.source === 'auto').map((f) => f.token), [templateSpec]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof PaymentInput>(k: K, v: PaymentInput[K]) => setForm((f) => ({ ...f, [k]: v }));
-
-  // A plain <select> of every student was unusable on a tenant with thousands
-  // of them (reported as a "recording payment" display problem on
-  // iteam_university, 2000+ students) — narrow the option list with a search
-  // box, same idiom as AssignFeeModal's `query`/`filtered` a few tabs over.
-  //
-  // A substring match alone isn't enough at THIS scale: many students share
-  // very common first/last names (verified live — typing "a" only trims
-  // ~2050 down to ~1950), so an unbounded filtered <select> was still a
-  // barely-scrollable wall of near-duplicate names — the follow-up feedback
-  // ("filtering is not working") was reporting exactly this, not a bug in
-  // the filter itself. Cap the visible options the same way the Timetable
-  // class palette solved the identical problem (PALETTE_PAGE = 50 there) and
-  // say so, so "keep typing" is the obvious next step instead of scrolling.
-  const STUDENT_OPTION_CAP = 50;
-  const [studentQuery, setStudentQuery] = useState('');
-  const matchedStudents = useMemo(() => {
-    const q = studentQuery.trim().toLowerCase();
-    return q ? students.filter((s) => (s.name ?? '').toLowerCase().includes(q)) : students;
-  }, [students, studentQuery]);
-  const filteredStudents = useMemo(() => {
-    const capped = matchedStudents.slice(0, STUDENT_OPTION_CAP);
-    // Always keep the currently-selected student in the list even if it no
-    // longer matches the query or fell outside the cap — otherwise typing a
-    // search on an EDIT would silently clear the selection out from under
-    // the <select>.
-    const current = students.find((s) => s.id === form.studentId);
-    if (current && !capped.some((s) => s.id === current.id)) capped.unshift(current);
-    return capped;
-  }, [matchedStudents, students, form.studentId]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -500,19 +524,41 @@ function PaymentModal({
       const amount = Number(form.amount);
       if (!(amount > 0)) throw new Error('Amount must be greater than 0');
       if (!form.studentId) throw new Error('Please select a student');
-      const payload: PaymentInput = {
-        studentId: form.studentId,
-        amount,
-        dueDate: form.dueDate,
-        description: (form.description ?? '').toString().trim() || null,
-        status: form.status,
-        paymentMethod: form.paymentMethod,
-        reference: (form.reference ?? '').toString().trim() || null,
-      };
-      // An empty invoice number lets the server generate one (INV-YYYY-######).
-      if ((form.invoiceNumber ?? '').trim()) payload.invoiceNumber = form.invoiceNumber!.trim();
-      if (payment) await apiUpdatePayment(payment.id, payload);
-      else await apiCreatePayment({ ...payload, description: payload.description ?? undefined });
+      if (payment) {
+        await apiUpdatePayment(payment.id, {
+          studentId: form.studentId,
+          amount,
+          dueDate: form.dueDate,
+          feeType: form.feeType,
+          description: (form.description ?? '').toString().trim() || null,
+          status: form.status,
+          reference: (form.reference ?? '').toString().trim() || null,
+          academicYearId,
+          templateFields,
+        });
+      } else {
+        // The invoice number is always generated server-side (INV-YYYY-######).
+        const created = await apiCreatePayment({
+          studentId: form.studentId,
+          amount,
+          dueDate: form.dueDate,
+          feeType: form.feeType,
+          description: (form.description ?? '').toString().trim() || undefined,
+          academicYearId,
+          templateFields,
+        });
+        // Money already in hand → a real receipt for the full amount, so the
+        // charge's status becomes "paid" the way the ledger derives it.
+        if (collectNow) {
+          await apiCreateReceipt({
+            paymentId: created.id,
+            amount,
+            receivedOn,
+            method: receivedMethod,
+            reference: receivedReference.trim() || undefined,
+          });
+        }
+      }
       await onSaved();
     } catch (err) {
       setError((err as Error).message);
@@ -545,31 +591,18 @@ function PaymentModal({
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        {/* A separate labeled field (not sharing the "Student" label) so
-            `fieldByLabel(modal, 'Student')` in payments.spec.ts still finds
-            the <select> immediately after the "Student" label — see the
-            xpath following::-axis note in tests/utils/ui.ts. */}
+        {/* One searchable combobox instead of a "Filter students" box + a capped
+            <select> (two widgets for one choice, feedback on iteam_university
+            with ~2 050 students). Typing IS the filtering; see StudentPicker. */}
         <div className="sm:col-span-2">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Filter students</label>
-          <input
-            className="field"
-            value={studentQuery}
-            onChange={(e) => setStudentQuery(e.target.value)}
-            placeholder="Search by name…"
-          />
-          {matchedStudents.length > STUDENT_OPTION_CAP && (
-            <p className="mt-1 text-xs text-surface-500">
-              Showing {STUDENT_OPTION_CAP} of {matchedStudents.length} matches — keep typing to narrow further.
-            </p>
-          )}
+          <StudentPicker students={students} value={form.studentId} onChange={(sid) => set('studentId', sid)} required autoFocus={!payment} />
         </div>
-        <div className="sm:col-span-2">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Student</label>
-          <select className="field" value={form.studentId} onChange={(e) => set('studentId', e.target.value)} required>
-            <option value="">Select a student…</option>
-            {filteredStudents.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Fee type</label>
+          <select className="field" value={form.feeType ?? 'tuition'} onChange={(e) => set('feeType', e.target.value as PaymentFeeType)} required>
+            {PAYMENT_FEE_TYPES.map((ft) => (
+              <option key={ft} value={ft}>
+                {FEE_TYPE_LABEL[ft]}
               </option>
             ))}
           </select>
@@ -583,46 +616,94 @@ function PaymentModal({
           <input className="field" type="date" value={form.dueDate} onChange={(e) => set('dueDate', e.target.value)} required />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Payment method</label>
-          <select className="field" value={form.paymentMethod} onChange={(e) => set('paymentMethod', e.target.value as PaymentMethod)}>
-            {PAYMENT_METHODS.map((m) => (
-              <option key={m} value={m}>
-                {PAYMENT_METHOD_LABEL[m]}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Invoice number <span className="text-surface-400">(blank = auto)</span>
-          </label>
-          <input
-            className="field"
-            value={form.invoiceNumber ?? ''}
-            onChange={(e) => set('invoiceNumber', e.target.value)}
-            placeholder="INV-2026-000123"
-          />
-        </div>
-        <div className="sm:col-span-2">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Reference <span className="text-surface-400">(optional)</span>
-          </label>
-          <input className="field" value={form.reference ?? ''} onChange={(e) => set('reference', e.target.value)} placeholder="e.g. bank transfer receipt id" />
-        </div>
-        <div className="sm:col-span-2">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
-          <select className="field" value={form.status} onChange={(e) => set('status', e.target.value as PaymentStatus)}>
-            <option value="unpaid">Unpaid</option>
-            <option value="partial">Partial</option>
-            <option value="paid">Paid</option>
-          </select>
-        </div>
-        <div className="sm:col-span-2">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
             Description <span className="text-surface-400">(optional)</span>
           </label>
           <input className="field" value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} placeholder="e.g. Term 1 tuition" />
         </div>
+        {templateSpec?.template && (customTokens.length > 0 || autoTokens.length > 0) && (
+          <div className="rounded-lg border border-dashed border-surface-300 p-3 sm:col-span-2 dark:border-surface-700">
+            <p className="text-xs font-semibold uppercase tracking-wide text-surface-500">
+              Fields from the template « {templateSpec.template.name} »
+            </p>
+            {customTokens.length > 0 && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {customTokens.map((token) => (
+                  <div key={token}>
+                    <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{humanizeToken(token)}</label>
+                    <input
+                      className="field"
+                      value={templateFields[token] ?? ''}
+                      onChange={(e) => setTemplateFields((f) => ({ ...f, [token]: e.target.value }))}
+                      placeholder={`{{${token}}}`}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+            {autoTokens.length > 0 && (
+              <p className="mt-2 text-xs text-surface-500">
+                Filled automatically: {autoTokens.map(humanizeToken).join(', ')}.
+              </p>
+            )}
+          </div>
+        )}
+        {payment ? (
+          <>
+            {/* Legacy rows created before the receipt ledger existed carry a
+                hand-set status/reference; keep them editable here. Once a
+                receipt exists the server derives the status itself. */}
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
+              <select className="field" value={form.status} onChange={(e) => set('status', e.target.value as PaymentStatus)}>
+                <option value="unpaid">Unpaid</option>
+                <option value="partial">Partial</option>
+                <option value="paid">Paid</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+                Reference <span className="text-surface-400">(optional)</span>
+              </label>
+              <input className="field" value={form.reference ?? ''} onChange={(e) => set('reference', e.target.value)} placeholder="e.g. bank transfer receipt id" />
+            </div>
+            {payment.invoiceNumber && (
+              <p className="text-xs text-surface-500 sm:col-span-2">Invoice number: <span className="font-mono">{payment.invoiceNumber}</span></p>
+            )}
+          </>
+        ) : (
+          <div className="rounded-lg border border-surface-200 p-3 sm:col-span-2 dark:border-surface-700">
+            <label className="flex items-center gap-2 text-sm font-medium text-surface-700 dark:text-surface-300">
+              <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={collectNow} onChange={(e) => setCollectNow(e.target.checked)} />
+              Money already received — record the receipt now
+            </label>
+            {collectNow && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Received on</label>
+                  <input className="field" type="date" value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} required />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Payment method</label>
+                  <select className="field" value={receivedMethod} onChange={(e) => setReceivedMethod(e.target.value as PaymentMethod)}>
+                    {PAYMENT_METHODS.map((m) => (
+                      <option key={m} value={m}>
+                        {PAYMENT_METHOD_LABEL[m]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+                    Reference <span className="text-surface-400">(optional)</span>
+                  </label>
+                  <input className="field" value={receivedReference} onChange={(e) => setReceivedReference(e.target.value)} placeholder="Cheque no, transfer id…" />
+                </div>
+                <p className="text-xs text-surface-500 sm:col-span-3">A receipt for the full amount is created with the charge; the charge is then marked paid.</p>
+              </div>
+            )}
+          </div>
+        )}
       </div>
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
     </Modal>
