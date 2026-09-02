@@ -213,7 +213,7 @@ async function main(): Promise<void> {
     }
     check('available integrations are labelled', /Available today/.test(mig));
     check('planned ones are labelled separately', /On the roadmap — not available today/.test(mig));
-    check('Moodle is listed as available', mig.includes('Moodle'));
+    check('a real integration is listed as available', mig.includes('Microsoft Entra ID / Teams'));
     check('payment providers are NOT presented as available', mig.indexOf('Payment providers') > mig.indexOf('On the roadmap — not available today'));
 
     // ======================================================================

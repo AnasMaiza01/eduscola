@@ -23,7 +23,7 @@
 export type ModuleId =
   | 'dashboard' | 'students' | 'teachers' | 'courses' | 'classes' | 'grades'
   | 'attendance' | 'exams' | 'timetable' | 'payments' | 'cash' | 'admissions'
-  | 'documents' | 'messages' | 'iso' | 'competencies' | 'settings';
+  | 'documents' | 'messages' | 'iso' | 'competencies' | 'elearning' | 'settings';
 
 /** The five roles seeded into every tenant (DEFAULT_ROLE_NAMES in contracts). */
 export type RoleName = 'Admin' | 'Manager' | 'Teacher' | 'Student' | 'Parent';
@@ -46,7 +46,7 @@ export interface ModuleDef {
 }
 
 /**
- * The 16 modules. Paths are verified against the existing router — note that
+ * The 17 modules. Paths are verified against the existing router — note that
  * Admissions lives at `applicants` and Timetable's feature key is `timetabling`;
  * a Student's Payments is gated by `student-payments`, not `payments`, so that
  * key is resolved per role by `moduleFeature()` below.
@@ -141,6 +141,18 @@ export const MODULES: readonly ModuleDef[] = [
     labels: { default: 'Cash' },
   },
   {
+    // E-Learning: the course documents a teacher publishes and the students of
+    // that course download. Gated by `course-materials`, the same key as the
+    // "Fichiers" tab on a course — this module is the other door onto it, for
+    // people who think "where are my course files?" rather than navigating to a
+    // specific course first. Parent is the one default role left out (see
+    // ROLE_MODULES below and DEFAULT_ROLE_PERMISSIONS in contracts/role.ts).
+    id: 'elearning', path: 'elearning', feature: 'course-materials', group: 'academic',
+    labels: {
+      default: 'E-Learning', Teacher: 'My Course Files', Student: 'My Course Files',
+    },
+  },
+  {
     id: 'documents', path: 'documents', feature: 'documents', group: 'academic',
     labels: {
       default: 'Documents', Teacher: 'My Documents', Student: 'My Documents',
@@ -179,11 +191,11 @@ const ROLE_MODULES: Record<RoleName, ModuleId[]> = {
   Manager: MODULES.map((m) => m.id),
   Teacher: [
     'dashboard', 'students', 'courses', 'classes', 'grades', 'attendance',
-    'exams', 'timetable', 'documents', 'messages', 'competencies',
+    'exams', 'timetable', 'documents', 'messages', 'competencies', 'elearning',
   ],
   Student: [
     'dashboard', 'courses', 'classes', 'grades', 'attendance', 'exams',
-    'timetable', 'payments', 'documents', 'messages', 'competencies',
+    'timetable', 'payments', 'documents', 'messages', 'competencies', 'elearning',
   ],
   Parent: [
     'dashboard', 'courses', 'classes', 'grades', 'attendance', 'exams',

@@ -73,7 +73,6 @@ export const ALL_OFFER_CAPABILITIES: string[] = [
   'Internal messaging between staff, teachers and students',
   'Notifications and the institution calendar',
   'Audit trail of every change, with error reporting',
-  'Moodle and e-learning links, when the institution runs one',
   'Single sign-on (Google, Microsoft) and Microsoft 365 provisioning, activated per deployment',
   'Problem reporting from inside the application',
   'Institution branding: logo, colours and a white-labelled sign-in page',

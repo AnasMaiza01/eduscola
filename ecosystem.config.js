@@ -24,7 +24,7 @@
 // Each worker is `ts-node`, matching how eduscola2-backend/eduscola2-prod
 // already run (see apps/server/src/dev.ts) — this repo ships no apps/*/dist,
 // so a compiled-JS process definition would not start.
-const WORKERS = ['email', 'pdf', 'import', 'sync', 'report'];
+const WORKERS = ['email', 'pdf', 'import', 'report'];
 
 module.exports = {
   apps: WORKERS.map((name) => ({

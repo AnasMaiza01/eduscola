@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  BookMarked, Layers, CalendarCheck, Users2, CalendarClock, CalendarRange, FileSpreadsheet, MessageSquareWarning,
-  ChevronDown, ChevronRight, Plus, X, Loader2, CheckCircle2, Printer, AlertTriangle,
+  BookMarked, CalendarCheck, Users2, CalendarClock, CalendarRange, FileSpreadsheet, MessageSquareWarning,
+  X, Loader2, CheckCircle2, Printer, AlertTriangle,
+  Search,
 } from 'lucide-react';
 import {
   apiListPrograms, Program, apiListModules, Module, apiListCourses, Course,
@@ -18,19 +19,24 @@ import {
 } from '../api';
 import { StaffExams } from './ExamsPage';
 import { useModuleLabel } from '../hooks/useModuleLabel';
-import { ProgramModal } from '../components/ProgramModal';
-import { ModuleModal } from '../components/ModuleModal';
-import { CourseModal } from '../components/CourseModal';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { useAcademicYear } from '../academic-year';
-import { Skeleton } from '../components/Skeleton';
 import { Overlay } from '../components/ui/Modal';
 
-type Tab = 'structure' | 'modules' | 'absences' | 'affectation' | 'planning' | 'calendar' | 'exams' | 'complaints';
+type Tab = 'modules' | 'absences' | 'affectation' | 'planning' | 'calendar' | 'exams' | 'complaints';
 
+// "Structure académique" (Program → Modules → Courses, with a level-filtered
+// accordion) was removed outright — not redesigned — at the user's explicit
+// direction (feedback #418, and a later direct instruction confirming
+// "remove completely... not redesign it"). It duplicated /dashboard/academics
+// (AcademicsPage.tsx: the SAME Program → Semesters → Units → Modules →
+// Courses hierarchy, same ProgramModal/ModuleModal/CourseModal, full CRUD),
+// which is unaffected and remains the place to manage the curriculum
+// structure. "Modules & Matières" (course-level detail: teacher, hours,
+// régime, fiche matière) is a DIFFERENT surface with no equivalent elsewhere
+// on this page, so it stays and is now the default tab.
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
-  { key: 'structure', label: 'Structure académique', icon: <Layers size={16} /> },
   { key: 'modules', label: 'Modules & Matières', icon: <BookMarked size={16} /> },
   { key: 'absences', label: 'Absences', icon: <CalendarCheck size={16} /> },
   { key: 'affectation', label: 'Affectation', icon: <Users2 size={16} /> },
@@ -45,13 +51,13 @@ export function PedagogiquesPage() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab') as Tab | null;
-  const [tab, setTabState] = useState<Tab>(requestedTab && TABS.some((tb) => tb.key === requestedTab) ? requestedTab : 'structure');
+  const [tab, setTabState] = useState<Tab>(requestedTab && TABS.some((tb) => tb.key === requestedTab) ? requestedTab : 'modules');
 
   // ?tab=exams — deep link from the old standalone /dashboard/exams page,
   // redirected here for Admin (see ExamsRoute in App.tsx).
   function setTab(next: Tab) {
     setTabState(next);
-    setSearchParams(next === 'structure' ? {} : { tab: next }, { replace: true });
+    setSearchParams(next === 'modules' ? {} : { tab: next }, { replace: true });
   }
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -59,18 +65,25 @@ export function PedagogiquesPage() {
         <h1 className="text-2xl font-bold tracking-tight">{t('Pédagogiques')}</h1>
         <p className="mt-1 text-surface-500">{t('Curriculum structure, absences, assignments, planning and exams — in one place.')}</p>
       </div>
-      <div className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800">
+      {/*
+        A single scrollable row instead of the old `flex-wrap` strip — 8 tabs
+        wrapped onto two ragged rows on anything narrower than ~1400px
+        (feedback #413's report on this exact view: "messy tab navigation").
+        `shrink-0` keeps a tab's label from compressing/wrapping mid-word as
+        the row is squeezed; overflow scrolls horizontally instead, with the
+        app's existing slim themed scrollbar (index.css) as the affordance.
+      */}
+      <div className="flex flex-nowrap gap-1 overflow-x-auto border-b border-surface-200 dark:border-surface-800">
         {TABS.map((tb) => (
           <button
             key={tb.key}
             onClick={() => setTab(tb.key)}
-            className={'flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition ' + (tab === tb.key ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}
+            className={'flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition ' + (tab === tb.key ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}
           >
             {tb.icon} {t(tb.label)}
           </button>
         ))}
       </div>
-      {tab === 'structure' && <StructureTab />}
       {tab === 'modules' && <ModulesMatieresTab />}
       {tab === 'absences' && <AbsencesTab />}
       {tab === 'affectation' && <AffectationTab />}
@@ -82,111 +95,10 @@ export function PedagogiquesPage() {
   );
 }
 
-/* ======================== 1. Structure académique ======================== */
+/* ======================== 1. Modules & Matières ======================== */
 
-function StructureTab() {
-  const { t } = useI18n();
-  const { academicYearId } = useAcademicYear();
-  const [programs, setPrograms] = useState<Program[] | null>(null);
-  const [modules, setModules] = useState<Module[]>([]);
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [expandedPrograms, setExpandedPrograms] = useState<Set<string>>(new Set());
-  const [expandedModules, setExpandedModules] = useState<Set<string>>(new Set());
-  const [editingProgram, setEditingProgram] = useState<{ program: Program | null } | null>(null);
-  const [editingModule, setEditingModule] = useState<{ module: Module | null; programId?: string } | null>(null);
-  const [editingCourse, setEditingCourse] = useState<{ course: Course | null; programId?: string; moduleId?: string } | null>(null);
-
-  async function reload() {
-    const [p, m, c] = await Promise.all([apiListPrograms(), apiListModules(), apiListCourses()]);
-    setPrograms(p);
-    setModules(m);
-    setCourses(c);
-  }
-  useEffect(() => { reload(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function toggleProgram(id: string) {
-    setExpandedPrograms((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  }
-  function toggleModule(id: string) {
-    setExpandedModules((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
-        <button className="btn-primary" onClick={() => setEditingProgram({ program: null })}><Plus size={16} className="mr-1.5" /> {t('Add Program')}</button>
-      </div>
-      {programs === null ? (
-        <div className="space-y-2">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
-      ) : programs.length === 0 ? (
-        <p className="py-8 text-center text-sm text-surface-400">{t('No programs yet.')}</p>
-      ) : (
-        <div className="space-y-2">
-          {programs.map((p) => {
-            const programModules = modules.filter((m) => m.programId === p.id).sort((a, b) => a.semester - b.semester);
-            const open = expandedPrograms.has(p.id);
-            return (
-              <div key={p.id} className="card p-0 overflow-hidden">
-                <button onClick={() => toggleProgram(p.id)} className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-surface-50 dark:hover:bg-surface-800/40">
-                  {open ? <ChevronDown size={16} className="shrink-0 text-surface-400" /> : <ChevronRight size={16} className="shrink-0 text-surface-400" />}
-                  <span className="min-w-0 flex-1">
-                    <span className="font-semibold">{p.name}</span>
-                    <span className="ml-2 text-xs text-surface-400">{p.code}{p.level ? ` · ${p.level}` : ''}</span>
-                  </span>
-                  <span className="shrink-0 text-xs text-surface-400">{programModules.length} {t('modules')}</span>
-                  <button onClick={(e) => { e.stopPropagation(); setEditingModule({ module: null, programId: p.id }); }} className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10">{t('+ Module')}</button>
-                  <button onClick={(e) => { e.stopPropagation(); setEditingProgram({ program: p }); }} className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800">{t('Edit')}</button>
-                </button>
-                {open && (
-                  <div className="border-t border-surface-100 px-4 py-2 dark:border-surface-800">
-                    {programModules.length === 0 ? (
-                      <p className="py-3 text-center text-xs text-surface-400">{t('No modules yet.')}</p>
-                    ) : programModules.map((m) => {
-                      const moduleCourses = courses.filter((c) => c.module_id === m.id);
-                      const mOpen = expandedModules.has(m.id);
-                      return (
-                        <div key={m.id} className="border-b border-surface-50 py-2 last:border-0 dark:border-surface-800/60">
-                          <button onClick={() => toggleModule(m.id)} className="flex w-full items-center gap-2 text-left">
-                            {mOpen ? <ChevronDown size={14} className="shrink-0 text-surface-400" /> : <ChevronRight size={14} className="shrink-0 text-surface-400" />}
-                            <span className="min-w-0 flex-1 text-sm">
-                              <span className="font-medium">S{m.semester} · {m.name}</span>
-                              <span className="ml-2 text-xs text-surface-400">{m.credits} ECTS{m.prerequisites.length ? ` · ${t('prereq')}: ${m.prerequisites.join(', ')}` : ''}</span>
-                            </span>
-                            <span className="shrink-0 text-xs text-surface-400">{moduleCourses.length} {t('courses')}</span>
-                            <button onClick={(e) => { e.stopPropagation(); setEditingCourse({ course: null, programId: p.id, moduleId: m.id }); }} className="shrink-0 rounded-md px-2 py-0.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10">{t('+ Course')}</button>
-                            <button onClick={(e) => { e.stopPropagation(); setEditingModule({ module: m, programId: p.id }); }} className="shrink-0 rounded-md px-2 py-0.5 text-xs font-medium text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800">{t('Edit')}</button>
-                          </button>
-                          {mOpen && (
-                            <ul className="ml-6 mt-1.5 space-y-1">
-                              {moduleCourses.length === 0 ? (
-                                <li className="text-xs text-surface-400">{t('No courses yet.')}</li>
-                              ) : moduleCourses.map((c) => (
-                                <li key={c.id} className="flex items-center gap-2 text-sm">
-                                  <span className="h-1.5 w-1.5 rounded-full bg-surface-300 dark:bg-surface-600" />
-                                  <span className="min-w-0 flex-1 truncate">{c.name} <span className="text-xs text-surface-400">({c.code})</span></span>
-                                  <button onClick={() => setEditingCourse({ course: c })} className="shrink-0 text-xs font-medium text-surface-400 hover:text-brand-600">{t('Edit')}</button>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {editingProgram && <ProgramModal program={editingProgram.program} academicYearId={academicYearId} onClose={() => setEditingProgram(null)} onSaved={async () => { setEditingProgram(null); await reload(); }} />}
-      {editingModule && <ModuleModal module={editingModule.module} programs={programs ?? []} academicYearId={academicYearId} defaultProgramId={editingModule.programId} onClose={() => setEditingModule(null)} onSaved={async () => { setEditingModule(null); await reload(); }} />}
-      {editingCourse && <CourseModal course={editingCourse.course} academicYearId={academicYearId} defaultProgramId={editingCourse.programId} defaultModuleId={editingCourse.moduleId} onClose={() => setEditingCourse(null)} onSaved={async () => { setEditingCourse(null); await reload(); }} />}
-    </div>
-  );
-}
-
-/* ======================== 2. Modules & Matières ======================== */
+/** Rows per page — matches StudentsPage, the app's other long-list table. */
+const COURSE_PAGE_SIZE = 25;
 
 function ModulesMatieresTab() {
   const { t } = useI18n();
@@ -195,6 +107,8 @@ function ModulesMatieresTab() {
   const [modules, setModules] = useState<Module[]>([]);
   const [programId, setProgramId] = useState('');
   const [moduleId, setModuleId] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [fiche, setFiche] = useState<Course | null>(null);
 
   async function reload() {
@@ -205,54 +119,197 @@ function ModulesMatieresTab() {
   }
   useEffect(() => { reload(); }, []);
 
-  const filtered = (courses ?? []).filter((c) => (!programId || c.program_id === programId) && (!moduleId || c.module_id === moduleId));
+  const searchNorm = search.trim().toLowerCase();
+  const filtered = (courses ?? []).filter(
+    (c) =>
+      (!programId || c.program_id === programId) &&
+      (!moduleId || c.module_id === moduleId) &&
+      (!searchNorm || c.name.toLowerCase().includes(searchNorm) || c.code.toLowerCase().includes(searchNorm)),
+  );
+  const filtersActive = programId !== '' || moduleId !== '' || search !== '';
+
+  /*
+   * Paginate (feedback #422: "the table of data here is scrollable too much").
+   * iteam_university has 842 courses and every one of them was rendered into a
+   * single table — the page scrolled for thousands of pixels with no way to
+   * jump, and the browser laid out 842 rows on every filter keystroke.
+   * Client-side like StudentsPage: the list endpoint returns the full set
+   * (needed anyway for the search/filter to be complete), so this slices what
+   * is already in memory.
+   *
+   * `safePage` CLAMPS rather than storing a corrected page — filtering can
+   * shrink the list below the current page and a stale `page` would render an
+   * empty table. Filter changes additionally reset to page 1, so narrowing a
+   * search never strands the user on a page that no longer exists.
+   */
+  const totalPages = Math.max(1, Math.ceil(filtered.length / COURSE_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageItems = filtered.slice((safePage - 1) * COURSE_PAGE_SIZE, safePage * COURSE_PAGE_SIZE);
+  const rangeStart = filtered.length === 0 ? 0 : (safePage - 1) * COURSE_PAGE_SIZE + 1;
+  const rangeEnd = Math.min(safePage * COURSE_PAGE_SIZE, filtered.length);
+
+  /*
+   * Drop meta fields that are empty for EVERY course in the tenant. On
+   * iteam_university "Module" and "Enseignant" are null on all 842 rows (no
+   * course is linked to a module, none has a teacher assigned), so two of the
+   * four attributes were a wall of "—" — pure noise on every card. Computed
+   * from the FULL set, not `filtered`, so the cards keep a stable shape while
+   * the user searches instead of fields appearing and vanishing as the result
+   * set changes.
+   */
+  const all = courses ?? [];
+  const showModule = all.some((c) => c.module_name);
+  const showTeacher = all.some((c) => c.teacher_name);
+  const showHours = all.some((c) => c.heures_cours != null || c.hours_per_week != null);
+  const showRegime = all.some((c) => c.regime);
+
+  /** Filter changes invalidate the current page — always go back to the first. */
+  const onFilterChange = (apply: () => void) => { apply(); setPage(1); };
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        <select className="field w-auto" value={programId} onChange={(e) => { setProgramId(e.target.value); setModuleId(''); }}>
+      {/* Was two `field w-auto` selects stacked full-width on their own rows —
+          `.field` bakes in `width: 100%` (index.css: `.field { @apply w-full … }`),
+          which `w-auto` does not reliably override (feedback #420: "this tab
+          should have a better UI/UX"). `max-w-[…]` works because it's a
+          DIFFERENT property (max-width caps the 100% instead of fighting it) —
+          the same fix already proven on ProgramsPage.tsx's level filter. Also
+          added a search box, matching the Structure académique tab's control
+          bar (feedback #413) for a consistent filter pattern across the page. */}
+      <div className="flex flex-wrap items-center gap-2">
+        {/*
+          The search box used to be an `input` wrapped in `.card` — and `.card`
+          carries `p-6`, so it rendered ~72px tall next to ~42px dropdowns, a
+          visibly mismatched slab (feedback #424/#425/#426, all "improve the
+          search bar"). Now it is a plain `.field` with the magnifier absolutely
+          positioned inside it, which is the pattern AcademicsPage already uses:
+          the input and the two selects are all `.field`, so their heights match
+          by construction instead of by coincidence. Also gained a clear button,
+          since an active filter should be dismissible without selecting the
+          text by hand.
+        */}
+        <div className="relative min-w-[16rem] flex-1">
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
+          <input
+            className="field w-full pl-9 pr-9"
+            placeholder={t('Search courses by name or code…')}
+            value={search}
+            onChange={(e) => onFilterChange(() => setSearch(e.target.value))}
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => onFilterChange(() => setSearch(''))}
+              className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
+              title={t('Clear')}
+              aria-label={t('Clear')}
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+        <select className="field w-auto max-w-[14rem]" value={programId} onChange={(e) => onFilterChange(() => { setProgramId(e.target.value); setModuleId(''); })}>
           <option value="">{t('All programs')}</option>
           {programs.map((p) => (<option key={p.id} value={p.id}>{p.name}</option>))}
         </select>
-        <select className="field w-auto" value={moduleId} onChange={(e) => setModuleId(e.target.value)}>
+        <select className="field w-auto max-w-[14rem]" value={moduleId} onChange={(e) => onFilterChange(() => setModuleId(e.target.value))}>
           <option value="">{t('All modules')}</option>
           {modules.filter((m) => !programId || m.programId === programId).map((m) => (<option key={m.id} value={m.id}>{m.name}</option>))}
         </select>
       </div>
-      <div className="card overflow-hidden p-0">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">{t('Course')}</th>
-                <th className="px-4 py-3 font-medium">{t('Module')}</th>
-                <th className="px-4 py-3 font-medium">{t('Teacher')}</th>
-                <th className="px-4 py-3 font-medium">{t('Hours')}</th>
-                <th className="px-4 py-3 font-medium">{t('Régime')}</th>
-                <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {courses === null ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-surface-400"><Loader2 size={18} className="mx-auto animate-spin" /></td></tr>
-              ) : filtered.length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-surface-400">{t('No courses found.')}</td></tr>
-              ) : filtered.map((c) => (
-                <tr key={c.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                  <td className="px-4 py-3 font-medium">{c.name} <span className="text-xs text-surface-400">({c.code})</span></td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.module_name ?? '—'}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.teacher_name ?? '—'}</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.heures_cours ?? c.hours_per_week ?? '—'}h</td>
-                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.regime ?? '—'}</td>
-                  <td className="px-4 py-3 text-right">
-                    <button onClick={() => setFiche(c)} className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10">{t('Fiche matière')}</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {/*
+        A responsive CARD GRID rather than a table. A course is a small record
+        with a handful of short attributes and one action, which reads better
+        as a tile than as a wide row whose right-hand columns were mostly empty
+        — and the grid reflows to 1/2/3 columns instead of forcing the
+        horizontal scroll the table needed on a laptop.
+
+        Each card is itself the button that opens the fiche (a whole-card
+        target, matching ScolaritePage's card grid) — so there is no nested
+        interactive element, which a <button> inside a clickable card would be.
+      */}
+      {courses === null ? (
+        <div className="card grid place-items-center py-16 text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
+      ) : filtered.length === 0 ? (
+        <div className="card flex flex-col items-center gap-2 py-16 text-center">
+          <BookMarked size={26} className="text-surface-400" />
+          <p className="text-sm text-surface-500">{filtersActive ? t('No courses match your filters.') : t('No courses found.')}</p>
         </div>
-      </div>
+      ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {pageItems.map((c) => {
+              // `?? '—'` used to sit INSIDE the template, rendering a bare
+              // "—h" for every course with no hours recorded (visible in
+              // #422's screenshot). The unit belongs to the number, not to
+              // the placeholder.
+              const hours = c.heures_cours ?? c.hours_per_week;
+              // Which meta rows this card shows is decided ONCE for the whole
+              // tenant (showModule/showTeacher/…), not per card: a field that
+              // is empty for every course is dropped entirely, but a field
+              // some courses have keeps its slot on all of them so the cards
+              // stay the same height and the labels line up down each column.
+              const meta: Array<[string, string]> = [
+                ...(showModule ? [[t('Module'), c.module_name ?? '—'] as [string, string]] : []),
+                ...(showTeacher ? [[t('Teacher'), c.teacher_name ?? '—'] as [string, string]] : []),
+                ...(showHours ? [[t('Hours'), hours != null ? `${hours}h` : '—'] as [string, string]] : []),
+                ...(showRegime ? [[t('Régime'), c.regime ?? '—'] as [string, string]] : []),
+              ];
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => setFiche(c)}
+                  title={c.name}
+                  className="card flex h-full flex-col gap-3 text-left transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-elevated dark:hover:border-brand-500/40"
+                >
+                  <div className="min-w-0">
+                    {/* Course names here run long ("Bases des routeurs et du
+                        routage (CCNA Cisco Modules 2)") — clamp to two lines
+                        so one verbose title cannot stretch its whole row. */}
+                    <p className="line-clamp-2 font-semibold leading-snug">{c.name}</p>
+                    <p className="mt-1 truncate font-mono text-xs text-surface-400">{c.code}</p>
+                  </div>
+                  {meta.length > 0 && (
+                    <dl className="grid gap-1 border-t border-surface-100 pt-3 text-sm dark:border-surface-800">
+                      {meta.map(([label, value]) => (
+                        <div key={label} className="flex items-baseline justify-between gap-3">
+                          <dt className="shrink-0 text-xs text-surface-400">{label}</dt>
+                          <dd className="min-w-0 truncate text-surface-700 dark:text-surface-300">{value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                  <span className="mt-auto pt-1 text-xs font-medium text-brand-700 dark:text-brand-300">{t('Fiche matière')} →</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            <span className="text-surface-500">
+              {rangeStart}–{rangeEnd} {t('of')} {filtered.length}
+              {filtersActive && ` (${t('filtered from')} ${all.length})`}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={safePage <= 1}
+              >
+                {t('Previous')}
+              </button>
+              <span className="text-surface-500">{t('Page')} {safePage} {t('of')} {totalPages}</span>
+              <button
+                className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={safePage >= totalPages}
+              >
+                {t('Next')}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
       {fiche && <FicheMatiereModal course={fiche} onClose={() => setFiche(null)} onSaved={async () => { setFiche(null); await reload(); }} />}
     </div>
   );
@@ -339,7 +396,7 @@ function FicheMatiereModal({ course, onClose, onSaved }: { course: Course; onClo
   );
 }
 
-/* ======================== 3. Absences ======================== */
+/* ======================== 2. Absences ======================== */
 
 function AbsencesTab() {
   const { t } = useI18n();
@@ -576,7 +633,7 @@ function TeacherAbsences() {
   );
 }
 
-/* ======================== 4. Affectation ======================== */
+/* ======================== 3. Affectation ======================== */
 
 function AffectationTab() {
   const { t } = useI18n();
@@ -603,10 +660,50 @@ function StudentAssignment() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ succeeded: number; failed: number } | null>(null);
 
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+
   useEffect(() => { apiListClasses().then(setClasses).catch(() => undefined); }, []);
   useEffect(() => { apiListStudents({ classId: sourceClassId || undefined }).then(setStudents).catch(() => setStudents([])); }, [sourceClassId]);
 
   function toggle(id: string) { setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; }); }
+
+  /*
+   * Paginate the picker (feedback #427: "I want to apply pagination here").
+   * This list is every student in the school — 2048 on iteam_university — and
+   * all of them were rendered into one 320px-tall scroll box, so choosing
+   * anyone meant dragging through a couple of thousand rows inside a window
+   * eight rows high.
+   *
+   * Two things this must not break, both because the list is a MULTI-SELECT
+   * feeding a bulk assign:
+   *  - `selected` holds ids, not indices, so a selection SURVIVES paging and
+   *    searching. Assigning after picking people on three different pages
+   *    sends all of them.
+   *  - the counter therefore stays "<selected> / <all matching>", not
+   *    "/ this page" — the number a user needs before pressing Assign is how
+   *    many they have picked in total, including the ones now off-screen.
+   * A "clear" control is offered whenever anything is selected, since those
+   * off-page picks are otherwise invisible and impossible to undo.
+   *
+   * PAGE_SIZE is 12 rather than the 25 used by the course/student tables:
+   * this is a picker sitting inside a card next to other controls, so a page
+   * short enough to render WITHOUT a nested scrollbar is worth more than
+   * matching the other lists — nesting a scroll region inside a paginated
+   * list is exactly the fiddliness being reported.
+   */
+  const searchNorm = search.trim().toLowerCase();
+  const matching = students.filter(
+    (s) => !searchNorm || (s.name ?? '').toLowerCase().includes(searchNorm) || (s.email ?? '').toLowerCase().includes(searchNorm),
+  );
+  const PICKER_PAGE_SIZE = 12;
+  const totalPages = Math.max(1, Math.ceil(matching.length / PICKER_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageStudents = matching.slice((safePage - 1) * PICKER_PAGE_SIZE, safePage * PICKER_PAGE_SIZE);
+  const rangeStart = matching.length === 0 ? 0 : (safePage - 1) * PICKER_PAGE_SIZE + 1;
+  const rangeEnd = Math.min(safePage * PICKER_PAGE_SIZE, matching.length);
+  // Narrowing the list invalidates the current page — go back to the first.
+  useEffect(() => { setPage(1); }, [sourceClassId, searchNorm]);
 
   async function onAssign() {
     if (!targetClassId || selected.size === 0) return;
@@ -644,18 +741,79 @@ function StudentAssignment() {
       </div>
       {result && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">{t('Done')}: {result.succeeded} {t('succeeded')}{result.failed > 0 ? `, ${result.failed} ${t('failed')}` : ''}.</p>}
       <div className="card overflow-hidden p-0">
-        <div className="flex items-center justify-between border-b border-surface-200 px-4 py-2.5 dark:border-surface-800">
-          <span className="text-sm font-medium">{selected.size} / {students.length} {t('selected')}</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-200 px-4 py-2.5 dark:border-surface-800">
+          <span className="text-sm font-medium">
+            {selected.size} / {matching.length} {t('selected')}
+            {selected.size > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelected(new Set())}
+                className="ml-2 text-xs font-medium text-brand-700 hover:underline dark:text-brand-300"
+              >
+                {t('Clear')}
+              </button>
+            )}
+          </span>
           <button className="btn-primary py-1.5 text-xs" onClick={onAssign} disabled={busy || selected.size === 0 || !targetClassId}>{busy ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : null}{t('Assign selected')}</button>
         </div>
-        <div className="max-h-80 overflow-y-auto">
-          {students.map((s) => (
-            <label key={s.id} className="flex items-center gap-2 border-b border-surface-100 px-4 py-2 text-sm last:border-0 dark:border-surface-800/60">
-              <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={selected.has(String(s.id))} onChange={() => toggle(String(s.id))} />
-              {s.name} <span className="text-xs text-surface-400">{s.email}</span>
-            </label>
-          ))}
+
+        <div className="border-b border-surface-200 px-4 py-2.5 dark:border-surface-800">
+          <div className="relative">
+            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
+            <input
+              className="field w-full pl-9 pr-9"
+              placeholder={t('Search students by name or email…')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
+                title={t('Clear')}
+                aria-label={t('Clear')}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
         </div>
+
+        {pageStudents.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm text-surface-400">{t('No students found.')}</p>
+        ) : pageStudents.map((s) => (
+          <label key={s.id} className="flex cursor-pointer items-center gap-2 border-b border-surface-100 px-4 py-2 text-sm last:border-0 hover:bg-surface-50 dark:border-surface-800/60 dark:hover:bg-surface-800/40">
+            <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={selected.has(String(s.id))} onChange={() => toggle(String(s.id))} />
+            <span className="min-w-0 truncate">{s.name} <span className="text-xs text-surface-400">{s.email}</span></span>
+          </label>
+        ))}
+
+        {matching.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 px-4 py-2.5 text-sm dark:border-surface-800">
+            <span className="text-surface-500">
+              {rangeStart}–{rangeEnd} {t('of')} {matching.length}
+              {searchNorm && ` (${t('filtered from')} ${students.length})`}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={safePage <= 1}
+              >
+                {t('Previous')}
+              </button>
+              <span className="text-surface-500">{t('Page')} {safePage} {t('of')} {totalPages}</span>
+              <button
+                className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={safePage >= totalPages}
+              >
+                {t('Next')}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -720,7 +878,7 @@ function TeacherAssignment() {
   );
 }
 
-/* ======================== 5. Planning des cours ======================== */
+/* ======================== 4. Planning des cours ======================== */
 
 function PlanningTab() {
   const { t } = useI18n();
@@ -811,7 +969,7 @@ function PlanningTab() {
   );
 }
 
-/* ======================== 6. Calendrier universitaire ======================== */
+/* ======================== 5. Calendrier universitaire ======================== */
 
 function CalendarTab() {
   const { t } = useI18n();
@@ -855,7 +1013,7 @@ function CalendarTab() {
   );
 }
 
-/* ======================== 7. Examens/DS ======================== */
+/* ======================== 6. Examens/DS ======================== */
 
 // Reuses the full standalone Exams page's staff view (filters, pagination,
 // CSV export, edit, seating plan + convocations, absence ledger, room-
@@ -867,7 +1025,7 @@ function ExamsTabContent() {
 }
 
 
-/* ======================== 8. Réclamations ======================== */
+/* ======================== 7. Réclamations ======================== */
 
 function ComplaintsTab() {
   const { t } = useI18n();

@@ -44,7 +44,7 @@ import { GatewayModule } from '../../gateway/src/gateway.module';
  *
  * Three things it deliberately checks that are easy to get wrong:
  *  • the ALL-TIER modules (messages, deliberation, audit, notifications,
- *    e-learning, feedback) must NEVER 403 on a tier — they have no FEATURES_MAP
+ *    feedback) must NEVER 403 on a tier — they have no FEATURES_MAP
  *    key on purpose and gating them would be a pricing change, not a fix;
  *  • `GET /documents/pdf/:kind` is checked PER KIND against the feature owning
  *    the data (a payslip is `teacher-payments`, a receipt is `student-payments`),
@@ -120,7 +120,6 @@ const PROBES: Probe[] = [
   { feature: null, path: '/messages/inbox', label: 'GET /messages/inbox' },
   { feature: null, path: '/deliberation', label: 'GET /deliberation' },
   { feature: null, path: '/audit', label: 'GET /audit' },
-  { feature: null, path: '/elearning/dashboard', label: 'GET /elearning/dashboard' },
   { feature: null, path: '/branding', label: 'GET /branding' },
 ];
 

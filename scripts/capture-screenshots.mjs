@@ -397,7 +397,6 @@ const SHOTS = [
   ['assessment', '/dashboard/grades'],
   ['finance', '/dashboard/payments'],
   ['documents', '/dashboard/documents'],
-  ['e-learning', '/dashboard/lms'],
   ['competency', '/dashboard/competencies'],
   ['quality', '/dashboard/iso'],
   ['internships', '/dashboard/internships'],

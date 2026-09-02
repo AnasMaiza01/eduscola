@@ -64,6 +64,44 @@ export function installChunkReload(): void {
 }
 
 /**
+ * Same recovery, for the ONE stale-deploy failure `installChunkReload` cannot
+ * see: the app's OWN bundled stylesheet is a plain `<link rel="stylesheet">`
+ * baked into index.html at build time (not a dynamic import), so it never
+ * fires `vite:preloadError` and a 404 on it throws no catchable JS exception —
+ * ErrorBoundary never sees it either. A request landing during the deploy
+ * script's publish step (non-atomic: new files are written and old ones
+ * removed, not swapped in one move) can get an index.html whose CSS href was
+ * just deleted, or not yet written — the page then renders with ZERO styling,
+ * every element bare HTML (feedback #413, iteam_university's "structure
+ * académique" page: reported as "should have a better UI/UX", but the actual
+ * defect was the stylesheet 404ing, not the markup — reproduced by fetching
+ * the CSS at that timestamp and finding it briefly absent around a deploy).
+ *
+ * A `link`'s `error` event does not bubble, so this listens on the CAPTURE
+ * phase at `window` — the standard technique for observing resource-load
+ * failures. Scoped to our own hashed build assets (`/assets/…`) so an
+ * unrelated stylesheet failure (e.g. the Google Fonts link in index.html,
+ * loaded from a different origin) never triggers a reload for something a
+ * reload cannot fix.
+ */
+export function installStylesheetReload(): void {
+  window.addEventListener(
+    'error',
+    (e) => {
+      const target = e.target;
+      if (
+        target instanceof HTMLLinkElement &&
+        target.rel === 'stylesheet' &&
+        /\/assets\//.test(target.getAttribute('href') ?? '')
+      ) {
+        reloadForStaleChunk();
+      }
+    },
+    true,
+  );
+}
+
+/**
  * ErrorBoundary fallback. A stale-chunk error is benign and transient → reload
  * silently (showing a neutral "updating" note, never the scary message). Any
  * OTHER error, or a stale-chunk error that a reload already failed to fix, shows

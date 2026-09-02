@@ -60,7 +60,6 @@
       "@eduscola/plugin-teacher-sessions": ["plugins/teacher-sessions/src/index.ts"],
       "@eduscola/plugin-deliberation": ["plugins/deliberation/src/index.ts"],
       "@eduscola/plugin-audit": ["plugins/audit/src/index.ts"],
-      "@eduscola/plugin-lms": ["plugins/lms/src/index.ts"],
       "@eduscola/plugin-cash": ["plugins/cash/src/index.ts"],
       "@eduscola/plugin-notifications": ["plugins/notifications/src/index.ts"],
       "@eduscola/plugin-materials": ["plugins/materials/src/index.ts"],

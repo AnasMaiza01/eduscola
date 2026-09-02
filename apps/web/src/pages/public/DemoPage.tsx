@@ -46,7 +46,7 @@ const MODULE_OPTIONS: { value: LeadModuleKey; label: string }[] = [
   { value: 'assessment', label: 'Assessment & deliberation' },
   { value: 'finance', label: 'Finance' },
   { value: 'documents', label: 'Documents' },
-  { value: 'e-learning', label: 'E-learning (Moodle)' },
+  { value: 'e-learning', label: 'Course materials' },
   { value: 'competency', label: 'Competency framework' },
   { value: 'quality', label: 'Quality & accreditation' },
   { value: 'educational-intelligence', label: 'Educational intelligence' },

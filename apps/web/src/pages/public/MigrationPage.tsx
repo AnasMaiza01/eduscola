@@ -13,8 +13,9 @@ import { MarketingPage, Section, CardGrid, InfoCard, Step } from '../../componen
  *
  * So INTEGRATIONS below carries an explicit `available` flag and the two groups
  * are rendered under separate headings with different badges. An integration is
- * only marked available if it exists in the product today — Moodle, Microsoft
- * Teams/Entra and the CSV/XLSX importer do; everything else is listed honestly
+ * only marked available if it exists in the product today — Microsoft
+ * Teams/Entra, Google sign-in and the CSV/XLSX importer do; everything else is
+ * listed honestly
  * as roadmap, because a prospect who plans a migration around an integration
  * that does not exist finds out at the worst possible moment.
  */
@@ -30,7 +31,6 @@ const SOURCES: { icon: typeof FileSpreadsheet; label: string; note: string }[] =
 ];
 
 const INTEGRATIONS: { name: string; what: string; available: boolean }[] = [
-  { name: 'Moodle', what: 'Synchronisation of users, courses and enrolments with an existing Moodle installation.', available: true },
   { name: 'Microsoft Entra ID / Teams', what: 'Account provisioning and single sign-on for institutions on Microsoft 365.', available: true },
   { name: 'Google Workspace sign-in', what: 'Single sign-on for institutions using Google Workspace.', available: true },
   { name: 'CSV / XLSX import', what: 'Guided import with column detection, for students, teachers and other registries.', available: true },

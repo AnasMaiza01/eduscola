@@ -514,6 +514,17 @@ function ExamConvocations() {
     return () => { alive = false; };
   }, [academicYearId]);
 
+  // Nothing to convoke right now — an ever-present card reading "No upcoming
+  // exams" is dead weight on a dashboard whose whole point is at-a-glance
+  // signal (feedback #417, iteam_university: "this section... should be
+  // removed"). Unlike the calendar/nationality widgets, this one is legitimately
+  // EMPTY MOST OF THE TIME by nature (exam periods are short and infrequent),
+  // so collapsing it — rather than a permanent placeholder — is the fix, not a
+  // redesign: the table still renders exactly as before the moment there IS an
+  // upcoming exam. Stays visible on load (skeleton) and on a fetch error, so a
+  // real failure is never silently swallowed as "nothing to show".
+  if (exams !== null && exams.length === 0 && !error) return null;
+
   return (
     <div className="card">
       <div className="mb-3 flex items-center justify-between">
@@ -608,7 +619,20 @@ function AdminDashboard() {
       <GreetingClock name={displayName} school={user?.school} />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <StatTile icon={<Users size={22} />} label={t('Students')} value={usage?.studentCount ?? '—'} loading={!usage} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/students')} />
+        {/*
+          NOT `usage.studentCount` — that's the subscription/billing usage
+          figure (live, ALL years, checked against the plan's max_students
+          cap; UsageWidget below and the limit-enforcement path need exactly
+          that and must keep it). This tile sits next to widgets that DO react
+          to the header year selector (success rate, nationality chart,
+          enrolments by program — all from the same already-year-scoped
+          `stats` fetch), so a billing-wide count here read as "year
+          switching does nothing for Students" — the actual report was "years
+          separation is not applied for students". `stats.enrolments.total`
+          is the same non-cancelled-students-in-the-selected-year count the
+          chart below it already uses, at no extra request.
+        */}
+        <StatTile icon={<Users size={22} />} label={t('Students')} value={stats?.enrolments.total ?? '—'} loading={!stats} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/students')} />
         <StatTile icon={<BookOpen size={22} />} label={t('Teachers')} value={usage?.teacherCount ?? '—'} loading={!usage} tone="bg-accent-50 text-accent-600 dark:bg-accent-500/10" onClick={() => navigate('/dashboard/scolarite?tab=teachers')} />
         <StatTile icon={<CalendarDays size={22} />} label={t('Classes')} value={usage?.classCount ?? '—'} loading={!usage} tone="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10" onClick={() => navigate('/dashboard/classes')} />
         <StatTile icon={<TrendingUp size={22} />} label={t('Success rate')} value={stats ? `${Math.round(stats.successRate.rate * 100)}%` : '—'} loading={!stats} tone="bg-violet-50 text-violet-600 dark:bg-violet-500/10" onClick={() => navigate('/dashboard/grades')} />

@@ -188,6 +188,22 @@ async function main(): Promise<void> {
   check('uploaded + deleted events published on the backbone', uploadedEv && events.some((e) => e.type === 'materials.material.deleted' && e.tenantId === 'acme'));
 
   // ==========================================================================
+  // The E-Learning module is reachable by every default role EXCEPT Parent.
+  // Asserted on the CONTRACT rather than through HTTP because this suite has no
+  // parent fixture (the parents plugin is not loaded here) — and the contract is
+  // what provisioning seeds and what control-plane migrations 0045/0046 backfill
+  // onto existing tenants, so it is the thing that must not silently drift.
+  banner('7. E-Learning role matrix (everyone but Parent)');
+  const perm = (role: string) => DEFAULT_ROLE_PERMISSIONS[role] ?? null;
+  const canView = (role: string) => perm(role) === null || !!perm(role)?.view.includes('course-materials');
+  const canEdit = (role: string) => perm(role) === null || !!perm(role)?.write.includes('course-materials');
+  check('Admin is unrestricted', perm('Admin') === null);
+  check('Teacher may read and publish', canView('Teacher') && canEdit('Teacher'));
+  check('Student may read but not publish', canView('Student') && !canEdit('Student'));
+  check('Manager may read but not publish', canView('Manager') && !canEdit('Manager'));
+  check('Parent is excluded entirely', !canView('Parent') && !canEdit('Parent'));
+
+  // ==========================================================================
   banner('Course materials — E2E');
   const allPass = Object.values(results).every(Boolean);
   for (const [k, v] of Object.entries(results)) console.log(`  ${v ? '✓' : '✗'} ${k}`);

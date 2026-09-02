@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, PiggyBank, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Inbox, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
+import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Inbox, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
@@ -22,6 +22,7 @@ import { useI18n, LanguageSwitcher } from '../i18n';
 import { AcademicYearSelector } from '../academic-year';
 import { SchoolSwitcher } from '../school-switcher';
 import { apiAuthMe, apiPaymentSummary, apiTeacherPaymentSummary, apiUnreadCount, AuthMeResponse } from '../api';
+import { COOKIE_CONSENT_EVENT, CookieConsent, readCookieConsent } from '../cookie-consent';
 
 /**
  * The shell: a static left sidebar + a top bar, with the current page rendered
@@ -46,17 +47,42 @@ export function AppShell() {
   const [pendingTeacher, setPendingTeacher] = useState(0);
   // Unread internal messages badge; refreshed when the Messages page signals a change.
   const [unreadMessages, setUnreadMessages] = useState(0);
+  // True once the three counts above hold real values rather than their
+  // initial zeros — see the fetch effect below and NotificationsMenu.
+  const [countsReady, setCountsReady] = useState(false);
   const [showChangePw, setShowChangePw] = useState(false);
   const [showLogout, setShowLogout] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false); // slide-in drawer on mobile
   // `lg` — the breakpoint at which the drawer becomes the static sidebar column.
   const isDesktop = useMediaQuery('(min-width: 1024px)');
+  // Whether the (fixed, full-width, bottom-of-viewport) CookieBanner is up —
+  // it renders as a sibling outside the shell, so we track it via the same
+  // consent-change event it dispatches, and reserve room for it below (see
+  // the spacer comment near <main>'s end).
+  const [cookieBannerUp, setCookieBannerUp] = useState(() => readCookieConsent() === null);
+  useEffect(() => {
+    const onChange = (e: Event) => setCookieBannerUp((e as CustomEvent<CookieConsent | null>).detail === null);
+    window.addEventListener(COOKIE_CONSENT_EVENT, onChange);
+    return () => window.removeEventListener(COOKIE_CONSENT_EVENT, onChange);
+  }, []);
   useEffect(() => {
     apiAuthMe().then(setMe).catch(() => undefined);
-    apiPaymentSummary().then((s) => setOverdue(s.overdueCount)).catch(() => undefined);
-    apiTeacherPaymentSummary().then((s) => setPendingTeacher(s.pendingCount)).catch(() => undefined);
     const refreshUnread = () => apiUnreadCount().then(setUnreadMessages).catch(() => undefined);
-    refreshUnread();
+    /*
+      All three header counts start at 0 and fill in asynchronously. The alerts
+      bell keeps a "seen" watermark and lowers it whenever the real total drops
+      (so a later arrival is never masked by a stale high peak) — but it cannot
+      tell that opening 0 from a genuine "everything is cleared", and was
+      therefore wiping its own watermark to 0 on EVERY page load, which is why
+      the badge came back after a refresh. `countsReady` marks the point where
+      the numbers are real; allSettled because one failing summary (a tier
+      without that feature 403s) must not hold the flag back forever.
+    */
+    Promise.allSettled([
+      apiPaymentSummary().then((s) => setOverdue(s.overdueCount)),
+      apiTeacherPaymentSummary().then((s) => setPendingTeacher(s.pendingCount)),
+      refreshUnread(),
+    ]).finally(() => setCountsReady(true));
     window.addEventListener('messages:changed', refreshUnread);
     return () => window.removeEventListener('messages:changed', refreshUnread);
   }, []);
@@ -268,6 +294,9 @@ export function AppShell() {
           // ExamsRoute in App.tsx); Teacher/Student/Parent keep this entry.
           { to: '/dashboard/exams', icon: FileSpreadsheet, label: mLabel('exams'), show: mShow('exams') && !isAdmin },
           { to: '/dashboard/attendance', icon: CalendarCheck, label: mLabel('attendance'), show: mShow('attendance') },
+          // Course documents. mShow() already excludes Parent (ROLE_MODULES)
+          // and any role the tenant has not granted `course-materials`.
+          { to: '/dashboard/elearning', icon: MonitorPlay, label: mLabel('elearning'), show: mShow('elearning') },
         ],
       },
     },
@@ -316,7 +345,13 @@ export function AppShell() {
            * come from two different modules that now live behind one link.
            */
           {
-            to: '/dashboard/finances', icon: PiggyBank, label: 'Finances',
+            // Was PiggyBank (feedback #421, iteam_university: "replace the
+            // finances icon (the pig icon)"). Wallet instead — it's already
+            // what this item's own group header uses, AND what the sibling
+            // non-staff "Payments" link below uses for the same underlying
+            // feature (mutually exclusive by role, so they never render
+            // together, but they represent the same thing and should match).
+            to: '/dashboard/finances', icon: Wallet, label: 'Finances',
             show: isStaffAdmin && (hasFeature('student-payments') || hasFeature('teacher-payments') || hasFeature('cash')),
             match: ['/dashboard/payments', '/dashboard/teacher-payments', '/dashboard/caisse'],
             badge: overdue + pendingTeacher,
@@ -337,7 +372,7 @@ export function AppShell() {
     },
     {
       // Flat, top-level utility links — mirrors the new structure's own
-      // Documents/E-Learning/Contacts/Feedback cluster, plus the personal-
+      // Documents/Contacts/Feedback cluster, plus the personal-
       // messaging items (Messages/Notifications/Announcements/Réclamations)
       // that the new structure doesn't call out a home for but which must
       // keep working (old items are never removed, only regrouped).
@@ -354,8 +389,6 @@ export function AppShell() {
         // Staff document catalogue + request queue; a Student requests documents
         // from the "My Documents" tab of their portal instead.
         { to: '/dashboard/documents', icon: FileText, label: mLabel('documents'), show: mShow('documents') },
-        // Moodle admin — the gateway's /lms routes are @Roles('Admin').
-        { to: '/dashboard/elearning', icon: MonitorPlay, label: 'E-Learning', show: isAdmin },
         { to: '/dashboard/contact', icon: Mail, label: 'Contacts', show: isStaffAdmin && hasFeature('contact') },
         // No feature key to gate on — Admin only (website/comms admin is
         // outside Manager's finance/HR remit).
@@ -427,7 +460,7 @@ export function AppShell() {
   // "Group / Page" strip above the page content.
   //
   // Two fixes over the original: FLAT sections are considered too (Messages,
-  // Documents, E-Learning, Notifications… previously got no crumb at all), and
+  // Documents, Notifications… previously got no crumb at all), and
   // matching is SEGMENT-aware — a raw `startsWith` would let `/dashboard/students`
   // claim `/dashboard/students-archive`, and it silently picked the first
   // registered prefix rather than the longest one.
@@ -470,14 +503,49 @@ export function AppShell() {
   }, [activeCrumb?.item, branding?.name]);
 
   /**
-   * `item` is passed so an entry can also light up for the routes it CLAIMS
-   * (see NavItem.match) — NavLink alone only knows about its own `to`.
+   * The ONE nav entry that owns the current path — longest match wins, the
+   * same rule `activeCrumb` above already uses.
+   *
+   * Highlighting used to be decided per item, each NavLink looking only at
+   * itself, so two entries could light up at once: Scolarité CLAIMS
+   * `/dashboard/students` (it absorbed the standalone lists), and Student
+   * Requests lives at `/dashboard/students/requests` — a child of that claim.
+   * Visiting it lit both. Resolving a single winner here fixes that for every
+   * such overlap, not just this pair, and keeps the sidebar agreeing with the
+   * breadcrumb, which had always picked the more specific entry.
+   *
+   * Ranked by the length of the prefix that actually matched — via `to` or via
+   * `match` — so a claim can lose to a more specific real route.
+   */
+  const activeNavTo = (() => {
+    const matchLen = (candidate: string) =>
+      pathname === candidate || pathname.startsWith(candidate + '/') ? candidate.length : -1;
+    let best: { to: string; len: number } | null = null;
+    for (const section of sections) {
+      const items = 'group' in section ? section.group.items : section.flat;
+      for (const it of items) {
+        if (it.show === false) continue;
+        const own = it.end ? (pathname === it.to ? it.to.length : -1) : matchLen(it.to);
+        const claimed = Math.max(-1, ...(it.match ?? []).map(matchLen));
+        const len = Math.max(own, claimed);
+        if (len < 0) continue;
+        if (!best || len > best.len) best = { to: it.to, len };
+      }
+    }
+    return best?.to ?? null;
+  })();
+
+  /**
+   * `item` is passed so an entry can light up for the routes it CLAIMS (see
+   * NavItem.match) — NavLink alone only knows about its own `to`. When we know
+   * the item we defer entirely to `activeNavTo`, so exactly one entry is ever
+   * highlighted; `isActive` is only the fallback for callers that pass none.
    */
   const navClass = (item?: NavItem) => ({ isActive }: { isActive: boolean }) => {
-    const claimed = (item?.match ?? []).some((m) => pathname === m || pathname.startsWith(m + '/'));
+    const active = item ? item.to === activeNavTo : isActive;
     return (
       'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 ' +
-      (isActive || claimed
+      (active
         ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300'
         : 'text-surface-600 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-400 dark:hover:bg-surface-800')
     );
@@ -620,11 +688,24 @@ export function AppShell() {
               {me?.tenantId ?? user?.tenantId ?? '—'}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-3">
+          {/*
+            `min-w-0` so this cluster can actually shrink. Without it the header
+            OVERFLOWED at 1280px — a very common laptop width, and precisely the
+            `xl` breakpoint where the global search (208px) and the
+            change-password key both switch on: measured 1072px of content in a
+            1040px header, which pushed "Déconnexion" off the right edge and
+            clipped it (feedback #423, "the header should be improved").
+            The search and the key icon moved from `xl` to `2xl` for the same
+            reason — they are the two most discretionary items here (the search
+            is Enterprise-only garnish; changing a password is a rare action
+            that also lives on the profile page), so they are the right things
+            to hold back until there is genuinely room for them.
+          */}
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 lg:gap-3">
             {/* Below lg these live in the nav drawer instead. */}
             <div className="hidden lg:block"><AcademicYearSelector /></div>
             <div className="hidden lg:block"><LanguageSwitcher /></div>
-            {hasFeature('ai') && <div className="hidden xl:block"><GlobalSearch /></div>}
+            {hasFeature('ai') && <div className="hidden 2xl:block"><GlobalSearch /></div>}
             {/* In-app notifications bell (portal roles only) — distinct from the
                 internal-messages menu below, which every authenticated account has. */}
             {portal && <div className="hidden md:block"><NotificationBell portal={portal} /></div>}
@@ -633,6 +714,7 @@ export function AppShell() {
               unreadCount={unreadMessages}
               overdue={overdue}
               pendingTeacher={pendingTeacher}
+              countsReady={countsReady}
               showPayments={hasFeature('student-payments')}
               showTeacherPay={hasFeature('teacher-payments')}
             />
@@ -643,17 +725,21 @@ export function AppShell() {
             >
               {dark ? <Sun size={18} /> : <Moon size={18} />}
             </button>
+            {/* The e-mail had no width cap: a long address
+                ("administrateur.principal@…") simply widened the header until
+                something spilled off the edge. Cap + truncate it, and let the
+                role badge keep its full width (it is 3 short words at most). */}
             <NavLink
               to="/dashboard/profile"
-              title="My profile"
-              className="hidden items-center gap-2 rounded-lg px-2 py-1 text-sm text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800 2xl:inline-flex"
+              title={me?.email ?? user?.userId ?? 'My profile'}
+              className="hidden min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-sm text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800 2xl:inline-flex"
             >
               {(me?.role ?? user?.role) && (
-                <span className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
+                <span className="shrink-0 rounded-md bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
                   {me?.role ?? user?.role}
                 </span>
               )}
-              {me?.email ?? user?.userId ?? ''}
+              <span className="min-w-0 max-w-[14rem] truncate">{me?.email ?? user?.userId ?? ''}</span>
             </NavLink>
             <NavLink
               to="/dashboard/profile"
@@ -664,7 +750,7 @@ export function AppShell() {
             </NavLink>
             <button
               onClick={() => setShowChangePw(true)}
-              className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800 xl:grid"
+              className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800 2xl:grid"
               title="Change password"
             >
               <KeyRound size={18} />
@@ -730,6 +816,17 @@ export function AppShell() {
             present (the feedback button moves up to make room for it).
           */}
           <div aria-hidden className={hasFeature('ai') ? 'h-40' : 'h-24'} />
+          {/* Same reasoning, for the CookieBanner (also fixed, full-width, at the
+              viewport bottom, rendered outside the shell — see App.tsx). Its
+              own layout stacks (icon+text, gap, buttons) below the `sm`
+              breakpoint (measured ~169px there) and sits in one row at `sm:`
+              and up (~73px) — taller than the h-24/h-40 spacer above already
+              covers on mobile widths, where it would otherwise trap the last
+              row's action icons on a short page with no more content to
+              scroll into view past it. Unlike the buttons above, the banner
+              fully disappears once answered, so this spacer is conditional,
+              not permanent. */}
+          {cookieBannerUp && <div aria-hidden className="h-44 sm:h-24" />}
         </main>
       </div>
 

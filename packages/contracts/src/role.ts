@@ -88,6 +88,10 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
       // Curriculum structure is read-only for Manager — useful context for
       // billing/HR/planning, but editing it is an academic-admin decision.
       'classes', 'programs', 'modules', 'courses',
+      // Same reasoning for course files: a Manager may open the E-Learning
+      // module and read what is published, but uploading or removing a course
+      // document is the teacher's call, so there is no matching `write`.
+      'course-materials',
     ],
     write: [
       'students', 'teachers', 'parent-portal', 'admissions', 'internships',
@@ -110,7 +114,13 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
       'parent-portal', 'students', 'grades', 'attendance', 'transcripts', 'student-payments',
       // Unified navigation: a parent opens the same modules as everyone else.
       // ScopeService narrows every one of these to their own children.
-      'courses', 'classes', 'exams', 'timetabling', 'competency', 'course-materials',
+      //
+      // `course-materials` is the ONE exception and is deliberately absent: the
+      // E-Learning module is for the people who study and teach the course, and
+      // a parent is neither. Revoked from existing tenants by control-plane
+      // migration 0045; the "Fichiers" tab on a course therefore 403s for them
+      // and the module never appears in their nav.
+      'courses', 'classes', 'exams', 'timetabling', 'competency',
       // The Academics page's semester study plan (Program -> Semesters -> Units
       // -> Modules) needs both to render the hierarchy instead of falling back
       // to a flat course list. Safe unscoped: neither route returns any other

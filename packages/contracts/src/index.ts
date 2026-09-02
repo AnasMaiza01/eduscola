@@ -45,7 +45,6 @@ export * from './document';
 export * from './teacher-session';
 export * from './deliberation';
 export * from './audit';
-export * from './lms';
 export * from './cash';
 export * from './notification';
 export * from './material';

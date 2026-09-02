@@ -4,7 +4,7 @@ import { redis } from '../lib/redis';
 /**
  * Background job queues (BullMQ, backed by the dedicated `redis` connection —
  * see lib/redis.ts). ADDITIVE: nothing existing was migrated onto these yet
- * (PDF/email/import/Moodle-sync/reports all still work exactly as before,
+ * (PDF/email/import/reports all still work exactly as before,
  * synchronously); this is the queueing layer for NEW work, and a place to
  * move a specific hot path onto later without re-plumbing everything at once.
  *
@@ -13,8 +13,8 @@ import { redis } from '../lib/redis';
  * sockets to the same instance.
  *
  * Default job options: 3 attempts with exponential backoff (starts at 5s) is
- * a reasonable default for jobs that call an external system (mail provider,
- * Moodle) or do real work (PDF rendering) — enough to ride out a transient
+ * a reasonable default for jobs that call an external system (the mail
+ * provider) or do real work (PDF rendering) — enough to ride out a transient
  * blip without hammering a struggling dependency. Completed jobs are trimmed
  * (keep last 500) so Redis doesn't grow unbounded; failed jobs are kept
  * longer (5000) so a failure is still inspectable days later.
@@ -30,10 +30,9 @@ const defaultJobOptions = {
 export const emailQueue = new Queue('email', { connection, defaultJobOptions });
 export const pdfQueue = new Queue('pdf', { connection, defaultJobOptions });
 export const importQueue = new Queue('import', { connection, defaultJobOptions });
-export const syncQueue = new Queue('sync', { connection, defaultJobOptions });
 export const reportQueue = new Queue('report', { connection, defaultJobOptions });
 
-export const QUEUES = { emailQueue, pdfQueue, importQueue, syncQueue, reportQueue };
+export const QUEUES = { emailQueue, pdfQueue, importQueue, reportQueue };
 
 // --- job payload shapes -------------------------------------------------------
 // Kept here (not @eduscola/contracts) deliberately: these are internal
@@ -59,10 +58,6 @@ export interface ImportJob {
   tenantCode: string;
   entityType: string;
   rows: Array<Record<string, unknown>>;
-}
-
-export interface SyncJob {
-  tenantCode: string;
 }
 
 export interface ReportJob {

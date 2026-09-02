@@ -26,6 +26,7 @@ import {
   LayoutDashboard,
   Wallet,
   FileText,
+  FolderOpen,
   MonitorPlay,
   BadgeCheck,
   Brain,
@@ -674,9 +675,9 @@ const MODULES: { icon: typeof Building2; title: string; body: string; roadmap?: 
     body: 'Certificates, attestations and transcripts — requested, approved, e-signed by parents and issued as PDF.',
   },
   {
-    icon: MonitorPlay,
-    title: 'E-learning',
-    body: 'Moodle integration that synchronises users, courses and enrolments with your institution.',
+    icon: FolderOpen,
+    title: 'Course materials',
+    body: 'Course documents published by the teacher and downloaded by the students enrolled in that course.',
   },
   {
     icon: Target,
@@ -947,7 +948,7 @@ const AUDIENCES: { icon: typeof GraduationCap; title: string; expects: string; m
     message: 'Migrate and connect without disruption',
     points: [
       'A staged migration validated by the institution before switch-over',
-      'Single sign-on, Microsoft 365 and Moodle integration',
+      'Single sign-on and Microsoft 365 account provisioning',
       'Per-institution data isolation, encryption at rest and a full audit trail',
     ],
   },
@@ -1092,7 +1093,7 @@ const PLANS: {
       'Teacher, student and parent spaces',
       'Timetabling, admissions, internships and documents',
       'Quality (ISO 21001), competencies and educational intelligence',
-      'Moodle and Microsoft Teams integration, SSO and MFA',
+      'Microsoft Teams integration, SSO and MFA',
     ],
   },
 ];
@@ -1428,7 +1429,7 @@ const INSTITUTION_TYPES = [
   {
     icon: MonitorPlay,
     title: 'IT training centres',
-    body: 'Short cohorts starting all year, trainers paid by delivered session, and an e-learning platform to keep in step.',
+    body: 'Short cohorts starting all year, trainers paid by delivered session, and course documents shared with each cohort.',
   },
   {
     icon: Briefcase,

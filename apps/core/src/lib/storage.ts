@@ -10,7 +10,7 @@ loadDotenv(process.cwd());
 /**
  * Self-hosted object storage (MinIO, S3-compatible) for student documents,
  * photos, generated PDFs and templates. OPT-IN and fail-open, matching every
- * other integration in this codebase (Mail/Teams/Moodle/Sentry): unset
+ * other integration in this codebase (Mail/Teams/Sentry): unset
  * MINIO_* env vars → `storageConfigured()` is false and callers fall back to
  * whatever they did before (e.g. documents__document_type.template_data
  * already stores template bytes directly in Postgres — see the document

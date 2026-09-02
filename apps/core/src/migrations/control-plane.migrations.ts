@@ -1041,4 +1041,94 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
       CREATE UNIQUE INDEX IF NOT EXISTS subscription_requests_one_open_idx
         ON subscription_requests (tenant_id) WHERE status = 'pending';`,
   },
+  {
+    /**
+     * The `lms` (Moodle) plugin was removed. Its tenant tables are dropped by
+     * prisma/tenant/migrations/20260829000000_drop_lms_tables; these are the
+     * three CONTROL-PLANE traces it left behind, which the plugin runtime would
+     * otherwise keep reporting as an installed-but-unregistered plugin.
+     *
+     * The ledger rows matter most: if a plugin with id 'lms' ever existed again,
+     * a stale ledger would make the runtime SKIP its migrations and leave the
+     * tenant without the tables. Deleting them is safe precisely because the
+     * tables they record are being dropped in the same deploy.
+     */
+    id: '0044_drop_lms_plugin',
+    up: `
+      DELETE FROM migration_ledger      WHERE plugin_id  = 'lms';
+      DELETE FROM plugin_installations  WHERE plugin_id  = 'lms';
+      DELETE FROM entitlements          WHERE entitlement = 'lms';`,
+  },
+  {
+    /**
+     * E-Learning became a module of its own (course files, no Moodle), reachable
+     * by every role EXCEPT Parent. This half:
+     *
+     *  - Manager GAINS `course-materials` as VIEW only. Manager already reads the
+     *    curriculum (classes/programs/modules/courses) for billing and planning;
+     *    publishing a course document is the teacher's call, so no `write`.
+     *  - Parent LOSES it. This is a REVOCATION, which is rare here — every other
+     *    permission migration only grants. It is deliberate: the module is for
+     *    the people who study and teach the course.
+     *
+     * Teacher and Student are handled by 0046 — see the note there for why they
+     * are not in this migration.
+     *
+     * Both statements are scoped to `is_default = true`, so a tenant that built a
+     * custom role around course files keeps whatever it configured, and to
+     * `permissions IS NOT NULL`, so unrestricted roles stay unrestricted. Each
+     * carries a NOT-already-present guard, which makes the migration a no-op on a
+     * tenant already in the target state.
+     *
+     * jsonb_agg over an empty set returns NULL, hence the COALESCE — without it
+     * a Parent role whose view list contained nothing else would be written as
+     * `{"view": null}`, which normalizeRolePermissions would read as no view at
+     * all rather than as an empty list.
+     */
+    id: '0045_elearning_module_access',
+    up: `
+      UPDATE roles SET permissions = jsonb_set(
+               permissions, '{view}', (permissions->'view') || '["course-materials"]'::jsonb, true)
+       WHERE name = 'Manager' AND is_default = true AND permissions IS NOT NULL
+         AND NOT (permissions->'view' ? 'course-materials');
+
+      UPDATE roles SET permissions = jsonb_set(
+               jsonb_set(permissions, '{view}',
+                 COALESCE((SELECT jsonb_agg(v) FROM jsonb_array_elements(permissions->'view') v
+                            WHERE v <> '"course-materials"'::jsonb), '[]'::jsonb), true),
+               '{write}',
+                 COALESCE((SELECT jsonb_agg(w) FROM jsonb_array_elements(permissions->'write') w
+                            WHERE w <> '"course-materials"'::jsonb), '[]'::jsonb), true)
+       WHERE name = 'Parent' AND is_default = true AND permissions IS NOT NULL
+         AND ((permissions->'view' ? 'course-materials') OR (permissions->'write' ? 'course-materials'));`,
+  },
+  {
+    /**
+     * The other half of 0045, as its own id because 0045 had already been
+     * applied when this gap was found — an applied migration is never edited,
+     * its statements would simply never run again. Same reason 0042 exists
+     * beside 0041.
+     *
+     * Teacher GAINS view + write, Student GAINS view on `course-materials`.
+     * Both are already in DEFAULT_ROLE_PERMISSIONS, so only tenants seeded
+     * BEFORE that key existed are missing them — but that set included
+     * `iteam_university`, the largest real school, where the new E-Learning
+     * module would have been visible to Admin and invisible to every teacher
+     * and student. A contract default describes what a NEW tenant gets; it is
+     * never a statement about the rows already in the database, and the
+     * difference is exactly this migration.
+     */
+    id: '0046_elearning_teacher_student_access',
+    up: `
+      UPDATE roles SET permissions = jsonb_set(
+               jsonb_set(permissions, '{view}', (permissions->'view') || '["course-materials"]'::jsonb, true),
+               '{write}', (permissions->'write') || '["course-materials"]'::jsonb, true)
+       WHERE name = 'Teacher' AND is_default = true AND permissions IS NOT NULL
+         AND NOT (permissions->'view' ? 'course-materials');
+
+      UPDATE roles SET permissions = jsonb_set(
+               permissions, '{view}', (permissions->'view') || '["course-materials"]'::jsonb, true)
+       WHERE name = 'Student' AND is_default = true AND permissions IS NOT NULL
+         AND NOT (permissions->'view' ? 'course-materials');`,
+  },
 ];

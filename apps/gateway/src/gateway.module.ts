@@ -68,9 +68,6 @@ import { DeliberationController } from './deliberation/deliberation.controller';
 import { AuditController, ErrorsController } from './audit/audit.controller';
 import { ImportController } from './import/import.controller';
 import { AdministrationController } from './administration/administration.controller';
-import { LmsController } from './lms/lms.controller';
-import { ElearningController } from './lms/elearning.controller';
-import { MoodleClient } from './lms/moodle-client.service';
 import { I18nController } from './i18n/i18n.controller';
 import { AdminTenantsController } from './admin/admin-tenants.controller';
 import { AdminUsersController } from './admin/admin-users.controller';
@@ -164,8 +161,6 @@ import { TenancyModule } from './tenancy/tenancy.module';
     ErrorsController,
     ImportController,
     AdministrationController,
-    LmsController,
-    ElearningController,
     I18nController,
     AdminTenantsController,
     AdminUsersController,
@@ -200,7 +195,6 @@ import { TenancyModule } from './tenancy/tenancy.module';
     ScopeService,
     PdfService,
     TemplateRenderer,
-    MoodleClient,
     AntiSpamService,
     AdminCapabilityGuard,
     { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },

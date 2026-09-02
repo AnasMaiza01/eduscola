@@ -60,3 +60,51 @@ test.describe('feedback widget placement', () => {
     await expect(adminPage.getByText('Display / layout issue')).toBeVisible();
   });
 });
+
+test.describe('feedback widget — screenshot area selection', () => {
+  test('drag-select an area, capture it, and submit with the crop attached', async ({ adminPage }) => {
+    await adminPage.goto('/dashboard');
+    await adminPage.getByRole('button', { name: 'Report a problem' }).click();
+    await adminPage.getByRole('button', { name: 'Select area' }).click();
+    await expect(adminPage.getByText('Faites glisser pour sélectionner une zone')).toBeVisible();
+
+    const vp = adminPage.viewportSize()!;
+    await adminPage.mouse.move(vp.width * 0.2, vp.height * 0.2);
+    await adminPage.mouse.down();
+    await adminPage.mouse.move(vp.width * 0.6, vp.height * 0.6, { steps: 10 });
+    await adminPage.mouse.up();
+
+    await adminPage.getByRole('button', { name: 'Capturer' }).click();
+    await expect(adminPage.getByAltText('Selected area preview')).toBeVisible();
+
+    await adminPage.locator('textarea').fill(`[e2e] area-selected screenshot ${Date.now()}`);
+    await adminPage.getByRole('button', { name: 'Submit report' }).click();
+    await expect(adminPage.getByText('Thanks — your report was sent to the team.')).toBeVisible();
+  });
+
+  test('Annuler exits selection mode back to the report panel, nothing captured', async ({ adminPage }) => {
+    await adminPage.goto('/dashboard');
+    await adminPage.getByRole('button', { name: 'Report a problem' }).click();
+    await adminPage.getByRole('button', { name: 'Select area' }).click();
+    await expect(adminPage.getByText('Faites glisser pour sélectionner une zone')).toBeVisible();
+
+    await adminPage.getByRole('button', { name: 'Annuler' }).click();
+    await expect(adminPage.getByText('Faites glisser pour sélectionner une zone')).toHaveCount(0);
+    // Back at the panel — Full page mode unchanged, no crop was ever captured.
+    await expect(adminPage.getByRole('button', { name: 'Full page' })).toBeVisible();
+    await expect(adminPage.getByAltText('Selected area preview')).toHaveCount(0);
+  });
+
+  test('the widget stays reachable and usable while an app modal is open', async ({ adminPage }) => {
+    await adminPage.goto('/dashboard/programs');
+    await adminPage.getByRole('button', { name: 'Add Program' }).click();
+    // A real modal is now open — scoped selector per tests/README (row icons/
+    // other `.fixed` elements otherwise collide).
+    await expect(adminPage.locator('div.fixed.inset-0.z-50')).toBeVisible();
+
+    const reportBtn = adminPage.getByRole('button', { name: 'Report a problem' });
+    await expect(reportBtn).toBeVisible();
+    await reportBtn.click();
+    await expect(adminPage.getByText('Display / layout issue')).toBeVisible();
+  });
+});

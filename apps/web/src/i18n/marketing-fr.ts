@@ -176,7 +176,6 @@ export const FR: Catalogue = {
   Examinations: 'Examens',
   Finance: 'Finances',
   Documents: 'Documents',
-  'Online learning': 'Apprentissage en ligne',
   'Competency framework': 'Approche par compétences',
   'Quality and accreditation': 'Qualité et accréditation',
   'Educational intelligence': 'Intelligence éducative',
@@ -308,8 +307,6 @@ export const FR: Catalogue = {
   'Notifications and the institution calendar': 'Notifications et calendrier de l’établissement',
   'Audit trail of every change, with error reporting':
     'Journal d’audit de chaque modification, avec remontée des erreurs',
-  'Moodle and e-learning links, when the institution runs one':
-    'Passerelles Moodle et e-learning, lorsque l’établissement en exploite une',
   'Single sign-on (Google, Microsoft) and Microsoft 365 provisioning, activated per deployment':
     'Authentification unique (Google, Microsoft) et provisionnement Microsoft 365, activés selon le déploiement',
   'Problem reporting from inside the application': 'Signalement de problème depuis l’application',
@@ -479,8 +476,8 @@ export const FR: Catalogue = {
   'Enrolment, tuition and instalments followed alongside the academic record rather than in a separate ledger.':
     'Inscriptions, frais de scolarité et échéanciers suivis avec le dossier pédagogique, et non dans un registre séparé.',
   'IT training centres': 'Centres de formation IT',
-  'Short cohorts starting all year, trainers paid by delivered session, and an e-learning platform to keep in step.':
-    'Des promotions courtes qui démarrent toute l’année, des formateurs rémunérés à la séance effectuée, et une plateforme e-learning à tenir à jour.',
+  'Short cohorts starting all year, trainers paid by delivered session, and course documents shared with each cohort.':
+    'Des promotions courtes qui démarrent toute l’année, des formateurs rémunérés à la séance effectuée, et des supports de cours partagés avec chaque promotion.',
   // 'Vocational training centres' is already translated above (page: Solution).
   'Competency frameworks, internships in companies and the paperwork each of them produces.':
     'Référentiels de compétences, stages en entreprise et documents que chacun d’eux génère.',

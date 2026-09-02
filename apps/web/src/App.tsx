@@ -110,7 +110,6 @@ const DeliberationPage = lazy(() => import('./pages/DeliberationPage').then((m) 
 const EvaluationsPage = lazy(() => import('./pages/EvaluationsPage').then((m) => ({ default: m.EvaluationsPage })));
 const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage })));
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
-const LmsPage = lazy(() => import('./pages/LmsPage').then((m) => ({ default: m.LmsPage })));
 const ElearningPage = lazy(() => import('./pages/ElearningPage').then((m) => ({ default: m.ElearningPage })));
 const AdministrationPage = lazy(() => import('./pages/AdministrationPage').then((m) => ({ default: m.AdministrationPage })));
 
@@ -468,14 +467,11 @@ export default function App() {
                 <Route path="evaluations" element={<EvaluationsAccess><FeatureGate feature="grades" title="Evaluations"><EvaluationsPage /></FeatureGate></EvaluationsAccess>} />
                 <Route path="audit" element={<AdminOnly><AuditLogsPage /></AdminOnly>} />
                 <Route path="import" element={<AdminOnly><ImportPage /></AdminOnly>} />
-                {/* Kept unchanged (still Admin-only, still what apps/web/tests/e2e/lms.spec.ts
-                    navigates to directly) — the nav now points to the unified
-                    /dashboard/elearning page below instead. */}
-                <Route path="lms" element={<AdminOnly><LmsPage /></AdminOnly>} />
-                {/* Unified E-Learning module: dashboard, course/enrollment/
-                    grade sync with Moodle, assignments, and the Administration
-                    tab (which folds in the same user-mapping panel as /lms). */}
-                <Route path="elearning" element={<AdminOnly><ElearningPage /></AdminOnly>} />
+                {/* E-Learning: the course-document library. Every role but
+                    Parent, who is refused `course-materials` outright (see
+                    DEFAULT_ROLE_PERMISSIONS + control-plane migration 0045) —
+                    hence FeatureGate rather than a hardcoded role list. */}
+                <Route path="elearning" element={<FeatureGate feature="course-materials" title="E-Learning"><ElearningPage /></FeatureGate>} />
                 {/* Administration: read-only tenant-scoped DB status, user
                     suspension, document archive, backup status view, and the
                     import wizard — deliberately no SQL runner, no self-service

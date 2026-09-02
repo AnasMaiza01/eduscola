@@ -20,7 +20,7 @@ test.describe('backoffice: feedback triage', () => {
     await adminPage.getByRole('button', { name: 'Display / layout issue' }).click();
     await adminPage.locator('textarea').fill(description);
     // Skip html2canvas — slow and irrelevant to the triage flow under test.
-    await adminPage.getByLabel('Attach a screenshot of this page').uncheck();
+    await adminPage.getByRole('button', { name: 'None', exact: true }).click();
     await adminPage.getByRole('button', { name: 'Submit report' }).click();
     await expect(adminPage.getByText('Thanks — your report was sent to the team.')).toBeVisible();
   }

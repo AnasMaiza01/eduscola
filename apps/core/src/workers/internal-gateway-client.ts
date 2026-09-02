@@ -6,8 +6,8 @@ import { loadDotenv } from '@eduscola/bus';
 loadDotenv(process.cwd());
 
 /**
- * PDF/import/Moodle-sync/reporting all already exist as real, tested HTTP
- * endpoints on the gateway (PdfService, ImportController, LmsController,
+ * PDF/import/reporting all already exist as real, tested HTTP
+ * endpoints on the gateway (PdfService, ImportController,
  * PaymentsController) — that logic is gateway-side and deliberately stays
  * there (see CLAUDE.md "Gateway-side services"). Rather than fork it into a
  * second implementation living in a worker process, these workers call

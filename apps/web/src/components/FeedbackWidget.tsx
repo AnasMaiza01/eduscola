@@ -1,16 +1,31 @@
 import { useEffect, useState, FormEvent } from 'react';
-import { Bug, Camera, CheckCircle2, Image as ImageIcon, Loader2, MessageSquareWarning, Send, Wrench, X } from 'lucide-react';
+import { Bug, Camera, CheckCircle2, Crop, Image as ImageIcon, Loader2, MessageSquareWarning, Send, Wrench, X } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { apiSubmitFeedback, FeedbackType } from '../api';
+import { ScreenshotAreaSelector } from './ScreenshotAreaSelector';
 
 /**
  * Floating "Report a problem" widget (bottom-right; stacked above the AI
  * assistant's button where that exists, otherwise in its place).
  * Any authenticated user reports a PROBLEM — a bug, a display/layout issue, or
  * something else that's wrong — with an optional screenshot of the current page
- * (html2canvas → data URI). This is a problem-report channel, NOT a request box
+ * (html2canvas → data URI), either the full page or a hand-drawn area (see
+ * ScreenshotAreaSelector). This is a problem-report channel, NOT a request box
  * for changing the app. It's submit-only: reporters don't see a list of their
  * past reports here.
+ *
+ * z-[70]/z-[75] (launcher, panel, toast) — ABOVE every modal tier in the app
+ * (base modals z-50, modal-over-modal confirms z-[60]; see components/ui/Modal.tsx)
+ * so the widget stays reachable while a modal is open — previously it sat at
+ * z-40 and was completely hidden behind any open modal's backdrop, which is
+ * backwards for a bug-report tool: a modal with a UI problem is often
+ * exactly what someone wants to report. While the panel is open (but NOT
+ * mid-selection) a dim scrim sits behind it — visible above any open modal,
+ * closes the panel on click, matching the app's own backdrop-close modal
+ * convention — so the panel reads clearly rather than fighting an app modal
+ * for attention. The scrim is deliberately gone once area-selection starts:
+ * ScreenshotAreaSelector needs the real page (and any open modal) at full
+ * visibility so the user can actually select it as the capture region.
  */
 
 const TYPES: { value: FeedbackType; label: string; icon: typeof Bug }[] = [
@@ -18,6 +33,8 @@ const TYPES: { value: FeedbackType; label: string; icon: typeof Bug }[] = [
   { value: 'display', label: 'Display / layout issue', icon: ImageIcon },
   { value: 'other', label: 'Other problem', icon: Wrench },
 ];
+
+type ScreenshotMode = 'full' | 'area' | 'none';
 
 /** Capture the page (excluding the widget itself) as a compressed JPEG data URI. */
 async function capturePage(): Promise<string> {
@@ -39,7 +56,12 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<FeedbackType>('bug');
   const [description, setDescription] = useState('');
-  const [withScreenshot, setWithScreenshot] = useState(true);
+  const [screenshotMode, setScreenshotMode] = useState<ScreenshotMode>('full');
+  // Only populated in 'area' mode — the crop is captured eagerly (right when
+  // drawn) so the preview below can show it, unlike 'full' page capture,
+  // which stays lazy (happens at submit) exactly as it always has.
+  const [areaImage, setAreaImage] = useState<string | null>(null);
+  const [selecting, setSelecting] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -60,6 +82,28 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
     return () => clearTimeout(id);
   }, [toast]);
 
+  function closePanel() {
+    setOpen(false);
+  }
+
+  function chooseMode(mode: ScreenshotMode) {
+    setScreenshotMode(mode);
+    if (mode !== 'area') setAreaImage(null);
+  }
+
+  function startSelection() {
+    setSelecting(true);
+  }
+  function onAreaCaptured(dataUrl: string) {
+    setAreaImage(dataUrl);
+    setScreenshotMode('area');
+    setSelecting(false);
+    setOpen(true); // the selector portals above everything; make sure the panel is there to return to
+  }
+  function onSelectionCancelled() {
+    setSelecting(false);
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!description.trim() || sending) return;
@@ -67,7 +111,9 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
     setError(null);
     try {
       let screenshotUrl: string | undefined;
-      if (withScreenshot) {
+      if (screenshotMode === 'area' && areaImage) {
+        screenshotUrl = areaImage;
+      } else if (screenshotMode === 'full') {
         try {
           screenshotUrl = await capturePage();
         } catch {
@@ -81,6 +127,8 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
         ...(screenshotUrl ? { screenshotUrl } : {}),
       });
       setDescription('');
+      setAreaImage(null);
+      setScreenshotMode('full');
       setToast('Thanks — your report was sent to the team.');
     } catch (err) {
       setError((err as Error).message);
@@ -92,12 +140,12 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
   return (
     <div data-feedback-widget>
       {toast && (
-        <div className="fixed bottom-40 right-6 z-50 flex items-center gap-2 rounded-xl bg-surface-900 px-4 py-3 text-sm font-medium text-white shadow-elevated dark:bg-surface-100 dark:text-surface-900">
+        <div className="fixed bottom-40 right-6 z-[75] flex items-center gap-2 rounded-xl bg-surface-900 px-4 py-3 text-sm font-medium text-white shadow-elevated dark:bg-surface-100 dark:text-surface-900">
           <CheckCircle2 size={16} className="text-emerald-400 dark:text-emerald-600" /> {toast}
         </div>
       )}
 
-      {!open && !assistantOpen && (
+      {!open && !assistantOpen && !selecting && (
         // Stacked ABOVE the AI-assistant button (which sits at bottom-6 right-6),
         // and hidden entirely while the assistant panel is open, so the two
         // floating buttons never overlap / hide each other. Where there is no
@@ -105,50 +153,93 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
         // hovering above an empty slot.
         <button onClick={() => setOpen(true)} title="Report a problem"
           className={
-            'fixed right-6 z-40 grid h-14 w-14 place-items-center rounded-full bg-accent-600 text-white shadow-elevated transition hover:bg-accent-700 ' +
+            'fixed right-6 z-[70] grid h-14 w-14 place-items-center rounded-full bg-accent-600 text-white shadow-elevated transition hover:bg-accent-700 ' +
             (assistantPresent ? 'bottom-24' : 'bottom-6')
           }>
           <MessageSquareWarning size={24} />
         </button>
       )}
 
-      {open && (
-        <div className="fixed bottom-6 right-6 z-40 flex max-h-[36rem] w-[92vw] max-w-sm flex-col overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-elevated dark:border-surface-700 dark:bg-surface-900">
-          <div className="flex items-center justify-between border-b border-surface-200 bg-accent-600 px-4 py-3 text-white dark:border-surface-700">
-            <div className="flex items-center gap-2 font-semibold"><MessageSquareWarning size={18} /> Report a problem</div>
-            <button onClick={() => setOpen(false)} className="text-white/80 hover:text-white"><X size={18} /></button>
-          </div>
-
-          <form onSubmit={submit} className="space-y-3 p-4">
-            <div className="flex gap-2">
-              {TYPES.map(({ value, label, icon: Icon }) => (
-                <button key={value} type="button" onClick={() => setType(value)}
-                  className={'flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition ' +
-                    (type === value
-                      ? 'border-accent-600 bg-accent-50 text-accent-700 dark:bg-accent-500/10 dark:text-accent-300'
-                      : 'border-surface-200 text-surface-500 hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800')}>
-                  <Icon size={14} /> {label}
-                </button>
-              ))}
+      {open && !selecting && (
+        <>
+          {/* Dims whatever is behind the panel — an open app modal included —
+              so the panel reads clearly instead of competing with it. Backdrop
+              click closes the panel, matching every other overlay in the app. */}
+          <div className="fixed inset-0 z-[65] bg-black/40" onClick={closePanel} />
+          <div className="fixed bottom-6 right-6 z-[70] flex max-h-[36rem] w-[92vw] max-w-sm flex-col overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-elevated dark:border-surface-700 dark:bg-surface-900">
+            <div className="flex items-center justify-between border-b border-surface-200 bg-accent-600 px-4 py-3 text-white dark:border-surface-700">
+              <div className="flex items-center gap-2 font-semibold"><MessageSquareWarning size={18} /> Report a problem</div>
+              <button onClick={closePanel} className="text-white/80 hover:text-white"><X size={18} /></button>
             </div>
 
-            <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3}
-              placeholder="What went wrong? What did you expect to happen? Where did you see it?"
-              className="field w-full resize-none" />
+            <form onSubmit={submit} className="space-y-3 overflow-y-auto p-4">
+              <div className="flex gap-2">
+                {TYPES.map(({ value, label, icon: Icon }) => (
+                  <button key={value} type="button" onClick={() => setType(value)}
+                    className={'flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition ' +
+                      (type === value
+                        ? 'border-accent-600 bg-accent-50 text-accent-700 dark:bg-accent-500/10 dark:text-accent-300'
+                        : 'border-surface-200 text-surface-500 hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800')}>
+                    <Icon size={14} /> {label}
+                  </button>
+                ))}
+              </div>
 
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-surface-600 dark:text-surface-300">
-              <input type="checkbox" checked={withScreenshot} onChange={(e) => setWithScreenshot(e.target.checked)}
-                className="rounded border-surface-300" />
-              <Camera size={14} /> Attach a screenshot of this page
-            </label>
+              <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3}
+                placeholder="What went wrong? What did you expect to happen? Where did you see it?"
+                className="field w-full resize-none" />
 
-            {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 text-sm font-medium text-surface-600 dark:text-surface-300">
+                  <Camera size={14} /> Screenshot
+                </div>
+                <div className="flex gap-1.5">
+                  <button type="button" onClick={() => chooseMode('full')}
+                    className={'flex-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition ' +
+                      (screenshotMode === 'full'
+                        ? 'border-accent-600 bg-accent-50 text-accent-700 dark:bg-accent-500/10 dark:text-accent-300'
+                        : 'border-surface-200 text-surface-500 hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800')}>
+                    Full page
+                  </button>
+                  <button type="button" onClick={startSelection}
+                    className={'flex flex-1 items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition ' +
+                      (screenshotMode === 'area'
+                        ? 'border-accent-600 bg-accent-50 text-accent-700 dark:bg-accent-500/10 dark:text-accent-300'
+                        : 'border-surface-200 text-surface-500 hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800')}>
+                    <Crop size={12} /> Select area
+                  </button>
+                  <button type="button" onClick={() => chooseMode('none')}
+                    className={'flex-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition ' +
+                      (screenshotMode === 'none'
+                        ? 'border-accent-600 bg-accent-50 text-accent-700 dark:bg-accent-500/10 dark:text-accent-300'
+                        : 'border-surface-200 text-surface-500 hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800')}>
+                    None
+                  </button>
+                </div>
 
-            <button type="submit" className="btn-primary w-full justify-center" disabled={sending || !description.trim()}>
-              {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} Submit report
-            </button>
-          </form>
-        </div>
+                {screenshotMode === 'area' && areaImage && (
+                  <div className="relative overflow-hidden rounded-lg border border-surface-200 dark:border-surface-700">
+                    <img src={areaImage} alt="Selected area preview" className="max-h-40 w-full bg-surface-50 object-contain dark:bg-surface-800" />
+                    <button type="button" onClick={startSelection}
+                      className="absolute right-1.5 top-1.5 rounded-md bg-black/60 px-2 py-1 text-[11px] font-medium text-white hover:bg-black/80">
+                      Reselect
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+
+              <button type="submit" className="btn-primary w-full justify-center" disabled={sending || !description.trim()}>
+                {sending ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Send size={16} />} Submit report
+              </button>
+            </form>
+          </div>
+        </>
+      )}
+
+      {selecting && (
+        <ScreenshotAreaSelector onCapture={onAreaCaptured} onCancel={onSelectionCancelled} />
       )}
     </div>
   );

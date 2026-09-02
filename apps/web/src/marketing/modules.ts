@@ -247,22 +247,29 @@ export const MARKETING_MODULES: MarketingModule[] = [
     status: 'live',
   },
   {
+    // The Moodle integration this entry used to describe was removed: it was
+    // never configured in any deployment, and what it wrapped — a synchronised
+    // copy of the registry — is not what students used. Course files are.
+    // The `key` stays 'e-learning' because it is a LeadModuleKey the demo form
+    // and /modules links already carry.
     key: 'e-learning',
-    title: 'Online learning',
+    title: 'Course materials',
     summary:
-      'Moodle integration that synchronises users, courses and enrolments, so the learning platform reflects the registry rather than a parallel list.',
-    users: ['Academic management', 'Teachers', 'Students', 'IT'],
+      'Documents attached to a course by the teacher who owns it, and downloadable by exactly the students enrolled in it — no parallel accounts to create, no second platform to keep in step.',
+    users: ['Teachers', 'Students', 'Academic management'],
     features: [
-      'User mapping between EduScola and Moodle',
-      'Course and enrolment synchronisation',
-      'Synchronisation state visible per user',
+      'Files attached to a course, with a title and description',
+      'Download restricted to the students enrolled in that course',
+      'Upload and removal reserved to the course’s own teacher',
     ],
     benefits: [
-      'One enrolment, reflected in both systems',
-      'No manual re-creation of accounts each term',
-      'Online and on-site records that agree',
+      'Course documents where the course already is',
+      'No separate learning platform to administer',
+      'Access that follows enrolment, with nothing to grant by hand',
     ],
-    screenshot: 'e-learning.png',
+    // No capture yet: the tab is new. A module without a screenshot says so
+    // rather than borrowing a neighbouring module's picture.
+    screenshot: null,
     status: 'live',
   },
   {

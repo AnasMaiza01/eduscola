@@ -4,7 +4,7 @@ import { HelmetProvider } from 'react-helmet-async';
 import * as Sentry from '@sentry/react';
 import App from './App';
 import { installErrorReporter } from './api';
-import { installChunkReload, ErrorFallback } from './chunk-recovery';
+import { installChunkReload, installStylesheetReload, ErrorFallback } from './chunk-recovery';
 import { captureUtm } from './utm';
 import { installAnalytics } from './analytics';
 import './index.css';
@@ -52,6 +52,10 @@ installErrorReporter();
 // Auto-recover from "stale bundle after deploy" chunk-load failures (reload once
 // to pick up the new chunks) instead of surfacing a scary error on navigation.
 installChunkReload();
+// Same recovery for the app's own stylesheet 404ing on initial load (a plain
+// <link>, not a dynamic import — see chunk-recovery.tsx for why it needs a
+// separate listener).
+installStylesheetReload();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

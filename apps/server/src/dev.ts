@@ -43,7 +43,6 @@ import documents from '@eduscola/plugin-documents';
 import teacherSessions from '@eduscola/plugin-teacher-sessions';
 import deliberation from '@eduscola/plugin-deliberation';
 import audit from '@eduscola/plugin-audit';
-import lms from '@eduscola/plugin-lms';
 import cash from '@eduscola/plugin-cash';
 import notifications from '@eduscola/plugin-notifications';
 import materials from '@eduscola/plugin-materials';
@@ -63,7 +62,7 @@ import { AuthService } from '../../gateway/src/auth/auth.service';
  * NATS) run here in one process. For a real two-process run, use
  * `EVENT_TRANSPORT=nats npm run core` + `EVENT_TRANSPORT=nats npm run gateway`.
  */
-const LOADED_PLUGINS: PluginModule[] = [students, teachers, courses, classes, grades, transcripts, attendance, exams, programs, modules, payments, teacherPayments, admissions, scheduling, parents, search, analytics, aiAssistant, isoCompetency, blog, contact, feedback, messages, internships, documents, teacherSessions, deliberation, audit, lms, cash, notifications, materials, complaints, planning];
+const LOADED_PLUGINS: PluginModule[] = [students, teachers, courses, classes, grades, transcripts, attendance, exams, programs, modules, payments, teacherPayments, admissions, scheduling, parents, search, analytics, aiAssistant, isoCompetency, blog, contact, feedback, messages, internships, documents, teacherSessions, deliberation, audit, cash, notifications, materials, complaints, planning];
 
 @Module({ imports: [PlatformModule, GatewayModule] })
 class DevModule {}
