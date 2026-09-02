@@ -869,6 +869,19 @@ export async function apiListCohorts(academicYearId?: string): Promise<Cohort[]>
   return (await res.json()).cohorts as Cohort[];
 }
 
+/** DELETE /classes/cohorts/:id — soft-delete (Admin/Manager only); 404 if unknown or already deleted. */
+export async function apiDeleteCohort(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/classes/cohorts/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: authHeader(),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Failed to delete the cohort');
+  }
+}
+
 /** GET /students — this tenant's students (optionally scoped to a year/class/nationality, or text-searched). */
 export async function apiListStudents(filters?: string | {
   academicYearId?: string;

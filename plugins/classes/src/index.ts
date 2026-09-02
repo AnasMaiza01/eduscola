@@ -208,6 +208,7 @@ const classes: PluginModule = {
       { operation: 'getByTeacher', version: 1 },
       { operation: 'getByStudent', version: 1 },
       { operation: 'listCohorts', version: 1 },
+      { operation: 'deleteCohort', version: 1 },
       { operation: 'getGradingFormula', version: 1 },
       { operation: 'setGradingFormula', version: 1 },
       { operation: 'listCourseTeachers', version: 1 },
@@ -488,6 +489,29 @@ const classes: PluginModule = {
         yearId ? [yearId] : [],
       );
       return { cohorts };
+    });
+
+    /**
+     * SOFT-delete a cohort. Never a hard DELETE: unlike `classes__class`,
+     * cohort rows are referenced from attendance/grades/exams/deliberation/
+     * scheduling/teacher_sessions/planning as free TEXT ids with no FK — a
+     * hard delete would silently orphan every one of those rows with no
+     * database error to catch it. `listCohorts`/the class `list` fallback
+     * already treat `deleted_at` as "gone" (they're what made this operation
+     * previously need hand-written SQL: no RPC existed to set that column).
+     * Idempotent from the caller's perspective — deleting an already-deleted
+     * or nonexistent id both answer "not found" rather than silently no-oping.
+     */
+    reg.onRequest('deleteCohort', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query<{ id: string }>(
+        'UPDATE classes__cohort SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING id',
+        [id],
+      );
+      if (!rows[0]) throw new Error('cohort not found');
+      ctx.logger.info('cohort deleted', { id: rows[0].id });
+      return { id: rows[0].id, deleted: true };
     });
 
     /**

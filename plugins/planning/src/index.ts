@@ -18,6 +18,7 @@ import {
   WeekPlanningResponse,
   WeekParity,
   WEEK_PARITIES,
+  seanceDayOfWeek,
 } from '@eduscola/contracts';
 
 /**
@@ -158,11 +159,9 @@ async function assertExists(
 const pad2 = (n: number) => String(n).padStart(2, '0');
 const isoDate = (d: Date) => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
 
-/** 1 = Monday … 7 = Sunday, from a YYYY-MM-DD date. */
-function dayOfWeekFor(date: string): number {
-  const d = new Date(`${date}T00:00:00Z`);
-  return ((d.getUTCDay() + 6) % 7) + 1;
-}
+// Weekday derivation lives in @eduscola/contracts (day-of-week.ts), shared
+// with the scheduling plugin's timetable slots — see that file for why.
+const dayOfWeekFor = seanceDayOfWeek;
 
 /** The Monday of the week containing `date`, as YYYY-MM-DD. */
 function mondayOf(date: string): string {

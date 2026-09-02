@@ -87,6 +87,24 @@ export class ClassesController {
     return res.payload; // { cohorts }
   }
 
+  /**
+   * Soft-delete a cohort — Admin/Manager only, matching the cohorts list
+   * above. Previously this had no endpoint at all: removing junk cohorts
+   * (e.g. the imported "Classe 1".."Classe 27" placeholders) meant hand-written
+   * SQL against production. MUST stay declared above `@Delete(':id')` for the
+   * same reason `cohorts` is declared above `@Get(':id')` — a two-segment path
+   * doesn't actually collide with the one-segment `:id` route, but keeping
+   * every cohort-specific route grouped here avoids relearning that each time.
+   */
+  @Delete('cohorts/:id')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async removeCohort(@Param('id') id: string) {
+    const res = await this.call('deleteCohort', { id });
+    if (!res.ok) return this.fail(res.error?.message ?? 'cohort delete failed');
+    return res.payload; // { id, deleted: true }
+  }
+
   @Get(':id')
   async getById(@Param('id') id: string) {
     this.scope.assertClass(await this.scope.resolve(), id);

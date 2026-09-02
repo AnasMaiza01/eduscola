@@ -28,6 +28,7 @@ import {
   TIMETABLE_DAYS,
   SCHEDULE_TYPES,
   ROOM_TYPES,
+  timetableDayOfWeek,
   WeekParity,
   ScheduleType,
 } from '@eduscola/contracts';
@@ -342,9 +343,9 @@ function weekParityForDate(date: string): 'even' | 'odd' {
 }
 
 /** Weekday (0 = Monday … 6 = Sunday) of a YYYY-MM-DD date. */
-function weekdayForDate(date: string): number {
-  return (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
-}
+// Weekday derivation lives in @eduscola/contracts (day-of-week.ts), shared
+// with the planning plugin's séances — see that file for why.
+const weekdayForDate = timetableDayOfWeek;
 
 /**
  * Room preference order per course type, used by generateTimetable:

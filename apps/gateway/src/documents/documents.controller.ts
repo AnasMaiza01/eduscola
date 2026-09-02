@@ -267,6 +267,16 @@ export class DocumentsController {
       ? await this.call('programs', 'getById', { id: String(student.program_id) }).catch(() => ({ program: null }))
       : { program: null };
     const programLabel = [(program as any)?.name, (cls as any)?.name, student.specialization].filter(Boolean).join(' — ');
+    // The academic-year feature was removed in 1d64d7a and restored in Phase 36
+    // (scheduling.getYear is back), so this can now resolve the student's real
+    // year instead of leaving the token empty. Best-effort like every other
+    // cross-plugin lookup here: a student with no year, or a year that no
+    // longer exists, leaves the token blank rather than failing the document
+    // — and it is never derived from today's date, which would print a
+    // fabricated year on a legal attestation.
+    const { year } = student.academic_year_id
+      ? await this.call('scheduling', 'getYear', { id: String(student.academic_year_id) }).catch(() => ({ year: null }))
+      : { year: null };
     return {
       studentName: student.name ?? '',
       firstName: student.first_name ?? '',
@@ -279,20 +289,7 @@ export class DocumentsController {
       nationality: student.nationality ?? '',
       cin: student.cin ?? '',
       programLabel,
-      /**
-       * Always empty, deliberately. The academic-year feature (selector, CRUD
-       * and its RPCs) was removed in 1d64d7a — scheduling__academic_year still
-       * holds the tenant's rows and every plugin still stores an
-       * `academic_year_id`, but NOTHING live can turn that id into "2025/2026"
-       * any more, and the gateway holds no database connection of its own.
-       *
-       * The key is present so this does not report as an unmapped placeholder:
-       * the mapping is not missing, the SOURCE is gone. Filling it needs a
-       * read-only year lookup back in the scheduling plugin, which is a product
-       * decision to reverse, not something to infer here — and guessing a year
-       * from today's date would put a fabricated one on a legal attestation.
-       */
-      academicYear: '',
+      academicYear: (year as any)?.name ?? '',
       // The date the document is issued — the templates' "Tunis le, ……" line,
       // which their own placeholder text calls Date_Impression.
       printDate: new Date().toISOString().slice(0, 10),

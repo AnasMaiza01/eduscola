@@ -50,3 +50,5 @@ templates/
 
 # Output of scripts/test-template-generation.mjs (downloaded PDFs, extracted text, reports)
 test-output/
+
+screenshots/
