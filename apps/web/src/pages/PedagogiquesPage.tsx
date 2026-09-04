@@ -872,6 +872,25 @@ function TeacherAssignment() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [teacherId, setTeacherId] = useState('');
   const [kind, setKind] = useState<'class' | 'course'>('course');
+  /*
+   * Whether a teacher can be assigned to a CLASS at all in this tenant
+   * (feedback #430).
+   *
+   * `apiListClasses` falls back to COHORTS when classes__class is empty — which
+   * it is for iteam_university: 0 classes, 104 cohorts. But the write path,
+   * `apiUpdateClass`, only ever targets classes__class, and a cohort has no
+   * teacher column at all. So on a cohort-based tenant every "assign teacher →
+   * class" throws "class not found" — the control offered an action that could
+   * never succeed, for all 104 groups.
+   *
+   * A cohort comes back with empty course_id/teacher_id (cohortToResponse in
+   * plugins/classes), so a non-empty course_id is the discriminator for a real
+   * class. Where there are none, the Class option is not offered and the target
+   * is a matière — which is also the model the reporter described: a class has
+   * several matières, each with its own professor. That relationship already
+   * exists as classes__class_course_teacher, managed from the Classes page.
+   */
+  const canAssignToClass = classes.some((c) => String(c.course_id ?? '') !== '');
   const [targetId, setTargetId] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -881,7 +900,7 @@ function TeacherAssignment() {
     if (!teacherId || !targetId) return;
     setSaving(true);
     try {
-      if (kind === 'class') await apiUpdateClass(targetId, { teacherId });
+      if (canAssignToClass && kind === 'class') await apiUpdateClass(targetId, { teacherId });
       else {
         // A course has a SET of teachers: ADD this one, never replace the rest.
         const target = courses.find((c) => String(c.id) === String(targetId));
@@ -901,18 +920,26 @@ function TeacherAssignment() {
 
   return (
     <div className="card space-y-4">
-      <div className="grid gap-4 sm:grid-cols-3">
+      {/*
+        With no real classes there is exactly one thing a teacher can be assigned
+        to, so the kind selector is not rendered at all rather than shown with a
+        single option (feedback #431: "I still can select class in this tab").
+        The grid narrows to two columns so the row does not keep an empty slot.
+      */}
+      <div className={'grid gap-4 ' + (canAssignToClass ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
         <select className="field" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
           <option value="">{t('Teacher')}</option>
           {teachers.map((tch) => (<option key={tch.id} value={tch.id}>{tch.name}</option>))}
         </select>
-        <select className="field" value={kind} onChange={(e) => { setKind(e.target.value as 'class' | 'course'); setTargetId(''); }}>
-          <option value="course">{t('Course')}</option>
-          <option value="class">{t('Class')}</option>
-        </select>
+        {canAssignToClass && (
+          <select className="field" value={kind} onChange={(e) => { setKind(e.target.value as 'class' | 'course'); setTargetId(''); }}>
+            <option value="course">{t('Course')}</option>
+            <option value="class">{t('Class')}</option>
+          </select>
+        )}
         <select className="field" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
           <option value="">{t('Select')}</option>
-          {(kind === 'class' ? classes : courses).map((x) => (<option key={x.id} value={x.id}>{x.name}</option>))}
+          {(canAssignToClass && kind === 'class' ? classes : courses).map((x) => (<option key={x.id} value={x.id}>{x.name}</option>))}
         </select>
       </div>
       <button className="btn-primary" onClick={onAssign} disabled={!teacherId || !targetId || saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Assign')}</button>

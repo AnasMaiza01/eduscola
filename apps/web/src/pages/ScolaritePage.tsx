@@ -1140,9 +1140,20 @@ function TeacherModal({ teacher, onClose, onSaved }: { teacher: Teacher | null; 
 function TeacherAssignmentModal({ teacher, onClose }: { teacher: Teacher; onClose: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
-  const [kind, setKind] = useState<'class' | 'course'>('class');
+  // Defaults to the matière: on a cohort-based tenant assigning a teacher to a
+  // "class" cannot work at all — see canAssignToClass below (feedback #430).
+  const [kind, setKind] = useState<'class' | 'course'>('course');
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
+  /*
+   * `apiListClasses` falls back to COHORTS when classes__class is empty (0
+   * classes / 104 cohorts on iteam_university), but `apiUpdateClass` only ever
+   * targets classes__class and a cohort has no teacher column — so "assign
+   * teacher → class" throws "class not found" for every group there. A cohort
+   * returns an empty course_id (cohortToResponse), so a non-empty one marks a
+   * real class. Same guard as Pédagogiques → Affectation.
+   */
+  const canAssignToClass = classes.some((c) => String(c.course_id ?? '') !== '');
   const [targetId, setTargetId] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1154,7 +1165,7 @@ function TeacherAssignmentModal({ teacher, onClose }: { teacher: Teacher; onClos
     setSaving(true);
     setError(null);
     try {
-      if (kind === 'class') await apiUpdateClass(targetId, { teacherId: teacher.id });
+      if (canAssignToClass && kind === 'class') await apiUpdateClass(targetId, { teacherId: teacher.id });
       else {
         // A course has a SET of teachers: ADD this one, never replace the rest.
         const target = courses.find((c) => String(c.id) === String(targetId));
@@ -1178,13 +1189,16 @@ function TeacherAssignmentModal({ teacher, onClose }: { teacher: Teacher; onClos
           <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="space-y-4">
-          <div className="flex gap-2">
-            <button type="button" onClick={() => { setKind('class'); setTargetId(''); }} className={'flex-1 rounded-lg border px-3 py-2 text-sm font-medium ' + (kind === 'class' ? 'border-brand-300 bg-brand-50 text-brand-700 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-brand-300' : 'border-surface-200 text-surface-600 dark:border-surface-700 dark:text-surface-300')}>{t('Class')}</button>
-            <button type="button" onClick={() => { setKind('course'); setTargetId(''); }} className={'flex-1 rounded-lg border px-3 py-2 text-sm font-medium ' + (kind === 'course' ? 'border-brand-300 bg-brand-50 text-brand-700 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-brand-300' : 'border-surface-200 text-surface-600 dark:border-surface-700 dark:text-surface-300')}>{t('Course')}</button>
-          </div>
+          {/* Only one possible target ⇒ no toggle at all (feedback #431). */}
+          {canAssignToClass && (
+            <div className="flex gap-2">
+              <button type="button" onClick={() => { setKind('class'); setTargetId(''); }} className={'flex-1 rounded-lg border px-3 py-2 text-sm font-medium ' + (kind === 'class' ? 'border-brand-300 bg-brand-50 text-brand-700 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-brand-300' : 'border-surface-200 text-surface-600 dark:border-surface-700 dark:text-surface-300')}>{t('Class')}</button>
+              <button type="button" onClick={() => { setKind('course'); setTargetId(''); }} className={'flex-1 rounded-lg border px-3 py-2 text-sm font-medium ' + (kind === 'course' ? 'border-brand-300 bg-brand-50 text-brand-700 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-brand-300' : 'border-surface-200 text-surface-600 dark:border-surface-700 dark:text-surface-300')}>{t('Course')}</button>
+            </div>
+          )}
           <select className="field w-full" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
             <option value="">{t('Select')}</option>
-            {(kind === 'class' ? classes : courses).map((x) => (<option key={x.id} value={x.id}>{x.name}</option>))}
+            {(canAssignToClass && kind === 'class' ? classes : courses).map((x) => (<option key={x.id} value={x.id}>{x.name}</option>))}
           </select>
           {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
           <div className="flex justify-end gap-2 pt-2">
