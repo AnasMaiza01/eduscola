@@ -695,7 +695,23 @@ const students: PluginModule = {
            WHERE p.first_student_id = s.id AND p.match_method = 'singleton'
              AND s.deleted_at IS NULL AND s.person_id IS NULL;
 
-          -- 4. Carry the identity onto the enrolments already backfilled by 0011.
+          -- 4. Collapse any enrolments that would land on the same (person, year)
+          --    before carrying identity across. Required for replay-safety: this
+          --    schema may already carry the person-year unique index from 0015,
+          --    in which case the assignment below would violate it. Same tiebreak
+          --    as 0014 — keep the most recently created, soft-delete the rest.
+          UPDATE students__enrollment SET deleted_at = now(), updated_at = now()
+           WHERE id IN (
+             SELECT id FROM (
+               SELECT e.id, row_number() OVER (
+                        PARTITION BY s.person_id, e.academic_year_id
+                        ORDER BY e.created_at DESC, e.id DESC) AS rn
+                 FROM students__enrollment e
+                 JOIN students__student s ON s.id = e.student_id
+                WHERE e.deleted_at IS NULL AND s.person_id IS NOT NULL
+             ) ranked WHERE rn > 1);
+
+          -- 5. Carry the identity onto the enrolments already backfilled by 0011.
           UPDATE students__enrollment e SET person_id = s.person_id, updated_at = now()
             FROM students__student s
            WHERE s.id = e.student_id AND e.person_id IS DISTINCT FROM s.person_id;`,

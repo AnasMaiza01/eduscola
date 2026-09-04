@@ -67,6 +67,26 @@ UPDATE "students__student" s SET "person_id" = p."id"
  WHERE p."first_student_id" = s."id" AND p."match_method" = 'singleton'
    AND s."deleted_at" IS NULL AND s."person_id" IS NULL;
 
+-- Before carrying identity onto the enrolments, collapse any that would land on
+-- the same (person, year). This is REQUIRED for replay-safety, not a nicety: the
+-- runtime plugin track may already have created
+-- students__enrollment_person_year_active_key (its 0015) on this schema, in which
+-- case assigning person_id below would violate it and abort the migration. The
+-- Prisma track's own merge runs in a LATER migration, so it cannot help here.
+--
+-- Same tiebreak as 0014_merge_duplicate_enrollments — keep the most recently
+-- created, soft-delete the rest. Soft, so the row survives as its own audit trail.
+UPDATE "students__enrollment" SET "deleted_at" = now(), "updated_at" = now()
+ WHERE "id" IN (
+   SELECT "id" FROM (
+     SELECT e."id", row_number() OVER (
+              PARTITION BY s."person_id", e."academic_year_id"
+              ORDER BY e."created_at" DESC, e."id" DESC) AS rn
+       FROM "students__enrollment" e
+       JOIN "students__student" s ON s."id" = e."student_id"
+      WHERE e."deleted_at" IS NULL AND s."person_id" IS NOT NULL
+   ) ranked WHERE rn > 1);
+
 UPDATE "students__enrollment" e SET "person_id" = s."person_id", "updated_at" = now()
   FROM "students__student" s
  WHERE s."id" = e."student_id" AND e."person_id" IS DISTINCT FROM s."person_id";
