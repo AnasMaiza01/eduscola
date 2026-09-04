@@ -8,7 +8,9 @@ import { fieldByLabel, selectByText } from '../utils/ui';
  * or delete affordance in the product (verified in StudentsPage.tsx), so the
  * edit/delete legs of this journey are exercised on Teachers, which has the
  * full set. Teacher→course assignment lives on the COURSE form (the course's
- * "Teacher" select), not on the teacher form.
+ * "Teachers" picker), not on the teacher form. A course is taught by a SET of
+ * teachers (0..N): the picker ADDS one per selection and shows a removable chip
+ * for each, so this journey assigns two and expects both.
  *
  * Every record created here is named with a unique suffix so a re-run never
  * collides with itself, on top of the per-run tenant wipe.
@@ -93,6 +95,7 @@ test.describe('academic CRUD', () => {
     const name = `UI Course ${s}`;
     const code = `UIC${s}`;
     const teacher = seedData.teachers[1]; // "Omar Haddad"
+    const coTeacher = seedData.teachers[0];
 
     await adminPage.goto('/dashboard/courses');
     await adminPage.getByRole('button', { name: 'Add Course' }).click();
@@ -101,16 +104,22 @@ test.describe('academic CRUD', () => {
     await fieldByLabel(modal, 'Name').fill(name);
     await fieldByLabel(modal, 'Code').fill(code);
     await fieldByLabel(modal, 'Credits').fill('3');
-    // The course form is where a teacher gets assigned.
-    await selectByText(fieldByLabel(modal, 'Teacher'), teacher.name);
+    // The course form is where teachers get assigned. Each selection adds one
+    // to the set (the <select> resets to its placeholder), so pick two.
+    await selectByText(fieldByLabel(modal, 'Teachers'), teacher.name);
+    await selectByText(fieldByLabel(modal, 'Teachers'), coTeacher.name);
     await modal.getByRole('button', { name: 'Create course' }).click();
 
     const row = adminPage.locator('tr', { hasText: code });
     await expect(row).toBeVisible();
-    await expect(row.getByRole('cell', { name: teacher.name })).toBeVisible();
+    // Both names land in the one Teacher cell, comma-separated.
+    await expect(row.getByRole('cell', { name: new RegExp(teacher.name) })).toBeVisible();
+    await expect(row.getByRole('cell', { name: new RegExp(coTeacher.name) })).toBeVisible();
 
     await adminPage.reload();
-    await expect(adminPage.locator('tr', { hasText: code }).getByRole('cell', { name: teacher.name })).toBeVisible();
+    const reloaded = adminPage.locator('tr', { hasText: code });
+    await expect(reloaded.getByRole('cell', { name: new RegExp(teacher.name) })).toBeVisible();
+    await expect(reloaded.getByRole('cell', { name: new RegExp(coTeacher.name) })).toBeVisible();
   });
 
   test('create a Class and enroll a Student into its roster', async ({ adminPage, seedData }) => {

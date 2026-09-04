@@ -1329,7 +1329,9 @@ export class PdfService {
     doc.text(`Matière : ${data.name}${data.code ? ` (${data.code})` : ''}`);
     if (data.moduleName) doc.text(`Module (UE) : ${data.moduleName}`);
     if (data.programName) doc.text(`Filière / Programme : ${data.programName}`);
-    if (data.teacherName) doc.text(`Enseignant : ${data.teacherName}`);
+    // "Enseignant(s)" — a course may be co-taught, and teacherName is then a
+    // comma-separated list rather than one name.
+    if (data.teacherName) doc.text(`Enseignant(s) : ${data.teacherName}`);
     if (data.semester || data.level) doc.text(`${data.level ? `Niveau : ${data.level}` : ''}${data.level && data.semester ? '  ·  ' : ''}${data.semester ? `Semestre : ${data.semester}` : ''}`);
     doc.moveDown(0.8);
     doc.font('Helvetica-Bold').fontSize(12).text('Caractéristiques');

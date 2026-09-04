@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { BookMarked, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, Search } from 'lucide-react';
-import { apiListCourses, apiListTeachers, apiListModules, apiDeleteCourse, Course, Teacher, Module } from '../api';
+import { apiListCourses, apiListTeachers, apiListModules, apiDeleteCourse, Course, Teacher, Module, courseTeacherNames
+} from '../api';
 import { CourseModal, CourseDeleteConfirm } from '../components/CourseModal';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
@@ -227,7 +228,7 @@ export function CoursesPage() {
                       </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.hours_per_week ?? '—'}</td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                        {c.teacher_name ?? <span className="text-surface-400">Unassigned</span>}
+                        {courseTeacherNames(c) || <span className="text-surface-400">Unassigned</span>}
                       </td>
                       <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1">

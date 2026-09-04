@@ -450,7 +450,7 @@ function CoursesTab({
       </div>
     );
   }
-  const mine = courses.filter((c) => String(c.teacher_id) === String(teacherId));
+  const mine = courses.filter((c) => (c.teachers ?? []).some((t) => String(t.id) === String(teacherId)));
   return (
     <div className="card space-y-3">
       <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">

@@ -1,7 +1,7 @@
 import { useState, FormEvent } from 'react';
-import { X, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { apiCreateModule, apiUpdateModule, Module, ModuleInput, Program } from '../api';
-import { Overlay } from './ui/Modal';
+import { Modal } from './ui/Modal';
 
 /**
  * Create/edit modal for a Module (Unité d'Enseignement), shared by the list
@@ -84,101 +84,12 @@ export function ModuleModal({
   }
 
   return (
-    <Overlay onClose={onClose}>
-      <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{module ? 'Edit module' : 'Add module'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
-            <X size={18} />
-          </button>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Program</label>
-            <select className="field" value={programId} onChange={(e) => setProgramId(e.target.value)} required>
-              {programs.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.code} — {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
-            <input className="field" value={name} onChange={(e) => setName(e.target.value)} required />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Code</label>
-            <input className="field" value={code} onChange={(e) => setCode(e.target.value)} required />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-              Semester {semesterMax ? <span className="text-surface-400">(1–{semesterMax})</span> : null}
-            </label>
-            <input
-              className="field"
-              type="number"
-              min={1}
-              max={semesterMax}
-              value={semester}
-              onChange={(e) => setSemester(e.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-              Unit (UE) <span className="text-surface-400">(optional)</span>
-            </label>
-            <input
-              className="field"
-              value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-              placeholder="e.g. Sciences Fondamentales I"
-            />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Credits</label>
-            <input className="field" type="number" min={0} step="0.5" value={credits} onChange={(e) => setCredits(e.target.value)} required />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Coefficient</label>
-            <input className="field" type="number" min={0} step="0.25" value={coefficient} onChange={(e) => setCoefficient(e.target.value)} />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Regime</label>
-            <select className="field" value={regime} onChange={(e) => setRegime(e.target.value)}>
-              <option value="">—</option>
-              <option value="normal">Normal</option>
-              <option value="special">Special</option>
-            </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours — CM (cours)</label>
-            <input className="field" type="number" min={0} step="0.5" value={heuresCours} onChange={(e) => setHeuresCours(e.target.value)} />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours — TD</label>
-            <input className="field" type="number" min={0} step="0.5" value={heuresTd} onChange={(e) => setHeuresTd(e.target.value)} />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours — TP</label>
-            <input className="field" type="number" min={0} step="0.5" value={heuresTp} onChange={(e) => setHeuresTp(e.target.value)} />
-          </div>
-          <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-              Prerequisites <span className="text-surface-400">(comma-separated)</span>
-            </label>
-            <input className="field" value={prerequisites} onChange={(e) => setPrerequisites(e.target.value)} placeholder="e.g. MATH101, PHYS201" />
-          </div>
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Description <span className="text-surface-400">(optional)</span>
-          </label>
-          <textarea className="field min-h-[64px]" value={description} onChange={(e) => setDescription(e.target.value)} />
-        </div>
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <div className="flex justify-end gap-2 pt-2">
+    <Modal
+      onClose={onClose}
+      onSubmit={onSubmit}
+      title={module ? 'Edit module' : 'Add module'}
+      footer={
+        <>
           <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>
             Cancel
           </button>
@@ -186,9 +97,96 @@ export function ModuleModal({
             {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
             {saving ? 'Saving…' : module ? 'Save changes' : 'Create module'}
           </button>
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Program</label>
+          <select className="field" value={programId} onChange={(e) => setProgramId(e.target.value)} required>
+            {programs.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.code} — {p.name}
+              </option>
+            ))}
+          </select>
         </div>
-      </form>
-    </Overlay>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
+          <input className="field" value={name} onChange={(e) => setName(e.target.value)} required />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Code</label>
+          <input className="field" value={code} onChange={(e) => setCode(e.target.value)} required />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+            Semester {semesterMax ? <span className="text-surface-400">(1–{semesterMax})</span> : null}
+          </label>
+          <input
+            className="field"
+            type="number"
+            min={1}
+            max={semesterMax}
+            value={semester}
+            onChange={(e) => setSemester(e.target.value)}
+            required
+          />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+            Unit (UE) <span className="text-surface-400">(optional)</span>
+          </label>
+          <input
+            className="field"
+            value={unit}
+            onChange={(e) => setUnit(e.target.value)}
+            placeholder="e.g. Sciences Fondamentales I"
+          />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Credits</label>
+          <input className="field" type="number" min={0} step="0.5" value={credits} onChange={(e) => setCredits(e.target.value)} required />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Coefficient</label>
+          <input className="field" type="number" min={0} step="0.25" value={coefficient} onChange={(e) => setCoefficient(e.target.value)} />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Regime</label>
+          <select className="field" value={regime} onChange={(e) => setRegime(e.target.value)}>
+            <option value="">—</option>
+            <option value="normal">Normal</option>
+            <option value="special">Special</option>
+          </select>
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours — CM (cours)</label>
+          <input className="field" type="number" min={0} step="0.5" value={heuresCours} onChange={(e) => setHeuresCours(e.target.value)} />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours — TD</label>
+          <input className="field" type="number" min={0} step="0.5" value={heuresTd} onChange={(e) => setHeuresTd(e.target.value)} />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours — TP</label>
+          <input className="field" type="number" min={0} step="0.5" value={heuresTp} onChange={(e) => setHeuresTp(e.target.value)} />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+            Prerequisites <span className="text-surface-400">(comma-separated)</span>
+          </label>
+          <input className="field" value={prerequisites} onChange={(e) => setPrerequisites(e.target.value)} placeholder="e.g. MATH101, PHYS201" />
+        </div>
+      </div>
+      <div className="mt-4">
+        <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+          Description <span className="text-surface-400">(optional)</span>
+        </label>
+        <textarea className="field min-h-[64px]" value={description} onChange={(e) => setDescription(e.target.value)} />
+      </div>
+      {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
+    </Modal>
   );
 }
 

@@ -5,11 +5,29 @@ import { optionalId } from './zod-optional-id';
 /**
  * Course contracts — typed request/response surface for the Courses plugin.
  *
- * `teacherId` is an OPTIONAL reference to a teacher. It is NOT a DB foreign key:
- * teachers live in a separate plugin, so the id is stored as-is and the teacher's
- * name is resolved at read time over the bus (courses → teachers.getById). The id
- * is the teacher's own primary key (a bigserial rendered as a string), hence a
- * plain string here rather than a uuid.
+ * A teacher reference is NOT a DB foreign key: teachers live in a separate
+ * plugin, so the id is stored as-is and the name is resolved at read time over
+ * the bus (courses → teachers.getById). The id is the teacher's own primary key
+ * (a bigserial rendered as a string), hence a plain string here rather than a
+ * uuid.
+ *
+ * **A course is taught by a SET of teachers (0..N)** — `teacherIds` in, the
+ * resolved `teachers` array out, backed by the `courses__course_teacher` join
+ * table. The singular `teacherId` / `teacher_id` / `teacher_name` remain on the
+ * wire and keep working, but they are now the FIRST element of that set, not a
+ * second place to store the answer:
+ *
+ *  - WRITING `teacherId` is exactly equivalent to writing a one-element (or,
+ *    for `null`, an empty) `teacherIds`. Sending both is a conflict, so
+ *    `teacherIds` wins and `teacherId` is ignored.
+ *  - READING `teacher_id`/`teacher_name` gives the first teacher, so every
+ *    pre-existing consumer (timetable, PDFs, importers, the teacher's own
+ *    course list) keeps rendering a sensible single name instead of null.
+ *
+ * The column `courses__course.teacher_id` is kept in sync as that same first
+ * teacher rather than being dropped — dropping it would put a DROP in the
+ * Prisma template align diff, which `scripts/prisma-migrate-tenants.sh`
+ * refuses (see prisma/README.md), stalling every deploy.
  */
 
 /** Common course session types (CM = lecture, TD = tutorial, TP = practical). */
@@ -21,7 +39,9 @@ export const CreateCourseSchema = blankToUndefined(
   code: z.string().min(1),
   description: z.string().min(1).optional(),
   credits: z.number().nonnegative(),
-  teacherId: optionalId(),
+  teacherId: optionalId(), // legacy single teacher — the first of `teacherIds`
+  /** The teachers who teach this course (0..N). Wins over `teacherId` when both are sent. */
+  teacherIds: z.array(z.string().min(1)).optional(),
   programId: optionalId(), // optional link to a program (no DB FK)
   moduleId: optionalId(), // optional link to a module/UE (no DB FK)
   hoursPerWeek: z.number().nonnegative().optional(),
@@ -54,6 +74,12 @@ export const UpdateCourseSchema = z
     description: z.string().min(1).nullable().optional(),
     credits: z.number().nonnegative().optional(),
     teacherId: z.string().min(1).nullable().optional(),
+    /**
+     * Replace the whole set of teachers. `[]` clears it (a course may have
+     * none) — which is why this is an array rather than add/remove verbs: the
+     * UI edits the set as one control, and a replace is idempotent.
+     */
+    teacherIds: z.array(z.string().min(1)).optional(),
     programId: z.string().min(1).nullable().optional(),
     moduleId: z.string().min(1).nullable().optional(),
     hoursPerWeek: z.number().nonnegative().nullable().optional(),
@@ -81,6 +107,7 @@ export const GetCoursesSchema = z.object({
   name: z.string().min(1).optional(), // partial match on name OR code
   type: z.string().min(1).optional(),
   moduleId: z.string().min(1).optional(),
+  /** "Courses this teacher teaches" — matches ANY of a course's teachers, not just the first. */
   teacherId: z.string().min(1).optional(),
   academicYearId: z.string().min(1).optional(),
   limit: z.number().int().positive().max(500).optional(),
@@ -88,13 +115,22 @@ export const GetCoursesSchema = z.object({
 });
 export type GetCoursesDto = z.infer<typeof GetCoursesSchema>;
 
-/** A course as returned by the plugin, with the teacher name resolved over the bus. */
+/** One of a course's teachers; `name` is null when the teacher can't be resolved. */
+export interface CourseTeacherRef {
+  id: string;
+  name: string | null;
+}
+
+/** A course as returned by the plugin, with teacher names resolved over the bus. */
 export interface CourseResponse {
   id: string;
   name: string;
   code: string;
   description: string | null;
   credits: number;
+  /** Every teacher of this course, in assignment order. Empty when nobody teaches it yet. */
+  teachers: CourseTeacherRef[];
+  /** The FIRST of `teachers`, kept so pre-existing single-teacher consumers keep working. */
   teacher_id: string | null;
   teacher_name: string | null;
   program_id: string | null;

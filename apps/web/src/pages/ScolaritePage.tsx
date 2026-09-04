@@ -1155,7 +1155,12 @@ function TeacherAssignmentModal({ teacher, onClose }: { teacher: Teacher; onClos
     setError(null);
     try {
       if (kind === 'class') await apiUpdateClass(targetId, { teacherId: teacher.id });
-      else await apiUpdateCourse(targetId, { teacherId: teacher.id });
+      else {
+        // A course has a SET of teachers: ADD this one, never replace the rest.
+        const target = courses.find((c) => String(c.id) === String(targetId));
+        const already = (target?.teachers ?? []).map((x) => x.id);
+        await apiUpdateCourse(targetId, { teacherIds: [...already, String(teacher.id)] });
+      }
       toast(t('Assigned'), 'success');
       onClose();
     } catch (err) {
@@ -1175,7 +1180,7 @@ function TeacherAssignmentModal({ teacher, onClose }: { teacher: Teacher; onClos
         <div className="space-y-4">
           <div className="flex gap-2">
             <button type="button" onClick={() => { setKind('class'); setTargetId(''); }} className={'flex-1 rounded-lg border px-3 py-2 text-sm font-medium ' + (kind === 'class' ? 'border-brand-300 bg-brand-50 text-brand-700 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-brand-300' : 'border-surface-200 text-surface-600 dark:border-surface-700 dark:text-surface-300')}>{t('Class')}</button>
-            <button type="button" onClick={() => { setKind('course'); setTargetId(''); }} className={'flex-1 rounded-lg border px-3 py-2 text-sm font-medium ' + (kind === 'course' ? 'border-brand-300 bg-brand-50 text-brand-700 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-brand-300' : 'border-surface-200 text-surface-600 dark:border-surface-700 dark:text-surface-300')}>{t('Course / Module')}</button>
+            <button type="button" onClick={() => { setKind('course'); setTargetId(''); }} className={'flex-1 rounded-lg border px-3 py-2 text-sm font-medium ' + (kind === 'course' ? 'border-brand-300 bg-brand-50 text-brand-700 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-brand-300' : 'border-surface-200 text-surface-600 dark:border-surface-700 dark:text-surface-300')}>{t('Course')}</button>
           </div>
           <select className="field w-full" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
             <option value="">{t('Select')}</option>

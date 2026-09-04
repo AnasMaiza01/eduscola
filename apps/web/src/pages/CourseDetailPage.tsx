@@ -71,7 +71,7 @@ export function CourseDetailPage() {
     apiGetCourse(id)
       .then((c) => {
         setCourse(c);
-        setAssignedId(c.teacher_id ?? '');
+        setAssignedId('');
       })
       .catch((e) => setError((e as Error).message))
       .finally(() => setLoading(false));
@@ -81,7 +81,7 @@ export function CourseDetailPage() {
     setLoading(true);
     setError(null);
     apiGetCourse(id)
-      .then((c) => { if (live) { setCourse(c); setAssignedId(c.teacher_id ?? ''); } })
+      .then((c) => { if (live) { setCourse(c); setAssignedId(''); } })
       .catch((e) => { if (live) setError((e as Error).message); })
       .finally(() => { if (live) setLoading(false); });
     // Reference data is best-effort: names render as raw ids when it fails.
@@ -89,19 +89,25 @@ export function CourseDetailPage() {
     return () => { live = false; };
   }, [id]);
 
-  async function onAssign(e: FormEvent) {
-    e.preventDefault();
+  /** Write the whole set — the server replaces it, so send what it should become. */
+  async function onSetTeachers(teacherIds: string[]) {
     setSaving(true);
     setError(null);
     try {
-      const updated = await apiUpdateCourse(id, { teacherId: assignedId || null });
-      setCourse(updated);
-      setAssignedId(updated.teacher_id ?? '');
+      setCourse(await apiUpdateCourse(id, { teacherIds }));
+      setAssignedId('');
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setSaving(false);
     }
+  }
+
+  async function onAssign(e: FormEvent) {
+    e.preventDefault();
+    if (!assignedId || !course) return;
+    // ADD to the set, never replace it.
+    await onSetTeachers([...course.teachers.map((t) => t.id), assignedId]);
   }
 
   async function onDelete() {
@@ -196,18 +202,41 @@ export function CourseDetailPage() {
 
       {tab === 'infos' && (
         <>
+        {/*
+          A course is taught by a SET of teachers (0..N). Adding one ADDS to the
+          set rather than replacing it — a page that silently dropped the other
+          teachers when you assigned a second would be the whole point of the
+          feature, inverted.
+        */}
         <div className="card space-y-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">Assigned teacher</h2>
-          {course.teacher_name ? (
-            <div className="flex items-center justify-between gap-3">
-              <Link
-                to={`/dashboard/teachers/${course.teacher_id}`}
-                className="inline-flex items-center gap-2 text-sm font-medium text-brand-700 hover:underline dark:text-brand-300"
-              >
-                <User size={14} className="text-surface-400" /> {course.teacher_name}
-              </Link>
-              {!mayWrite && <span className="text-xs text-surface-400">#{course.teacher_id}</span>}
-            </div>
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">
+            Teachers{course.teachers.length > 1 ? ` (${course.teachers.length})` : ''}
+          </h2>
+          {course.teachers.length > 0 ? (
+            <ul className="space-y-2">
+              {course.teachers.map((t) => (
+                <li key={t.id} className="flex items-center justify-between gap-3">
+                  <Link
+                    to={`/dashboard/teachers/${t.id}`}
+                    className="inline-flex items-center gap-2 text-sm font-medium text-brand-700 hover:underline dark:text-brand-300"
+                  >
+                    <User size={14} className="text-surface-400" /> {t.name ?? `#${t.id}`}
+                  </Link>
+                  {mayWrite ? (
+                    <button
+                      type="button"
+                      onClick={() => void onSetTeachers(course.teachers.filter((x) => x.id !== t.id).map((x) => x.id))}
+                      disabled={saving}
+                      className="rounded-lg px-2 py-1 text-xs font-medium text-surface-500 hover:bg-surface-100 hover:text-red-600 disabled:opacity-50 dark:hover:bg-surface-800"
+                    >
+                      Remove
+                    </button>
+                  ) : (
+                    <span className="text-xs text-surface-400">#{t.id}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
           ) : (
             <p className="text-sm text-surface-500">This course has no assigned teacher.</p>
           )}
@@ -215,21 +244,19 @@ export function CourseDetailPage() {
           {mayWrite && (
             <form onSubmit={onAssign} className="flex flex-wrap items-end gap-2 border-t border-surface-100 pt-4 dark:border-surface-800">
               <div className="min-w-0 flex-1">
-                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Assign a teacher</label>
+                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Add a teacher</label>
                 <select className="field" value={assignedId} onChange={(e) => setAssignedId(e.target.value)}>
-                  <option value="">Unassigned</option>
-                  {teachers.map((t) => (
-                    <option key={t.id} value={t.id}>{t.name}</option>
-                  ))}
+                  <option value="">Select a teacher…</option>
+                  {teachers
+                    .filter((t) => !course.teachers.some((x) => String(x.id) === String(t.id)))
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>{t.name}</option>
+                    ))}
                 </select>
               </div>
-              <button
-                type="submit"
-                className="btn-primary"
-                disabled={saving || assignedId === (course.teacher_id ?? '')}
-              >
+              <button type="submit" className="btn-primary" disabled={saving || !assignedId}>
                 {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? 'Saving…' : 'Add'}
               </button>
             </form>
           )}

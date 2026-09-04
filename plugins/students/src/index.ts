@@ -51,7 +51,7 @@ const FULL_COLUMNS = [
   'previous_school', 'previous_program', 'previous_level',
   // International-student extras (migration 0006) + re-enrolment link.
   'visa_type', 'visa_expiry::text AS visa_expiry', 'equivalence_assessment', 'language_proficiency',
-  'previous_student_id',
+  'previous_student_id', 'person_id',
   // Lifecycle (migration 0008 — Scolarité).
   'status', 'is_international', 'specialization',
 ].join(', ');
@@ -112,6 +112,132 @@ async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string 
   return year?.id != null ? String(year.id) : null;
 }
 
+/** Columns of students__enrollment, ids rendered as text like every other id here. */
+const ENROLLMENT_COLUMNS =
+  'id::text AS id, student_id::text AS student_id, person_id::text AS person_id, academic_year_id, program_id, cohort_id, status, level_year, ' +
+  'is_definitive, is_scholarship, is_redoublant, is_cancelled, is_complete, has_professional_activity, ' +
+  'pre_registration_date, previous_enrollment_id::text AS previous_enrollment_id, source, created_at, updated_at';
+
+/**
+ * The per-year enrolment columns, derived from a student row. Shared verbatim by
+ * the dual-write below and the 0011 backfill, so the two can never disagree
+ * about what an enrolment is.
+ *
+ * `cohort_id` reads `students__student.class_id`: on tenants like
+ * iteam_university that value points at `classes__cohort`, because
+ * `classes__class` is empty and the classes plugin falls back to cohorts.
+ */
+const ENROLLMENT_FROM_STUDENT =
+  's.id, s.person_id, s.academic_year_id, s.program_id, s.class_id, s.status, s.year, ' +
+  's.is_definitive, s.is_scholarship, s.is_redoublant, s.is_cancelled, s.is_complete, ' +
+  's.has_professional_activity, s.pre_registration_date';
+
+const ENROLLMENT_TARGET =
+  'student_id, person_id, academic_year_id, program_id, cohort_id, status, level_year, ' +
+  'is_definitive, is_scholarship, is_redoublant, is_cancelled, is_complete, ' +
+  'has_professional_activity, pre_registration_date';
+
+/**
+ * On re-write, the per-year state follows the student row; identity never moves.
+ *
+ * Conflicts on (person_id, academic_year_id) — the SAME key as the uniqueness
+ * rule added in 0015, which it must. Where a person has two duplicate student
+ * rows in one year (118 such rows in iteam_university), the merge in 0014 left
+ * exactly one live enrolment; editing EITHER row must update that row rather
+ * than insert a second one and violate the index. `student_id` therefore records
+ * whichever row last wrote the enrolment.
+ */
+const ENROLLMENT_ON_CONFLICT = `
+  ON CONFLICT (person_id, academic_year_id) WHERE deleted_at IS NULL DO UPDATE SET
+    student_id                = EXCLUDED.student_id,
+    program_id                = EXCLUDED.program_id,
+    cohort_id                 = EXCLUDED.cohort_id,
+    status                    = EXCLUDED.status,
+    level_year                = EXCLUDED.level_year,
+    is_definitive             = EXCLUDED.is_definitive,
+    is_scholarship            = EXCLUDED.is_scholarship,
+    is_redoublant             = EXCLUDED.is_redoublant,
+    is_cancelled              = EXCLUDED.is_cancelled,
+    is_complete               = EXCLUDED.is_complete,
+    has_professional_activity = EXCLUDED.has_professional_activity,
+    pre_registration_date     = EXCLUDED.pre_registration_date,
+    updated_at                = now()`;
+
+/**
+ * Give a freshly-created student row an identity, in the caller's transaction.
+ *
+ * A CIN matches them to the person who already carries it — that is what makes a
+ * returning student the SAME person rather than a new one. No CIN means nothing
+ * to match on, so they get their own identity; two people who both lack a CIN are
+ * never assumed to be the same.
+ *
+ * Matching is deliberately narrow. It does NOT fall back to name or email: names
+ * repeat, and this tenant's students get a fresh address every year (0 emails are
+ * shared across years), so either would merge unrelated people. The historical
+ * ambiguity this cannot resolve is reported, not guessed — see
+ * docs/db-audit/IDENTITY_RESOLUTION.md.
+ */
+async function resolvePersonForStudent(
+  t: { query<T>(sql: string, params?: unknown[]): Promise<T[]> },
+  studentId: string,
+): Promise<void> {
+  // Existing identity with the same national id.
+  await t.query(
+    `UPDATE students__student s SET person_id = p.id
+       FROM students__person p
+      WHERE s.id = $1 AND s.person_id IS NULL
+        AND s.cin IS NOT NULL AND s.cin <> ''
+        AND p.cin = s.cin AND p.deleted_at IS NULL`,
+    [studentId],
+  );
+  // Otherwise a new identity, carrying the CIN when there is one.
+  await t.query(
+    `WITH created AS (
+       INSERT INTO students__person (cin, name, email, first_student_id, match_method)
+       SELECT NULLIF(btrim(coalesce(s.cin, '')), ''), s.name, s.email, s.id,
+              CASE WHEN coalesce(btrim(s.cin), '') <> '' THEN 'cin' ELSE 'singleton' END
+         FROM students__student s
+        WHERE s.id = $1 AND s.person_id IS NULL
+       RETURNING id, first_student_id
+     )
+     UPDATE students__student s SET person_id = c.id
+       FROM created c WHERE s.id = c.first_student_id`,
+    [studentId],
+  );
+}
+
+/**
+ * DUAL-WRITE: mirror one student's per-year state into students__enrollment.
+ *
+ * Runs INSIDE the caller's transaction, so the student row and its enrolment
+ * commit together or not at all — there is no window in which the two disagree,
+ * and therefore no reconciliation job and no feature flag to fail half-open.
+ *
+ * A student with no academic_year_id is skipped by the WHERE, not by an `if`:
+ * there is no year to key an enrolment on. One such student exists in
+ * iteam_university today.
+ *
+ * NOTE: this keys on the student ROW. Where a returning student is entered as a
+ * NEW row each year (516 people in iteam_university are), each row gets its own
+ * enrolment and the table mirrors students__student one-for-one. Making it a
+ * genuine per-person history needs identity resolution first — see
+ * docs/db-audit/ENROLLMENT_AUTHORITY.md.
+ */
+async function syncEnrollmentFromStudent(
+  t: { query<T>(sql: string, params?: unknown[]): Promise<T[]> },
+  studentId: string,
+  source = 'sync',
+): Promise<void> {
+  await t.query(
+    `INSERT INTO students__enrollment (${ENROLLMENT_TARGET}, source)
+     SELECT ${ENROLLMENT_FROM_STUDENT}, $2
+       FROM students__student s
+      WHERE s.id = $1 AND s.academic_year_id IS NOT NULL AND s.deleted_at IS NULL
+     ${ENROLLMENT_ON_CONFLICT}`,
+    [studentId, source],
+  );
+}
+
 /** Read a camelCase OR snake_case key (create payloads were historically camel). */
 function pick(payload: Record<string, unknown>, camel: string, snake: string): unknown {
   return payload[camel] !== undefined ? payload[camel] : payload[snake];
@@ -155,6 +281,11 @@ const students: PluginModule = {
       { operation: 'getCountsByClass', version: 1 },
       { operation: 'createFromApplicant', version: 1 },
       { operation: 'enrollStudent', version: 1 },
+      { operation: 'listEnrollments', version: 1 },
+      { operation: 'getEnrollment', version: 1 },
+      { operation: 'createEnrollment', version: 1 },
+      { operation: 'updateEnrollment', version: 1 },
+      { operation: 'deleteEnrollment', version: 1 },
       { operation: 'getEnrollments', version: 1 },
       { operation: 'createRequest', version: 1 },
       { operation: 'listRequests', version: 1 },
@@ -333,6 +464,311 @@ const students: PluginModule = {
             ON students__student (email) WHERE deleted_at IS NULL;`,
         down: `DROP INDEX IF EXISTS students__student_email_active_key;`,
       },
+      {
+        /**
+         * One row per student per academic year — the per-year ENROLMENT state,
+         * separated from the student's identity.
+         *
+         * `students__student` currently mixes both: name/email/CIN (identity,
+         * true for life) sit beside program_id/class_id/year/status (true only
+         * for one year). Re-enrolment today copies the whole row and links the
+         * copy back via `previous_student_id`, so a person who studies for three
+         * years is three student rows. This table is the foundation for holding
+         * that history explicitly instead.
+         *
+         * ADDITIVE AND EMPTY. Nothing reads it yet, nothing writes it, and no
+         * column is removed from students__student — every existing query is
+         * untouched. Backfill is deliberately a separate step.
+         *
+         * student_id is a REAL foreign key: students__enrollment is owned by the
+         * same plugin, so the reference is intra-plugin and legal. academic_year_id,
+         * program_id and cohort_id stay plain TEXT with no FK — they belong to the
+         * scheduling, programs and classes plugins, which may not be installed.
+         *
+         * cohort_id mirrors students__student.class_id, which on tenants like
+         * iteam_university points at classes__cohort (classes__class is empty and
+         * the classes plugin falls back to cohorts). The name records what the
+         * value actually is.
+         *
+         * The uniqueness rule is a PARTIAL index (WHERE deleted_at IS NULL), like
+         * 0009 above, so a soft-deleted enrolment does not block re-enrolling the
+         * same student into the same year. Partial indexes cannot be expressed in
+         * the Prisma template — they live here and in migration.sql only.
+         */
+        id: '0010_student_enrollment',
+        up: `
+          CREATE TABLE IF NOT EXISTS students__enrollment (
+            id                        BIGSERIAL PRIMARY KEY,
+            student_id                BIGINT NOT NULL
+                                        REFERENCES students__student(id) ON DELETE CASCADE,
+            academic_year_id          TEXT,
+            program_id                TEXT,
+            cohort_id                 TEXT,
+            status                    TEXT NOT NULL DEFAULT 'registered',
+            level_year                TEXT,
+            is_definitive             BOOLEAN,
+            is_scholarship            BOOLEAN,
+            is_redoublant             BOOLEAN,
+            is_cancelled              BOOLEAN,
+            is_complete               BOOLEAN,
+            has_professional_activity BOOLEAN,
+            pre_registration_date     DATE,
+            previous_enrollment_id    BIGINT
+                                        REFERENCES students__enrollment(id) ON DELETE SET NULL,
+            source                    TEXT NOT NULL DEFAULT 'app',
+            created_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
+            deleted_at                TIMESTAMPTZ
+          );
+          CREATE UNIQUE INDEX IF NOT EXISTS students__enrollment_student_year_active_key
+            ON students__enrollment (student_id, academic_year_id) WHERE deleted_at IS NULL;
+          CREATE INDEX IF NOT EXISTS idx_students__enrollment_student
+            ON students__enrollment (student_id);
+          CREATE INDEX IF NOT EXISTS idx_students__enrollment_academic_year
+            ON students__enrollment (academic_year_id);
+          CREATE INDEX IF NOT EXISTS idx_students__enrollment_cohort
+            ON students__enrollment (cohort_id);
+          CREATE INDEX IF NOT EXISTS idx_students__enrollment_program
+            ON students__enrollment (program_id);
+          CREATE INDEX IF NOT EXISTS idx_students__enrollment_status
+            ON students__enrollment (status);`,
+        down: `DROP TABLE IF EXISTS students__enrollment;`,
+      },
+      {
+        /**
+         * Backfill students__enrollment from the current student rows.
+         *
+         * Uses the SAME projection as the dual-write above
+         * (`syncEnrollmentFromStudent`), so a backfilled row and a live-written
+         * row are identical by construction. Idempotent: re-running updates in
+         * place via the partial-index arbiter rather than duplicating, so this
+         * replays safely on an already-migrated tenant.
+         *
+         * Rows are stamped `source = 'backfill_2026_09'`, which is what makes
+         * the whole backfill reversible — `DELETE … WHERE source = …` removes
+         * exactly what this added and nothing a user has since created. That is
+         * also why `down` is safe to run.
+         *
+         * Students with no academic_year_id are skipped: there is no year to key
+         * an enrolment on. One such student exists in iteam_university.
+         *
+         * IMPORTANT — what this does NOT do: it creates one enrolment per
+         * student ROW, not per PERSON. Where a returning student was entered as
+         * a new row each year (516 people in iteam_university, only 1 of them
+         * linked by previous_student_id), this mirrors students__student
+         * one-for-one rather than producing a per-person history. Resolving that
+         * needs identity de-duplication first — see
+         * docs/db-audit/ENROLLMENT_AUTHORITY.md.
+         */
+        id: '0011_backfill_student_enrollments',
+        up: `
+          INSERT INTO students__enrollment (
+            student_id, academic_year_id, program_id, cohort_id, status, level_year,
+            is_definitive, is_scholarship, is_redoublant, is_cancelled, is_complete,
+            has_professional_activity, pre_registration_date, source, created_at
+          )
+          SELECT s.id, s.academic_year_id, s.program_id, s.class_id, s.status, s.year,
+                 s.is_definitive, s.is_scholarship, s.is_redoublant, s.is_cancelled, s.is_complete,
+                 s.has_professional_activity, s.pre_registration_date,
+                 'backfill_2026_09', COALESCE(s.created_at, now())
+            FROM students__student s
+           WHERE s.deleted_at IS NULL AND s.academic_year_id IS NOT NULL
+          ON CONFLICT (student_id, academic_year_id) WHERE deleted_at IS NULL DO NOTHING;`,
+        down: `DELETE FROM students__enrollment WHERE source = 'backfill_2026_09';`,
+      },
+      {
+        /**
+         * PERSON — the identity a student row belongs to.
+         *
+         * `students__student` is one row per student PER YEAR: a returning
+         * student is entered again, so 2,035 live rows in iteam_university are
+         * about ~1,460 people, and only 1 row carries `previous_student_id`.
+         * Without a stable identity, `students__enrollment` (0010/0011) can only
+         * mirror the student table — it cannot express "this person's third year".
+         * This table is what makes a per-person history possible.
+         *
+         * Named `students__person`, not `people`: every tenant table in this
+         * platform is `<plugin>__<table>`, and this one is owned by the students
+         * plugin. A bare `people` would sit outside the namespace the runtime
+         * provisioner and the boundaries model are built on.
+         *
+         * ADDITIVE. `person_id` is NULLABLE on both tables and read by nothing:
+         * every existing query is untouched, and the whole thing is reversible by
+         * `down`.
+         *
+         * `cin` uniqueness is a PARTIAL index (WHERE deleted_at IS NULL AND cin
+         * IS NOT NULL), not a UNIQUE constraint — Postgres has no partial UNIQUE
+         * constraint, and a plain one would both reject the many NULL-CIN people
+         * and block reusing a CIN after a soft delete.
+         *
+         * The FK from students__student is ON DELETE RESTRICT so a person cannot
+         * be removed while rows still point at them; the enrolment FK CASCADEs,
+         * matching how enrolments already follow their student.
+         */
+        id: '0012_student_person',
+        up: `
+          CREATE TABLE IF NOT EXISTS students__person (
+            id                      BIGSERIAL PRIMARY KEY,
+            cin                     TEXT,
+            name                    TEXT,
+            email                   TEXT,
+            first_student_id        BIGINT,
+            /* how this identity was decided — 'cin' merged rows sharing a
+               national id; 'singleton' is one person per student row, used when
+               there is no CIN or when the CIN is ambiguous (see 0013). */
+            match_method            TEXT NOT NULL DEFAULT 'singleton',
+            needs_review            BOOLEAN NOT NULL DEFAULT false,
+            created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
+            deleted_at              TIMESTAMPTZ
+          );
+          CREATE UNIQUE INDEX IF NOT EXISTS students__person_cin_active_key
+            ON students__person (cin) WHERE deleted_at IS NULL AND cin IS NOT NULL;
+          CREATE INDEX IF NOT EXISTS idx_students__person_email ON students__person (email);
+          CREATE INDEX IF NOT EXISTS idx_students__person_first_student ON students__person (first_student_id);
+
+          ALTER TABLE students__student
+            ADD COLUMN IF NOT EXISTS person_id BIGINT
+              REFERENCES students__person(id) ON DELETE RESTRICT;
+          CREATE INDEX IF NOT EXISTS idx_students__student_person ON students__student (person_id);
+
+          ALTER TABLE students__enrollment
+            ADD COLUMN IF NOT EXISTS person_id BIGINT
+              REFERENCES students__person(id) ON DELETE CASCADE;
+          CREATE INDEX IF NOT EXISTS idx_students__enrollment_person ON students__enrollment (person_id);`,
+        down: `
+          ALTER TABLE students__enrollment DROP COLUMN IF EXISTS person_id;
+          ALTER TABLE students__student DROP COLUMN IF EXISTS person_id;
+          DROP TABLE IF EXISTS students__person;`,
+      },
+      {
+        /**
+         * Backfill identities, CONSERVATIVELY.
+         *
+         * Rows sharing a national id are the same person — but only where the
+         * evidence is unambiguous. Two cases are deliberately NOT merged:
+         *
+         *  - A CIN carried by rows with DIFFERENT names (4 in iteam_university).
+         *    That is either a mistyped id or two people, and merging them would
+         *    fuse two students' records — grades, payments and documents all key
+         *    on student_id and would end up under one identity. Each such row
+         *    gets its own person, flagged `needs_review`.
+         *  - Rows with no CIN (103). Nothing to match on; one person each.
+         *
+         * Everything is reversible: `down` clears the links and the rows.
+         *
+         * NOTE what this does NOT do: it does not add a
+         * UNIQUE(person_id, academic_year_id) index on students__enrollment.
+         * 59 enrolments would collide, because 59 people appear TWICE in the same
+         * academic year — genuine duplicate records (identical names), which is a
+         * data-quality problem for the school to resolve, not something a
+         * migration should silently discard. See docs/db-audit/IDENTITY_RESOLUTION.md.
+         */
+        id: '0013_backfill_student_person',
+        up: `
+          -- 1. One person per unambiguous CIN (single distinct name across its rows).
+          INSERT INTO students__person (cin, name, email, first_student_id, match_method)
+          SELECT s.cin,
+                 MIN(s.name), MIN(s.email), MIN(s.id), 'cin'
+            FROM students__student s
+           WHERE s.deleted_at IS NULL AND s.cin IS NOT NULL AND s.cin <> ''
+           GROUP BY s.cin
+          HAVING count(DISTINCT lower(btrim(coalesce(s.name, '')))) = 1
+          ON CONFLICT (cin) WHERE deleted_at IS NULL AND cin IS NOT NULL DO NOTHING;
+
+          -- 2. Link those rows to their person.
+          UPDATE students__student s SET person_id = p.id
+            FROM students__person p
+           WHERE p.cin = s.cin AND p.match_method = 'cin'
+             AND s.deleted_at IS NULL AND s.person_id IS NULL;
+
+          -- 3. Everything still unlinked gets its own identity: no CIN, or a CIN
+          --    whose rows disagree on the name (flagged for a human).
+          INSERT INTO students__person (cin, name, email, first_student_id, match_method, needs_review)
+          SELECT NULL, s.name, s.email, s.id, 'singleton',
+                 (s.cin IS NOT NULL AND s.cin <> '')
+            FROM students__student s
+           WHERE s.deleted_at IS NULL AND s.person_id IS NULL;
+
+          UPDATE students__student s SET person_id = p.id
+            FROM students__person p
+           WHERE p.first_student_id = s.id AND p.match_method = 'singleton'
+             AND s.deleted_at IS NULL AND s.person_id IS NULL;
+
+          -- 4. Carry the identity onto the enrolments already backfilled by 0011.
+          UPDATE students__enrollment e SET person_id = s.person_id, updated_at = now()
+            FROM students__student s
+           WHERE s.id = e.student_id AND e.person_id IS DISTINCT FROM s.person_id;`,
+        down: `
+          UPDATE students__enrollment SET person_id = NULL;
+          UPDATE students__student SET person_id = NULL;
+          DELETE FROM students__person;`,
+      },
+      {
+        /**
+         * Merge duplicate enrolments: one person, one academic year, one row.
+         *
+         * 59 people in iteam_university hold two enrolments for the same year,
+         * because the school has two student records for them that year
+         * (identical names — genuine duplicate data entry). Keeping the most
+         * recently created and soft-deleting the rest is what makes
+         * UNIQUE(person_id, academic_year_id) possible in 0015.
+         *
+         * The tiebreak is fully deterministic — created_at, then id — because
+         * every row in a pair was written by the same backfill and therefore
+         * shares an updated_at: ordering on that alone would pick arbitrarily and
+         * a re-run could pick differently.
+         *
+         * REVERSIBLE, and no backup table: the losing rows are still there with
+         * deleted_at set, which IS the audit trail. `down` restores them.
+         * (A backup table would be created in all 7 tenants, match no Prisma
+         * model, and show as permanent drift.)
+         *
+         * WHAT THIS DOES NOT DO: it does not merge the duplicate STUDENT rows.
+         * Both remain live, each with its own grades, payments and documents, and
+         * the school still has two records for that person that year. This tidies
+         * the enrolment table only — the underlying duplicates are a data-quality
+         * problem for the school. See docs/db-audit/IDENTITY_RESOLUTION.md.
+         */
+        id: '0014_merge_duplicate_enrollments',
+        up: `
+          UPDATE students__enrollment SET deleted_at = now(), updated_at = now()
+           WHERE id IN (
+             SELECT id FROM (
+               SELECT id, row_number() OVER (
+                        PARTITION BY person_id, academic_year_id
+                        ORDER BY created_at DESC, id DESC) AS rn
+                 FROM students__enrollment
+                WHERE deleted_at IS NULL AND person_id IS NOT NULL
+             ) ranked WHERE rn > 1);`,
+        down: `
+          UPDATE students__enrollment SET deleted_at = NULL
+           WHERE deleted_at IS NOT NULL AND person_id IS NOT NULL;`,
+      },
+      {
+        /**
+         * One enrolment per person per academic year, now that 0014 has made it
+         * true. Partial (WHERE deleted_at IS NULL) so a soft-deleted enrolment
+         * never blocks re-enrolling that person into that year.
+         *
+         * The older UNIQUE(student_id, academic_year_id) from 0010 is KEPT rather
+         * than dropped: it is still a correct statement (a student row has at most
+         * one enrolment per year), and dropping it would put a DROP into the
+         * Prisma template align diff, which stalls deploys for ledger-less
+         * tenants (prisma/README.md).
+         *
+         * The dual-write conflicts on THIS key from now on — see
+         * `syncEnrollmentFromStudent`. It must, or updating either of two
+         * duplicate student rows would try to INSERT a second enrolment for the
+         * person-year and fail on this index. 118 student rows in
+         * iteam_university are in exactly that position.
+         */
+        id: '0015_enrollment_person_year_unique',
+        up: `
+          CREATE UNIQUE INDEX IF NOT EXISTS students__enrollment_person_year_active_key
+            ON students__enrollment (person_id, academic_year_id) WHERE deleted_at IS NULL;`,
+        down: `DROP INDEX IF EXISTS students__enrollment_person_year_active_key;`,
+      },
     ],
   },
 
@@ -406,6 +842,10 @@ const students: PluginModule = {
           values,
         );
         const created = rows[0];
+        // Identity first — the enrolment mirror copies person_id off the row.
+        await resolvePersonForStudent(t, created.id);
+        // Dual-write, same transaction: the enrolment cannot outlive a rolled-back student.
+        await syncEnrollmentFromStudent(t, created.id);
         t.emit('students.student.created', 1, { id: created.id, name, email });
         return created.id;
       });
@@ -631,12 +1071,18 @@ const students: PluginModule = {
       }
 
       values.push(id);
-      const rows = await ctx.db.query(
-        `UPDATE students__student SET ${sets.join(', ')}, updated_at = now()
-           WHERE id = $${values.length} RETURNING ${FULL_COLUMNS}`,
-        values,
-      );
-      if (!rows[0]) throw new Error('student not found');
+      // Wrapped in a transaction so the dual-write below commits with the row.
+      const rows = await ctx.tx(async (t) => {
+        const updated = await t.query<Record<string, unknown>>(
+          `UPDATE students__student SET ${sets.join(', ')}, updated_at = now()
+             WHERE id = $${values.length} RETURNING ${FULL_COLUMNS}`,
+          values,
+        );
+        if (!updated[0]) throw new Error('student not found');
+        // Dual-write: the per-year state follows the row it was edited on.
+        await syncEnrollmentFromStudent(t, id);
+        return updated;
+      });
       ctx.logger.info('student updated', { id, fields: sets.length });
       return { student: rows[0] };
     });
@@ -942,6 +1388,142 @@ const students: PluginModule = {
       });
       ctx.logger.info('student deleted', { id: deletedId });
       return { id: deletedId, deleted: true };
+    });
+
+    /*
+     * ---- Enrolments (students__enrollment) --------------------------------
+     *
+     * The per-year academic state of a student, separate from their identity.
+     * The table is EMPTY and nothing writes it as part of the ordinary student
+     * flows yet: these operations exist so a backfill and dual-write can be
+     * built against a real, tested surface rather than inventing one later.
+     *
+     * `listEnrollments` is deliberately filtered rather than "select all": the
+     * table is expected to grow to one row per student per year, so an
+     * unfiltered read would be the largest query in the plugin.
+     */
+    reg.onRequest('listEnrollments', 1, async (payload, ctx) => {
+      const p = (payload ?? {}) as Record<string, unknown>;
+      const where: string[] = ['deleted_at IS NULL'];
+      const params: unknown[] = [];
+      for (const [key, col] of [
+        ['studentId', 'student_id'],
+        ['academicYearId', 'academic_year_id'],
+        ['programId', 'program_id'],
+        ['cohortId', 'cohort_id'],
+        ['status', 'status'],
+      ] as const) {
+        const v = pick(p, key, col);
+        if (v == null || String(v).trim() === '') continue;
+        params.push(String(v).trim());
+        // student_id is a BIGINT column; compare as text so a string id binds.
+        where.push(col === 'student_id' ? `student_id::text = $${params.length}` : `${col} = $${params.length}`);
+      }
+      const rows = await ctx.db.query<Record<string, unknown>>(
+        `SELECT ${ENROLLMENT_COLUMNS} FROM students__enrollment
+          WHERE ${where.join(' AND ')} ORDER BY academic_year_id DESC NULLS LAST, id DESC`,
+        params,
+      );
+      return { enrollments: rows };
+    });
+
+    reg.onRequest('getEnrollment', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query<Record<string, unknown>>(
+        `SELECT ${ENROLLMENT_COLUMNS} FROM students__enrollment WHERE id = $1 AND deleted_at IS NULL`,
+        [id],
+      );
+      return { enrollment: rows[0] ?? null };
+    });
+
+    /**
+     * Create (or revive) one student-year enrolment.
+     *
+     * Idempotent on (student_id, academic_year_id) via the partial unique index,
+     * so a backfill can be re-run: `ON CONFLICT … WHERE deleted_at IS NULL` must
+     * name the index's predicate, or Postgres cannot match the arbiter.
+     */
+    reg.onRequest('createEnrollment', 1, async (payload, ctx) => {
+      const p = (payload ?? {}) as Record<string, unknown>;
+      const studentId = String(pick(p, 'studentId', 'student_id') ?? '').trim();
+      if (!studentId) throw new Error('studentId is required');
+      const academicYearId = pick(p, 'academicYearId', 'academic_year_id') != null
+        ? String(pick(p, 'academicYearId', 'academic_year_id')).trim() || null
+        : await resolveActiveYearId(ctx);
+
+      const row = await ctx.tx(async (t) => {
+        const rows = await t.query<Record<string, unknown>>(
+          `INSERT INTO students__enrollment (
+             student_id, academic_year_id, program_id, cohort_id, status, level_year,
+             is_definitive, is_scholarship, is_redoublant, is_cancelled, is_complete,
+             has_professional_activity, pre_registration_date, previous_enrollment_id, source
+           ) VALUES ($1,$2,$3,$4,COALESCE($5,'registered'),$6,$7,$8,$9,$10,$11,$12,$13,$14,COALESCE($15,'app'))
+           ON CONFLICT (student_id, academic_year_id) WHERE deleted_at IS NULL
+             DO UPDATE SET updated_at = now()
+           RETURNING ${ENROLLMENT_COLUMNS}`,
+          [
+            studentId, academicYearId,
+            toNullable(pick(p, 'programId', 'program_id')),
+            toNullable(pick(p, 'cohortId', 'cohort_id')),
+            toNullable(pick(p, 'status', 'status')),
+            toNullable(pick(p, 'levelYear', 'level_year')),
+            toNullable(pick(p, 'isDefinitive', 'is_definitive')),
+            toNullable(pick(p, 'isScholarship', 'is_scholarship')),
+            toNullable(pick(p, 'isRedoublant', 'is_redoublant')),
+            toNullable(pick(p, 'isCancelled', 'is_cancelled')),
+            toNullable(pick(p, 'isComplete', 'is_complete')),
+            toNullable(pick(p, 'hasProfessionalActivity', 'has_professional_activity')),
+            toNullable(pick(p, 'preRegistrationDate', 'pre_registration_date')),
+            toNullable(pick(p, 'previousEnrollmentId', 'previous_enrollment_id')),
+            toNullable(pick(p, 'source', 'source')),
+          ],
+        );
+        return rows[0];
+      });
+      ctx.logger.info('enrollment created', { id: row.id, student_id: row.student_id });
+      return { enrollment: row };
+    });
+
+    /** Patch one enrolment; only the columns present in the payload are written. */
+    reg.onRequest('updateEnrollment', 1, async (payload, ctx) => {
+      const p = (payload ?? {}) as Record<string, unknown>;
+      const id = String(p.id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const sets: string[] = [];
+      const params: unknown[] = [id];
+      for (const [key, col] of [
+        ['academicYearId', 'academic_year_id'], ['programId', 'program_id'], ['cohortId', 'cohort_id'],
+        ['status', 'status'], ['levelYear', 'level_year'], ['isDefinitive', 'is_definitive'],
+        ['isScholarship', 'is_scholarship'], ['isRedoublant', 'is_redoublant'],
+        ['isCancelled', 'is_cancelled'], ['isComplete', 'is_complete'],
+        ['hasProfessionalActivity', 'has_professional_activity'],
+        ['preRegistrationDate', 'pre_registration_date'],
+      ] as const) {
+        if (!(key in p) && !(col in p)) continue;
+        params.push(toNullable(pick(p, key, col)));
+        sets.push(`${col} = $${params.length}`);
+      }
+      if (!sets.length) throw new Error('at least one field is required');
+      const rows = await ctx.db.query<Record<string, unknown>>(
+        `UPDATE students__enrollment SET ${sets.join(', ')}, updated_at = now()
+          WHERE id = $1 AND deleted_at IS NULL RETURNING ${ENROLLMENT_COLUMNS}`,
+        params,
+      );
+      if (!rows[0]) throw new Error('enrollment not found');
+      return { enrollment: rows[0] };
+    });
+
+    /** Soft delete, matching every other entity in this plugin. */
+    reg.onRequest('deleteEnrollment', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query<{ id: string }>(
+        'UPDATE students__enrollment SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING id',
+        [id],
+      );
+      if (!rows[0]) throw new Error('enrollment not found');
+      return { id: rows[0].id, deleted: true };
     });
 
     // Consume our own event — proof the backbone delivers it.

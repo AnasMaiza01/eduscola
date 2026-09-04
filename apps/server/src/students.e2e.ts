@@ -294,6 +294,224 @@ async function main(): Promise<void> {
   );
   check('the original row is untouched (no data moved)', Number(rowsCopy[0]?.c) === 1);
 
+  // ==========================================================================
+  /*
+   * students__enrollment — the per-year enrolment record, held apart from the
+   * student's identity. Empty in every tenant and written by nothing in the
+   * ordinary student flows; these checks exist so a later backfill/dual-write
+   * builds on a tested surface.
+   *
+   * NOTE the deliberate name split: `getEnrollments` (§9) returns the chain of
+   * students__student ROWS produced by re-enrolment, while `listEnrollments`
+   * here reads the new table. They answer different questions.
+   */
+  banner('10. Enrolment records (students__enrollment)');
+  const encStudent = (await call('create', { name: 'Enrol Target', email: `enrol-${uuid()}@acme.test` })).payload?.student as { id: string } | undefined;
+  const mkEnc = await call('createEnrollment', {
+    studentId: encStudent?.id, academicYearId: '2026-2027', programId: 'p-1', cohortId: 'c-9',
+    levelYear: '2', isScholarship: true, source: 'e2e',
+  });
+  const enc = mkEnc.payload?.enrollment as { id: string; student_id: string; status: string; level_year: string; source: string } | undefined;
+  check(
+    'createEnrollment stores the per-year state and defaults status to registered',
+    mkEnc.ok === true && enc?.student_id === String(encStudent?.id) && enc?.status === 'registered' && enc?.level_year === '2' && enc?.source === 'e2e',
+  );
+
+  // The partial unique index is the idempotency guarantee a backfill relies on.
+  const again = await call('createEnrollment', { studentId: encStudent?.id, academicYearId: '2026-2027', programId: 'p-1' });
+  check('a second enrolment for the same student-year is idempotent, not a duplicate',
+    again.ok === true && (again.payload?.enrollment as { id: string } | undefined)?.id === enc?.id);
+
+  const otherYear = await call('createEnrollment', { studentId: encStudent?.id, academicYearId: '2027-2028', programId: 'p-1' });
+  check('the SAME student can hold enrolments for different years', otherYear.ok === true);
+
+  const listed = await call('listEnrollments', { studentId: encStudent?.id });
+  check('listEnrollments returns both years for that student',
+    listed.ok === true && ((listed.payload?.enrollments as unknown[]) ?? []).length === 2);
+  const byYear = await call('listEnrollments', { academicYearId: '2026-2027' });
+  check('listEnrollments filters by academic year',
+    byYear.ok === true && ((byYear.payload?.enrollments as Array<{ id: string }>) ?? []).some((e) => e.id === enc?.id));
+
+  const patched = await call('updateEnrollment', { id: enc?.id, status: 'graduated', cohortId: 'c-10' });
+  check('updateEnrollment patches only what was sent',
+    patched.ok === true && (patched.payload?.enrollment as { status: string; cohort_id: string } | undefined)?.status === 'graduated'
+      && (patched.payload?.enrollment as { cohort_id: string } | undefined)?.cohort_id === 'c-10');
+
+  check('deleteEnrollment is a SOFT delete', (await call('deleteEnrollment', { id: enc?.id })).ok === true);
+  check('a soft-deleted enrolment leaves the list', ((
+    (await call('listEnrollments', { studentId: encStudent?.id })).payload?.enrollments as unknown[]
+  ) ?? []).length === 1);
+  // Soft-deleted rows are excluded from the partial index, so the year frees up.
+  check('the freed student-year can be enrolled again',
+    (await call('createEnrollment', { studentId: encStudent?.id, academicYearId: '2026-2027', programId: 'p-2' })).ok === true);
+
+  /*
+   * Identity and enrolment are linked by a REAL foreign key (same plugin), with
+   * ON DELETE CASCADE. `students.delete` is a HARD `DELETE FROM students__student`
+   * — despite the table carrying `deleted_at` and every READ filtering it — so
+   * removing a student takes their enrolments with them rather than orphaning
+   * rows that no query could ever reach. That is what the FK is for, and it is
+   * the behaviour asserted here.
+   */
+  await call('delete', { id: encStudent?.id });
+  const orphans = await db.tenantQuery<{ c: string }>(
+    'acme',
+    'SELECT count(*)::int AS c FROM students__enrollment WHERE student_id::text = $1',
+    [String(encStudent?.id)],
+  );
+  check('a hard student delete CASCADES to their enrolments (no orphans)', Number(orphans[0]?.c) === 0);
+
+  // ==========================================================================
+  /*
+   * DUAL-WRITE. Creating or updating a student mirrors its per-year state into
+   * students__enrollment inside the SAME transaction, so the two can never be
+   * observed disagreeing and no reconciliation job is needed.
+   */
+  banner('11. Dual-write (student → enrolment)');
+  const dwEmail = `dual-${uuid()}@acme.test`;
+  const dw = (await call('create', {
+    name: 'Dual Write', email: dwEmail, academicYearId: '2026-2027',
+    programId: 'p-dw', classId: 'c-dw', year: '1',
+  })).payload?.student as { id: string } | undefined;
+  const dwEnc = ((await call('listEnrollments', { studentId: dw?.id })).payload?.enrollments
+    ?? []) as Array<{ academic_year_id: string; program_id: string; cohort_id: string | null; level_year: string; source: string }>;
+  check(
+    'creating a student writes its enrolment in the same transaction',
+    dwEnc.length === 1 && dwEnc[0].academic_year_id === '2026-2027'
+      && dwEnc[0].program_id === 'p-dw' && dwEnc[0].level_year === '1' && dwEnc[0].source === 'sync',
+  );
+  /*
+   * cohort_id is NULL here even though the payload carried classId, because
+   * `students.create` never binds class_id — it is not in its bind() list, while
+   * `update` does accept it (EDITABLE_COLUMNS). So a student cannot be created
+   * already assigned to a class; it takes a create then an update. Pre-existing
+   * behaviour, asserted here so the enrolment mirror is not blamed for it.
+   */
+  check('create drops classId (pre-existing), so the enrolment has no cohort yet', dwEnc[0]?.cohort_id === null);
+
+  await call('update', { id: dw?.id, programId: 'p-dw2', classId: 'c-dw2', status: 'graduated' });
+  const dwAfter = ((await call('listEnrollments', { studentId: dw?.id })).payload?.enrollments
+    ?? []) as Array<{ program_id: string; cohort_id: string; status: string }>;
+  check(
+    'updating the student updates the SAME enrolment, not a second one',
+    dwAfter.length === 1 && dwAfter[0].program_id === 'p-dw2'
+      && dwAfter[0].cohort_id === 'c-dw2' && dwAfter[0].status === 'graduated',
+  );
+
+  // No year means no key to hang an enrolment on — skipped by SQL, not by a branch.
+  const noYear = (await call('create', { name: 'No Year', email: `noyear-${uuid()}@acme.test` })).payload?.student as { id: string } | undefined;
+  check(
+    'a student with no academic year gets no enrolment (and create still succeeds)',
+    !!noYear?.id && (((await call('listEnrollments', { studentId: noYear?.id })).payload?.enrollments as unknown[]) ?? []).length === 0,
+  );
+
+  // Moving a student to a new year opens a SECOND enrolment; the first is history.
+  await call('update', { id: dw?.id, academicYearId: '2027-2028' });
+  const dwYears = ((await call('listEnrollments', { studentId: dw?.id })).payload?.enrollments
+    ?? []) as Array<{ academic_year_id: string }>;
+  check(
+    'moving a student to another year opens a second enrolment, keeping the first',
+    dwYears.length === 2 && dwYears.some((e) => e.academic_year_id === '2026-2027') && dwYears.some((e) => e.academic_year_id === '2027-2028'),
+  );
+
+  // The dual-write and the 0011 backfill share one projection, so a row written
+  // either way is identical — this asserts they cannot drift apart.
+  const drift = await db.tenantQuery<{ c: string }>(
+    'acme',
+    `SELECT count(*)::int AS c
+       FROM students__student s
+       JOIN students__enrollment e
+         ON e.student_id = s.id AND e.academic_year_id = s.academic_year_id AND e.deleted_at IS NULL
+      WHERE s.deleted_at IS NULL
+        AND (s.program_id IS DISTINCT FROM e.program_id
+          OR s.class_id   IS DISTINCT FROM e.cohort_id
+          OR s.status     IS DISTINCT FROM e.status)`,
+  );
+  check('no student/enrolment divergence for the current year', Number(drift[0]?.c) === 0);
+
+  // ==========================================================================
+  /*
+   * IDENTITY. students__person is what makes a returning student the same
+   * person rather than a new one — the link students__student cannot express,
+   * since it holds one row per student per year.
+   *
+   * Matching is by CIN only, deliberately: names repeat, and this tenant issues
+   * a fresh email every year, so either would merge unrelated people.
+   */
+  banner('12. Person identity (students__person)');
+  const cin = `CIN-${uuid().slice(0, 8)}`;
+  const y1 = (await call('create', { name: 'Amira Ben Ali', email: `amira-y1-${uuid()}@acme.test`, cin, academicYearId: '2025-2026', programId: 'p-x' })).payload?.student as { id: string; person_id: string | null } | undefined;
+  check('creating a student mints an identity', !!y1?.person_id);
+
+  // Same person, next year, new row, new email — exactly this tenant's shape.
+  const y2 = (await call('create', { name: 'Amira Ben Ali', email: `amira-y2-${uuid()}@acme.test`, cin, academicYearId: '2026-2027', programId: 'p-x' })).payload?.student as { id: string; person_id: string | null } | undefined;
+  check('the same CIN in a later year reuses the SAME person', !!y2?.person_id && y2?.person_id === y1?.person_id);
+  check('…while remaining two distinct student rows', y1?.id !== y2?.id);
+
+  const personRows = await db.tenantQuery<{ c: string }>(
+    'acme', 'SELECT count(*)::int AS c FROM students__person WHERE cin = $1 AND deleted_at IS NULL', [cin]);
+  check('one person row, not two', Number(personRows[0]?.c) === 1);
+
+  // The point of the whole exercise: a per-person, multi-year history.
+  const history = await db.tenantQuery<{ years: string; rows_: string }>(
+    'acme',
+    `SELECT count(*)::int AS rows_, string_agg(DISTINCT academic_year_id, ',' ORDER BY academic_year_id) AS years
+       FROM students__enrollment WHERE person_id = $1 AND deleted_at IS NULL`,
+    [String(y1?.person_id)],
+  );
+  check('the person has an enrolment in BOTH years',
+    Number(history[0]?.rows_) === 2 && history[0]?.years === '2025-2026,2026-2027');
+
+  // No CIN means nothing to match on — two such students are never fused.
+  const a = (await call('create', { name: 'No Id One', email: `noid1-${uuid()}@acme.test`, academicYearId: '2026-2027' })).payload?.student as { person_id: string | null } | undefined;
+  const b = (await call('create', { name: 'No Id Two', email: `noid2-${uuid()}@acme.test`, academicYearId: '2026-2027' })).payload?.student as { person_id: string | null } | undefined;
+  check('students without a CIN each get their own identity', !!a?.person_id && !!b?.person_id && a?.person_id !== b?.person_id);
+
+  // The enrolment mirror carries the identity through.
+  const encPerson = ((await call('listEnrollments', { studentId: y2?.id })).payload?.enrollments
+    ?? []) as Array<{ person_id: string | null }>;
+  check('the enrolment mirror carries person_id', encPerson[0]?.person_id === y1?.person_id);
+
+  // ==========================================================================
+  /*
+   * DUPLICATE RECORDS. The school sometimes has TWO student rows for one person
+   * in one year (59 such people in iteam_university, identical names). Only one
+   * enrolment may exist for a person-year, so the pair must converge on it.
+   *
+   * This is the regression the merge would otherwise cause: the dual-write
+   * conflicts on (person_id, academic_year_id) — the same key as the uniqueness
+   * rule — so editing EITHER row updates the one enrolment. Conflicting on
+   * student_id instead would try to INSERT a second row for the person-year and
+   * fail the index, making 118 student rows in iteam_university un-updatable.
+   */
+  banner('13. Duplicate student records for one person-year');
+  const dupCin = `CIN-DUP-${uuid().slice(0, 8)}`;
+  const recA = (await call('create', { name: 'Double Entry', email: `dup-a-${uuid()}@acme.test`, cin: dupCin, academicYearId: '2026-2027', programId: 'p-a' })).payload?.student as { id: string; person_id: string } | undefined;
+  const recB = (await call('create', { name: 'Double Entry', email: `dup-b-${uuid()}@acme.test`, cin: dupCin, academicYearId: '2026-2027', programId: 'p-b' })).payload?.student as { id: string; person_id: string } | undefined;
+  check('two records for one person-year resolve to the SAME person', !!recA?.person_id && recA?.person_id === recB?.person_id);
+  check('…and are two distinct student rows', recA?.id !== recB?.id);
+
+  const oneEnc = ((await call('listEnrollments', { studentId: recB?.id })).payload?.enrollments ?? []) as Array<{ id: string; program_id: string }>;
+  const personEnc = await db.tenantQuery<{ c: string }>(
+    'acme',
+    'SELECT count(*)::int AS c FROM students__enrollment WHERE person_id = $1 AND academic_year_id = $2 AND deleted_at IS NULL',
+    [String(recA?.person_id), '2026-2027'],
+  );
+  check('exactly ONE live enrolment exists for that person-year', Number(personEnc[0]?.c) === 1);
+  check('the second record took over the enrolment rather than duplicating it', oneEnc.length === 1 && oneEnc[0].program_id === 'p-b');
+
+  // The regression check: BOTH rows must stay editable.
+  const editA = await call('update', { id: recA?.id, programId: 'p-a2' });
+  const editB = await call('update', { id: recB?.id, programId: 'p-b2' });
+  check('BOTH duplicate student rows remain updatable (no unique violation)', editA.ok === true && editB.ok === true);
+  const stillOne = await db.tenantQuery<{ c: string; prog: string }>(
+    'acme',
+    'SELECT count(*)::int AS c, max(program_id) AS prog FROM students__enrollment WHERE person_id = $1 AND academic_year_id = $2 AND deleted_at IS NULL',
+    [String(recA?.person_id), '2026-2027'],
+  );
+  check('still one enrolment, holding the most recent edit',
+    Number(stillOne[0]?.c) === 1 && stillOne[0]?.prog === 'p-b2');
+
   banner('Students plugin — Phase 2.1 regression net');
   const allPass = Object.values(results).every(Boolean);
   for (const [k, v] of Object.entries(results)) console.log(`  ${v ? '✓' : '✗'} ${k}`);

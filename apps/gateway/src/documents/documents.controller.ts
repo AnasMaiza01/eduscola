@@ -1137,7 +1137,14 @@ export class DocumentsController {
           code: c.code ?? null,
           moduleName: c.module_name ?? null,
           programName: c.program_name ?? null,
-          teacherName: c.teacher_name ?? null,
+          // A course may be co-taught: print every teacher, not just the first
+          // (`teacher_name` is only the first of `teachers`). Falls back to the
+          // singular field so a plugin build predating the set still renders.
+          teacherName:
+            ((c.teachers as { name?: string | null }[] | undefined) ?? [])
+              .map((t) => t.name)
+              .filter(Boolean)
+              .join(', ') || (c.teacher_name ?? null),
           semester: c.semester ?? null,
           level: c.level ?? null,
           credits: c.credits ?? null,

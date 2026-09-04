@@ -1302,12 +1302,30 @@ export async function apiDeleteTeacher(id: string): Promise<void> {
 
 // --- Courses ----------------------------------------------------------------
 
+/** One of a course's teachers. `name` is null when the teacher record is gone. */
+export interface CourseTeacherRef {
+  id: string;
+  name: string | null;
+}
+
+/** Every name of a course's teachers, ready to render ('—' when nobody teaches it). */
+export function courseTeacherNames(c: Course): string {
+  const named = (c.teachers ?? []).map((t) => t.name).filter((n): n is string => !!n);
+  return named.length > 0 ? named.join(', ') : '';
+}
+
 export interface Course {
   id: string;
   name: string;
   code: string;
   description: string | null;
   credits: number;
+  /**
+   * Every teacher of this course (0..N) — the source of truth. `teacher_id` /
+   * `teacher_name` below are the FIRST of these, kept by the server so older
+   * single-teacher screens keep working; prefer this array in new code.
+   */
+  teachers: CourseTeacherRef[];
   teacher_id: string | null;
   teacher_name: string | null;
   program_id: string | null;
@@ -1338,7 +1356,10 @@ export interface CourseInput {
   code: string;
   description?: string | null;
   credits: number;
+  /** Legacy single teacher — equivalent to a one-element `teacherIds`. */
   teacherId?: string | null;
+  /** Replaces the whole set of teachers; `[]` clears it. Wins over `teacherId`. */
+  teacherIds?: string[];
   programId?: string | null;
   moduleId?: string | null;
   hoursPerWeek?: number | null;

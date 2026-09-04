@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BookMarked, CalendarCheck, Users2, CalendarClock, CalendarRange, FileSpreadsheet, MessageSquareWarning,
   X, Loader2, CheckCircle2, Printer, AlertTriangle,
-  Search,
+  Search, Plus,
 } from 'lucide-react';
 import {
   apiListPrograms, Program, apiListModules, Module, apiListCourses, Course,
@@ -15,14 +15,17 @@ import {
   apiListTimetable, apiCheckConflicts, TimetableSlot, ConflictCheck,
   apiListCalendarEvents, CalendarEvent,
   apiListComplaints, apiUpdateComplaint, Complaint, ComplaintStatus,
-  apiOpenDocumentPdf,
+  apiOpenDocumentPdf, courseTeacherNames,
 } from '../api';
 import { StaffExams } from './ExamsPage';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { useAcademicYear } from '../academic-year';
-import { Overlay } from '../components/ui/Modal';
+import { useSubscription } from '../subscription';
+import { Overlay, Modal } from '../components/ui/Modal';
+import { ModuleModal } from '../components/ModuleModal';
+import { CourseModal } from '../components/CourseModal';
 
 type Tab = 'modules' | 'absences' | 'affectation' | 'planning' | 'calendar' | 'exams' | 'complaints';
 
@@ -102,6 +105,10 @@ const COURSE_PAGE_SIZE = 25;
 
 function ModulesMatieresTab() {
   const { t } = useI18n();
+  const { canWrite } = useSubscription();
+  const { academicYearId } = useAcademicYear();
+  const canWriteModules = canWrite('modules');
+  const canWriteCourses = canWrite('courses');
   const [courses, setCourses] = useState<Course[] | null>(null);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [modules, setModules] = useState<Module[]>([]);
@@ -110,6 +117,8 @@ function ModulesMatieresTab() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [fiche, setFiche] = useState<Course | null>(null);
+  const [addingModule, setAddingModule] = useState(false);
+  const [addingCourse, setAddingCourse] = useState(false);
 
   async function reload() {
     const [c, p, m] = await Promise.all([apiListCourses(), apiListPrograms(), apiListModules()]);
@@ -159,7 +168,7 @@ function ModulesMatieresTab() {
    */
   const all = courses ?? [];
   const showModule = all.some((c) => c.module_name);
-  const showTeacher = all.some((c) => c.teacher_name);
+  const showTeacher = all.some((c) => (c.teachers ?? []).length > 0);
   const showHours = all.some((c) => c.heures_cours != null || c.hours_per_week != null);
   const showRegime = all.some((c) => c.regime);
 
@@ -168,6 +177,24 @@ function ModulesMatieresTab() {
 
   return (
     <div className="space-y-4">
+      {(canWriteModules || canWriteCourses) && (
+        <div className="flex flex-wrap justify-end gap-2">
+          {canWriteModules && (
+            <button type="button" onClick={() => setAddingModule(true)} className="btn-primary py-1.5 text-sm">
+              <Plus size={15} className="mr-1.5" /> {t('New module')}
+            </button>
+          )}
+          {canWriteCourses && (
+            <button
+              type="button"
+              onClick={() => setAddingCourse(true)}
+              className="inline-flex items-center rounded-lg border border-surface-200 px-3.5 py-1.5 text-sm font-medium text-surface-700 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
+            >
+              <Plus size={15} className="mr-1.5" /> {t('New course')}
+            </button>
+          )}
+        </div>
+      )}
       {/* Was two `field w-auto` selects stacked full-width on their own rows —
           `.field` bakes in `width: 100%` (index.css: `.field { @apply w-full … }`),
           which `w-auto` does not reliably override (feedback #420: "this tab
@@ -251,7 +278,7 @@ function ModulesMatieresTab() {
               // stay the same height and the labels line up down each column.
               const meta: Array<[string, string]> = [
                 ...(showModule ? [[t('Module'), c.module_name ?? '—'] as [string, string]] : []),
-                ...(showTeacher ? [[t('Teacher'), c.teacher_name ?? '—'] as [string, string]] : []),
+                ...(showTeacher ? [[t('Teachers'), courseTeacherNames(c) || '—'] as [string, string]] : []),
                 ...(showHours ? [[t('Hours'), hours != null ? `${hours}h` : '—'] as [string, string]] : []),
                 ...(showRegime ? [[t('Régime'), c.regime ?? '—'] as [string, string]] : []),
               ];
@@ -311,6 +338,23 @@ function ModulesMatieresTab() {
         </>
       )}
       {fiche && <FicheMatiereModal course={fiche} onClose={() => setFiche(null)} onSaved={async () => { setFiche(null); await reload(); }} />}
+      {addingModule && (
+        <ModuleModal
+          module={null}
+          programs={programs}
+          academicYearId={academicYearId}
+          onClose={() => setAddingModule(false)}
+          onSaved={async () => { setAddingModule(false); await reload(); }}
+        />
+      )}
+      {addingCourse && (
+        <CourseModal
+          course={null}
+          academicYearId={academicYearId}
+          onClose={() => setAddingCourse(false)}
+          onSaved={async () => { setAddingCourse(false); await reload(); }}
+        />
+      )}
     </div>
   );
 }
@@ -365,34 +409,35 @@ function FicheMatiereModal({ course, onClose, onSaved }: { course: Course; onClo
   }
 
   return (
-    <Overlay onClose={onClose}>
-      <div className="w-full max-w-2xl rounded-xl bg-white shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-surface-200 px-5 py-3.5 dark:border-surface-800">
-          <h2 className="text-lg font-semibold">{t('Fiche matière')} — {course.name}</h2>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+    <Modal
+      onClose={onClose}
+      onSubmit={onSubmit}
+      title={`${t('Fiche matière')} — ${course.name}`}
+      size="lg"
+      footer={
+        <div className="flex w-full items-center justify-between gap-2">
+          <button type="button" onClick={onGeneratePdf} className="rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"><Printer size={15} className="mr-1.5 inline" /> {t('Generate PDF')}</button>
+          <button type="submit" className="btn-primary" disabled={saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Save')}</button>
         </div>
-        <form onSubmit={onSubmit} className="max-h-[70vh] space-y-4 overflow-y-auto p-5">
-          <div className="grid gap-4 sm:grid-cols-4">
-            <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Semester')}</label><input className="field w-full" value={form.semester} onChange={(e) => set('semester', e.target.value)} placeholder="S1" /></div>
-            <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Level')}</label><input className="field w-full" value={form.level} onChange={(e) => set('level', e.target.value)} placeholder="L1" /></div>
-            <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Régime')}</label><input className="field w-full" value={form.regime} onChange={(e) => set('regime', e.target.value)} placeholder="MX / CC / P" /></div>
-            <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Cours (h)')}</label><input type="number" className="field w-full" value={form.heuresCours} onChange={(e) => set('heuresCours', e.target.value)} /></div>
-            <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('TP (h)')}</label><input type="number" className="field w-full" value={form.heuresTp} onChange={(e) => set('heuresTp', e.target.value)} /></div>
-            <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Projet (h)')}</label><input type="number" className="field w-full" value={form.heuresProjet} onChange={(e) => set('heuresProjet', e.target.value)} /></div>
-            <div className="sm:col-span-2"><label className="mb-1 block text-xs font-medium text-surface-500">{t('Travail personnel (h)')}</label><input type="number" className="field w-full" value={form.heuresTravailPersonnel} onChange={(e) => set('heuresTravailPersonnel', e.target.value)} /></div>
-          </div>
-          <div><label className="mb-1.5 block text-sm font-medium">{t('Objectifs')}</label><textarea className="field w-full" rows={2} value={form.objectives} onChange={(e) => set('objectives', e.target.value)} /></div>
-          <div><label className="mb-1.5 block text-sm font-medium">{t('Acquis d’apprentissage')}</label><textarea className="field w-full" rows={2} value={form.learningOutcomes} onChange={(e) => set('learningOutcomes', e.target.value)} /></div>
-          <div><label className="mb-1.5 block text-sm font-medium">{t('Méthodes pédagogiques')}</label><textarea className="field w-full" rows={2} value={form.teachingMethods} onChange={(e) => set('teachingMethods', e.target.value)} /></div>
-          <div><label className="mb-1.5 block text-sm font-medium">{t('Bibliographie')}</label><textarea className="field w-full" rows={2} value={form.bibliography} onChange={(e) => set('bibliography', e.target.value)} /></div>
-          {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
-          <div className="flex justify-between gap-2 pt-2">
-            <button type="button" onClick={onGeneratePdf} className="rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"><Printer size={15} className="mr-1.5 inline" /> {t('Generate PDF')}</button>
-            <button type="submit" className="btn-primary" disabled={saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Save')}</button>
-          </div>
-        </form>
+      }
+    >
+      <div className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-4">
+          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Semester')}</label><input className="field w-full" value={form.semester} onChange={(e) => set('semester', e.target.value)} placeholder="S1" /></div>
+          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Level')}</label><input className="field w-full" value={form.level} onChange={(e) => set('level', e.target.value)} placeholder="L1" /></div>
+          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Régime')}</label><input className="field w-full" value={form.regime} onChange={(e) => set('regime', e.target.value)} placeholder="MX / CC / P" /></div>
+          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Cours (h)')}</label><input type="number" className="field w-full" value={form.heuresCours} onChange={(e) => set('heuresCours', e.target.value)} /></div>
+          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('TP (h)')}</label><input type="number" className="field w-full" value={form.heuresTp} onChange={(e) => set('heuresTp', e.target.value)} /></div>
+          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Projet (h)')}</label><input type="number" className="field w-full" value={form.heuresProjet} onChange={(e) => set('heuresProjet', e.target.value)} /></div>
+          <div className="sm:col-span-2"><label className="mb-1 block text-xs font-medium text-surface-500">{t('Travail personnel (h)')}</label><input type="number" className="field w-full" value={form.heuresTravailPersonnel} onChange={(e) => set('heuresTravailPersonnel', e.target.value)} /></div>
+        </div>
+        <div><label className="mb-1.5 block text-sm font-medium">{t('Objectifs')}</label><textarea className="field w-full" rows={2} value={form.objectives} onChange={(e) => set('objectives', e.target.value)} /></div>
+        <div><label className="mb-1.5 block text-sm font-medium">{t('Acquis d’apprentissage')}</label><textarea className="field w-full" rows={2} value={form.learningOutcomes} onChange={(e) => set('learningOutcomes', e.target.value)} /></div>
+        <div><label className="mb-1.5 block text-sm font-medium">{t('Méthodes pédagogiques')}</label><textarea className="field w-full" rows={2} value={form.teachingMethods} onChange={(e) => set('teachingMethods', e.target.value)} /></div>
+        <div><label className="mb-1.5 block text-sm font-medium">{t('Bibliographie')}</label><textarea className="field w-full" rows={2} value={form.bibliography} onChange={(e) => set('bibliography', e.target.value)} /></div>
+        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       </div>
-    </Overlay>
+    </Modal>
   );
 }
 
@@ -642,7 +687,7 @@ function AffectationTab() {
     <div className="space-y-4">
       <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
         <button onClick={() => setSub('students')} className={'px-3 py-2 text-sm font-medium ' + (sub === 'students' ? 'border-b-2 border-brand-600 text-brand-700 dark:text-brand-300' : 'text-surface-500')}>{t('Students → Classes')}</button>
-        <button onClick={() => setSub('teachers')} className={'px-3 py-2 text-sm font-medium ' + (sub === 'teachers' ? 'border-b-2 border-brand-600 text-brand-700 dark:text-brand-300' : 'text-surface-500')}>{t('Teachers → Modules')}</button>
+        <button onClick={() => setSub('teachers')} className={'px-3 py-2 text-sm font-medium ' + (sub === 'teachers' ? 'border-b-2 border-brand-600 text-brand-700 dark:text-brand-300' : 'text-surface-500')}>{t('Teachers → Courses')}</button>
       </div>
       {sub === 'students' ? <StudentAssignment /> : <TeacherAssignment />}
     </div>
@@ -837,7 +882,12 @@ function TeacherAssignment() {
     setSaving(true);
     try {
       if (kind === 'class') await apiUpdateClass(targetId, { teacherId });
-      else await apiUpdateCourse(targetId, { teacherId });
+      else {
+        // A course has a SET of teachers: ADD this one, never replace the rest.
+        const target = courses.find((c) => String(c.id) === String(targetId));
+        const already = (target?.teachers ?? []).map((x) => x.id);
+        await apiUpdateCourse(targetId, { teacherIds: [...already, teacherId] });
+      }
       toast(t('Assigned'), 'success');
       const [c, k] = await Promise.all([apiListClasses(), apiListCourses()]);
       setClasses(c);
@@ -857,7 +907,7 @@ function TeacherAssignment() {
           {teachers.map((tch) => (<option key={tch.id} value={tch.id}>{tch.name}</option>))}
         </select>
         <select className="field" value={kind} onChange={(e) => { setKind(e.target.value as 'class' | 'course'); setTargetId(''); }}>
-          <option value="course">{t('Module / Course')}</option>
+          <option value="course">{t('Course')}</option>
           <option value="class">{t('Class')}</option>
         </select>
         <select className="field" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
@@ -869,8 +919,8 @@ function TeacherAssignment() {
       <div className="border-t border-surface-100 pt-4 dark:border-surface-800">
         <p className="mb-2 text-xs font-medium uppercase tracking-wide text-surface-400">{t('Current course assignments')}</p>
         <ul className="space-y-1 text-sm">
-          {courses.filter((c) => c.teacher_id).slice(0, 10).map((c) => (
-            <li key={c.id} className="flex justify-between"><span>{c.name}</span><span className="text-surface-500">{c.teacher_name}</span></li>
+          {courses.filter((c) => (c.teachers ?? []).length > 0).slice(0, 10).map((c) => (
+            <li key={c.id} className="flex justify-between gap-3"><span>{c.name}</span><span className="min-w-0 truncate text-surface-500">{courseTeacherNames(c)}</span></li>
           ))}
         </ul>
       </div>

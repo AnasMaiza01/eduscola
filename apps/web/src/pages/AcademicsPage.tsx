@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import {
   apiListPrograms, apiListModules, apiListCourses, apiDeleteProgram, apiDeleteModule, apiDeleteCourse,
-  Program, Module, Course,
+  Program, Module, Course, courseTeacherNames,
 } from '../api';
 import { useSubscription } from '../subscription';
 import { useAcademicYear } from '../academic-year';
@@ -242,7 +242,7 @@ export function AcademicsPage() {
     const totalEcts = programModules.reduce((sum, m) => sum + moduleEcts(m), 0);
     const totalHoursSum = programModules.reduce((sum, m) => sum + totalHours(m), 0);
     const unassigned = programModules.reduce(
-      (n, m) => n + (coursesByModule.get(m.id) ?? []).filter((c) => !c.teacher_id).length,
+      (n, m) => n + (coursesByModule.get(m.id) ?? []).filter((c) => (c.teachers ?? []).length === 0).length,
       0,
     );
     return { moduleCount, semesterCount, courseCount, totalEcts, totalHours: totalHoursSum, unassigned };
@@ -251,7 +251,7 @@ export function AcademicsPage() {
   const q = query.trim().toLowerCase();
   const searching = q.length > 0;
   const courseMatchesQuery = (c: Course) =>
-    c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q) || (c.teacher_name ?? '').toLowerCase().includes(q);
+    c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q) || courseTeacherNames(c).toLowerCase().includes(q);
 
   /** Which modules/courses survive the search, when one is active. */
   const matches = useMemo(() => {
@@ -1002,7 +1002,7 @@ function ModuleRow({
                         {c.hours_per_week != null ? `${c.hours_per_week}h/w` : '—'}
                       </td>
                       <td className="px-3 py-2 text-surface-600 dark:text-surface-300">
-                        {c.teacher_name ? <Highlight text={c.teacher_name} query={query} /> : <span className="text-surface-400">{t('Unassigned')}</span>}
+                        {courseTeacherNames(c) ? <Highlight text={courseTeacherNames(c)} query={query} /> : <span className="text-surface-400">{t('Unassigned')}</span>}
                       </td>
                       <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1">
@@ -1086,7 +1086,7 @@ function ReadOnlyCourses({ courses, searching, query }: { courses: Array<[string
                     {c.hours_per_week != null ? `${c.hours_per_week}h/w` : '—'}
                   </td>
                   <td className="px-4 py-2 text-surface-600 dark:text-surface-300">
-                    {c.teacher_name ? <Highlight text={c.teacher_name} query={query} /> : <span className="text-surface-400">{t('Unassigned')}</span>}
+                    {courseTeacherNames(c) ? <Highlight text={courseTeacherNames(c)} query={query} /> : <span className="text-surface-400">{t('Unassigned')}</span>}
                   </td>
                 </tr>
               ))}

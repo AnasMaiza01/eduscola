@@ -78,7 +78,11 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    for (const tbl of ['modules__module', 'programs__program', 'courses__course', 'teachers__teacher']) {
+    // courses__course_teacher FIRST and always: course ids are a BIGSERIAL that
+    // this DELETE does not reset, but a fresh tenant's does — so leaving the
+    // join rows behind lets a previous run's teachers reappear on a new course
+    // that happens to reuse the id.
+    for (const tbl of ['courses__course_teacher', 'modules__module', 'programs__program', 'courses__course', 'teachers__teacher']) {
       await db.tenantQuery(t, `DELETE FROM ${tbl}`);
     }
   }
@@ -174,6 +178,53 @@ async function main(): Promise<void> {
     teacher_name: string | null;
   };
   check('update can unassign the teacher (null → name null)', unassigned.teacher_id === null && unassigned.teacher_name === null);
+
+  // ==========================================================================
+  // A course is taught by a SET of teachers (0..N). The singular teacherId /
+  // teacher_id / teacher_name above still work and are the FIRST of that set —
+  // every assertion before this point is the back-compat proof.
+  type WithTeachers = {
+    teachers: Array<{ id: string; name: string | null }>;
+    teacher_id: string | null;
+    teacher_name: string | null;
+  };
+  const both = (await json(await req('PATCH', `/courses/${id}`, acme, { teacherIds: [grace.id, ada.id] }))).course as WithTeachers;
+  check(
+    'update accepts a SET of teachers, names resolved, order preserved',
+    both.teachers.length === 2 &&
+      both.teachers[0].id === grace.id && both.teachers[0].name === 'Grace Hopper' &&
+      both.teachers[1].id === ada.id && both.teachers[1].name === 'Ada Lovelace',
+  );
+  check('legacy teacher_id/teacher_name report the FIRST of the set', both.teacher_id === grace.id && both.teacher_name === 'Grace Hopper');
+
+  const bothRead = (await json(await req('GET', `/courses/${id}`, acme))).course as WithTeachers;
+  check('getById returns the whole set', bothRead.teachers.length === 2 && bothRead.teacher_id === grace.id);
+  const bothListed = (await json(await req('GET', '/courses', acme))).courses as Array<{ id: string } & WithTeachers>;
+  check('list returns the whole set too', bothListed.find((c) => c.id === id)?.teachers.length === 2);
+
+  // Both teachers must find it — matching only the legacy column would hide a
+  // co-taught course from the second teacher, including in ScopeService.
+  const graceSees = (await json(await req('GET', `/courses?teacherId=${grace.id}`, acme))).courses as Array<{ id: string }>;
+  const adaSees = (await json(await req('GET', `/courses?teacherId=${ada.id}`, acme))).courses as Array<{ id: string }>;
+  check('?teacherId= matches ANY of a course\'s teachers, not just the first',
+    graceSees.some((c) => c.id === id) && adaSees.some((c) => c.id === id));
+
+  const deduped = (await json(await req('PATCH', `/courses/${id}`, acme, { teacherIds: [ada.id, ada.id] }))).course as WithTeachers;
+  check('a repeated id is stored once (replace is idempotent)', deduped.teachers.length === 1 && deduped.teachers[0].id === ada.id);
+
+  const untouched = (await json(await req('PATCH', `/courses/${id}`, acme, { credits: 5 }))).course as WithTeachers;
+  check('an update that mentions no teacher leaves the set alone', untouched.teachers.length === 1 && untouched.teachers[0].id === ada.id);
+
+  const none = (await json(await req('PATCH', `/courses/${id}`, acme, { teacherIds: [] }))).course as WithTeachers;
+  check('[] clears the set — a course may be taught by nobody', none.teachers.length === 0 && none.teacher_id === null && none.teacher_name === null);
+  check('a cleared course no longer answers its old teacher filter',
+    !((await json(await req('GET', `/courses?teacherId=${ada.id}`, acme))).courses as Array<{ id: string }>).some((c) => c.id === id));
+
+  const multiCreated = (await json(await req('POST', '/courses', acme, {
+    name: 'Co-taught Seminar', code: 'COT101', credits: 2, teacherIds: [ada.id, grace.id],
+  }))).course as WithTeachers & { id: string };
+  check('create accepts a SET of teachers', multiCreated.teachers.length === 2 && multiCreated.teacher_id === ada.id);
+  await req('DELETE', `/courses/${multiCreated.id}`, acme);
 
   check('delete → 2xx', (await req('DELETE', `/courses/${id}`, acme)).ok);
   check('getById after delete → 404', (await req('GET', `/courses/${id}`, acme)).status === 404);

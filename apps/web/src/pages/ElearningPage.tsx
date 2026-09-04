@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BookMarked, ExternalLink, Loader2, MonitorPlay, Search } from 'lucide-react';
-import { apiListCourses, Course } from '../api';
+import { apiListCourses, Course, courseTeacherNames
+} from '../api';
 import { useAcademicYear } from '../academic-year';
 import { CourseFilesTab } from '../components/CourseFilesTab';
 
@@ -62,7 +63,7 @@ export function ElearningPage() {
       c.name.toLowerCase().includes(q) ||
       (c.code ?? '').toLowerCase().includes(q) ||
       (c.module_name ?? '').toLowerCase().includes(q) ||
-      (c.teacher_name ?? '').toLowerCase().includes(q));
+      courseTeacherNames(c).toLowerCase().includes(q));
   }, [courses, query]);
 
   const selected = courses.find((c) => String(c.id) === selectedId) ?? null;
@@ -123,7 +124,7 @@ export function ElearningPage() {
                     >
                       <span className="block truncate">{c.name}</span>
                       <span className="block truncate text-xs font-normal text-surface-400">
-                        {c.code}{c.teacher_name ? ` · ${c.teacher_name}` : ''}
+                        {c.code}{courseTeacherNames(c) ? ` · ${courseTeacherNames(c)}` : ''}
                       </span>
                     </button>
                   </li>
@@ -143,7 +144,7 @@ export function ElearningPage() {
                   <p className="truncate text-xs text-surface-400">
                     {selected.code}
                     {selected.module_name ? ` · ${selected.module_name}` : ''}
-                    {selected.teacher_name ? ` · ${selected.teacher_name}` : ''}
+                    {courseTeacherNames(selected) ? ` · ${courseTeacherNames(selected)}` : ''}
                   </p>
                 </div>
                 <Link

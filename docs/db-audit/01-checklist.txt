@@ -1,0 +1,18 @@
+PROMPT 01 — Prisma-First Repository Audit — completion checklist
+Tenant: iteam_university | Schema: t_iteam_university | DB: eduscola2_prod | 2026-09-04
+
+[x] Prisma schema inspected            (2 schemas: control 16 models, tenant 75 models)
+[x] PostgreSQL tables listed           (80 base tables, 941 columns, 153 indexes, 21 FKs)
+[x] Raw SQL queries found and analyzed (544 call sites; 0 Prisma runtime usage)
+[x] Soft-delete gaps identified        (24 tables with deleted_at; 7 never filtered)
+[x] NestJS dependencies mapped         (gateway controllers -> bus -> plugins; no service/repo layer)
+[x] 10 critical unknowns answered      (10/10)
+[x] Test baseline recorded             (no `npm test`; 79 e2e suites; 2 pre-existing failures)
+[x] Data row counts recorded           (13,702 rows; live vs total per entity)
+[x] Report written                     (docs/db-audit/01-prisma-audit.md)
+[x] No changes made to code or database
+
+Deviations from the brief (documented in the report's "Premise corrections"):
+  - Prisma is NOT the runtime ORM here; it is the schema/migration source of truth only.
+  - No src/plugins/, no prisma/schema.prisma (two schemas), no class-validator, no `npm test`.
+  - Backup taken with `sudo -u postgres pg_dump` (peer auth) rather than the brief's DATABASE_URL sed.

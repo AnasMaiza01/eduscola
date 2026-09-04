@@ -5,7 +5,8 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   ArrowLeft, Loader2, Pencil, Trash2, Boxes, Plus, BookMarked, Layers, Clock, ListOrdered, CalendarDays, Printer,
 } from 'lucide-react';
-import { apiGetModule, apiDeleteModule, apiOpenDocumentPdf, Module, Course } from '../api';
+import { apiGetModule, apiDeleteModule, apiOpenDocumentPdf, Module, Course, courseTeacherNames
+} from '../api';
 import { useI18n } from '../i18n';
 import { useSubscription } from '../subscription';
 import { ModuleModal } from '../components/ModuleModal';
@@ -267,7 +268,7 @@ export function ModuleDetailPage() {
                       {c.hours_per_week != null ? `${c.hours_per_week}h/w` : '—'}
                     </td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                      {c.teacher_name ?? <span className="text-surface-400">{t('Unassigned')}</span>}
+                      {courseTeacherNames(c) || <span className="text-surface-400">{t('Unassigned')}</span>}
                     </td>
                   </tr>
                 ))}
