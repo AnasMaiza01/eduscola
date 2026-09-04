@@ -474,6 +474,8 @@ function ExamModal({
   });
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
+  // 240 teachers on the largest tenant, so the invigilator picker is filtered.
+  const [invigilatorQuery, setInvigilatorQuery] = useState('');
   useEffect(() => {
     apiListTeachers().then(setTeachers).catch(() => undefined);
     apiListRooms().then(setRooms).catch(() => undefined);
@@ -589,25 +591,58 @@ function ExamModal({
           </div>
           <div className="sm:col-span-2">
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Invigilators <span className="text-surface-400">(surveillants)</span></label>
-            <div className="flex flex-wrap gap-2">
-              {teachers.map((t) => {
-                const sel = (form.invigilators ?? []).includes(t.id);
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => set('invigilators', sel ? (form.invigilators ?? []).filter((x) => x !== t.id) : [...(form.invigilators ?? []), t.id])}
-                    className={
-                      'rounded-full px-3 py-1 text-xs font-medium transition ' +
-                      (sel ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')
-                    }
-                  >
-                    {t.name}
-                  </button>
-                );
-              })}
-              {teachers.length === 0 && <span className="text-xs text-surface-400">No teachers yet</span>}
+            {/*
+              Every teacher was rendered as a chip in an unbounded flex-wrap
+              (feedback #432). With 240 teachers on iteam_university that is a
+              block far taller than the dialog, and because this modal uses the
+              legacy Overlay — where the whole PANEL scrolls rather than an inner
+              body — the chips spilled outside it and painted over the page.
+
+              Two fixes, both needed: the list is BOUNDED and scrolls in place,
+              and it is SEARCHABLE, because 240 chips are unusable even when they
+              scroll. Selected invigilators are pinned to the front so filtering
+              can never hide who is already chosen — losing track of the
+              selection while searching is what makes these pickers worse than a
+              plain list.
+            */}
+            {teachers.length > 12 && (
+              <input
+                className="field mb-2 w-full"
+                placeholder="Search teachers…"
+                value={invigilatorQuery}
+                onChange={(e) => setInvigilatorQuery(e.target.value)}
+              />
+            )}
+            <div className="flex max-h-40 flex-wrap items-start gap-2 overflow-y-auto rounded-lg border border-surface-200 p-2 dark:border-surface-700">
+              {(() => {
+                const chosen = form.invigilators ?? [];
+                const q = invigilatorQuery.trim().toLowerCase();
+                if (teachers.length === 0) return <span className="text-xs text-surface-400">No teachers yet</span>;
+                const visible = teachers
+                  .filter((t) => chosen.includes(t.id) || !q || (t.name ?? '').toLowerCase().includes(q))
+                  .sort((a, b) => Number(chosen.includes(b.id)) - Number(chosen.includes(a.id)));
+                if (visible.length === 0) return <span className="text-xs text-surface-400">No teacher matches that search.</span>;
+                return visible.map((t) => {
+                  const sel = chosen.includes(t.id);
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => set('invigilators', sel ? chosen.filter((x) => x !== t.id) : [...chosen, t.id])}
+                      className={
+                        'h-fit shrink-0 rounded-full px-3 py-1 text-xs font-medium transition ' +
+                        (sel ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300 dark:hover:bg-surface-700')
+                      }
+                    >
+                      {t.name}
+                    </button>
+                  );
+                });
+              })()}
             </div>
+            {(form.invigilators ?? []).length > 0 && (
+              <p className="mt-1 text-xs text-surface-400">{(form.invigilators ?? []).length} selected</p>
+            )}
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Semester</label>

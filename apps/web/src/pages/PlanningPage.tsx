@@ -245,6 +245,7 @@ function SupervisionTab() {
 function SupervisorModal({ exam, teachers, onClose, onSaved }: { exam: Exam; teachers: Teacher[]; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const { t } = useI18n();
   const [selectedIds, setSelectedIds] = useState<string[]>(exam.invigilators);
+  const [supervisorQuery, setSupervisorQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -277,22 +278,44 @@ function SupervisorModal({ exam, teachers, onClose, onSaved }: { exam: Exam; tea
           <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="text-xs text-surface-500">{exam.date} · {exam.startTime}–{exam.endTime} · {exam.roomName ?? exam.room ?? t('no room')}</p>
-        <div className="flex flex-wrap gap-2">
-          {teachers.map((tc) => {
-            const sel = selectedIds.includes(tc.id);
-            return (
-              <button
-                key={tc.id}
-                type="button"
-                onClick={() => setSelectedIds((ids) => sel ? ids.filter((x) => x !== tc.id) : [...ids, tc.id])}
-                className={'rounded-full px-3 py-1 text-xs font-medium transition ' + (sel ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')}
-              >
-                {tc.name}
-              </button>
-            );
-          })}
-          {teachers.length === 0 && <span className="text-xs text-surface-400">{t('No teachers yet')}</span>}
-        </div>
+          {/*
+            Same defect as feedback #432 on the exams invigilator picker: every
+            teacher rendered as a chip in an unbounded flex-wrap, which on a
+            tenant with 240 of them is taller than the dialog and spills out of
+            it. Bounded + scrollable + searchable, with the current selection
+            pinned first so filtering cannot hide it.
+          */}
+          {teachers.length > 12 && (
+            <input
+              className="field w-full"
+              placeholder={t('Search teachers…')}
+              value={supervisorQuery}
+              onChange={(e) => setSupervisorQuery(e.target.value)}
+            />
+          )}
+          <div className="flex max-h-40 flex-wrap items-start gap-2 overflow-y-auto rounded-lg border border-surface-200 p-2 dark:border-surface-700">
+            {(() => {
+              if (teachers.length === 0) return <span className="text-xs text-surface-400">{t('No teachers yet')}</span>;
+              const q = supervisorQuery.trim().toLowerCase();
+              const visible = teachers
+                .filter((tc) => selectedIds.includes(tc.id) || !q || (tc.name ?? '').toLowerCase().includes(q))
+                .sort((a, b) => Number(selectedIds.includes(b.id)) - Number(selectedIds.includes(a.id)));
+              if (visible.length === 0) return <span className="text-xs text-surface-400">{t('No teacher matches that search.')}</span>;
+              return visible.map((tc) => {
+                const sel = selectedIds.includes(tc.id);
+                return (
+                  <button
+                    key={tc.id}
+                    type="button"
+                    onClick={() => setSelectedIds((ids) => sel ? ids.filter((x) => x !== tc.id) : [...ids, tc.id])}
+                    className={'h-fit shrink-0 rounded-full px-3 py-1 text-xs font-medium transition ' + (sel ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300 dark:hover:bg-surface-700')}
+                  >
+                    {tc.name}
+                  </button>
+                );
+              });
+            })()}
+          </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>{t('Cancel')}</button>
