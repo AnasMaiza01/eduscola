@@ -112,6 +112,74 @@ async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string 
   return year?.id != null ? String(year.id) : null;
 }
 
+/*
+ * ---- Reading per-year academic state from students__enrollment ------------
+ *
+ * students__enrollment is the source of truth for what a person is doing in a
+ * given academic year; students__student's equivalent columns are the legacy
+ * copy that dual-write keeps in step. Reads therefore prefer the enrolment and
+ * fall back to the student row.
+ *
+ * The join is on (person_id, academic_year_id), NOT student_id, and that is
+ * load-bearing. Where a school holds TWO student rows for one person in one
+ * year — 59 such people in iteam_university — the dedup in 0014 left a single
+ * enrolment, whose student_id names only one of the two rows. Joining on
+ * student_id would return nothing for the other row; joining on person_id
+ * returns the shared enrolment for both, which is the point of the identity
+ * layer.
+ *
+ * The fallback is NOT an edge case. A student with no academic year gets no
+ * enrolment (0011 skips them — there is no year to key one on), and in the
+ * `showcase` tenant that is ALL 120 students. Without COALESCE, reading via the
+ * enrolment would blank that tenant entirely.
+ *
+ * Both tables belong to this plugin, so this is a plain LEFT JOIN — no bus hop,
+ * and no second query per row.
+ */
+const ENROLLMENT_JOIN =
+  `LEFT JOIN students__enrollment e
+          ON e.person_id = s.person_id
+         AND e.academic_year_id = s.academic_year_id
+         AND e.deleted_at IS NULL`;
+
+/** student column -> the enrolment column that overrides it. */
+const ENROLLMENT_OVERRIDES: Record<string, string> = {
+  program_id: 'program_id',
+  class_id: 'cohort_id',
+  year: 'level_year',
+  status: 'status',
+  is_definitive: 'is_definitive',
+  is_scholarship: 'is_scholarship',
+  is_redoublant: 'is_redoublant',
+  is_cancelled: 'is_cancelled',
+  is_complete: 'is_complete',
+  has_professional_activity: 'has_professional_activity',
+};
+
+/**
+ * Qualify a bare column list against `s`, swapping in COALESCE(e.…, s.…) for the
+ * fields the enrolment owns. Keeps every output NAME identical — this is a
+ * data-source swap, not a contract change — and preserves the `::text` casts the
+ * date columns need.
+ *
+ * `academic_year_id` is deliberately NOT overridden: it is part of the join
+ * predicate, so the two are equal by construction wherever a row matched.
+ */
+function withEnrollment(columns: string): string {
+  return columns
+    .split(',')
+    .map((raw) => raw.trim())
+    .filter(Boolean)
+    .map((col) => {
+      // "date_of_birth::text AS date_of_birth" -> name is the bit before :: or space
+      const name = col.split('::')[0].split(/\s+/)[0];
+      const override = ENROLLMENT_OVERRIDES[name];
+      if (!override) return `s.${col}`;
+      return `COALESCE(e.${override}, s.${name}) AS ${name}`;
+    })
+    .join(', ');
+}
+
 /** Columns of students__enrollment, ids rendered as text like every other id here. */
 const ENROLLMENT_COLUMNS =
   'id::text AS id, student_id::text AS student_id, person_id::text AS person_id, academic_year_id, program_id, cohort_id, status, level_year, ' +
@@ -868,7 +936,7 @@ const students: PluginModule = {
       ctx.logger.info('student created', { id: insertedId });
       // Return the FULL record (visa/equivalence/language fields included), the
       // same shape `get`/`update` return — not just the RETURNING subset.
-      const row = (await ctx.db.query(`SELECT ${FULL_COLUMNS} FROM students__student WHERE id = $1`, [insertedId]))[0];
+      const row = (await ctx.db.query(`SELECT ${withEnrollment(FULL_COLUMNS)} FROM students__student s ${ENROLLMENT_JOIN} WHERE s.id = $1`, [insertedId]))[0];
       return { student: row };
     });
 
@@ -915,7 +983,7 @@ const students: PluginModule = {
         return created.id;
       });
       ctx.logger.info('student pre-enrolled', { id: insertedId });
-      const row = (await ctx.db.query(`SELECT ${FULL_COLUMNS} FROM students__student WHERE id = $1`, [insertedId]))[0];
+      const row = (await ctx.db.query(`SELECT ${withEnrollment(FULL_COLUMNS)} FROM students__student s ${ENROLLMENT_JOIN} WHERE s.id = $1`, [insertedId]))[0];
       return { student: row };
     });
 
@@ -947,7 +1015,7 @@ const students: PluginModule = {
         );
       });
       ctx.logger.info('student registered', { id });
-      const row = (await ctx.db.query(`SELECT ${FULL_COLUMNS} FROM students__student WHERE id = $1`, [id]))[0];
+      const row = (await ctx.db.query(`SELECT ${withEnrollment(FULL_COLUMNS)} FROM students__student s ${ENROLLMENT_JOIN} WHERE s.id = $1`, [id]))[0];
       return { student: row };
     });
 
@@ -972,32 +1040,35 @@ const students: PluginModule = {
         'nationality, is_cancelled, is_definitive, is_scholarship, is_redoublant, gender, status, is_international, specialization';
       const where: string[] = [];
       const params: unknown[] = [];
+      // Filters follow the same precedence as the projection: the enrolment
+      // decides, the legacy column answers only where there is no enrolment.
       if (programId != null && String(programId).trim()) {
         params.push(String(programId));
-        where.push(`program_id = $${params.length}`);
+        where.push(`COALESCE(e.program_id, s.program_id) = $${params.length}`);
       }
       if (academicYearId != null && String(academicYearId).trim()) {
         params.push(String(academicYearId));
-        where.push(`academic_year_id = $${params.length}`);
+        where.push(`s.academic_year_id = $${params.length}`);
       }
       if (classId != null && String(classId).trim()) {
         params.push(String(classId));
-        where.push(`class_id = $${params.length}`);
+        where.push(`COALESCE(e.cohort_id, s.class_id) = $${params.length}`);
       }
       if (nationality != null && String(nationality).trim()) {
         params.push(String(nationality));
-        where.push(`nationality ILIKE $${params.length}`);
+        where.push(`s.nationality ILIKE $${params.length}`);
       }
       if (status != null && String(status).trim()) {
         params.push(String(status));
-        where.push(`status = $${params.length}`);
+        where.push(`COALESCE(e.status, s.status) = $${params.length}`);
       }
       if (search) {
         params.push(`%${search}%`);
-        where.push(`(name ILIKE $${params.length} OR email ILIKE $${params.length} OR first_name ILIKE $${params.length} OR last_name ILIKE $${params.length})`);
+        where.push(`(s.name ILIKE $${params.length} OR s.email ILIKE $${params.length} OR s.first_name ILIKE $${params.length} OR s.last_name ILIKE $${params.length})`);
       }
       const students = await ctx.db.query(
-        `SELECT ${cols} FROM students__student ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC`,
+        `SELECT ${withEnrollment(cols)} FROM students__student s ${ENROLLMENT_JOIN}
+          ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.id DESC`,
         params,
       );
       return { students };
@@ -1013,10 +1084,10 @@ const students: PluginModule = {
      */
     reg.onRequest('listFull', 1, async (payload, ctx) => {
       const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
-      const where = academicYearId != null && String(academicYearId).trim() ? ` WHERE academic_year_id = $1` : '';
+      const where = academicYearId != null && String(academicYearId).trim() ? ` WHERE s.academic_year_id = $1` : '';
       const params = where ? [String(academicYearId)] : [];
       const students = await ctx.db.query(
-        `SELECT ${FULL_COLUMNS} FROM students__student${where} ORDER BY id`,
+        `SELECT ${withEnrollment(FULL_COLUMNS)} FROM students__student s ${ENROLLMENT_JOIN}${where} ORDER BY s.id`,
         params,
       );
       return { students };
@@ -1028,7 +1099,7 @@ const students: PluginModule = {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
       const rows = await ctx.db.query(
-        `SELECT ${FULL_COLUMNS} FROM students__student WHERE id = $1`,
+        `SELECT ${withEnrollment(FULL_COLUMNS)} FROM students__student s ${ENROLLMENT_JOIN} WHERE s.id = $1`,
         [id],
       );
       if (!rows[0]) throw new Error('student not found');
@@ -1153,7 +1224,8 @@ const students: PluginModule = {
       const programId = String((payload as { programId?: unknown }).programId ?? '').trim();
       if (!programId) return { count: 0 };
       const rows = await ctx.db.query<{ count: number }>(
-        'SELECT count(*)::int AS count FROM students__student WHERE program_id = $1',
+        `SELECT count(*)::int AS count FROM students__student s ${ENROLLMENT_JOIN}
+          WHERE COALESCE(e.program_id, s.program_id) = $1`,
         [programId],
       );
       return { count: rows[0]?.count ?? 0 };
@@ -1177,14 +1249,18 @@ const students: PluginModule = {
       const rows = ids
         ? ids.length
           ? await ctx.db.query<{ class_id: string; count: number }>(
-              `SELECT class_id::text AS class_id, count(*)::int AS count
-                 FROM students__student WHERE class_id::text = ANY($1::text[]) GROUP BY class_id`,
+              `SELECT COALESCE(e.cohort_id, s.class_id)::text AS class_id, count(*)::int AS count
+                 FROM students__student s ${ENROLLMENT_JOIN}
+                WHERE COALESCE(e.cohort_id, s.class_id)::text = ANY($1::text[])
+                GROUP BY COALESCE(e.cohort_id, s.class_id)`,
               [ids],
             )
           : [] // an explicit empty list asks for nothing — don't scan the table
         : await ctx.db.query<{ class_id: string; count: number }>(
-            `SELECT class_id::text AS class_id, count(*)::int AS count
-               FROM students__student WHERE class_id IS NOT NULL GROUP BY class_id`,
+            `SELECT COALESCE(e.cohort_id, s.class_id)::text AS class_id, count(*)::int AS count
+               FROM students__student s ${ENROLLMENT_JOIN}
+              WHERE COALESCE(e.cohort_id, s.class_id) IS NOT NULL
+              GROUP BY COALESCE(e.cohort_id, s.class_id)`,
           );
       const counts: Record<string, number> = {};
       for (const r of rows) counts[String(r.class_id)] = r.count;
@@ -1258,7 +1334,7 @@ const students: PluginModule = {
         return rows[0].id;
       });
       ctx.logger.info('student re-enrolled', { from: id, to: academicYearId, newId: student });
-      const row = (await ctx.db.query(`SELECT ${FULL_COLUMNS} FROM students__student WHERE id = $1`, [student]))[0];
+      const row = (await ctx.db.query(`SELECT ${withEnrollment(FULL_COLUMNS)} FROM students__student s ${ENROLLMENT_JOIN} WHERE s.id = $1`, [student]))[0];
       return { student: row, previous: src, reenrolled: true };
     });
 

@@ -512,6 +512,56 @@ async function main(): Promise<void> {
   check('still one enrolment, holding the most recent edit',
     Number(stillOne[0]?.c) === 1 && stillOne[0]?.prog === 'p-b2');
 
+  // ==========================================================================
+  /*
+   * READS THROUGH THE ENROLMENT (PROMPT 06). `list` now projects and filters the
+   * per-year fields from students__enrollment, falling back to the legacy
+   * students__student columns when there is no enrolment. Response field NAMES
+   * are unchanged — this is a data-source swap, not a contract change.
+   *
+   * Three shapes must all work, and the third is not hypothetical: in the
+   * `showcase` tenant ALL 120 students have no academic year and therefore no
+   * enrolment, so the fallback is that tenant's only read path.
+   */
+  banner('14. Reads resolve through students__enrollment');
+
+  // (a) ordinary student: one enrolment, values come from it.
+  const rdA = (await call('create', { name: 'Read Normal', email: `rn-${uuid()}@acme.test`, cin: `CIN-RN-${uuid().slice(0,8)}`, academicYearId: '2026-2027', programId: 'p-read' })).payload?.student as { id: string; person_id: string } | undefined;
+  await call('update', { id: rdA?.id, classId: 'c-read', year: '3' });
+  // Write a value ONLY onto the enrolment; the legacy column keeps the old one.
+  const rdEnc = ((await call('listEnrollments', { studentId: rdA?.id })).payload?.enrollments ?? []) as Array<{ id: string }>;
+  await call('updateEnrollment', { id: rdEnc[0]?.id, programId: 'p-from-enrolment' });
+  const listA = await call('list', { search: 'Read Normal' });
+  const rdListedA = (listA.payload?.students ?? []) as Array<{ id: string; program_id: string; class_id: string; year: string }>;
+  const rdRowA = rdListedA.find((x) => String(x.id) === String(rdA?.id));
+  check('list reads program from the ENROLMENT, not the legacy column', rdRowA?.program_id === 'p-from-enrolment');
+  check('list still returns the other fields unchanged', rdRowA?.class_id === 'c-read' && rdRowA?.year === '3');
+  const byEnc = await call('list', { programId: 'p-from-enrolment' });
+  check('filtering by the ENROLMENT value finds the student',
+    ((byEnc.payload?.students ?? []) as Array<{ id: string }>).some((x) => String(x.id) === String(rdA?.id)));
+
+  // (b) one of a duplicate pair: both rows must resolve to the ONE shared
+  //     enrolment via person_id. Joining on student_id would blank one of them.
+  const listDup = await call('list', { search: 'Double Entry' });
+  const bothListed = (listDup.payload?.students ?? []) as Array<{ id: string; program_id: string }>;
+  const seenA = bothListed.find((x) => String(x.id) === String(recA?.id));
+  const seenB = bothListed.find((x) => String(x.id) === String(recB?.id));
+  check('both duplicate student rows still appear in list', !!seenA && !!seenB);
+  check('and BOTH report the shared enrolment\'s value (the merged truth)',
+    seenA?.program_id === 'p-b2' && seenB?.program_id === 'p-b2');
+
+  // (c) no academic year -> no enrolment -> the legacy columns must still answer.
+  const rdC = (await call('create', { name: 'Read NoYear', email: `rny-${uuid()}@acme.test`, programId: 'p-legacy' })).payload?.student as { id: string } | undefined;
+  const encC = await call('listEnrollments', { studentId: rdC?.id });
+  check('a student with no enrolment has none', ((encC.payload?.enrollments ?? []) as unknown[]).length === 0);
+  const listC = await call('list', { search: 'Read NoYear' });
+  const listedC = (listC.payload?.students ?? []) as Array<{ id: string; program_id: string }>;
+  check('…and still reads its legacy columns via the fallback (the showcase-tenant shape)',
+    listedC.find((x) => String(x.id) === String(rdC?.id))?.program_id === 'p-legacy');
+  const byLegacy = await call('list', { programId: 'p-legacy' });
+  check('…and is still findable by filtering on that legacy value',
+    ((byLegacy.payload?.students ?? []) as Array<{ id: string }>).some((x) => String(x.id) === String(rdC?.id)));
+
   banner('Students plugin — Phase 2.1 regression net');
   const allPass = Object.values(results).every(Boolean);
   for (const [k, v] of Object.entries(results)) console.log(`  ${v ? '✓' : '✗'} ${k}`);
