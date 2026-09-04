@@ -16,6 +16,19 @@ prisma/generated/
 # and DATA_ENCRYPTION_KEY.
 .env.bak.*
 .env.*.bak.*
+
+# Database dumps. A tenant schema dump carries REAL PERSONAL DATA — on
+# 2026-09-04 a 4.5 MB pg_dump of t_iteam_university (2,035 students' names,
+# national id numbers, phone numbers and addresses) was committed by accident
+# and had to be stripped from history with `git filter-repo`. It was recoverable
+# only because this repo had no remote at the time; once pushed, it could not
+# have been recalled. Keep dumps OUTSIDE the working tree (scripts/backup.sh and
+# the audit tooling write to /root/eduscola2-backups/), and keep these patterns
+# even so, in case one is ever written here again.
+backups/
+*.dump
+*.sql.gz
+*.bak
 !.env.example
 !.env.production.template
 .DS_Store
