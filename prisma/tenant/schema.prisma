@@ -387,6 +387,8 @@ model ExamsExam {
   deleted_at       DateTime?      @db.Timestamptz(6)
 
   @@index([academic_year_id], map: "idx_exams__exam_academic_year")
+  @@index([course_id], map: "idx_exams__exam_course")
+  @@index([status], map: "idx_exams__exam_status")
   @@map("exams__exam")
 }
 
@@ -464,6 +466,7 @@ model GradesGrade {
   deleted_at          DateTime? @db.Timestamptz(6)
 
   @@index([academic_year_id], map: "idx_grades__grade_academic_year")
+  @@index([course_id], map: "idx_grades__grade_course")
   @@map("grades__grade")
 }
 
@@ -1075,6 +1078,9 @@ model SchedulingTimetableSlot {
   student_ids      String?
 
   @@index([academic_year_id], map: "idx_scheduling__timetable_slot_academic_year")
+  @@index([class_id], map: "idx_scheduling__timetable_slot_class")
+  @@index([day_of_week, start_time], map: "idx_scheduling__timetable_slot_day")
+  @@index([room_id], map: "idx_scheduling__timetable_slot_room")
   @@map("scheduling__timetable_slot")
 }
 
