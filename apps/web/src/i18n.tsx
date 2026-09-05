@@ -488,6 +488,22 @@ export const FR: Record<string, string> = {
   'No affectation matches that search.': 'Aucune affectation ne correspond à cette recherche.',
   'No affectation recorded yet.': 'Aucune affectation enregistrée pour le moment.',
   'Failed to load affectations.': 'Impossible de charger les affectations.',
+  // --- Affectation tab (feedback #437). These were French only via the runtime
+  // machine-translation CACHE, never a reviewed catalogue entry — which is how
+  // "All students" became "Tous les élèves" under a label about classes.
+  'Students → Classes': 'Élèves → Classes',
+  'From class': 'De la classe',
+  'optional filter': 'filtre optionnel',
+  'Select a class': 'Sélectionner une classe',
+  'Assign to class': 'Affecter à la classe',
+  'Assign selected': 'Affecter la sélection',
+  'Assigned': 'Affecté',
+  'Assigned {n} student(s)': '{n} élève(s) affecté(s)',
+  'Select': 'Sélectionner',
+  'Done': 'Terminé',
+  'selected': 'sélectionné(s)',
+  'succeeded': 'réussite(s)',
+  'failed': 'échec(s)',
   'Change teacher': "Changer d'enseignant",
   'Remove affectation': "Retirer l'affectation",
   'Remove this affectation?': 'Retirer cette affectation ?',

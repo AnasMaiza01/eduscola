@@ -773,8 +773,15 @@ function StudentAssignment() {
       <div className="card grid gap-4 sm:grid-cols-2">
         <div>
           <label className="mb-1.5 block text-sm font-medium">{t('From class')} <span className="text-surface-400">({t('optional filter')})</span></label>
+          {/*
+            The empty option prompts for a CLASS, not "All students" (feedback
+            #437). Every other option in this list is a class name, so a
+            student-noun as the first one was a category error — and in French
+            "De la classe → Tous les élèves" does not even agree with its own
+            label. It still means "no filter"; the label says so.
+          */}
           <select className="field w-full" value={sourceClassId} onChange={(e) => setSourceClassId(e.target.value)}>
-            <option value="">{t('All students')}</option>
+            <option value="">{t('Select a class')}</option>
             {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
           </select>
         </div>
