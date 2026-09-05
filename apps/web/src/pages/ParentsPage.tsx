@@ -7,6 +7,7 @@ import {
   Parent, ParentChild, Student,
 } from '../api';
 import { SetPasswordModal } from '../components/SetPasswordModal';
+import { StudentPicker } from '../components/StudentPicker';
 import { Overlay } from '../components/ui/Modal';
 
 /**
@@ -248,15 +249,9 @@ function ParentModal({ parent, onClose, onSaved }: { parent: Parent | null; onCl
    */
   const [students, setStudents] = useState<Student[]>([]);
   const [firstChildId, setFirstChildId] = useState('');
-  const [studentQuery, setStudentQuery] = useState('');
   useEffect(() => {
     if (!parent) apiListStudents().then(setStudents).catch(() => setStudents([]));
   }, [parent]);
-  const childOptions = useMemo(() => {
-    const q = studentQuery.trim().toLowerCase();
-    const base = q ? students.filter((x) => (x.name ?? '').toLowerCase().includes(q) || (x.email ?? '').toLowerCase().includes(q)) : students;
-    return base.slice(0, 50); // a 2k-row <select> is unusable; search narrows it
-  }, [students, studentQuery]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
@@ -309,18 +304,7 @@ function ParentModal({ parent, onClose, onSaved }: { parent: Parent | null; onCl
         </div>
         {!parent && (
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Child</label>
-            <input
-              className="field mb-2"
-              value={studentQuery}
-              onChange={(e) => setStudentQuery(e.target.value)}
-              placeholder="Search students by name or email…"
-              aria-label="Search students by name or email"
-            />
-            <select className="field" value={firstChildId} onChange={(e) => setFirstChildId(e.target.value)} required>
-              <option value="">Select a student…</option>
-              {childOptions.map((x) => (<option key={x.id} value={x.id}>{x.name} · {x.email}</option>))}
-            </select>
+            <StudentPicker students={students} value={firstChildId} onChange={setFirstChildId} label="Child" required />
             <p className="mt-1 text-xs text-surface-400">
               A parent must be linked to at least one student. Add more later with the row's Children action.
             </p>
@@ -400,11 +384,10 @@ function ChildrenModal({ parent, students, onClose, onChanged }: { parent: Paren
             ))}
           </ul>
         )}
-        <div className="flex gap-2 border-t border-surface-100 pt-3 dark:border-surface-800">
-          <select className="field" value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">Link a student…</option>
-            {available.map((s) => (<option key={s.id} value={s.id}>{s.name} · {s.email}</option>))}
-          </select>
+        <div className="flex items-end gap-2 border-t border-surface-100 pt-3 dark:border-surface-800">
+          <div className="flex-1">
+            <StudentPicker students={available} value={pick} onChange={setPick} placeholder="Link a student…" disabled={busy} />
+          </div>
           <button className="btn-primary shrink-0" disabled={!pick || busy} onClick={link}><Link2 size={15} className="mr-1.5" /> Link</button>
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
