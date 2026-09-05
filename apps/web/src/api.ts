@@ -1549,6 +1549,7 @@ export async function apiUnenrollStudent(id: string, studentId: string): Promise
 export interface CourseTeacherAssignment {
   id: string;
   classId: string;
+  className: string | null;
   courseId: string;
   courseName: string | null;
   teacherId: string;
@@ -1557,6 +1558,16 @@ export interface CourseTeacherAssignment {
   semester: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * GET /classes/course-teachers — every course-teacher assignment in the school.
+ * Scoped server-side; the per-class call below is the same data for one class.
+ */
+export async function apiListAllCourseTeachers(): Promise<CourseTeacherAssignment[]> {
+  const res = await fetch(`${BASE}/classes/course-teachers`, { headers: authHeader() });
+  if (!res.ok) return classError(res, 'Failed to load course assignments');
+  return (await res.json()).assignments as CourseTeacherAssignment[];
 }
 
 /** GET /classes/:id/course-teachers — this class/cohort's course-teacher assignments. */

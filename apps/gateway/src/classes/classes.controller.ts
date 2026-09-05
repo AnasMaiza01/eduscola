@@ -105,6 +105,31 @@ export class ClassesController {
     return res.payload; // { id, deleted: true }
   }
 
+  /**
+   * Every course-teacher assignment in the tenant — "who teaches what, where".
+   *
+   * MUST stay above `@Get(':id')`, like `cohorts`: Nest matches in declaration
+   * order and below it this path is swallowed as a class id.
+   *
+   * The per-class endpoint below cannot answer this question: it needs a class
+   * id, so a tenant-wide view meant one request per class (104 cohorts in
+   * iteam_university) against a ~100-request-a-minute budget. Scoping is
+   * per-row rather than a blanket role gate — a teacher sees the classes they
+   * are enrolled against plus every row naming them personally, which is the
+   * same membership rule the timetable reads use.
+   */
+  @Get('course-teachers')
+  async listAllCourseTeachers() {
+    const scope = await this.scope.resolve();
+    const res = await this.call('listCourseTeachers', {});
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'lookup failed');
+    const all = ((res.payload as { assignments?: Record<string, unknown>[] }).assignments ?? []);
+    const assignments = scope.scoped
+      ? all.filter((a) => this.scope.isEnrolledClass(scope, a.classId) || this.scope.ownsTeacher(scope, a.teacherId))
+      : all;
+    return { assignments };
+  }
+
   @Get(':id')
   async getById(@Param('id') id: string) {
     this.scope.assertClass(await this.scope.resolve(), id);

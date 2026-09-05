@@ -203,6 +203,24 @@ async function main(): Promise<void> {
   check('remove unknown assignment → 404', (await send('DELETE', `/classes/${classId}/course-teachers/999999`, acme)).status === 404);
   check('POST .../course-teachers without token → 401', (await send('POST', `/classes/${classId}/course-teachers`, undefined, { courseId: course.id, teacherId: teacher.id })).status === 401);
 
+  /*
+   * Tenant-wide listing (feedback #433). The per-class endpoint above needs a
+   * class id, so "every affectation in the school" used to cost one request per
+   * class — 104 of them in iteam_university. `GET /classes/course-teachers`
+   * answers it in one, and MUST stay declared above `@Get(':id')` or Nest
+   * swallows it as a class id, which is what the 404 check below would catch.
+   */
+  const allAsn = await send('GET', '/classes/course-teachers', acme);
+  check('GET /classes/course-teachers → 2xx (route not swallowed by :id)', allAsn.ok);
+  const allRows = allAsn.body.assignments as any[];
+  check('tenant-wide list contains the surviving assignment', allRows.some((a: any) => a.courseId === String(course.id) && a.classId === String(classId)));
+  check('tenant-wide list resolves className', allRows.every((a: any) => 'className' in a)
+    && allRows.find((a: any) => a.classId === String(classId))?.className === 'CS101 Fall (updated)');
+  check('tenant-wide list resolves course + teacher names in bulk',
+    allRows.find((a: any) => a.courseId === String(course.id))?.courseName === 'Algorithms'
+    && allRows.find((a: any) => a.courseId === String(course.id))?.teacherName === 'Alan Turing');
+  check('GET /classes/course-teachers without token → 401', (await send('GET', '/classes/course-teachers', undefined)).status === 401);
+
   // ==========================================================================
   banner('3. Tenant isolation (acme ↔ globex)');
   const gTeacher = (await send('POST', '/teachers', globex, { name: 'Grace Globex', email: 'grace@globex.test' })).body.teacher;

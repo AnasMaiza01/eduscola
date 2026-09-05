@@ -38,6 +38,17 @@ interface ClassRow {
   updated_at: string;
 }
 
+interface CourseTeacherRow {
+  id: string;
+  class_id: string;
+  course_id: string;
+  teacher_id: string;
+  cc_formula: string | null;
+  semester: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 /** Resolve an entity's name from another plugin over the bus (best-effort → null). */
 async function resolveName(
   ctx: PluginExecutionContext,
@@ -50,6 +61,62 @@ async function resolveName(
   if (!res.ok) return null;
   const entity = (res.payload as Record<string, { name?: string } | undefined>)[key];
   return entity?.name ?? null;
+}
+
+/**
+ * Bulk name lookup for the tenant-wide affectation listing.
+ *
+ * `resolveName` costs one bus round-trip per id, and the listing resolves TWO
+ * per row — 112 assignments in iteam_university is 224 sequential calls for a
+ * single page load. Past a small threshold this asks the plugin for its whole
+ * list ONCE and indexes it, exactly as the courses plugin's
+ * `resolveTeacherNames` does. Anything the list did not carry (a soft-deleted
+ * course an assignment still points at) still falls back to a per-id lookup, so
+ * a name is degraded to null rather than silently lost.
+ */
+async function resolveNames(
+  ctx: PluginExecutionContext,
+  plugin: 'courses' | 'teachers',
+  ids: string[],
+  key: 'course' | 'teacher',
+): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  const unique = [...new Set(ids.filter((id) => !!id))];
+  if (unique.length === 0) return out;
+  if (unique.length > 2) {
+    const res = await ctx.request(plugin, 'list', 1, {});
+    if (res.ok) {
+      const all = (res.payload as Record<string, { id?: unknown; name?: unknown }[] | undefined>)[`${key}s`] ?? [];
+      const byId = new Map(all.map((r) => [String(r.id), r.name == null ? null : String(r.name)]));
+      for (const id of unique) if (byId.has(id)) out.set(id, byId.get(id) ?? null);
+    }
+  }
+  for (const id of unique) if (!out.has(id)) out.set(id, await resolveName(ctx, plugin, id, key));
+  return out;
+}
+
+/**
+ * Names for the classes an assignment points at. `class_id` may name a row in
+ * EITHER classes__class or classes__cohort (independent id spaces, same
+ * convention as getGradingFormula), so both are asked and a real class wins —
+ * the order the rest of the plugin resolves them in. Local queries, no bus.
+ */
+async function resolveClassNames(ctx: PluginExecutionContext, ids: string[]): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  const unique = [...new Set(ids.filter((id) => !!id))];
+  if (unique.length === 0) return out;
+  const cohorts = await ctx.db.query<{ id: string; name: string | null }>(
+    `SELECT id::text AS id, name FROM classes__cohort WHERE id::text = ANY($1::text[]) AND deleted_at IS NULL`,
+    [unique],
+  );
+  for (const r of cohorts) out.set(r.id, r.name);
+  const classes = await ctx.db.query<{ id: string; name: string | null }>(
+    // classes__class has no deleted_at — it hard-deletes (see SELECT_CLASS).
+    `SELECT id::text AS id, name FROM classes__class WHERE id::text = ANY($1::text[])`,
+    [unique],
+  );
+  for (const r of classes) out.set(r.id, r.name);
+  return out;
 }
 
 const toResponse = (row: ClassRow, courseName: string | null, teacherName: string | null): ClassResponse => ({
@@ -579,30 +646,47 @@ const classes: PluginModule = {
      * "already exists" error (id is the primary key) rather than corrupting
      * data; this table sees low-frequency admin writes, so no retry loop.
      */
+    /**
+     * `classId` is OPTIONAL: given one, this is the per-class list the class
+     * page has always used; omitted, it returns EVERY assignment in the tenant.
+     *
+     * The tenant-wide form exists because "show me the current affectations"
+     * had no answer short of one request per class — 104 cohorts in
+     * iteam_university, against a gateway that allows ~100 authenticated
+     * requests a minute. Names are resolved in BULK for the same reason (see
+     * resolveNames); `className` is returned in both forms, since a list
+     * spanning classes is unreadable without it.
+     */
     reg.onRequest('listCourseTeachers', 1, async (payload, ctx) => {
       const classId = String((payload as { classId?: unknown }).classId ?? '').trim();
-      if (!classId) throw new Error('classId is required');
-      const rows = await ctx.db.query<{
-        id: string; class_id: string; course_id: string; teacher_id: string; cc_formula: string | null; semester: string | null; created_at: string; updated_at: string;
-      }>(
-        `SELECT id, class_id, course_id, teacher_id, cc_formula, semester, created_at, updated_at
-           FROM classes__class_course_teacher WHERE class_id = $1 ORDER BY id ASC`,
-        [classId],
-      );
-      const assignments = await Promise.all(
-        rows.map(async (r) => ({
-          id: r.id,
-          classId: r.class_id,
-          courseId: r.course_id,
-          courseName: await resolveName(ctx, 'courses', r.course_id, 'course'),
-          teacherId: r.teacher_id,
-          teacherName: await resolveName(ctx, 'teachers', r.teacher_id, 'teacher'),
-          ccFormula: r.cc_formula,
-          semester: r.semester,
-          createdAt: r.created_at,
-          updatedAt: r.updated_at,
-        })),
-      );
+      const rows = classId
+        ? await ctx.db.query<CourseTeacherRow>(
+            `SELECT id, class_id, course_id, teacher_id, cc_formula, semester, created_at, updated_at
+               FROM classes__class_course_teacher WHERE class_id = $1 ORDER BY id ASC`,
+            [classId],
+          )
+        : await ctx.db.query<CourseTeacherRow>(
+            `SELECT id, class_id, course_id, teacher_id, cc_formula, semester, created_at, updated_at
+               FROM classes__class_course_teacher ORDER BY id ASC`,
+          );
+      const [courseNames, teacherNames, classNames] = await Promise.all([
+        resolveNames(ctx, 'courses', rows.map((r) => r.course_id), 'course'),
+        resolveNames(ctx, 'teachers', rows.map((r) => r.teacher_id), 'teacher'),
+        resolveClassNames(ctx, rows.map((r) => r.class_id)),
+      ]);
+      const assignments = rows.map((r) => ({
+        id: r.id,
+        classId: r.class_id,
+        className: classNames.get(String(r.class_id)) ?? null,
+        courseId: r.course_id,
+        courseName: courseNames.get(String(r.course_id)) ?? null,
+        teacherId: r.teacher_id,
+        teacherName: teacherNames.get(String(r.teacher_id)) ?? null,
+        ccFormula: r.cc_formula,
+        semester: r.semester,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      }));
       return { assignments };
     });
 
@@ -647,6 +731,7 @@ const classes: PluginModule = {
         assignment: {
           id: row.id,
           classId: row.class_id,
+          className: (await resolveClassNames(ctx, [row.class_id])).get(String(row.class_id)) ?? null,
           courseId: row.course_id,
           courseName: await resolveName(ctx, 'courses', row.course_id, 'course'),
           teacherId: row.teacher_id,

@@ -16,6 +16,7 @@ import {
   apiListCalendarEvents, CalendarEvent,
   apiListComplaints, apiUpdateComplaint, Complaint, ComplaintStatus,
   apiOpenDocumentPdf, courseTeacherNames,
+  apiListAllCourseTeachers, CourseTeacherAssignment,
 } from '../api';
 import { StaffExams } from './ExamsPage';
 import { useModuleLabel } from '../hooks/useModuleLabel';
@@ -893,6 +894,8 @@ function TeacherAssignment() {
   const canAssignToClass = classes.some((c) => String(c.course_id ?? '') !== '');
   const [targetId, setTargetId] = useState('');
   const [saving, setSaving] = useState(false);
+  // Bumped after a successful assign so the affectations table below refetches.
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => { apiListTeachers().then(setTeachers).catch(() => undefined); apiListClasses().then(setClasses).catch(() => undefined); apiListCourses().then(setCourses).catch(() => undefined); }, []);
 
@@ -911,6 +914,7 @@ function TeacherAssignment() {
       const [c, k] = await Promise.all([apiListClasses(), apiListCourses()]);
       setClasses(c);
       setCourses(k);
+      setReloadKey((n) => n + 1);
     } catch (err) {
       toast((err as Error).message, 'error');
     } finally {
@@ -943,14 +947,167 @@ function TeacherAssignment() {
         </select>
       </div>
       <button className="btn-primary" onClick={onAssign} disabled={!teacherId || !targetId || saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Assign')}</button>
-      <div className="border-t border-surface-100 pt-4 dark:border-surface-800">
-        <p className="mb-2 text-xs font-medium uppercase tracking-wide text-surface-400">{t('Current course assignments')}</p>
-        <ul className="space-y-1 text-sm">
-          {courses.filter((c) => (c.teachers ?? []).length > 0).slice(0, 10).map((c) => (
-            <li key={c.id} className="flex justify-between gap-3"><span>{c.name}</span><span className="min-w-0 truncate text-surface-500">{courseTeacherNames(c)}</span></li>
-          ))}
-        </ul>
+      <CurrentAffectations courses={courses} reloadKey={reloadKey} />
+    </div>
+  );
+}
+
+/**
+ * Every affectation currently in force (feedback #433, "I want to see all the
+ * current affectations").
+ *
+ * What was there before was a bare <ul> of `courses` carrying a teacher,
+ * hard-capped at `.slice(0, 10)` with no count, no search and no empty state.
+ * On iteam_university it rendered NOTHING AT ALL and said nothing about why:
+ * that list reads `courses__course_teacher`, which is empty in that tenant
+ * (0 of 842 courses carry a teacher), while the school's 112 real affectations
+ * live in `classes__class_course_teacher` — the class+matière+professeur triple
+ * written from the Classes page. So the one screen labelled "Affectation"
+ * showed a blank space beneath the heading.
+ *
+ * Both sources are therefore listed, and the Class column is what tells them
+ * apart: a class-level row names the class it applies to, a course-level one
+ * says "All classes" because that is exactly what it means — the default
+ * teacher for the matière, which is what the Assign control above writes.
+ * Showing only one of the two would misreport the school's state either way.
+ */
+function CurrentAffectations({ courses, reloadKey }: { courses: Course[]; reloadKey: number }) {
+  const { t } = useI18n();
+  const [assignments, setAssignments] = useState<CourseTeacherAssignment[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    let live = true;
+    setLoadError(false);
+    apiListAllCourseTeachers()
+      .then((a) => { if (live) setAssignments(a); })
+      .catch(() => { if (live) { setAssignments([]); setLoadError(true); } });
+    return () => { live = false; };
+  }, [reloadKey]);
+
+  /*
+   * One row per (matière, professeur) pair, because that is the unit a reader
+   * is looking for — a course taught by three teachers is three affectations,
+   * not one row listing three names that the search box then can't match.
+   */
+  const rows = useMemo(() => {
+    const out: { key: string; courseName: string; teacherName: string; className: string | null }[] = [];
+    for (const a of assignments ?? []) {
+      out.push({
+        key: `cct-${a.id}`,
+        courseName: a.courseName ?? a.courseId,
+        teacherName: a.teacherName ?? a.teacherId,
+        className: a.className ?? a.classId,
+      });
+    }
+    for (const c of courses) {
+      for (const tch of c.teachers ?? []) {
+        out.push({ key: `crs-${c.id}-${tch.id}`, courseName: c.name, teacherName: tch.name ?? tch.id, className: null });
+      }
+    }
+    return out.sort((a, b) => a.courseName.localeCompare(b.courseName) || a.teacherName.localeCompare(b.teacherName));
+  }, [assignments, courses]);
+
+  const q = search.trim().toLowerCase();
+  const matching = q
+    ? rows.filter((r) => `${r.courseName} ${r.teacherName} ${r.className ?? ''}`.toLowerCase().includes(q))
+    : rows;
+  const PAGE_SIZE = 10;
+  const totalPages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = matching.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const rangeStart = matching.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
+  const rangeEnd = Math.min(safePage * PAGE_SIZE, matching.length);
+  useEffect(() => { setPage(1); }, [q]);
+
+  return (
+    <div className="border-t border-surface-100 pt-4 dark:border-surface-800">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs font-medium uppercase tracking-wide text-surface-400">
+          {t('Current affectations')}
+          {assignments !== null && <span className="ml-2 normal-case tracking-normal text-surface-500">({rows.length})</span>}
+        </p>
+        {rows.length > PAGE_SIZE && (
+          <div className="relative w-full sm:w-72">
+            <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" />
+            <input
+              className="field w-full py-1.5 pl-8 pr-8 text-sm"
+              placeholder={t('Search by course, teacher or class…')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
+                title={t('Clear')}
+                aria-label={t('Clear')}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        )}
       </div>
+
+      {assignments === null ? (
+        <p className="py-6 text-center text-sm text-surface-400"><Loader2 size={14} className="mr-1.5 inline animate-spin" />{t('Loading…')}</p>
+      ) : matching.length === 0 ? (
+        <p className="py-6 text-center text-sm text-surface-400">
+          {loadError ? t('Failed to load affectations.') : q ? t('No affectation matches that search.') : t('No affectation recorded yet.')}
+        </p>
+      ) : (
+        <>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                  <th className="py-1.5 pr-3 font-medium">{t('Course')}</th>
+                  <th className="py-1.5 pr-3 font-medium">{t('Teacher')}</th>
+                  <th className="py-1.5 font-medium">{t('Class')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pageRows.map((r) => (
+                  <tr key={r.key} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                    <td className="py-1.5 pr-3">{r.courseName}</td>
+                    <td className="py-1.5 pr-3 text-surface-500">{r.teacherName}</td>
+                    <td className="py-1.5 text-surface-500">{r.className ?? <span className="text-surface-400">{t('All classes')}</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {matching.length > PAGE_SIZE && (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-3 text-sm">
+              <span className="text-surface-500">
+                {rangeStart}–{rangeEnd} {t('of')} {matching.length}
+                {q && ` (${t('filtered from')} ${rows.length})`}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  className="rounded-lg border border-surface-200 px-3 py-1 disabled:opacity-40 dark:border-surface-700"
+                  onClick={() => setPage((pg) => Math.max(1, pg - 1))}
+                  disabled={safePage <= 1}
+                >
+                  {t('Previous')}
+                </button>
+                <span className="text-surface-500">{t('Page')} {safePage} {t('of')} {totalPages}</span>
+                <button
+                  className="rounded-lg border border-surface-200 px-3 py-1 disabled:opacity-40 dark:border-surface-700"
+                  onClick={() => setPage((pg) => Math.min(totalPages, pg + 1))}
+                  disabled={safePage >= totalPages}
+                >
+                  {t('Next')}
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }
