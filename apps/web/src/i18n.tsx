@@ -488,6 +488,11 @@ export const FR: Record<string, string> = {
   'No affectation matches that search.': 'Aucune affectation ne correspond à cette recherche.',
   'No affectation recorded yet.': 'Aucune affectation enregistrée pour le moment.',
   'Failed to load affectations.': 'Impossible de charger les affectations.',
+  'Change teacher': "Changer d'enseignant",
+  'Remove affectation': "Retirer l'affectation",
+  'Remove this affectation?': 'Retirer cette affectation ?',
+  'Affectation removed': 'Affectation retirée',
+  'Affectation updated': 'Affectation mise à jour',
 
   // --- Timetable builder (feedback #434: the page had no t() calls at all) ---
   'Monday': 'Lundi',

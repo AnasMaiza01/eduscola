@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BookMarked, CalendarCheck, Users2, CalendarClock, CalendarRange, FileSpreadsheet, MessageSquareWarning,
   X, Loader2, CheckCircle2, Printer, AlertTriangle,
-  Search, Plus,
+  Search, Plus, Pencil, Trash2,
 } from 'lucide-react';
 import {
   apiListPrograms, Program, apiListModules, Module, apiListCourses, Course,
@@ -16,7 +16,7 @@ import {
   apiListCalendarEvents, CalendarEvent,
   apiListComplaints, apiUpdateComplaint, Complaint, ComplaintStatus,
   apiOpenDocumentPdf, courseTeacherNames,
-  apiListAllCourseTeachers, CourseTeacherAssignment,
+  apiListAllCourseTeachers, CourseTeacherAssignment, apiAssignCourseTeacher, apiRemoveCourseTeacher,
 } from '../api';
 import { StaffExams } from './ExamsPage';
 import { useModuleLabel } from '../hooks/useModuleLabel';
@@ -24,9 +24,10 @@ import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { useAcademicYear } from '../academic-year';
 import { useSubscription } from '../subscription';
-import { Overlay, Modal } from '../components/ui/Modal';
+import { Overlay, Modal, ConfirmModal } from '../components/ui/Modal';
 import { ModuleModal } from '../components/ModuleModal';
 import { CourseModal } from '../components/CourseModal';
+import { EntityPicker } from '../components/EntityPicker';
 
 type Tab = 'modules' | 'absences' | 'affectation' | 'planning' | 'calendar' | 'exams' | 'complaints';
 
@@ -899,6 +900,16 @@ function TeacherAssignment() {
 
   useEffect(() => { apiListTeachers().then(setTeachers).catch(() => undefined); apiListClasses().then(setClasses).catch(() => undefined); apiListCourses().then(setCourses).catch(() => undefined); }, []);
 
+  // Re-read everything the tab shows. Both the Assign control and the row
+  // actions below go through here, so the table can never disagree with the
+  // pickers about what is currently assigned.
+  async function refreshAll() {
+    const [c, k] = await Promise.all([apiListClasses(), apiListCourses()]);
+    setClasses(c);
+    setCourses(k);
+    setReloadKey((n) => n + 1);
+  }
+
   async function onAssign() {
     if (!teacherId || !targetId) return;
     setSaving(true);
@@ -911,10 +922,7 @@ function TeacherAssignment() {
         await apiUpdateCourse(targetId, { teacherIds: [...already, teacherId] });
       }
       toast(t('Assigned'), 'success');
-      const [c, k] = await Promise.all([apiListClasses(), apiListCourses()]);
-      setClasses(c);
-      setCourses(k);
-      setReloadKey((n) => n + 1);
+      await refreshAll();
     } catch (err) {
       toast((err as Error).message, 'error');
     } finally {
@@ -947,7 +955,7 @@ function TeacherAssignment() {
         </select>
       </div>
       <button className="btn-primary" onClick={onAssign} disabled={!teacherId || !targetId || saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Assign')}</button>
-      <CurrentAffectations courses={courses} reloadKey={reloadKey} />
+      <CurrentAffectations courses={courses} teachers={teachers} reloadKey={reloadKey} onChanged={refreshAll} />
     </div>
   );
 }
@@ -970,13 +978,52 @@ function TeacherAssignment() {
  * says "All classes" because that is exactly what it means — the default
  * teacher for the matière, which is what the Assign control above writes.
  * Showing only one of the two would misreport the school's state either way.
+ *
+ * Each row is also EDITABLE (feedback #435, "what if I want to remove an
+ * affectation ... I don't have the ability to do it"): the table listed the
+ * school's 112 affectations with no way to act on any of them, while the
+ * endpoints to change or drop one already existed and were reachable only from
+ * other pages. No new server capability — the row just carries enough identity
+ * to call the right one.
  */
-function CurrentAffectations({ courses, reloadKey }: { courses: Course[]; reloadKey: number }) {
+type AffectationRow = {
+  key: string;
+  courseName: string;
+  teacherName: string;
+  className: string | null;
+  /* The two sources need DIFFERENT writes, so the row remembers which it is. */
+  kind: 'class' | 'course';
+  courseId: string;
+  teacherId: string;
+  classId: string | null;
+};
+
+function CurrentAffectations({ courses, teachers, reloadKey, onChanged }: {
+  courses: Course[];
+  teachers: Teacher[];
+  reloadKey: number;
+  onChanged: () => Promise<void>;
+}) {
   const { t } = useI18n();
+  const toast = useToast();
+  const { canWrite } = useSubscription();
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [editing, setEditing] = useState<AffectationRow | null>(null);
+  const [removing, setRemoving] = useState<AffectationRow | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  /*
+   * Gated per ROW KIND, not once for the table: the two writes hit different
+   * modules, so a role that may edit courses but not classes would otherwise be
+   * shown a button guaranteed to 403.
+   */
+  const canWriteCourse = canWrite('courses');
+  const canWriteClass = canWrite('classes');
+  const mayEdit = (r: AffectationRow) => (r.kind === 'class' ? canWriteClass : canWriteCourse);
+  const anyEditable = canWriteCourse || canWriteClass;
 
   useEffect(() => {
     let live = true;
@@ -992,23 +1039,74 @@ function CurrentAffectations({ courses, reloadKey }: { courses: Course[]; reload
    * is looking for — a course taught by three teachers is three affectations,
    * not one row listing three names that the search box then can't match.
    */
-  const rows = useMemo(() => {
-    const out: { key: string; courseName: string; teacherName: string; className: string | null }[] = [];
+  const rows = useMemo<AffectationRow[]>(() => {
+    const out: AffectationRow[] = [];
     for (const a of assignments ?? []) {
       out.push({
         key: `cct-${a.id}`,
         courseName: a.courseName ?? a.courseId,
         teacherName: a.teacherName ?? a.teacherId,
         className: a.className ?? a.classId,
+        kind: 'class',
+        courseId: String(a.courseId),
+        teacherId: String(a.teacherId),
+        classId: String(a.classId),
       });
     }
     for (const c of courses) {
       for (const tch of c.teachers ?? []) {
-        out.push({ key: `crs-${c.id}-${tch.id}`, courseName: c.name, teacherName: tch.name ?? tch.id, className: null });
+        out.push({
+          key: `crs-${c.id}-${tch.id}`,
+          courseName: c.name,
+          teacherName: tch.name ?? tch.id,
+          className: null,
+          kind: 'course',
+          courseId: String(c.id),
+          teacherId: String(tch.id),
+          classId: null,
+        });
       }
     }
     return out.sort((a, b) => a.courseName.localeCompare(b.courseName) || a.teacherName.localeCompare(b.teacherName));
   }, [assignments, courses]);
+
+  /* The teacher set a course currently has — course-level writes must PRESERVE
+     the co-teachers, since apiUpdateCourse REPLACES the whole set. */
+  const teacherIdsOf = (courseId: string) =>
+    (courses.find((c) => String(c.id) === courseId)?.teachers ?? []).map((x) => String(x.id));
+
+  async function applyChange(row: AffectationRow, newTeacherId: string) {
+    if (row.kind === 'class') {
+      // Upserts on (class_id, course_id), so assigning again IS the reassign.
+      await apiAssignCourseTeacher(row.classId!, { courseId: row.courseId, teacherId: newTeacherId });
+    } else {
+      const next = teacherIdsOf(row.courseId).map((id) => (id === row.teacherId ? newTeacherId : id));
+      await apiUpdateCourse(row.courseId, { teacherIds: [...new Set(next)] });
+    }
+  }
+
+  async function applyRemove(row: AffectationRow) {
+    if (row.kind === 'class') {
+      await apiRemoveCourseTeacher(row.classId!, row.courseId);
+    } else {
+      await apiUpdateCourse(row.courseId, { teacherIds: teacherIdsOf(row.courseId).filter((id) => id !== row.teacherId) });
+    }
+  }
+
+  async function run(fn: () => Promise<void>, okMessage: string) {
+    setBusy(true);
+    try {
+      await fn();
+      toast(okMessage, 'success');
+      setEditing(null);
+      setRemoving(null);
+      await onChanged();
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const q = search.trim().toLowerCase();
   const matching = q
@@ -1068,6 +1166,7 @@ function CurrentAffectations({ courses, reloadKey }: { courses: Course[]; reload
                   <th className="py-1.5 pr-3 font-medium">{t('Course')}</th>
                   <th className="py-1.5 pr-3 font-medium">{t('Teacher')}</th>
                   <th className="py-1.5 font-medium">{t('Class')}</th>
+                  {anyEditable && <th className="w-20 py-1.5 text-right font-medium">{t('Actions')}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -1076,6 +1175,32 @@ function CurrentAffectations({ courses, reloadKey }: { courses: Course[]; reload
                     <td className="py-1.5 pr-3">{r.courseName}</td>
                     <td className="py-1.5 pr-3 text-surface-500">{r.teacherName}</td>
                     <td className="py-1.5 text-surface-500">{r.className ?? <span className="text-surface-400">{t('All classes')}</span>}</td>
+                    {anyEditable && (
+                      <td className="py-1.5 text-right">
+                        {mayEdit(r) && (
+                          <div className="flex justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setEditing(r)}
+                              className="rounded p-1 text-surface-400 hover:bg-surface-100 hover:text-surface-700 dark:hover:bg-surface-800 dark:hover:text-surface-200"
+                              title={t('Change teacher')}
+                              aria-label={t('Change teacher')}
+                            >
+                              <Pencil size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setRemoving(r)}
+                              className="rounded p-1 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"
+                              title={t('Remove affectation')}
+                              aria-label={t('Remove affectation')}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -1108,7 +1233,85 @@ function CurrentAffectations({ courses, reloadKey }: { courses: Course[]; reload
           )}
         </>
       )}
+
+      {editing && (
+        <ChangeTeacherModal
+          row={editing}
+          teachers={teachers}
+          busy={busy}
+          onClose={() => setEditing(null)}
+          onSave={(id) => void run(() => applyChange(editing, id), t('Affectation updated'))}
+        />
+      )}
+
+      {removing && (
+        <ConfirmModal
+          title={t('Remove this affectation?')}
+          description={`${removing.courseName} · ${removing.teacherName}${removing.className ? ` · ${removing.className}` : ` · ${t('All classes')}`}`}
+          confirmLabel={t('Remove')}
+          busy={busy}
+          onConfirm={() => void run(() => applyRemove(removing), t('Affectation removed'))}
+          onClose={() => setRemoving(null)}
+        />
+      )}
     </div>
+  );
+}
+
+/**
+ * Reassign one affectation. A picker rather than a <select>: this tenant has
+ * 240 teachers, the same reason StudentPicker/EntityPicker exist at all.
+ *
+ * It changes only the TEACHER — the matière and the class are the row's
+ * identity, and editing those would be creating a different affectation, which
+ * is what the Assign control above already does.
+ */
+function ChangeTeacherModal({ row, teachers, busy, onClose, onSave }: {
+  row: AffectationRow;
+  teachers: Teacher[];
+  busy: boolean;
+  onClose: () => void;
+  onSave: (teacherId: string) => void;
+}) {
+  const { t } = useI18n();
+  const [teacherId, setTeacherId] = useState(row.teacherId);
+  const options = useMemo(
+    () => teachers.map((x) => ({ id: String(x.id), label: x.name, hint: x.email ?? null })),
+    [teachers],
+  );
+  return (
+    <Modal
+      title={t('Change teacher')}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>{t('Cancel')}</button>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={busy || !teacherId || teacherId === row.teacherId}
+            onClick={() => onSave(teacherId)}
+          >
+            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Save')}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-sm">
+          <dt className="text-surface-400">{t('Course')}</dt><dd>{row.courseName}</dd>
+          <dt className="text-surface-400">{t('Class')}</dt><dd>{row.className ?? t('All classes')}</dd>
+        </dl>
+        <EntityPicker
+          label={t('Teacher')}
+          options={options}
+          value={teacherId}
+          onChange={setTeacherId}
+          placeholder={t('Search teachers…')}
+          emptyText={t('No teacher matches that search.')}
+        />
+      </div>
+    </Modal>
   );
 }
 
