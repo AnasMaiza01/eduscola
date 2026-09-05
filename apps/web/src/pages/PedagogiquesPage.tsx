@@ -366,6 +366,12 @@ function FicheMatiereModal({ course, onClose, onSaved }: { course: Course; onClo
   const toast = useToast();
   const [form, setForm] = useState({
     semester: course.semester ?? '', level: course.level ?? '',
+    // ECTS + coefficient (feedback #369). Both were settable only from the
+    // course create/edit dialog, yet the PDF this very sheet generates PRINTS
+    // them — so the fiche offered a "Générer le PDF" button for a document
+    // whose Crédits line it gave you no way to fill in.
+    credits: course.credits != null ? String(course.credits) : '',
+    coefficient: course.coefficient != null ? String(course.coefficient) : '',
     heuresCours: course.heures_cours != null ? String(course.heures_cours) : '',
     heuresTp: course.heures_tp != null ? String(course.heures_tp) : '',
     heuresProjet: course.heures_projet != null ? String(course.heures_projet) : '',
@@ -385,6 +391,8 @@ function FicheMatiereModal({ course, onClose, onSaved }: { course: Course; onClo
     try {
       await apiUpdateCourse(course.id, {
         semester: form.semester || undefined, level: form.level || undefined,
+        credits: form.credits ? Number(form.credits) : undefined,
+        coefficient: form.coefficient ? Number(form.coefficient) : undefined,
         heuresCours: form.heuresCours ? Number(form.heuresCours) : undefined,
         heuresTp: form.heuresTp ? Number(form.heuresTp) : undefined,
         heuresProjet: form.heuresProjet ? Number(form.heuresProjet) : undefined,
@@ -427,6 +435,8 @@ function FicheMatiereModal({ course, onClose, onSaved }: { course: Course; onClo
         <div className="grid gap-4 sm:grid-cols-4">
           <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Semester')}</label><input className="field w-full" value={form.semester} onChange={(e) => set('semester', e.target.value)} placeholder="S1" /></div>
           <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Level')}</label><input className="field w-full" value={form.level} onChange={(e) => set('level', e.target.value)} placeholder="L1" /></div>
+          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Crédits')}</label><input type="number" min="0" step="0.5" className="field w-full" value={form.credits} onChange={(e) => set('credits', e.target.value)} /></div>
+          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Coefficient')}</label><input type="number" min="0" step="0.5" className="field w-full" value={form.coefficient} onChange={(e) => set('coefficient', e.target.value)} /></div>
           <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Régime')}</label><input className="field w-full" value={form.regime} onChange={(e) => set('regime', e.target.value)} placeholder="MX / CC / P" /></div>
           <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Cours (h)')}</label><input type="number" className="field w-full" value={form.heuresCours} onChange={(e) => set('heuresCours', e.target.value)} /></div>
           <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('TP (h)')}</label><input type="number" className="field w-full" value={form.heuresTp} onChange={(e) => set('heuresTp', e.target.value)} /></div>
