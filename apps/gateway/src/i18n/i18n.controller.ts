@@ -1,4 +1,4 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Logger, Post, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 
 /**
@@ -15,6 +15,31 @@ const MISTRAL_URL = 'https://api.mistral.ai/v1/chat/completions';
 // space is finite, so this stays modest and avoids re-hitting the LLM.
 const CACHE = new Map<string, string>();
 const MAX_BATCH = 100;
+
+/**
+ * Auth-failure cooldown. When Mistral rejects the key (401/403) the key is
+ * wrong, and it will still be wrong on the next chunk 250 ms later — yet the
+ * controller re-called Mistral for EVERY chunk, ~100–230 ms each, serialised
+ * behind the SPA's auto-translator, and answered the originals anyway. With a
+ * placeholder key in production that was every render of every list, paid
+ * for in latency and in pointless outbound calls, translating nothing.
+ *
+ * So the first rejection is remembered and Mistral is not called again until
+ * the window passes; meanwhile the endpoint answers the originals at once —
+ * the same fallback it always used, only without the wait. Time-based, so a
+ * corrected key simply starts working on the next call after the window: no
+ * restart, no flag. Only auth failures are remembered — a 5xx or a network
+ * blip is transient and keeps retrying as before.
+ */
+const AUTH_COOLDOWN_MS = Math.max(0, Number(process.env.MISTRAL_AUTH_COOLDOWN_MS ?? 10 * 60 * 1000) || 10 * 60 * 1000);
+let authFailedUntil = 0;
+const log = new Logger('I18nController');
+
+class MistralAuthError extends Error {
+  constructor(public readonly status: number) {
+    super(`mistral ${status}`);
+  }
+}
 
 function systemPrompt(langName: string): string {
   return (
@@ -40,6 +65,7 @@ async function callMistral(apiKey: string, langName: string, texts: string[]): P
       ],
     }),
   });
+  if (res.status === 401 || res.status === 403) throw new MistralAuthError(res.status);
   if (!res.ok) throw new Error(`mistral ${res.status}`);
   const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
   let content = (data.choices?.[0]?.message?.content ?? '').trim();
@@ -66,7 +92,8 @@ export class I18nController {
     const missIdx = out.map((v, i) => (v === null ? i : -1)).filter((i) => i >= 0);
     const apiKey = (process.env.MISTRAL_API_KEY ?? '').trim();
 
-    if (missIdx.length > 0 && apiKey) {
+    const coolingDown = Date.now() < authFailedUntil;
+    if (missIdx.length > 0 && apiKey && !coolingDown) {
       const miss = missIdx.map((i) => texts[i]);
       try {
         const translated = await callMistral(apiKey, langName, miss);
@@ -75,7 +102,11 @@ export class I18nController {
           CACHE.set(`${target}:${texts[idx]}`, tr);
           out[idx] = tr;
         });
-      } catch {
+      } catch (err) {
+        if (err instanceof MistralAuthError) {
+          authFailedUntil = Date.now() + AUTH_COOLDOWN_MS;
+          log.warn(`Mistral rejected MISTRAL_API_KEY (HTTP ${err.status}) — translation paused for ${Math.round(AUTH_COOLDOWN_MS / 1000)}s; the UI stays in its source language meanwhile`);
+        }
         // best-effort: leave the misses as their originals (UI stays English)
         missIdx.forEach((idx) => (out[idx] = texts[idx]));
       }
