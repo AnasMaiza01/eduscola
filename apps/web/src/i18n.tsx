@@ -182,6 +182,8 @@ export const FR: Record<string, string> = {
 // Teachers
   'Add Teacher': 'Ajouter un enseignant',
   'Search teachers…': 'Rechercher un enseignant…',
+  'Search courses…': 'Rechercher une matière…',
+  'No course matches that search.': 'Aucune matière ne correspond à cette recherche.',
   'No teacher matches that search.': 'Aucun enseignant ne correspond à cette recherche.',
   'No teachers yet': 'Aucun enseignant pour le moment',
 // Classes

@@ -4085,8 +4085,11 @@ export interface TimetableSlotInput {
   roomId?: string | null;
   term?: string | null;
   academicYearId?: string;
-  courseId?: string;
-  teacherId?: string;
+  // Nullable like roomId: the slot form clears an override by sending null on
+  // UPDATE. CREATE's schema is optional-not-nullable, so the caller maps null
+  // to undefined there — same dance apiCreateSlot already does for roomId/term.
+  courseId?: string | null;
+  teacherId?: string | null;
   specificDate?: string;
   scheduleType?: 'regular' | 'exam' | 'catch-up';
   validFrom?: string;

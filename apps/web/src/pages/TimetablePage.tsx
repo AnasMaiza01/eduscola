@@ -3,6 +3,7 @@ import { CalendarClock, Plus, Loader2, X, Trash2, AlertTriangle, Clock, Undo2, R
 import {
   apiListTimetable, apiTimetableBy, apiCreateSlot, apiUpdateSlot, apiDeleteSlot, apiCheckConflicts,
   apiListClasses, apiListRooms, apiListTeachers, apiGenerateTimetable, apiExportTimetable,
+  apiListCourses, Course,
   TimetableSlot, TimetableSlotInput, TimetableGenerationOptions, ClassItem, Room, Teacher,
 } from '../api';
 import { useStaffWrite } from '../hooks/useStaffWrite';
@@ -13,6 +14,7 @@ import { useAuth } from '../auth';
 import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
 import { Overlay, ConfirmModal } from '../components/ui/Modal';
+import { EntityPicker } from '../components/EntityPicker';
 
 /** Just the shape of AcademicYear this page reads — avoids importing the type. */
 type AcademicYearLike = { id: string; startDate: string; endDate: string; name: string };
@@ -123,6 +125,7 @@ export function TimetablePage() {
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [weekend, setWeekend] = useState(false);
@@ -184,6 +187,8 @@ export function TimetablePage() {
     apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([]));
     apiListRooms().then(setRooms).catch(() => setRooms([]));
     apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
+    // For the slot form's subject picker. Staff-only, like the two above.
+    apiListCourses({ academicYearId }).then(setCourses).catch(() => setCourses([]));
   }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const reload = useCallback(async () => {
@@ -639,13 +644,29 @@ export function TimetablePage() {
                                   setDrag({ kind: 'slot', slot: s });
                                 } : undefined}
                                 onDragEnd={mayWrite ? endDrag : undefined}
-                                className={`block w-full rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight ${colorFor(s.classId)}`
+                                // Colour by COURSE, not class (feedback #368). In a per-class
+                                // view every block belongs to the same class, so a class-derived
+                                // colour made the whole grid one flat shade; the subject is what
+                                // a reader is actually distinguishing. Falls back to the class for
+                                // a slot with no course, so nothing loses its colour.
+                                className={`block w-full rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight ${colorFor(s.courseId ?? s.classId)}`
                                   + (mayWrite ? ' cursor-grab active:cursor-grabbing' : ' cursor-default')
                                   + (clashing ? ' ring-2 ring-red-400' : '')
                                   + (beingDragged ? ' opacity-40' : '')}
                                 title={clashing ? t('Overlaps another slot (same class, teacher or room)') : undefined}
                                 onClick={(e) => { e.stopPropagation(); if (mayWrite) setEditing({ slot: s }); }}>
-                                <span className="block font-semibold">{s.className ?? `#${s.classId}`}</span>
+                                {/*
+                                  Subject FIRST (feedback #368: "every seance has a color, name of
+                                  subject, name of teacher"). courseName was on the slot all along
+                                  and simply never rendered — all 48 of this tenant's slots carry a
+                                  course. The class line is kept but demoted, and dropped entirely
+                                  when the grid is already filtered to one class, where repeating it
+                                  in every cell says nothing.
+                                */}
+                                <span className="block font-semibold">{s.courseName ?? s.className ?? `#${s.classId}`}</span>
+                                {view !== 'class' && s.courseName && s.className && (
+                                  <span className="block opacity-80">{s.className}</span>
+                                )}
                                 <span className="block opacity-80">{s.startTime}–{s.endTime}</span>
                                 {s.teacherName && <span className="block opacity-70">{s.teacherName}</span>}
                                 {s.roomName && <span className="block opacity-70">📍 {s.roomName}</span>}
@@ -704,6 +725,8 @@ export function TimetablePage() {
           defaultClassId={editing.classId}
           classes={classes}
           rooms={rooms}
+          courses={courses}
+          teachers={teachers}
           academicYearId={academicYearId}
           onClose={() => setEditing(null)}
           onDelete={deleteSlot}
@@ -765,7 +788,7 @@ function ConflictDialog({ pending, onCancel, onAdjust }: { pending: PendingDrop;
   );
 }
 
-function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId, classes, rooms, academicYearId, onClose, onSaved, onDelete }: {
+function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId, classes, rooms, courses, teachers, academicYearId, onClose, onSaved, onDelete }: {
   slot: TimetableSlot | null;
   defaultDay?: number;
   defaultStart?: string;
@@ -773,6 +796,8 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
   defaultClassId?: string;
   classes: ClassItem[];
   rooms: Room[];
+  courses: Course[];
+  teachers: Teacher[];
   academicYearId?: string;
   onClose: () => void;
   onSaved: (message: string) => void | Promise<void>;
@@ -792,6 +817,13 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
     startTime: startInit,
     endTime: endInit,
     roomId: slot?.roomId ?? '',
+    // Subject + teacher: OPTIONAL overrides. Left blank the slot inherits the
+    // class's own course and teacher (resolved over the bus), which is why they
+    // were never in this form — but a séance whose subject cannot be set or seen
+    // is the whole of feedback #368, and an exam or a substitute needs to differ
+    // from the class default without rewriting the class.
+    courseId: slot?.courseId ?? '',
+    teacherId: slot?.teacherId ?? '',
     term: slot?.term ?? (selectedYear?.name ?? ''),
     weekParity: slot?.weekParity ?? 'all',
     scheduleType: slot?.scheduleType ?? 'regular',
@@ -847,13 +879,15 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
         startTime: form.startTime,
         endTime: form.endTime,
         roomId: form.roomId || null,
+        courseId: form.courseId || null,
+        teacherId: form.teacherId || null,
         term: (form.term ?? '').toString().trim() || null,
         weekParity: form.weekParity ?? 'all',
         scheduleType: form.scheduleType,
         specificDate: form.specificDate ?? undefined,
       };
       if (slot) await apiUpdateSlot(slot.id, payload);
-      else await apiCreateSlot({ ...payload, roomId: payload.roomId ?? undefined, term: payload.term ?? undefined, academicYearId });
+      else await apiCreateSlot({ ...payload, roomId: payload.roomId ?? undefined, term: payload.term ?? undefined, courseId: payload.courseId ?? undefined, teacherId: payload.teacherId ?? undefined, academicYearId });
       await onSaved(t('Saved'));
     } catch (err) {
       setError((err as Error).message);
@@ -892,6 +926,26 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
               <option value="">{t('Select a class…')}</option>
               {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}{c.teacher_name ? ` · ${c.teacher_name}` : ''}</option>))}
             </select>
+          </div>
+          <div className="sm:col-span-2">
+            <EntityPicker
+              label={t('Course')}
+              options={courses.map((c) => ({ id: String(c.id), label: c.name, hint: c.code ?? null }))}
+              value={form.courseId ?? ''}
+              onChange={(id) => set('courseId', id)}
+              placeholder={t('Search courses…')}
+              emptyText={t('No course matches that search.')}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <EntityPicker
+              label={t('Teacher')}
+              options={teachers.map((x) => ({ id: String(x.id), label: x.name, hint: x.email ?? null }))}
+              value={form.teacherId ?? ''}
+              onChange={(id) => set('teacherId', id)}
+              placeholder={t('Search teachers…')}
+              emptyText={t('No teacher matches that search.')}
+            />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Day')}</label>
