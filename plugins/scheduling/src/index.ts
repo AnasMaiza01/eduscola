@@ -1319,6 +1319,7 @@ const scheduling: PluginModule = {
                   schedule_type  = CASE WHEN $17::boolean THEN $18 ELSE schedule_type END,
                   valid_from     = CASE WHEN $19::boolean THEN $20::date ELSE valid_from END,
                   valid_to       = CASE WHEN $21::boolean THEN $22::date ELSE valid_to END,
+                  academic_year_id = COALESCE($23, academic_year_id),
                   updated_at     = now()
             WHERE id = $1
           RETURNING id`,
@@ -1345,6 +1346,7 @@ const scheduling: PluginModule = {
             p.validFrom ?? null,
             p.validTo !== undefined,
             p.validTo ?? null,
+            p.academicYearId ?? null,
           ],
         );
         if (!rows[0]) throw new Error('slot not found');

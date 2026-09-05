@@ -238,6 +238,12 @@ export const UpdateTimetableSlotSchema = z
     scheduleType: z.enum(SCHEDULE_TYPES).nullable().optional(),
     validFrom: z.string().min(1).nullable().optional(),
     validTo: z.string().min(1).nullable().optional(),
+    // Settable so a slot imported without a year can be tagged with one. Create
+    // already defaults to the active year; only legacy rows lack it, and until
+    // now nothing could set it — exactly the gap UpdatePaymentSchema closed for
+    // the same reason (a NULL year makes the row invisible under every header
+    // year, since the list filter is `academic_year_id = $1`).
+    academicYearId: z.string().min(1).optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'at least one field is required' })
   .refine((v) => v.startTime === undefined || v.endTime === undefined || v.startTime < v.endTime, {
