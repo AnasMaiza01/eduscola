@@ -284,7 +284,7 @@ function EventModal({ event, defaultDate, academicYearId, onClose, onSaved }: { 
 /* =========================== Academic years =========================== */
 
 function YearsTab() {
-  const { refresh } = useAcademicYear();
+  const { refresh, years: contextYears } = useAcademicYear();
   const [years, setYears] = useState<AcademicYear[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -303,6 +303,12 @@ function YearsTab() {
     }
   }
   useEffect(() => { reload(); }, []);
+
+  // When the global context's years change (e.g., after refresh() is called),
+  // update the local state so the table reflects the latest active status.
+  useEffect(() => {
+    setYears(contextYears);
+  }, [contextYears]);
 
   // After any change, refresh the header selector too so a new/renamed/removed
   // year (and the single-active flip) shows in the global dropdown immediately.
