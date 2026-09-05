@@ -123,12 +123,15 @@ function ModulesMatieresTab() {
   const [addingCourse, setAddingCourse] = useState(false);
 
   async function reload() {
-    const [c, p, m] = await Promise.all([apiListCourses(), apiListPrograms(), apiListModules()]);
+    // Courses and modules belong to a year (feedback #370 — switching the
+    // header did nothing here). Programs (filières) deliberately do not: a
+    // filière is a standing curriculum track, the same rule AcademicsPage keeps.
+    const [c, p, m] = await Promise.all([apiListCourses({ academicYearId }), apiListPrograms(), apiListModules({ academicYearId })]);
     setCourses(c);
     setPrograms(p);
     setModules(m);
   }
-  useEffect(() => { reload(); }, []);
+  useEffect(() => { reload(); }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const searchNorm = search.trim().toLowerCase();
   const filtered = (courses ?? []).filter(
@@ -494,7 +497,7 @@ function StudentAbsences() {
   const [reportSessions, setReportSessions] = useState<AttendanceSession[] | null>(null);
   const [students, setStudents] = useState<Student[]>([]);
 
-  useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => undefined); apiListStudents().then(setStudents).catch(() => undefined); }, [academicYearId]);
+  useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => undefined); apiListStudents({ academicYearId }).then(setStudents).catch(() => undefined); }, [academicYearId]);
   useEffect(() => { if (classId) apiListSessions({ classId, academicYearId }).then(setSessions).catch(() => setSessions([])); }, [classId, academicYearId]);
 
   async function onCreateSession(e: FormEvent) {
@@ -503,7 +506,7 @@ function StudentAbsences() {
     try {
       const session = await apiCreateSession({ classId, date, academicYearId });
       setSessions((s) => [session, ...s]);
-      const r = await apiListStudents({ classId });
+      const r = await apiListStudents({ classId, academicYearId });
       setRoster(r);
       setAbsentIds(new Set());
       setMarking(session);
@@ -559,7 +562,7 @@ function StudentAbsences() {
                 <span>{s.date} · {s.className ?? '—'}</span>
                 <span className="flex items-center gap-2">
                   <span className="text-xs text-surface-400">{s.presentCount} {t('present')} / {s.absentCount} {t('absent')}</span>
-                  <button onClick={async () => { setRoster(await apiListStudents({ classId: s.classId })); setAbsentIds(new Set(s.records.filter((r) => r.status === 'absent').map((r) => r.studentId))); setMarking(s); }} className="rounded-md px-2 py-0.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10">{t('Mark')}</button>
+                  <button onClick={async () => { setRoster(await apiListStudents({ classId: s.classId, academicYearId })); setAbsentIds(new Set(s.records.filter((r) => r.status === 'absent').map((r) => r.studentId))); setMarking(s); }} className="rounded-md px-2 py-0.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10">{t('Mark')}</button>
                 </span>
               </li>
             ))}
@@ -612,6 +615,7 @@ function StudentAbsences() {
 
 function TeacherAbsences() {
   const { t } = useI18n();
+  const { academicYearId } = useAcademicYear();
   const toast = useToast();
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -621,7 +625,8 @@ function TeacherAbsences() {
   async function reload() {
     try { setRecords(await apiListTeacherAttendance()); } catch { setRecords([]); }
   }
-  useEffect(() => { apiListTeachers().then(setTeachers).catch(() => undefined); apiListClasses().then(setClasses).catch(() => undefined); reload(); }, []);
+  // Teachers are not per-year (no year column, by design); classes are.
+  useEffect(() => { apiListTeachers().then(setTeachers).catch(() => undefined); apiListClasses(academicYearId).then(setClasses).catch(() => undefined); reload(); }, [academicYearId]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -718,6 +723,7 @@ function AffectationTab() {
 function StudentAssignment() {
   const { t } = useI18n();
   const toast = useToast();
+  const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [sourceClassId, setSourceClassId] = useState('');
   const [targetClassId, setTargetClassId] = useState('');
@@ -729,8 +735,12 @@ function StudentAssignment() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
-  useEffect(() => { apiListClasses().then(setClasses).catch(() => undefined); }, []);
-  useEffect(() => { apiListStudents({ classId: sourceClassId || undefined }).then(setStudents).catch(() => setStudents([])); }, [sourceClassId]);
+  // Both lists follow the header year (feedback #370): under 2025/2026 this
+  // picker offered all 2 043 students the school has ever had, 889 of whom
+  // are 2024/2025 enrolments. The bulk-assign therefore also only ever
+  // targets classes of the year being looked at.
+  useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => undefined); }, [academicYearId]);
+  useEffect(() => { apiListStudents({ classId: sourceClassId || undefined, academicYearId }).then(setStudents).catch(() => setStudents([])); }, [sourceClassId, academicYearId]);
 
   function toggle(id: string) { setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; }); }
 
@@ -769,7 +779,7 @@ function StudentAssignment() {
   const rangeStart = matching.length === 0 ? 0 : (safePage - 1) * PICKER_PAGE_SIZE + 1;
   const rangeEnd = Math.min(safePage * PICKER_PAGE_SIZE, matching.length);
   // Narrowing the list invalidates the current page — go back to the first.
-  useEffect(() => { setPage(1); }, [sourceClassId, searchNorm]);
+  useEffect(() => { setPage(1); }, [sourceClassId, searchNorm, academicYearId]);
 
   async function onAssign() {
     if (!targetClassId || selected.size === 0) return;
@@ -895,6 +905,7 @@ function StudentAssignment() {
 function TeacherAssignment() {
   const { t } = useI18n();
   const toast = useToast();
+  const { academicYearId } = useAcademicYear();
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
@@ -924,13 +935,13 @@ function TeacherAssignment() {
   // Bumped after a successful assign so the affectations table below refetches.
   const [reloadKey, setReloadKey] = useState(0);
 
-  useEffect(() => { apiListTeachers().then(setTeachers).catch(() => undefined); apiListClasses().then(setClasses).catch(() => undefined); apiListCourses().then(setCourses).catch(() => undefined); }, []);
+  useEffect(() => { apiListTeachers().then(setTeachers).catch(() => undefined); apiListClasses(academicYearId).then(setClasses).catch(() => undefined); apiListCourses({ academicYearId }).then(setCourses).catch(() => undefined); }, [academicYearId]);
 
   // Re-read everything the tab shows. Both the Assign control and the row
   // actions below go through here, so the table can never disagree with the
   // pickers about what is currently assigned.
   async function refreshAll() {
-    const [c, k] = await Promise.all([apiListClasses(), apiListCourses()]);
+    const [c, k] = await Promise.all([apiListClasses(academicYearId), apiListCourses({ academicYearId })]);
     setClasses(c);
     setCourses(k);
     setReloadKey((n) => n + 1);
@@ -981,7 +992,7 @@ function TeacherAssignment() {
         </select>
       </div>
       <button className="btn-primary" onClick={onAssign} disabled={!teacherId || !targetId || saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Assign')}</button>
-      <CurrentAffectations courses={courses} teachers={teachers} reloadKey={reloadKey} onChanged={refreshAll} />
+      <CurrentAffectations courses={courses} classes={classes} teachers={teachers} reloadKey={reloadKey} onChanged={refreshAll} />
     </div>
   );
 }
@@ -1024,8 +1035,10 @@ type AffectationRow = {
   classId: string | null;
 };
 
-function CurrentAffectations({ courses, teachers, reloadKey, onChanged }: {
+function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged }: {
   courses: Course[];
+  /** The selected year's classes — the affectation table is scoped through them. */
+  classes: ClassItem[];
   teachers: Teacher[];
   reloadKey: number;
   onChanged: () => Promise<void>;
@@ -1067,7 +1080,16 @@ function CurrentAffectations({ courses, teachers, reloadKey, onChanged }: {
    */
   const rows = useMemo<AffectationRow[]>(() => {
     const out: AffectationRow[] = [];
+    /*
+     * classes__class_course_teacher has no year column: an affectation belongs
+     * to a year THROUGH its class. `classes` is already the header year's list
+     * (the server's own per-year rule, so nothing is re-derived here), and a
+     * row whose class is not in it belongs to another year. Course-level rows
+     * need no such test — `courses` is year-scoped too, so they follow it.
+     */
+    const inYear = new Set(classes.map((c) => String(c.id)));
     for (const a of assignments ?? []) {
+      if (!inYear.has(String(a.classId))) continue;
       out.push({
         key: `cct-${a.id}`,
         courseName: a.courseName ?? a.courseId,
@@ -1094,7 +1116,7 @@ function CurrentAffectations({ courses, teachers, reloadKey, onChanged }: {
       }
     }
     return out.sort((a, b) => a.courseName.localeCompare(b.courseName) || a.teacherName.localeCompare(b.teacherName));
-  }, [assignments, courses]);
+  }, [assignments, courses, classes]);
 
   /* The teacher set a course currently has — course-level writes must PRESERVE
      the co-teachers, since apiUpdateCourse REPLACES the whole set. */
