@@ -929,7 +929,7 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
           </div>
           <div className="sm:col-span-2">
             <EntityPicker
-              label={t('Course')}
+              label={`${t('Course')} (${t('optional')})`}
               options={courses.map((c) => ({ id: String(c.id), label: c.name, hint: c.code ?? null }))}
               value={form.courseId ?? ''}
               onChange={(id) => set('courseId', id)}
@@ -939,7 +939,7 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
           </div>
           <div className="sm:col-span-2">
             <EntityPicker
-              label={t('Teacher')}
+              label={`${t('Teacher')} (${t('optional')})`}
               options={teachers.map((x) => ({ id: String(x.id), label: x.name, hint: x.email ?? null }))}
               value={form.teacherId ?? ''}
               onChange={(id) => set('teacherId', id)}

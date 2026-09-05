@@ -149,11 +149,11 @@ export function ModuleModal({
           <input className="field" type="number" min={0} step="0.5" value={credits} onChange={(e) => setCredits(e.target.value)} required />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Coefficient</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Coefficient <span className="text-surface-400">(optional)</span></label>
           <input className="field" type="number" min={0} step="0.25" value={coefficient} onChange={(e) => setCoefficient(e.target.value)} />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Regime</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Regime <span className="text-surface-400">(optional)</span></label>
           <select className="field" value={regime} onChange={(e) => setRegime(e.target.value)}>
             <option value="">—</option>
             <option value="normal">Normal</option>
@@ -161,15 +161,15 @@ export function ModuleModal({
           </select>
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours — CM (cours)</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours — CM (cours) <span className="text-surface-400">(optional)</span></label>
           <input className="field" type="number" min={0} step="0.5" value={heuresCours} onChange={(e) => setHeuresCours(e.target.value)} />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours — TD</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours — TD <span className="text-surface-400">(optional)</span></label>
           <input className="field" type="number" min={0} step="0.5" value={heuresTd} onChange={(e) => setHeuresTd(e.target.value)} />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours — TP</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours — TP <span className="text-surface-400">(optional)</span></label>
           <input className="field" type="number" min={0} step="0.5" value={heuresTp} onChange={(e) => setHeuresTp(e.target.value)} />
         </div>
         <div className="sm:col-span-2">

@@ -153,7 +153,7 @@ export function CourseModal({
           />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Type</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Type <span className="text-surface-400">(optional)</span></label>
           <select className="field" value={type} onChange={(e) => setType(e.target.value)}>
             <option value="">—</option>
             <option value="CM">CM (lecture)</option>
@@ -163,7 +163,7 @@ export function CourseModal({
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Hours / week
+            Hours / week <span className="text-surface-400">(optional)</span>
           </label>
           <input
             className="field"
@@ -175,7 +175,7 @@ export function CourseModal({
           />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Coefficient</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Coefficient <span className="text-surface-400">(optional)</span></label>
           <input
             className="field"
             type="number"
@@ -241,7 +241,7 @@ export function CourseModal({
           )}
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Program</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Program <span className="text-surface-400">(optional)</span></label>
           <select className="field" value={programId} onChange={(e) => setProgramId(e.target.value)}>
             <option value="">None</option>
             {programs.map((p) => (
@@ -252,7 +252,7 @@ export function CourseModal({
           </select>
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Module</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Module <span className="text-surface-400">(optional)</span></label>
           <select
             className="field"
             value={moduleId}

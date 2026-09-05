@@ -423,6 +423,15 @@ function FicheMatiereModal({ course, onClose, onSaved }: { course: Course; onClo
       onClose={onClose}
       onSubmit={onSubmit}
       title={`${t('Fiche matière')} — ${course.name}`}
+      /*
+        EVERY field on this sheet is optional — all of them are `.optional()` in
+        UpdateCourseSchema and none carries `required`. Tagging all fourteen
+        "(optional)" would wrap the labels of a four-column grid and, once it is
+        on everything, the marker stops telling the reader anything. Said once
+        here instead; the mixed forms (CourseModal, ModuleModal, the slot form)
+        mark their optional fields individually, which is where it informs.
+      */
+      description={t('All fields are optional.')}
       size="lg"
       footer={
         <div className="flex w-full items-center justify-between gap-2">

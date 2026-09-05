@@ -183,6 +183,7 @@ export const FR: Record<string, string> = {
   'Add Teacher': 'Ajouter un enseignant',
   'Search teachers…': 'Rechercher un enseignant…',
   'Search courses…': 'Rechercher une matière…',
+  'All fields are optional.': 'Tous les champs sont facultatifs.',
   'No course matches that search.': 'Aucune matière ne correspond à cette recherche.',
   'No teacher matches that search.': 'Aucun enseignant ne correspond à cette recherche.',
   'No teachers yet': 'Aucun enseignant pour le moment',
