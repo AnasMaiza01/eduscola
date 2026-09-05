@@ -100,7 +100,15 @@ async function bootstrap(): Promise<void> {
           return cb(null, false);
         }
       }
-    : [process.env.WEB_ORIGIN ?? 'http://localhost:5180', process.env.ADMIN_ORIGIN ?? 'http://localhost:5190'];
+    // Local dev (PUBLIC_DOMAIN empty — prod NEVER takes this branch, it always
+    // sets one). Comma-separated so the same stack can be reached both from the
+    // box itself / an SSH tunnel (http://localhost:5180) AND from a browser on
+    // another machine (http://<vps-ip>:5180): the array previously held exactly
+    // one origin each, so making the second work meant breaking the first.
+    : [
+        ...(process.env.WEB_ORIGIN ?? 'http://localhost:5180').split(',').map((o) => o.trim()).filter(Boolean),
+        ...(process.env.ADMIN_ORIGIN ?? 'http://localhost:5190').split(',').map((o) => o.trim()).filter(Boolean),
+      ];
   app.enableCors({
     origin: corsOrigin,
     credentials: true,
