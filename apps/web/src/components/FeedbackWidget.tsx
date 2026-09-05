@@ -36,10 +36,25 @@ const TYPES: { value: FeedbackType; label: string; icon: typeof Bug }[] = [
 
 type ScreenshotMode = 'full' | 'area' | 'none';
 
+// html2canvas renders the page's FULL SCROLL HEIGHT, not just the viewport —
+// a scale derived from width alone left a long page (a big roster, a long
+// gradebook) producing a canvas tens of thousands of pixels tall, which can
+// exceed a browser's max canvas size (~16M px² on Safari/iOS) or exhaust
+// memory and crash/freeze the tab before any try/catch can run. Capping the
+// scale by total AREA, not just width, keeps every capture within budget
+// regardless of how tall the page is.
+const MAX_CANVAS_PIXELS = 16_000_000;
+function safeCaptureScale(width: number, height: number): number {
+  const widthScale = Math.min(1, 1200 / width);
+  const areaScale = Math.sqrt(MAX_CANVAS_PIXELS / (width * height));
+  return Math.min(widthScale, areaScale, 1);
+}
+
 /** Capture the page (excluding the widget itself) as a compressed JPEG data URI. */
 async function capturePage(): Promise<string> {
+  const height = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
   const canvas = await html2canvas(document.body, {
-    scale: Math.min(1, 1200 / window.innerWidth),
+    scale: safeCaptureScale(window.innerWidth, height),
     logging: false,
     useCORS: true,
     ignoreElements: (el) => el instanceof HTMLElement && el.dataset.feedbackWidget !== undefined,
@@ -63,6 +78,7 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
   const [areaImage, setAreaImage] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [sending, setSending] = useState(false);
+  const [capturingShot, setCapturingShot] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false); // is the AI assistant open?
@@ -114,10 +130,19 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
       if (screenshotMode === 'area' && areaImage) {
         screenshotUrl = areaImage;
       } else if (screenshotMode === 'full') {
+        setCapturingShot(true);
+        // html2canvas does its DOM-clone/style-compute work synchronously before
+        // its first internal microtask, which can block the browser from ever
+        // painting the "Sending…" state set above — the click then looks like it
+        // did nothing and the whole app seems frozen for the capture's duration.
+        // Two rAFs guarantee an actual paint happens first.
+        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
         try {
           screenshotUrl = await capturePage();
         } catch {
           screenshotUrl = undefined; // capture is best-effort — submit without it
+        } finally {
+          setCapturingShot(false);
         }
       }
       await apiSubmitFeedback({
@@ -231,7 +256,8 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
               {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
               <button type="submit" className="btn-primary w-full justify-center" disabled={sending || !description.trim()}>
-                {sending ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Send size={16} />} Submit report
+                {sending ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Send size={16} />}
+                {sending ? (capturingShot ? 'Capturing screenshot…' : 'Sending…') : 'Submit report'}
               </button>
             </form>
           </div>

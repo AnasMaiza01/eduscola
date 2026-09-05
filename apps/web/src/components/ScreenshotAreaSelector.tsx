@@ -46,10 +46,22 @@ async function captureRegion(box: Box): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.85);
 }
 
+// Same area-capped scale as FeedbackWidget's capturePage() — html2canvas
+// renders the full scroll height, not just the viewport, so a width-only
+// scale can produce an oversized canvas on a long page (memory pressure /
+// tab crash, not a catchable error). Kept in sync with FeedbackWidget.tsx.
+const MAX_CANVAS_PIXELS = 16_000_000;
+function safeCaptureScale(width: number, height: number): number {
+  const widthScale = Math.min(1, 1200 / width);
+  const areaScale = Math.sqrt(MAX_CANVAS_PIXELS / (width * height));
+  return Math.min(widthScale, areaScale, 1);
+}
+
 /** Fallback when a region capture fails — the same full-page capture FeedbackWidget's "Full page" mode uses. */
 async function captureFullPage(): Promise<string> {
+  const height = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
   const canvas = await html2canvas(document.body, {
-    scale: Math.min(1, 1200 / window.innerWidth),
+    scale: safeCaptureScale(window.innerWidth, height),
     logging: false,
     useCORS: true,
     ignoreElements: ignoreWidget,
@@ -152,6 +164,10 @@ export function ScreenshotAreaSelector({
     if (!box || box.width < MIN_SIZE || box.height < MIN_SIZE || capturing) return;
     setCapturing(true);
     setError(null);
+    // Let the "Capture…" button label actually paint before html2canvas's
+    // synchronous DOM-clone/style-compute work blocks the main thread — see
+    // the matching comment in FeedbackWidget.submit().
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     try {
       onCapture(await captureRegion(box));
     } catch {
