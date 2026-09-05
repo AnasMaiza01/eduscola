@@ -1,6 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, X } from 'lucide-react';
 import type { Student } from '../api';
+import { modalHost } from './ui/Modal';
 
 /**
  * ONE control to pick a student out of thousands: a searchable combobox.
@@ -18,6 +20,11 @@ import type { Student } from '../api';
  * immediately followed by the text input (`fieldByLabel(modal, 'Student')`),
  * and each match rendered as `role="option"` with the student's name — see
  * apps/web/tests/e2e/payments.spec.ts.
+ *
+ * The list is PORTALLED to the modal host and positioned `fixed`, for the same
+ * reason as EntityPicker (feedback #436) — every use of this control is inside
+ * `Modal`, whose body is `overflow-y-auto`, and an `absolute` list is clipped
+ * by it. Keep the two in step; they are siblings by design.
  */
 const PAGE = 50;
 
@@ -47,6 +54,8 @@ export function StudentPicker({
   const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
 
   // What the input displays: the chosen student's name while closed, the
   // search text while the user is typing.
@@ -65,14 +74,47 @@ export function StudentPicker({
   useEffect(() => setActive(0), [query]);
 
   // Close on an outside click (mousedown so an option's own mousedown wins).
+  // The list is portalled, so it is NOT inside rootRef and needs its own test —
+  // otherwise clicking an option closes the dropdown before it can commit.
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (rootRef.current?.contains(t) || listRef.current?.contains(t)) return;
+      setOpen(false);
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, [open]);
+
+  // Anchor the fixed list under the input, flipping above when space is tight.
+  // scroll listener is capture:true so a scrolling ANCESTOR (the modal body) is
+  // caught, not just the window.
+  useLayoutEffect(() => {
+    if (!open || disabled) { setPos(null); return; }
+    const place = () => {
+      const el = inputRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const GAP = 4;
+      const below = window.innerHeight - r.bottom - GAP;
+      const above = r.top - GAP;
+      const flip = below < 160 && above > below;
+      setPos({
+        left: r.left,
+        top: flip ? Math.max(GAP, r.top - Math.min(256, above) - GAP) : r.bottom + GAP,
+        width: r.width,
+        maxHeight: Math.max(96, Math.min(256, flip ? above : below)),
+      });
+    };
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [open, disabled]);
 
   function choose(s: Student) {
     onChange(String(s.id));
@@ -148,11 +190,15 @@ export function StudentPicker({
           <ChevronDown size={14} className="pointer-events-none text-surface-400" />
         </div>
       </div>
-      {open && !disabled && (
+      {open && !disabled && pos && createPortal(
         <ul
+          ref={listRef}
           id={`${id}-list`}
           role="listbox"
-          className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-surface-200 bg-white py-1 text-sm shadow-elevated dark:border-surface-700 dark:bg-surface-900"
+          // z-[60] clears the modal backdrop's z-50; `fixed` escapes every
+          // scrollable ancestor, which is the point of the portal.
+          style={{ left: pos.left, top: pos.top, width: pos.width, maxHeight: pos.maxHeight }}
+          className="fixed z-[60] overflow-auto rounded-lg border border-surface-200 bg-white py-1 text-sm shadow-elevated dark:border-surface-700 dark:bg-surface-900"
         >
           {visible.length === 0 ? (
             <li className="px-3 py-2 text-surface-500">No student matches “{query}”.</li>
@@ -183,7 +229,8 @@ export function StudentPicker({
               Showing {PAGE} of {matches.length} matches — keep typing to narrow further.
             </li>
           )}
-        </ul>
+        </ul>,
+        modalHost(),
       )}
     </div>
   );

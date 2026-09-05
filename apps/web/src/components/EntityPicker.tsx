@@ -1,5 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, X } from 'lucide-react';
+import { modalHost } from './ui/Modal';
 
 /**
  * A searchable combobox over any labelled list — the entity-agnostic sibling of
@@ -16,9 +18,24 @@ import { ChevronDown, X } from 'lucide-react';
  * Load-bearing details carried over from StudentPicker — do not "simplify":
  *  - options commit on `onMouseDown` with `preventDefault()`, not `onClick`; a
  *    plain click blurs the input first and the widget stops working;
- *  - the outside-click listener is `mousedown` so an option's own mousedown wins;
+ *  - the outside-click listener is `mousedown` so an option's own mousedown wins.
+ *    It must test the LIST as well as the root — the list is portalled out (see
+ *    below), so `rootRef.contains(option)` is false and a click would close the
+ *    dropdown before the option could commit;
  *  - `<label>` sits immediately before the input so Playwright's `fieldByLabel`
  *    resolves it, and each match is a `role="option"` named by the entity.
+ *
+ * The list is PORTALLED to the modal host and positioned `fixed` (feedback
+ * #436, "you should improve this modal"). It used to be an `absolute` child,
+ * which every scrollable ancestor clipped — and `Modal`'s body is
+ * `overflow-y-auto` by design (the fix for the 53 unscrollable modals), so in a
+ * short dialog the options were cut off at the panel edge and reachable only by
+ * scrolling the input out of view. That hit the four pickers in
+ * SeanceFormModal too, not just the one that was reported.
+ *
+ * It portals to `modalHost()`, never `document.body`: the host is the single
+ * body-level root the auto-translator watches, so a dropdown rendered anywhere
+ * else silently stays in English.
  */
 const PAGE = 50;
 
@@ -61,6 +78,9 @@ export function EntityPicker({
   const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  // Viewport coordinates for the portalled list, recomputed while it is open.
+  const [pos, setPos] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
 
   // The input shows the search text while open, the chosen label while closed.
   const shown = open ? query : selected?.label ?? '';
@@ -80,11 +100,47 @@ export function EntityPicker({
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      // The list lives outside rootRef (portal), so it needs its own test —
+      // without it, clicking an option closes the dropdown before it commits.
+      if (rootRef.current?.contains(t) || listRef.current?.contains(t)) return;
+      setOpen(false);
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, [open]);
+
+  /*
+   * Anchor the fixed list under the input, flipping above it when the space
+   * below is too small. Recomputed on scroll (capture: true, so a scrolling
+   * ANCESTOR such as the modal body is caught, not just the window) and on
+   * resize. useLayoutEffect so the first paint is already in place.
+   */
+  useLayoutEffect(() => {
+    if (!open || disabled) { setPos(null); return; }
+    const place = () => {
+      const el = inputRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const GAP = 4;
+      const below = window.innerHeight - r.bottom - GAP;
+      const above = r.top - GAP;
+      const flip = below < 160 && above > below;
+      setPos({
+        left: r.left,
+        top: flip ? Math.max(GAP, r.top - Math.min(256, above) - GAP) : r.bottom + GAP,
+        width: r.width,
+        maxHeight: Math.max(96, Math.min(256, flip ? above : below)),
+      });
+    };
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [open, disabled]);
 
   function choose(o: PickerOption) {
     onChange(String(o.id));
@@ -166,11 +222,15 @@ export function EntityPicker({
           <ChevronDown size={14} className="pointer-events-none text-surface-400" />
         </div>
       </div>
-      {open && !disabled && (
+      {open && !disabled && pos && createPortal(
         <ul
+          ref={listRef}
           id={`${id}-list`}
           role="listbox"
-          className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-surface-200 bg-white py-1 text-sm shadow-elevated dark:border-surface-700 dark:bg-surface-900"
+          // z-[60] clears the modal backdrop's z-50; `fixed` escapes every
+          // scrollable ancestor, which is the whole point of the portal.
+          style={{ left: pos.left, top: pos.top, width: pos.width, maxHeight: pos.maxHeight }}
+          className="fixed z-[60] overflow-auto rounded-lg border border-surface-200 bg-white py-1 text-sm shadow-elevated dark:border-surface-700 dark:bg-surface-900"
         >
           {visible.length === 0 ? (
             <li className="px-3 py-2 text-surface-500">{emptyText}</li>
@@ -201,7 +261,8 @@ export function EntityPicker({
               {PAGE} résultats sur {matches.length} — affinez votre recherche.
             </li>
           )}
-        </ul>
+        </ul>,
+        modalHost(),
       )}
     </div>
   );
