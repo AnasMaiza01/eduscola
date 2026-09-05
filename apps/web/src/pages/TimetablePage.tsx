@@ -11,6 +11,7 @@ import { useTimetableHistory } from '../hooks/useTimetableHistory';
 import { predictConflicts, existingConflictIds, conflictReason, reasonLabel, Candidate } from '../utils/timetableConflicts';
 import { useAuth } from '../auth';
 import { useAcademicYear } from '../academic-year';
+import { useI18n } from '../i18n';
 import { Overlay, ConfirmModal } from '../components/ui/Modal';
 
 /** Just the shape of AcademicYear this page reads — avoids importing the type. */
@@ -35,6 +36,12 @@ function classMatchesYear(c: ClassItem, year: AcademicYearLike | null): boolean 
 }
 
 const DAY_LABELS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+/**
+ * DAY_LABELS is module scope, so it cannot call a hook. It stays the English
+ * SOURCE and every render site translates through here. The seven day names are
+ * catalogue entries like any other string.
+ */
+const dayLabel = (t: (s: string) => string, i: number) => t(DAY_LABELS[i]);
 const HOURS = Array.from({ length: 12 }, (_, i) => 8 + i); // 08:00 – 19:00
 const pad = (n: number) => String(n).padStart(2, '0');
 const hourOf = (t: string) => Number(t.slice(0, 2));
@@ -108,6 +115,7 @@ interface PendingDrop {
  * server itself, which refuses to write one.
  */
 export function TimetablePage() {
+  const { t } = useI18n();
   // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
   // student, "My Children's Courses" for a parent — one route, one page.
   const moduleTitle = useModuleLabel('timetable');
@@ -416,24 +424,24 @@ export function TimetablePage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
           <p className="mt-1 text-surface-500">{learner
-            ? 'Your weekly schedule.'
-            : 'Drag a class onto the grid to schedule it, or drag a slot to move it. Changes save automatically.'}</p>
+            ? t('Your weekly schedule.')
+            : t('Drag a class onto the grid to schedule it, or drag a slot to move it. Changes save automatically.')}</p>
         </div>
         {mayWrite && (
           <div className="flex items-center gap-2">
-            <button className={ICON_BTN} title={history.undoLabel ? `Undo: ${history.undoLabel}` : 'Nothing to undo'}
-              onClick={() => runHistory('undo')} disabled={!history.canUndo || busy} aria-label="Undo">
+            <button className={ICON_BTN} title={history.undoLabel ? `${t('Undo')}: ${history.undoLabel}` : t('Nothing to undo')}
+              onClick={() => runHistory('undo')} disabled={!history.canUndo || busy} aria-label={t('Undo')}>
               <Undo2 size={16} />
             </button>
-            <button className={ICON_BTN} title={history.redoLabel ? `Redo: ${history.redoLabel}` : 'Nothing to redo'}
-              onClick={() => runHistory('redo')} disabled={!history.canRedo || busy} aria-label="Redo">
+            <button className={ICON_BTN} title={history.redoLabel ? `${t('Redo')}: ${history.redoLabel}` : t('Nothing to redo')}
+              onClick={() => runHistory('redo')} disabled={!history.canRedo || busy} aria-label={t('Redo')}>
               <Redo2 size={16} />
             </button>
-            <button className="btn-secondary" onClick={() => setShowGenerate(true)} title="Automatically plan every class's weekly sessions where the teacher is free">
-              <Wand2 size={16} className="mr-1.5" /> Generate
+            <button className="btn-secondary" onClick={() => setShowGenerate(true)} title={t("Automatically plan every class's weekly sessions where the teacher is free")}>
+              <Wand2 size={16} className="mr-1.5" /> {t('Generate')}
             </button>
             <button className="btn-primary" onClick={() => setEditing({ slot: null })}>
-              <Plus size={16} className="mr-1.5" /> Add Slot
+              <Plus size={16} className="mr-1.5" /> {t('Add Slot')}
             </button>
           </div>
         )}
@@ -447,17 +455,17 @@ export function TimetablePage() {
         <div className="card">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-surface-400">Drag a class onto the grid</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Drag a class onto the grid')}</p>
               <p className="mt-0.5 text-xs text-surface-500">
-                Showing {visibleClasses.length} of {matched.length}
-                {matched.length !== allClasses.length ? ` (filtered from ${allClasses.length})` : ''} class{matched.length === 1 ? '' : 'es'}
+                {t('Showing')} {visibleClasses.length} {t('of')} {matched.length}
+                {matched.length !== allClasses.length ? ` (${t('filtered from')} ${allClasses.length})` : ''} {matched.length === 1 ? t('class') : t('classes')}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {academicYears.length > 0 && selectedYear && (
                 <label className="flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-surface-600 dark:text-surface-300">
                   <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={thisYearOnly} onChange={(e) => setThisYearOnly(e.target.checked)} />
-                  {selectedYear.name} only
+                  {selectedYear.name} {t('only')}
                 </label>
               )}
               <div className="relative">
@@ -465,8 +473,8 @@ export function TimetablePage() {
                 <input
                   value={classSearch}
                   onChange={(e) => setClassSearch(e.target.value)}
-                  placeholder="Search classes…"
-                  aria-label="Search classes"
+                  placeholder={t('Search classes…')}
+                  aria-label={t('Search classes')}
                   className="field h-9 w-48 pl-8"
                 />
               </div>
@@ -474,12 +482,21 @@ export function TimetablePage() {
           </div>
           {visibleClasses.length === 0 ? (
             <p className="py-1 text-sm text-surface-500">
-              No classes match{classSearch ? ` “${classSearch}”` : ''}{yearFilterOn ? ` in ${selectedYear?.name}` : ''}.
-              {yearFilterOn ? ' Untick the year filter to see other years.' : ''}
+              {t('No classes match')}{classSearch ? ` “${classSearch}”` : ''}{yearFilterOn ? ` ${t('in year')} ${selectedYear?.name}` : ''}.
+              {yearFilterOn ? ` ${t('Untick the year filter to see other years.')}` : ''}
             </p>
           ) : (
             <>
-              <div className="flex flex-wrap gap-2">
+              {/*
+                Bounded, not just paged (feedback #434). PALETTE_PAGE caps the
+                list at 50, but this tenant has 37 cohorts — under the cap — so
+                every one rendered into an unbounded flex-wrap and the palette
+                grew to fill the viewport, pushing the GRID (the thing the page
+                exists for) entirely below the fold. A fixed max height keeps
+                the grid visible and makes the palette scroll instead; the
+                search box and "Load more" below still reach the rest.
+              */}
+              <div className="flex max-h-40 flex-wrap content-start gap-2 overflow-y-auto rounded-lg border border-surface-100 p-2 dark:border-surface-800/60">
                 {visibleClasses.map((c) => (
                   <div key={c.id} draggable
                     onDragStart={(e) => {
@@ -499,7 +516,7 @@ export function TimetablePage() {
                 <button
                   className="mt-3 rounded-lg border border-surface-200 px-3 py-1.5 text-xs font-semibold text-surface-600 hover:bg-surface-100 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
                   onClick={() => setPaletteLimit((n) => n + PALETTE_PAGE)}>
-                  Load more ({matched.length - visibleClasses.length} more)
+                  {t('Load more')} ({matched.length - visibleClasses.length} {t('more')})
                 </button>
               )}
             </>
@@ -515,27 +532,27 @@ export function TimetablePage() {
             anyone benefits from. */}
         {!learner && (
         <div className="min-w-[150px]">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">View</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Timetable view')}</label>
           <select className="field" value={view} onChange={(e) => { setView(e.target.value as ViewMode); setViewId(''); }}>
-            <option value="all">Whole school</option>
-            <option value="class">By class</option>
-            <option value="teacher">By teacher</option>
-            <option value="room">By room</option>
+            <option value="all">{t('Whole school')}</option>
+            <option value="class">{t('By class')}</option>
+            <option value="teacher">{t('By teacher')}</option>
+            <option value="room">{t('By room')}</option>
           </select>
         </div>
         )}
         {!learner && view !== 'all' && (
           <div className="min-w-[200px] flex-1">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{view[0].toUpperCase() + view.slice(1)}</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t(view === 'class' ? 'Class' : view === 'teacher' ? 'Teacher' : 'Room')}</label>
             <select className="field" value={viewId} onChange={(e) => setViewId(e.target.value)}>
-              <option value="">Select…</option>
+              <option value="">{t('Select…')}</option>
               {viewOptions.map((o) => (<option key={o.id} value={o.id}>{o.label}</option>))}
             </select>
           </div>
         )}
         <label className="flex items-center gap-2 pb-2.5 text-sm font-medium text-surface-700 dark:text-surface-300">
           <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={weekend} onChange={(e) => setWeekend(e.target.checked)} />
-          Show weekend
+          {t('Show weekend')}
         </label>
         {!learner && view !== 'all' && viewId && (
           <div className="flex items-center gap-1.5 pb-2">
@@ -558,22 +575,22 @@ export function TimetablePage() {
 
       {mayWrite && flagged.size > 0 && (
         <p className="flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-          <AlertTriangle size={15} /> {flagged.size} slot(s) overlap on the same class, teacher or room — outlined in red below.
+          <AlertTriangle size={15} /> {flagged.size} {t('slot(s) overlap on the same class, teacher or room — outlined in red below.')}
         </p>
       )}
 
       <div className="card overflow-x-auto p-0">
         {loading ? (
-          <div className="flex items-center justify-center gap-2 py-16 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+          <div className="flex items-center justify-center gap-2 py-16 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
         ) : view !== 'all' && !viewId ? (
-          <div className="flex flex-col items-center gap-2 py-16 text-center"><CalendarClock size={26} className="text-surface-400" /><p className="text-sm text-surface-500">Pick a {view} to view its timetable.</p></div>
+          <div className="flex flex-col items-center gap-2 py-16 text-center"><CalendarClock size={26} className="text-surface-400" /><p className="text-sm text-surface-500">{t(view === 'class' ? 'Pick a class to view its timetable.' : view === 'teacher' ? 'Pick a teacher to view its timetable.' : 'Pick a room to view its timetable.')}</p></div>
         ) : learner && slots.length === 0 ? (
           // A blank 5x12 grid explains nothing. Staff keep the empty grid: for
           // them it is a canvas to click into, which is why this is learner-only.
           <div className="flex flex-col items-center gap-2 py-16 text-center">
             <CalendarClock size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">No scheduled sessions yet.</p>
-            <p className="text-xs text-surface-400">Your timetable appears here once your classes have slots.</p>
+            <p className="text-sm text-surface-500">{t('No scheduled sessions yet.')}</p>
+            <p className="text-xs text-surface-400">{t('Your timetable appears here once your classes have slots.')}</p>
           </div>
         ) : (
           <table className="w-full border-collapse text-sm">
@@ -581,7 +598,7 @@ export function TimetablePage() {
               <tr>
                 <th className="w-16 border-b border-surface-200 bg-surface-50 p-2 text-xs font-medium text-surface-400 dark:border-surface-800 dark:bg-surface-900"></th>
                 {days.map((d) => (
-                  <th key={d} className="border-b border-l border-surface-200 bg-surface-50 p-2 text-center text-xs font-semibold text-surface-600 dark:border-surface-800 dark:bg-surface-900 dark:text-surface-300">{DAY_LABELS[d]}</th>
+                  <th key={d} className="border-b border-l border-surface-200 bg-surface-50 p-2 text-center text-xs font-semibold text-surface-600 dark:border-surface-800 dark:bg-surface-900 dark:text-surface-300">{dayLabel(t, d)}</th>
                 ))}
               </tr>
             </thead>
@@ -626,7 +643,7 @@ export function TimetablePage() {
                                   + (mayWrite ? ' cursor-grab active:cursor-grabbing' : ' cursor-default')
                                   + (clashing ? ' ring-2 ring-red-400' : '')
                                   + (beingDragged ? ' opacity-40' : '')}
-                                title={clashing ? 'Overlaps another slot (same class, teacher or room)' : undefined}
+                                title={clashing ? t('Overlaps another slot (same class, teacher or room)') : undefined}
                                 onClick={(e) => { e.stopPropagation(); if (mayWrite) setEditing({ slot: s }); }}>
                                 <span className="block font-semibold">{s.className ?? `#${s.classId}`}</span>
                                 <span className="block opacity-80">{s.startTime}–{s.endTime}</span>
@@ -710,17 +727,18 @@ export function TimetablePage() {
  * room or the week parity genuinely resolves the clash.
  */
 function ConflictDialog({ pending, onCancel, onAdjust }: { pending: PendingDrop; onCancel: () => void; onAdjust: () => void }) {
+  const { t } = useI18n();
   const { candidate, conflicts, drag } = pending;
-  const what = drag.kind === 'slot' ? (drag.slot.className ?? 'this slot') : drag.className;
+  const what = drag.kind === 'slot' ? (drag.slot.className ?? t('this slot')) : drag.className;
   return (
     <Overlay onClose={onCancel}>
       <div className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center gap-2">
           <AlertTriangle size={18} className="text-amber-500" />
-          <h2 className="text-lg font-semibold">Scheduling conflict</h2>
+          <h2 className="text-lg font-semibold">{t('Scheduling conflict')}</h2>
         </div>
         <p className="text-sm text-surface-600 dark:text-surface-400">
-          Putting <strong>{what}</strong> on {DAY_LABELS[candidate.dayOfWeek]} {candidate.startTime}–{candidate.endTime} clashes with {conflicts.length} existing slot(s):
+          {t('Putting')} <strong>{what}</strong> {t('on day')} {dayLabel(t, candidate.dayOfWeek)} {candidate.startTime}–{candidate.endTime} {t('clashes with')} {conflicts.length} {t('existing slot(s):')}
         </p>
         <ul className="space-y-1.5 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
           {conflicts.map((c) => {
@@ -728,7 +746,7 @@ function ConflictDialog({ pending, onCancel, onAdjust }: { pending: PendingDrop;
             return (
               <li key={c.id} className="flex items-center gap-1">
                 <Clock size={11} />
-                {c.className ?? `#${c.classId}`} · {DAY_LABELS[c.dayOfWeek]} {c.startTime}–{c.endTime}
+                {c.className ?? `#${c.classId}`} · {dayLabel(t, c.dayOfWeek)} {c.startTime}–{c.endTime}
                 {c.roomName ? ` · ${c.roomName}` : ''}{c.teacherName ? ` · ${c.teacherName}` : ''}
                 {reason ? <span className="font-semibold"> — {reasonLabel(reason)}</span> : null}
               </li>
@@ -736,11 +754,11 @@ function ConflictDialog({ pending, onCancel, onAdjust }: { pending: PendingDrop;
           })}
         </ul>
         <p className="text-xs text-surface-500">
-          A class, teacher or room cannot be in two places at once, so this cannot be saved as-is. Adjust the room or the week (even/odd) to resolve it.
+          {t('A class, teacher or room cannot be in two places at once, so this cannot be saved as-is. Adjust the room or the week (even/odd) to resolve it.')}
         </p>
         <div className="flex justify-end gap-2 pt-1">
-          <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel}>Cancel</button>
-          <button className="btn-primary" onClick={onAdjust}>Adjust…</button>
+          <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onCancel}>{t('Cancel')}</button>
+          <button className="btn-primary" onClick={onAdjust}>{t('Adjust…')}</button>
         </div>
       </div>
     </Overlay>
@@ -760,6 +778,7 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
   onSaved: (message: string) => void | Promise<void>;
   onDelete: (slot: TimetableSlot) => Promise<void>;
 }) {
+  const { t } = useI18n();
   // New slots default their term to the academic year selected in the header.
   const { selected: selectedYear } = useAcademicYear();
   // Defaults WIN over the slot's own values: when the form is opened from a
@@ -820,8 +839,8 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
     setSaving(true);
     setError(null);
     try {
-      if (!form.classId) throw new Error('Please select a class');
-      if (!(form.startTime < form.endTime)) throw new Error('Start time must be before end time');
+      if (!form.classId) throw new Error(t('Please select a class'));
+      if (!(form.startTime < form.endTime)) throw new Error(t('Start time must be before end time'));
       const payload: TimetableSlotInput = {
         classId: form.classId,
         dayOfWeek: form.dayOfWeek,
@@ -835,7 +854,7 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
       };
       if (slot) await apiUpdateSlot(slot.id, payload);
       else await apiCreateSlot({ ...payload, roomId: payload.roomId ?? undefined, term: payload.term ?? undefined, academicYearId });
-      await onSaved('Saved');
+      await onSaved(t('Saved'));
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -849,7 +868,7 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
     try {
       // Routed through the page so the delete lands on the undo stack.
       await onDelete(slot);
-      await onSaved('Deleted');
+      await onSaved(t('Deleted'));
     } catch (err) {
       setError((err as Error).message);
       setDeleting(false);
@@ -863,90 +882,90 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
     <Overlay onClose={onClose}>
       <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{slot ? 'Edit slot' : 'Add slot'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+          <h2 className="text-lg font-semibold">{slot ? t('Edit slot') : t('Add slot')}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Class</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Class')}</label>
             <select className="field" value={form.classId} onChange={(e) => set('classId', e.target.value)} required>
-              <option value="">Select a class…</option>
+              <option value="">{t('Select a class…')}</option>
               {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}{c.teacher_name ? ` · ${c.teacher_name}` : ''}</option>))}
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Day</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Day')}</label>
             <select className="field" value={form.dayOfWeek} onChange={(e) => set('dayOfWeek', Number(e.target.value))}>
-              {DAY_LABELS.map((d, i) => (<option key={i} value={i}>{d}</option>))}
+              {DAY_LABELS.map((_d, i) => (<option key={i} value={i}>{dayLabel(t, i)}</option>))}
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Room <span className="text-surface-400">(optional)</span></label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Room')} <span className="text-surface-400">({t('optional')})</span></label>
             <select className="field" value={form.roomId ?? ''} onChange={(e) => set('roomId', e.target.value)}>
-              <option value="">No room</option>
+              <option value="">{t('No room')}</option>
               {rooms.map((r) => (<option key={r.id} value={r.id}>{r.name} ({r.code})</option>))}
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Start</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Start')}</label>
             <input className="field" type="time" value={form.startTime} onChange={(e) => set('startTime', e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">End</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('End')}</label>
             <input className="field" type="time" value={form.endTime} onChange={(e) => set('endTime', e.target.value)} required />
           </div>
           <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Term <span className="text-surface-400">(optional)</span></label>
-            <input className="field" value={form.term ?? ''} onChange={(e) => set('term', e.target.value)} placeholder="e.g. Fall 2026" />
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Term')} <span className="text-surface-400">({t('optional')})</span></label>
+            <input className="field" value={form.term ?? ''} onChange={(e) => set('term', e.target.value)} placeholder={t('e.g. Fall 2026')} />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Week</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Week')}</label>
             <select className="field" value={form.weekParity ?? 'all'} onChange={(e) => set('weekParity', e.target.value as 'all' | 'even' | 'odd')}>
-              <option value="all">Every week</option>
-              <option value="even">Even weeks (paire)</option>
-              <option value="odd">Odd weeks (impaire)</option>
+              <option value="all">{t('Every week')}</option>
+              <option value="even">{t('Even weeks (paire)')}</option>
+              <option value="odd">{t('Odd weeks (impaire)')}</option>
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Type</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Type')}</label>
             <select className="field" value={form.scheduleType ?? 'regular'} onChange={(e) => set('scheduleType', e.target.value as 'regular' | 'exam' | 'catch-up')}>
-              <option value="regular">Regular class</option>
-              <option value="exam">Exam</option>
-              <option value="catch-up">Catch-up session</option>
+              <option value="regular">{t('Regular class')}</option>
+              <option value="exam">{t('Exam')}</option>
+              <option value="catch-up">{t('Catch-up session')}</option>
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Date <span className="text-surface-400">(one-off, optional)</span></label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Date')} <span className="text-surface-400">({t('one-off, optional')})</span></label>
             <input type="date" className="field" value={form.specificDate ?? ''} onChange={(e) => set('specificDate', e.target.value || undefined)} />
           </div>
         </div>
 
         {/* Real-time conflict feedback */}
         {checking ? (
-          <p className="flex items-center gap-1.5 text-xs text-surface-400"><Loader2 size={13} className="animate-spin" /> Checking for conflicts…</p>
+          <p className="flex items-center gap-1.5 text-xs text-surface-400"><Loader2 size={13} className="animate-spin" /> {t('Checking for conflicts…')}</p>
         ) : hasConflict ? (
           <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm dark:border-red-900/50 dark:bg-red-950/40">
-            <p className="flex items-center gap-1.5 font-semibold text-red-700 dark:text-red-300"><AlertTriangle size={15} /> Conflicts with {conflicts!.length} existing slot(s)</p>
+            <p className="flex items-center gap-1.5 font-semibold text-red-700 dark:text-red-300"><AlertTriangle size={15} /> {t('Conflicts with')} {conflicts!.length} {t('existing slot(s)')}</p>
             <ul className="mt-1.5 space-y-1 text-xs text-red-700/90 dark:text-red-300/90">
               {conflicts!.map((c) => (
-                <li key={c.id} className="flex items-center gap-1"><Clock size={11} /> {c.className ?? `#${c.classId}`} · {DAY_LABELS[c.dayOfWeek]} {c.startTime}–{c.endTime}{c.roomName ? ` · ${c.roomName}` : ''}{c.teacherName ? ` · ${c.teacherName}` : ''}</li>
+                <li key={c.id} className="flex items-center gap-1"><Clock size={11} /> {c.className ?? `#${c.classId}`} · {dayLabel(t, c.dayOfWeek)} {c.startTime}–{c.endTime}{c.roomName ? ` · ${c.roomName}` : ''}{c.teacherName ? ` · ${c.teacherName}` : ''}</li>
               ))}
             </ul>
           </div>
         ) : conflicts !== null && form.classId ? (
-          <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">No conflicts — good to go.</p>
+          <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">{t('No conflicts — good to go.')}</p>
         ) : null}
 
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex items-center justify-between pt-2">
           {slot ? (
             <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10" onClick={() => setConfirmingDelete(true)} disabled={deleting || saving}>
-              {deleting ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />} Delete
+              {deleting ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />} {t('Delete')}
             </button>
           ) : <span />}
           <div className="flex gap-2">
-            <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn-primary" disabled={saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{saving ? 'Saving…' : slot ? 'Save' : 'Add slot'}</button>
+            <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>{t('Cancel')}</button>
+            <button type="submit" className="btn-primary" disabled={saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{saving ? t('Saving…') : slot ? t('Save') : t('Add slot')}</button>
           </div>
         </div>
       </form>
@@ -956,9 +975,9 @@ function SlotModal({ slot, defaultDay, defaultStart, defaultEnd, defaultClassId,
           one paints above. */}
       {confirmingDelete && slot && (
         <ConfirmModal
-          title="Delete this slot?"
-          description={`${slot.className ?? `Class #${slot.classId}`} · ${DAY_LABELS[slot.dayOfWeek]} ${slot.startTime}–${slot.endTime}${slot.roomName ? ` · ${slot.roomName}` : ''}. You can undo this from the timetable toolbar.`}
-          confirmLabel="Delete"
+          title={t('Delete this slot?')}
+          description={`${slot.className ?? `${t('Class')} #${slot.classId}`} · ${dayLabel(t, slot.dayOfWeek)} ${slot.startTime}–${slot.endTime}${slot.roomName ? ` · ${slot.roomName}` : ''}. ${t('You can undo this from the timetable toolbar.')}`}
+          confirmLabel={t('Delete')}
           busy={deleting}
           onConfirm={() => void onDeleteConfirmed()}
           onClose={() => setConfirmingDelete(false)}
@@ -980,6 +999,7 @@ function GenerateModal({ academicYearId, onClose, onGenerated }: {
   onClose: () => void;
   onGenerated: (message: string) => void | Promise<void>;
 }) {
+  const { t } = useI18n();
   const [opts, setOpts] = useState<TimetableGenerationOptions>({
     assignRooms: true,
     replaceExisting: false,
@@ -1012,65 +1032,64 @@ function GenerateModal({ academicYearId, onClose, onGenerated }: {
     <Overlay onClose={onClose}>
       <div className="w-full max-w-xl space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-lg font-semibold"><Wand2 size={18} /> Generate timetable</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+          <h2 className="flex items-center gap-2 text-lg font-semibold"><Wand2 size={18} /> {t('Generate timetable')}</h2>
+          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label={t('Close')}><X size={18} /></button>
         </div>
         <p className="text-sm text-surface-600 dark:text-surface-400">
-          For every class that has a course and a teacher, place {opts.sessionMinutes! / 60}h sessions across the selected days where the
-          teacher is free, and match a free room to each session (TP courses prefer labs). Classes that cannot be placed are reported —
-          nothing is double-booked.
+          {t('For every class that has a course and a teacher, place')} {opts.sessionMinutes! / 60}
+          {t('h sessions across the selected days where the teacher is free, and match a free room to each session (TP courses prefer labs). Classes that cannot be placed are reported — nothing is double-booked.')}
         </p>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Session length</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Session length')}</label>
             <select className="field" value={opts.sessionMinutes} onChange={(e) => setOpts((o) => ({ ...o, sessionMinutes: Number(e.target.value) }))}>
-              <option value={60}>1 hour</option>
+              <option value={60}>{t('1 hour')}</option>
               <option value={90}>1h30</option>
-              <option value={120}>2 hours</option>
-              <option value={180}>3 hours</option>
+              <option value={120}>{t('2 hours')}</option>
+              <option value={180}>{t('3 hours')}</option>
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Term <span className="text-surface-400">(optional)</span></label>
-            <input className="field" placeholder="e.g. Fall 2026" value={opts.term ?? ''} onChange={(e) => setOpts((o) => ({ ...o, term: e.target.value || undefined }))} />
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Term')} <span className="text-surface-400">({t('optional')})</span></label>
+            <input className="field" placeholder={t('e.g. Fall 2026')} value={opts.term ?? ''} onChange={(e) => setOpts((o) => ({ ...o, term: e.target.value || undefined }))} />
           </div>
           <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Days</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Days')}</label>
             <div className="flex flex-wrap gap-2">
-              {DAY_LABELS.map((d, i) => (
+              {DAY_LABELS.map((_d, i) => (
                 <button key={i} type="button" onClick={() => toggleDay(i)}
                   className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${opts.days?.includes(i) ? 'border-brand-500 bg-brand-600 text-white' : 'border-surface-200 text-surface-500 hover:bg-surface-100 dark:border-surface-700 dark:hover:bg-surface-800'}`}>
-                  {d}
+                  {dayLabel(t, i)}
                 </button>
               ))}
             </div>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Day starts</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Day starts')}</label>
             <select className="field" value={opts.startHour} onChange={(e) => setOpts((o) => ({ ...o, startHour: Number(e.target.value) }))}>
               {[6, 7, 8, 9, 10].map((h) => (<option key={h} value={h}>{pad(h)}:00</option>))}
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Day ends</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Day ends')}</label>
             <select className="field" value={opts.endHour} onChange={(e) => setOpts((o) => ({ ...o, endHour: Number(e.target.value) }))}>
               {[16, 17, 18, 19, 20].map((h) => (<option key={h} value={h}>{pad(h)}:00</option>))}
             </select>
           </div>
           <label className="flex items-center gap-2 text-sm font-medium text-surface-700 dark:text-surface-300">
             <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={opts.assignRooms} onChange={(e) => setOpts((o) => ({ ...o, assignRooms: e.target.checked }))} />
-            Assign rooms
+            {t('Assign rooms')}
           </label>
           <label className="flex items-center gap-2 text-sm font-medium text-surface-700 dark:text-surface-300">
             <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={opts.replaceExisting} onChange={(e) => setOpts((o) => ({ ...o, replaceExisting: e.target.checked }))} />
-            Replace existing slots
+            {t('Replace existing slots')}
           </label>
         </div>
 
         {opts.replaceExisting && (
           <p className="flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-            <AlertTriangle size={14} /> Existing slots for every class will be deleted and rebuilt. This cannot be undone.
+            <AlertTriangle size={14} /> {t('Existing slots for every class will be deleted and rebuilt. This cannot be undone.')}
           </p>
         )}
 
@@ -1078,25 +1097,25 @@ function GenerateModal({ academicYearId, onClose, onGenerated }: {
 
         {result && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm dark:border-emerald-900/50 dark:bg-emerald-950/40">
-            <p className="font-semibold text-emerald-700 dark:text-emerald-300">Generated {result.created} session(s) for {result.classes} class(es).</p>
+            <p className="font-semibold text-emerald-700 dark:text-emerald-300">{t('Generated')} {result.created} {t('session(s) for')} {result.classes} {t('class(es).')}</p>
             {result.skipped.length > 0 && (
               <ul className="mt-1.5 space-y-1 text-xs text-emerald-800/90 dark:text-emerald-300/90">
                 {result.skipped.map((s) => (<li key={s.classId} className="flex items-center gap-1"><AlertTriangle size={11} /> {s.className ?? `#${s.classId}`} — {s.reason}</li>))}
               </ul>
             )}
             {result.conflicts.length > 0 && (
-              <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">Blocker: {result.conflicts.length} existing slot(s) that teacher/room clashes prevented using.</p>
+              <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">{t('Blocker:')} {result.conflicts.length} {t('existing slot(s) that teacher/room clashes prevented using.')}</p>
             )}
           </div>
         )}
 
         <div className="flex items-center justify-end gap-2 pt-1">
-          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Close</button>
+          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>{t('Close')}</button>
           <button type="button" className="btn-primary" onClick={run} disabled={running || (opts.days?.length ?? 0) === 0}>
-            {running ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Wand2 size={16} className="mr-1.5" />}{running ? 'Generating…' : result ? 'Generate again' : 'Generate'}
+            {running ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Wand2 size={16} className="mr-1.5" />}{running ? t('Generating…') : result ? t('Generate again') : t('Generate')}
           </button>
           {result && (
-            <button type="button" className="btn-secondary" onClick={() => onGenerated(`Generated ${result.created} session(s)`)}>Apply</button>
+            <button type="button" className="btn-secondary" onClick={() => onGenerated(`${t('Generated')} ${result.created} ${t('session(s)')}`)}>{t('Apply')}</button>
           )}
         </div>
       </div>
