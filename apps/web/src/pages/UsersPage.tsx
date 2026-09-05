@@ -1,7 +1,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, Search, UserPlus, X, Wand2, Link2, UserMinus, ShieldOff, ShieldCheck, KeyRound, Eye, EyeOff, UserCog } from 'lucide-react';
+import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, UserPlus, X, Wand2, Link2, UserMinus, ShieldOff, ShieldCheck, KeyRound, Eye, EyeOff, UserCog } from 'lucide-react';
 import {
   apiListUsers, apiListRoles, apiCreateUser, apiAddExistingUser, apiRemoveUserFromSchool,
   apiRetryTeamsProvisioning, apiSyncAllTeams, apiSuspendUser, apiUnsuspendUser, apiAdminResetPassword, apiAssignUserRole, Role, UserAccount,
@@ -19,10 +19,14 @@ import { SelectField } from '../components/ui/Field';
  * Teams for active accounts. When it is NOT configured the page stays fully
  * usable and the Teams column shows "Not configured".
  */
+/** Rows per page. The full list is fetched; only a slice is rendered (mirrors ParentsPage). */
+const PAGE_SIZE = 25;
+
 export function UsersPage() {
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [teamsConfigured, setTeamsConfigured] = useState(false);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
@@ -309,8 +313,20 @@ export function UsersPage() {
 
   const q = search.trim().toLowerCase();
   const visible = q
-    ? users.filter((u) => u.email.toLowerCase().includes(q) || (u.fullName ?? '').toLowerCase().includes(q))
+    ? users.filter(
+        (u) => u.email.toLowerCase().includes(q)
+          || (u.fullName ?? '').toLowerCase().includes(q)
+          || (u.role ?? '').toLowerCase().includes(q),
+      )
     : users;
+
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  // Clamp rather than store a corrected page: filtering can shrink the list
+  // below the current page, and a stale `page` would render an empty table.
+  const safePage = Math.min(page, totalPages);
+  const pageItems = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const rangeStart = visible.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
+  const rangeEnd = Math.min(safePage * PAGE_SIZE, visible.length);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -345,21 +361,22 @@ export function UsersPage() {
         </p>
       )}
 
-      <div className="card flex items-center gap-2">
-        <Search size={16} className="text-surface-400" />
-        <input
-          className="field border-0 bg-transparent p-0 focus:ring-0"
-          placeholder="Search users by email or name…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-      </div>
-
       {error && (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
       )}
 
       <div className="card p-0 overflow-hidden">
+        {!loading && users.length > 0 && (
+          <div className="border-b border-surface-200 p-3 dark:border-surface-800">
+            <input
+              className="field"
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              placeholder="Search users by email, name or role…"
+              aria-label="Search users by email, name or role"
+            />
+          </div>
+        )}
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
             <Loader2 size={18} className="animate-spin" /> Loading…
@@ -381,7 +398,7 @@ export function UsersPage() {
                 </tr>
               </thead>
               <tbody>
-                {visible.map((u) => (
+                {pageItems.map((u) => (
                   <tr key={u.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1.5">
@@ -514,6 +531,31 @@ export function UsersPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {!loading && visible.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 px-4 py-3 text-sm dark:border-surface-800">
+            <span className="text-surface-500">
+              {rangeStart}–{rangeEnd} of {visible.length}
+              {q && ` (filtered from ${users.length})`}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700"
+                onClick={() => setPage((x) => Math.max(1, x - 1))}
+                disabled={safePage <= 1}
+              >
+                Previous
+              </button>
+              <span className="text-surface-500">Page {safePage} of {totalPages}</span>
+              <button
+                className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700"
+                onClick={() => setPage((x) => Math.min(totalPages, x + 1))}
+                disabled={safePage >= totalPages}
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
       </div>
