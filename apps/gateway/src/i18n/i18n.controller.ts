@@ -50,9 +50,32 @@ function systemPrompt(langName: string): string {
     `Translate each input string into ${langName}. ` +
     `Keep UNCHANGED: proper nouns, people's names, email addresses, identifiers/codes ` +
     `(e.g. "ING-BIBD-2"), URLs, and numbers. Preserve punctuation, capitalisation style, ` +
-    `and any leading/trailing whitespace. Return ONLY a JSON array of strings — the ` +
-    `translations, in the same order and with the same length as the input array. No commentary.`
+    `and any leading/trailing whitespace. Output PLAIN TEXT: never add markdown, bold, ` +
+    `italics or any other formatting the input does not already contain. Return ONLY a ` +
+    `JSON array of strings — the translations, in the same order and with the same length ` +
+    `as the input array. No commentary.`
   );
+}
+
+/**
+ * Drop markdown emphasis the model invented.
+ *
+ * Translations are written straight into DOM text nodes, so anything the model
+ * adds is rendered literally rather than interpreted. Asked for French, it
+ * likes to emphasise product names, and the Users page shipped
+ * "Compte **Teams**" and "les identifiants **TEAMS_***" to real users
+ * (feedback #378) — the prompt asks it not to, but a prompt is not a
+ * guarantee and the answer is cached for a week, so the same bad string would
+ * be served long after the model moved on.
+ *
+ * Only `**` is removed, and only when the SOURCE had none: a source that
+ * legitimately contains `**` keeps it, and a legitimate single `*` (the
+ * `TEAMS_*` env glob on that very page) is untouched. Stripping the pairs left
+ * to right turns `**TEAMS_***` back into `TEAMS_*`.
+ */
+function stripInventedMarkdown(source: string, translation: string): string {
+  if (source.includes('**') || !translation.includes('**')) return translation;
+  return translation.split('**').join('');
 }
 
 async function callMistral(apiKey: string, langName: string, texts: string[]): Promise<string[]> {
@@ -102,7 +125,8 @@ export class I18nController {
         const translated = await callMistral(apiKey, langName, miss);
         const fresh: Array<{ source: string; translation: string }> = [];
         missIdx.forEach((idx, k) => {
-          const tr = translated[k] ?? texts[idx];
+          // Sanitise BEFORE caching, or the cache preserves the defect for a week.
+          const tr = stripInventedMarkdown(texts[idx], translated[k] ?? texts[idx]);
           fresh.push({ source: texts[idx], translation: tr });
           out[idx] = tr;
         });

@@ -58,6 +58,22 @@ function alreadyInTargetLanguage(lang: string, text: string): boolean {
   return CATALOGUE[lang]?.has(text) ?? false;
 }
 
+/**
+ * Drop markdown emphasis the model invented (feedback #378: the Users page
+ * rendered "Compte **Teams**" and "les identifiants **TEAMS_***").
+ *
+ * The gateway strips this before caching, so new translations arrive clean —
+ * but this cache is localStorage, has no TTL and no version, so a browser that
+ * already stored the bad string would keep painting it forever. Applying the
+ * same rule on READ repairs those without asking anyone to clear site data.
+ * Only `**` is removed and only when the source had none, so a legitimate `**`
+ * survives and the `TEAMS_*` glob on that page is untouched.
+ */
+function stripInventedMarkdown(source: string, translation: string): string {
+  if (source.includes('**') || !translation.includes('**')) return translation;
+  return translation.split('**').join('');
+}
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NUMERIC = /^[\d.,:/%°+\-\s]+$/; // numbers, dates, times, percentages
 // ALL-CAPS / code-like tokens: "ING-BIBD-2", "MASTERE-PRO-INFO", "PV_2024"
@@ -227,7 +243,7 @@ async function translateRoot(root: HTMLElement, lang: string, gen: number): Prom
     for (const n of nodes) {
       const raw = n.nodeValue || '';
       const key = raw.trim();
-      const tr = cache[key];
+      const tr = stripInventedMarkdown(key, cache[key] ?? '') || undefined;
       const t = n as MtText;
       if (tr && tr !== key) {
         const lead = raw.match(/^\s*/)?.[0] ?? '';
@@ -242,7 +258,7 @@ async function translateRoot(root: HTMLElement, lang: string, gen: number): Prom
     }
     // Apply to attributes.
     for (const a of attrs) {
-      const tr = cache[a.value.trim()];
+      const tr = stripInventedMarkdown(a.value.trim(), cache[a.value.trim()] ?? '') || undefined;
       const el = a.el as MtEl;
       if (tr && tr !== a.value.trim()) {
         el[`__mtSource_${a.attr}`] = a.value;
