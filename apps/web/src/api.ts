@@ -5496,6 +5496,16 @@ export interface Message {
   starred: boolean;
   archived: boolean;
   createdAt: string;
+  /** Set when this is one copy of a message sent to a whole class/programme. */
+  audienceLabel: string | null;
+  /** Only present in the SENT list, where the copies are collapsed into one row. */
+  recipientCount?: number;
+}
+/** A group the CALLER is allowed to write to (mirrors MessageAudienceOption in contracts). */
+export interface MessageAudience {
+  kind: string;
+  id: string | null;
+  label: string;
 }
 export interface MessageDirectoryEntry {
   email: string;
@@ -5546,6 +5556,28 @@ export async function apiSendMessage(input: SendMessageInput): Promise<Message> 
   const res = await fetch(`${BASE}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
   if (!res.ok) return messageError(res, 'Failed to send message');
   return (await res.json()).message as Message;
+}
+/** Groups this user may address — already filtered server-side to what they may send to. */
+export async function apiMessageAudiences(): Promise<MessageAudience[]> {
+  const res = await fetch(`${BASE}/messages/audiences`, { headers: authHeader() });
+  if (!res.ok) return messageError(res, 'Failed to load audiences');
+  return (await res.json()).audiences as MessageAudience[];
+}
+export async function apiSendToAudience(input: {
+  audienceKind: string;
+  audienceId?: string | null;
+  senderName?: string;
+  subject: string;
+  body: string;
+  attachments?: MessageAttachment[];
+}): Promise<{ batchId: string; audienceLabel: string; recipientCount: number }> {
+  const res = await fetch(`${BASE}/messages/audience`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return messageError(res, 'Failed to send to the group');
+  return (await res.json()).result;
 }
 export async function apiMarkMessageRead(id: string): Promise<void> {
   const res = await fetch(`${BASE}/messages/${id}/read`, { method: 'POST', headers: authHeader() });

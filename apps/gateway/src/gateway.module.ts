@@ -59,6 +59,7 @@ import { AiController } from './ai/ai.controller';
 import { IsoRequirementsController, IsoAuditsController, IsoCompetenciesController, IsoController, IsoStudentCompetenciesController } from './iso/iso.controllers';
 import { FeedbackController } from './feedback/feedback.controller';
 import { MessagesController } from './messages/messages.controller';
+import { AudienceService } from './messages/audience.service';
 import { InternshipsController } from './internships/internships.controller';
 import { DocumentsController } from './documents/documents.controller';
 import { PdfService } from './documents/pdf.service';
@@ -193,6 +194,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     RateLimitMiddleware,
     CoreClient,
     ScopeService,
+    AudienceService,
     PdfService,
     TemplateRenderer,
     AntiSpamService,

@@ -6,6 +6,7 @@ import {
   MessageAttachment,
   SendMessageSchema,
   MAX_MESSAGE_ATTACHMENT_BYTES,
+  MAX_AUDIENCE_RECIPIENTS,
 } from '@eduscola/contracts';
 
 /**
@@ -39,11 +40,13 @@ interface MessageRow {
   sender_archived: boolean;
   sender_deleted: boolean;
   created_at: string;
+  audience_batch_id: string | null;
+  audience_label: string | null;
 }
 
 const COLUMNS = `id, sender_email, sender_name, recipient_email, recipient_name, subject, body,
   parent_message_id, attachments, is_read, recipient_starred, recipient_archived, recipient_deleted,
-  sender_starred, sender_archived, sender_deleted, created_at`;
+  sender_starred, sender_archived, sender_deleted, created_at, audience_batch_id, audience_label`;
 
 /** Map a row to the caller's view — star/archive flags depend on which side the caller is. */
 const toMessage = (r: MessageRow, callerEmail: string): MessageResponse => {
@@ -62,6 +65,7 @@ const toMessage = (r: MessageRow, callerEmail: string): MessageResponse => {
     starred: isRecipient ? r.recipient_starred : r.sender_starred,
     archived: isRecipient ? r.recipient_archived : r.sender_archived,
     createdAt: r.created_at,
+    audienceLabel: r.audience_label,
   };
 };
 
@@ -90,6 +94,7 @@ const messages: PluginModule = {
     subscribes: [],
     rpc: [
       { operation: 'send', version: 1 },
+      { operation: 'sendToMany', version: 1 },
       { operation: 'inbox', version: 1 },
       { operation: 'sent', version: 1 },
       { operation: 'getById', version: 1 },
@@ -127,6 +132,29 @@ const messages: PluginModule = {
           CREATE INDEX IF NOT EXISTS messages__message_recipient_idx ON messages__message (recipient_email);
           CREATE INDEX IF NOT EXISTS messages__message_sender_idx ON messages__message (sender_email);`,
         down: 'DROP TABLE IF EXISTS messages__message;',
+      },
+      {
+        /*
+         * Audience sends (a class, a programme, every parent of a class).
+         *
+         * Deliberately NOT a new "group message" entity: a send to an audience
+         * fans out to one ORDINARY row per recipient, so every read path here
+         * — inbox, thread, per-side read/star/archive/delete — keeps working
+         * untouched, and each recipient can file their copy independently.
+         * The batch id only exists so the SENDER's list can collapse the copies
+         * back into the one thing they actually did.
+         */
+        id: '0002_audience',
+        up: `
+          ALTER TABLE messages__message
+            ADD COLUMN IF NOT EXISTS audience_batch_id TEXT,
+            ADD COLUMN IF NOT EXISTS audience_label    TEXT;
+          CREATE INDEX IF NOT EXISTS messages__message_batch_idx
+            ON messages__message (sender_email, audience_batch_id);`,
+        down: `
+          ALTER TABLE messages__message
+            DROP COLUMN IF EXISTS audience_batch_id,
+            DROP COLUMN IF EXISTS audience_label;`,
       },
     ],
   },
@@ -178,6 +206,75 @@ const messages: PluginModule = {
       return { message: toMessage((await fetchRow(ctx, id))!, senderEmail) };
     });
 
+    /**
+     * One message, many recipients — the same mail, fanned out.
+     *
+     * The gateway resolves an audience ("this class", "every parent of this
+     * programme") to concrete emails and enforces who may address it; this op
+     * only writes what it is given. Every copy is an ORDINARY message row, so
+     * recipients read, star, archive, reply and delete exactly as they would a
+     * 1:1 mail and never learn who else was on the list. They share an
+     * `audience_batch_id` purely so the SENDER's list can show one entry.
+     *
+     * Each copy emits `messages.message.sent`, which is what makes recipients
+     * get their usual "you have a new message" email — the cap is re-checked
+     * here rather than trusted from the caller, because that event is also the
+     * thing that turns a mistake into a mail storm.
+     */
+    reg.onRequest('sendToMany', 1, async (payload, ctx) => {
+      const senderEmail = emailOf(payload, 'senderEmail');
+      const senderName = String((payload as { senderName?: unknown }).senderName ?? '').trim() || null;
+      const p = payload as {
+        recipients?: Array<{ email?: unknown; name?: unknown }>;
+        subject?: unknown;
+        body?: unknown;
+        attachments?: MessageAttachment[];
+        audienceLabel?: unknown;
+      };
+      const subject = String(p.subject ?? '').trim();
+      const body = String(p.body ?? '');
+      const audienceLabel = String(p.audienceLabel ?? '').trim();
+      if (!subject || !body) throw new Error('subject and body are required');
+      if (!audienceLabel) throw new Error('audienceLabel is required');
+
+      // De-duplicate: a parent of two children in the same class is one person.
+      const seen = new Set<string>();
+      const recipients: Array<{ email: string; name: string | null }> = [];
+      for (const r of p.recipients ?? []) {
+        const email = String(r?.email ?? '').trim().toLowerCase();
+        if (!email || email === senderEmail || seen.has(email)) continue;
+        seen.add(email);
+        recipients.push({ email, name: String(r?.name ?? '').trim() || null });
+      }
+      if (recipients.length === 0) throw new Error('this audience currently has nobody to write to');
+      if (recipients.length > MAX_AUDIENCE_RECIPIENTS) {
+        throw new Error(`this audience has ${recipients.length} members, above the ${MAX_AUDIENCE_RECIPIENTS} allowed in one send`);
+      }
+      for (const a of p.attachments ?? []) {
+        if (a.dataUri.length > MAX_MESSAGE_ATTACHMENT_BYTES * 1.4) throw new Error('attachment too large (max 512KB each)');
+      }
+
+      const batchId = `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+      const attachmentsJson = JSON.stringify(p.attachments ?? []);
+      // One transaction: either the whole audience is written or none of it is,
+      // so a partial send can never leave half a class informed.
+      await ctx.tx(async (t) => {
+        for (const r of recipients) {
+          const rows = await t.query<{ id: string }>(
+            `INSERT INTO messages__message
+               (sender_email, sender_name, recipient_email, recipient_name, subject, body, attachments,
+                audience_batch_id, audience_label)
+             VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9)
+             RETURNING id`,
+            [senderEmail, senderName, r.email, r.name, subject, body, attachmentsJson, batchId, audienceLabel],
+          );
+          t.emit('messages.message.sent', 1, { id: rows[0].id, senderEmail, recipientEmail: r.email });
+        }
+      });
+      ctx.logger.info('audience message sent', { batchId, recipients: recipients.length, audienceLabel });
+      return { result: { batchId, audienceLabel, recipientCount: recipients.length } };
+    });
+
     // folder: 'inbox' (default, non-archived) | 'archived' | 'starred'
     reg.onRequest('inbox', 1, async (payload, ctx) => {
       const email = emailOf(payload);
@@ -194,6 +291,15 @@ const messages: PluginModule = {
       return { messages: rows.map((r) => toMessage(r, email)) };
     });
 
+    /**
+     * The sender's own list, with audience sends collapsed.
+     *
+     * Writing to a class of thirty is ONE thing the user did, and showing it as
+     * thirty identical rows would bury every other message they ever sent. The
+     * copies are folded back into their newest row, which carries the audience
+     * label and how many people it reached; a 1:1 message has no batch id and
+     * is untouched.
+     */
     reg.onRequest('sent', 1, async (payload, ctx) => {
       const email = emailOf(payload);
       const rows = await ctx.db.query<MessageRow>(
@@ -202,7 +308,22 @@ const messages: PluginModule = {
           ORDER BY id DESC`,
         [email],
       );
-      return { messages: rows.map((r) => toMessage(r, email)) };
+      const counts = new Map<string, number>();
+      for (const r of rows) {
+        if (r.audience_batch_id) counts.set(r.audience_batch_id, (counts.get(r.audience_batch_id) ?? 0) + 1);
+      }
+      const emitted = new Set<string>();
+      const messages: MessageResponse[] = [];
+      for (const r of rows) {
+        if (r.audience_batch_id) {
+          if (emitted.has(r.audience_batch_id)) continue;
+          emitted.add(r.audience_batch_id);
+          messages.push({ ...toMessage(r, email), recipientCount: counts.get(r.audience_batch_id) });
+        } else {
+          messages.push(toMessage(r, email));
+        }
+      }
+      return { messages };
     });
 
     reg.onRequest('getById', 1, async (payload, ctx) => {

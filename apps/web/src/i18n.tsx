@@ -889,6 +889,13 @@ export const FR: Record<string, string> = {
   'Calendrier universitaire': 'Calendrier universitaire',
   'Examens/DS': 'Examens/DS',
   'Réclamations': 'Réclamations',
+  // Messagerie — writing to a group (class / programme / all parents).
+  'To a person': 'À une personne',
+  'To a group': 'À un groupe',
+  'Group': 'Groupe',
+  'Pick a group…': 'Choisir un groupe…',
+  'Pick a group to write to': 'Choisissez un groupe à qui écrire',
+  'Everyone in the group receives their own copy — they cannot see the other recipients.': 'Chaque membre du groupe reçoit sa propre copie — les destinataires ne se voient pas entre eux.',
 };
 
 interface I18nContextValue {

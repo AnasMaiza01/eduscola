@@ -14,7 +14,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
+import { SendToAudienceSchema } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
+import { AudienceService } from './audience.service';
 
 /**
  * Internal messaging — every authenticated user (admin, teacher, student,
@@ -29,6 +33,7 @@ export class MessagesController {
   constructor(
     private readonly bus: EventBus,
     private readonly context: RequestContextService,
+    private readonly audiences: AudienceService,
   ) {}
 
   private emailFrom(req: any): string {
@@ -79,6 +84,18 @@ export class MessagesController {
     return { directory: entries.filter((e) => (seen.has(e.email) ? false : (seen.add(e.email), true))) };
   }
 
+  /**
+   * Groups this caller may write to. Declared before the `:id` routes on
+   * purpose — Nest matches in order, and `@Get(':id')` would otherwise answer
+   * this as "message 'audiences' not found".
+   */
+  @Get('audiences')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager', 'Teacher')
+  async audienceOptions() {
+    return { audiences: await this.audiences.optionsFor() };
+  }
+
   @Get('inbox')
   inbox(@Req() req: any, @Query('folder') folder?: string) {
     return this.call('inbox', { callerEmail: this.emailFrom(req), folder: folder ?? 'inbox' });
@@ -107,6 +124,35 @@ export class MessagesController {
   @Post()
   send(@Req() req: any, @Body() body: Record<string, unknown>) {
     return this.call('send', { ...body, senderEmail: this.emailFrom(req) });
+  }
+
+  /**
+   * One message to a whole audience. Staff only: a class or a cohort of parents
+   * is a broadcast, and the reason this is a separate route from `POST
+   * /messages` rather than a flag on it is that the two need different
+   * authority — anyone may write to a person, only staff may write to a group.
+   */
+  @Post('audience')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager', 'Teacher')
+  async sendToAudience(@Req() req: any, @Body() body: Record<string, unknown>) {
+    const parsed = SendToAudienceSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.issues[0]?.message ?? 'audienceKind, subject and body are required');
+    }
+    const dto = parsed.data;
+    const { label, members } = await this.audiences.resolve(dto.audienceKind, dto.audienceId);
+    return this.call('sendToMany', {
+      senderEmail: this.emailFrom(req),
+      // Same source as the 1:1 route: the display name rides on the body (there
+      // is no name on UserClaims — see auth.service.ts).
+      senderName: typeof body.senderName === 'string' ? body.senderName : null,
+      recipients: members,
+      subject: dto.subject,
+      body: dto.body,
+      attachments: dto.attachments ?? [],
+      audienceLabel: label,
+    });
   }
 
   @Post(':id/read')

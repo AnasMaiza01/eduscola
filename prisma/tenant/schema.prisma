@@ -715,11 +715,17 @@ model MessagesMessage {
   sender_archived    Boolean           @default(false)
   sender_deleted     Boolean           @default(false)
   created_at         DateTime          @default(now()) @db.Timestamptz(6)
+  /// Set on every copy of a message sent to a whole audience (messages 0002),
+  /// so the SENDER's list can fold the copies back into one entry. Recipients
+  /// hold an ordinary message and are never shown the rest of the list.
+  audience_batch_id  String?
+  audience_label     String?
   parent             MessagesMessage?  @relation("MessagesThread", fields: [parent_message_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   replies            MessagesMessage[] @relation("MessagesThread")
 
   @@index([recipient_email], map: "messages__message_recipient_idx")
   @@index([sender_email], map: "messages__message_sender_idx")
+  @@index([sender_email, audience_batch_id], map: "messages__message_batch_idx")
   @@map("messages__message")
 }
 

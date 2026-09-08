@@ -14,6 +14,9 @@ import {
 import { eventSubscriptionSubject, EventEnvelope } from '@eduscola/contracts';
 import teachersPlugin from '@eduscola/plugin-teachers';
 import messagesPlugin from '@eduscola/plugin-messages';
+import studentsPlugin from '@eduscola/plugin-students';
+import coursesPlugin from '@eduscola/plugin-courses';
+import classesPlugin from '@eduscola/plugin-classes';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 
@@ -65,7 +68,7 @@ async function main(): Promise<void> {
   ] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  const plugins = [teachersPlugin, messagesPlugin];
+  const plugins = [teachersPlugin, messagesPlugin, studentsPlugin, coursesPlugin, classesPlugin];
   for (const p of plugins) await runtime.register(p);
   for (const t of ['acme', 'globex']) await repo.updateSubscription(t, 'enterprise');
   for (const t of ['acme', 'globex']) {
@@ -73,7 +76,7 @@ async function main(): Promise<void> {
       await repo.grantEntitlement(t, p.manifest.entitlement);
       await runtime.enableForTenant(t, p.manifest.id);
     }
-    for (const tbl of ['messages__message', 'teachers__teacher']) {
+    for (const tbl of ['messages__message', 'classes__class_student', 'classes__class', 'courses__course', 'students__student', 'teachers__teacher']) {
       await db.tenantQuery(t, `DELETE FROM ${tbl}`);
     }
   }
@@ -196,6 +199,104 @@ async function main(): Promise<void> {
   const gotSent = await waitFor(() => events.some((e) => e.type === 'messages.message.sent' && e.tenantId === 'acme'));
   const gotRead = await waitFor(() => events.some((e) => e.type === 'messages.message.read'));
   check('message.sent + message.read published', gotSent && gotRead);
+
+  // ==========================================================================
+  banner('10. Audience sends (a class, its parents, a whole programme)');
+  /*
+   * The point of the fan-out model: an audience send is N ORDINARY messages,
+   * so recipients read/star/archive their copy exactly as a 1:1 mail and never
+   * learn who else was on the list — only the SENDER sees it as one entry.
+   */
+  const roled = (email: string, role: string) =>
+    jwt.sign({ userId: `e2e-${email}`, email, tenantId: 'acme', role }, secret, { algorithm: 'HS256', expiresIn: 3600 });
+  const adminTok = roled('admin@acme.test', 'Admin');
+  const teacherTok = roled('t.aud@acme.test', 'Teacher');
+  const otherTeacherTok = roled('t.other@acme.test', 'Teacher');
+  const studentTok = roled('s.aud1@acme.test', 'Student');
+
+  const tA = (await send('POST', '/teachers', adminTok, { name: 'Aud Teacher', email: 't.aud@acme.test', subject: 'Math' })).body.teacher;
+  const tB = (await send('POST', '/teachers', adminTok, { name: 'Other Teacher', email: 't.other@acme.test', subject: 'Bio' })).body.teacher;
+  const crs = (await send('POST', '/courses', adminTok, { name: 'Aud Course', code: 'AUDC1', credits: 2 })).body.course;
+  const mkClass = async (name: string, teacherId: string) =>
+    (await send('POST', '/classes', adminTok, {
+      courseId: crs.id, teacherId, name, startDate: '2026-09-01', endDate: '2026-12-15', room: 'R', capacity: 30,
+    })).body.class;
+  const classA = await mkClass('Aud Class A', tA.id);
+  const classB = await mkClass('Aud Class B', tB.id);
+  const stu1 = (await send('POST', '/students', adminTok, { name: 'Aud S1', email: 's.aud1@acme.test' })).body.student;
+  const stu2 = (await send('POST', '/students', adminTok, { name: 'Aud S2', email: 's.aud2@acme.test' })).body.student;
+  await send('POST', `/classes/${classA.id}/students`, adminTok, { studentId: stu1.id });
+  await send('POST', `/classes/${classA.id}/students`, adminTok, { studentId: stu2.id });
+
+  const blast = await send('POST', '/messages/audience', adminTok, {
+    audienceKind: 'class', audienceId: String(classA.id), subject: 'Sortie scolaire', body: 'Rendez-vous lundi 8h.',
+  });
+  check('audience send reaches every member of the class', blast.ok && blast.body.result?.recipientCount === 2);
+  check('the send is labelled with the class NAME, not its id',
+    String(blast.body.result?.audienceLabel ?? '').includes('Aud Class A'));
+
+  const s1Inbox = (await send('GET', '/messages/inbox', roled('s.aud1@acme.test', 'Student'))).body.messages as any[];
+  const s2Inbox = (await send('GET', '/messages/inbox', roled('s.aud2@acme.test', 'Student'))).body.messages as any[];
+  check('each member gets their OWN copy, carrying the audience label',
+    s1Inbox[0]?.subject === 'Sortie scolaire' && s2Inbox[0]?.subject === 'Sortie scolaire'
+      && String(s1Inbox[0]?.audienceLabel ?? '').includes('Aud Class A'));
+  check('a recipient is NOT told how many others received it',
+    s1Inbox[0]?.recipientCount === undefined);
+  check('the copies are independent: one member reading does not mark the other read',
+    (await send('POST', `/messages/${s1Inbox[0].id}/read`, roled('s.aud1@acme.test', 'Student'))).ok
+      && ((await send('GET', '/messages/inbox', roled('s.aud2@acme.test', 'Student'))).body.messages as any[])[0]?.isRead === false);
+
+  const adminSent = (await send('GET', '/messages/sent', adminTok)).body.messages as any[];
+  const batchRows = adminSent.filter((m) => m.audienceLabel);
+  check('the sender sees ONE entry for the batch, not one per recipient', batchRows.length === 1);
+  check('…and that entry reports how many people it reached', batchRows[0]?.recipientCount === 2);
+
+  // -- who may address a group -------------------------------------------------
+  check('a Teacher may write to a class they teach',
+    (await send('POST', '/messages/audience', teacherTok, {
+      audienceKind: 'class', audienceId: String(classA.id), subject: 'Devoir', body: 'Chapitre 3.',
+    })).ok);
+  check("a Teacher may NOT write to another teacher's class → 404 (its existence is not their business)",
+    (await send('POST', '/messages/audience', teacherTok, {
+      audienceKind: 'class', audienceId: String(classB.id), subject: 'x', body: 'y',
+    })).status === 404);
+  check('a Teacher may NOT address a tenant-wide audience → 403',
+    (await send('POST', '/messages/audience', teacherTok, { audienceKind: 'all-students', subject: 'x', body: 'y' })).status === 403);
+  check('a Teacher may NOT address a whole programme → 403',
+    (await send('POST', '/messages/audience', teacherTok, { audienceKind: 'program', audienceId: '1', subject: 'x', body: 'y' })).status === 403);
+  check('a Student may not broadcast at all → 403',
+    (await send('POST', '/messages/audience', studentTok, {
+      audienceKind: 'class', audienceId: String(classA.id), subject: 'x', body: 'y',
+    })).status === 403);
+  check('sending to an audience without a token → 401',
+    (await send('POST', '/messages/audience', undefined, { audienceKind: 'all-students', subject: 'x', body: 'y' })).status === 401);
+
+  // -- the compose picker only offers what the caller may actually send to ------
+  const adminOpts = (await send('GET', '/messages/audiences', adminTok)).body.audiences as any[];
+  const teacherOpts = (await send('GET', '/messages/audiences', teacherTok)).body.audiences as any[];
+  const otherOpts = (await send('GET', '/messages/audiences', otherTeacherTok)).body.audiences as any[];
+  check('Admin is offered the tenant-wide audiences',
+    ['all-teachers', 'all-students', 'all-parents'].every((k) => adminOpts.some((o) => o.kind === k)));
+  check('a Teacher is offered only their own classes',
+    teacherOpts.length > 0
+      && teacherOpts.every((o) => o.kind === 'class' || o.kind === 'class-parents')
+      && teacherOpts.every((o) => String(o.id) === String(classA.id)));
+  check('…and a different teacher is offered a different set',
+    otherOpts.every((o) => String(o.id) === String(classB.id)));
+  check('a Student is not offered any audience at all → 403',
+    (await send('GET', '/messages/audiences', studentTok)).status === 403);
+
+  // -- refusals that protect the mailbox ---------------------------------------
+  check('a targeted audience without an id → 400',
+    (await send('POST', '/messages/audience', adminTok, { audienceKind: 'class', subject: 'x', body: 'y' })).status === 400);
+  const emptyClass = await mkClass('Aud Empty', tA.id);
+  check('an audience with nobody in it is refused, not silently sent to no one',
+    (await send('POST', '/messages/audience', adminTok, {
+      audienceKind: 'class', audienceId: String(emptyClass.id), subject: 'x', body: 'y',
+    })).status === 400);
+
+  check('every delivered copy emitted messages.message.sent (this is what mails the recipients)',
+    events.filter((e) => e.type === 'messages.message.sent' && (e.payload as any)?.recipientEmail === 's.aud2@acme.test').length >= 1);
 
   // ==========================================================================
   banner('Messages plugin — E2E');

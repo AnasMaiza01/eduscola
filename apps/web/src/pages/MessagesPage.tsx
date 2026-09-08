@@ -11,6 +11,9 @@ import {
   apiMessageDirectory,
   apiMessageThread,
   apiSendMessage,
+  apiMessageAudiences,
+  apiSendToAudience,
+  MessageAudience,
   apiSentMessages,
   apiStarMessage,
   Message,
@@ -42,6 +45,16 @@ function formatDate(iso: string): string {
 }
 
 function displayName(m: Message, side: 'sender' | 'recipient'): string {
+  /*
+   * In the SENT list an audience send is one collapsed row standing for many
+   * copies, so naming the single recipient it happens to be built from would
+   * be a lie — show the group it went to, and how many people that was.
+   * A RECIPIENT's copy is left alone: they hold an ordinary message and have no
+   * business seeing the size of the list.
+   */
+  if (side === 'recipient' && m.audienceLabel) {
+    return m.recipientCount ? `${m.audienceLabel} (${m.recipientCount})` : m.audienceLabel;
+  }
   return side === 'sender' ? (m.senderName ?? m.senderEmail) : (m.recipientName ?? m.recipientEmail);
 }
 
@@ -277,6 +290,15 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
   const [directory, setDirectory] = useState<MessageDirectoryEntry[]>([]);
   const [myEmail, setMyEmail] = useState('');
   const [recipient, setRecipient] = useState('');
+  /*
+   * Audiences are fetched, not assumed: the endpoint already filters them to
+   * what THIS caller may address (a teacher gets their own classes, a student
+   * gets a 403), so an empty list is the signal to hide the group option
+   * entirely rather than offer a choice the send would refuse.
+   */
+  const [audiences, setAudiences] = useState<MessageAudience[]>([]);
+  const [mode, setMode] = useState<'person' | 'group'>('person');
+  const [audienceIdx, setAudienceIdx] = useState('');
   const [subject, setSubject] = useState(replyTo ? (replyTo.subject.startsWith('Re: ') ? replyTo.subject : `Re: ${replyTo.subject}`) : '');
   const [body, setBody] = useState('');
   const [attachments, setAttachments] = useState<MessageAttachment[]>([]);
@@ -294,6 +316,8 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
       }
     }).catch(() => undefined);
     apiMessageDirectory().then(setDirectory).catch(() => undefined);
+    // A reply is always to one person, so the group option is not offered there.
+    if (!replyTo) apiMessageAudiences().then(setAudiences).catch(() => setAudiences([]));
   }, [replyTo]);
 
   useEffect(() => {
@@ -326,6 +350,19 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
     setSending(true);
     setError(null);
     try {
+      if (mode === 'group') {
+        const picked = audiences[Number(audienceIdx)];
+        if (!picked) throw new Error(t('Pick a group to write to'));
+        await apiSendToAudience({
+          audienceKind: picked.kind,
+          audienceId: picked.id,
+          subject: subject.trim(),
+          body,
+          attachments: attachments.length ? attachments : undefined,
+        });
+        onSent();
+        return;
+      }
       const entry = directory.find((d) => d.email === recipient.toLowerCase());
       await apiSendMessage({
         recipientEmail: recipient.trim().toLowerCase(),
@@ -356,6 +393,43 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
           <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label="Close"><X size={18} /></button>
         </div>
 
+        {audiences.length > 0 && (
+          <div className="flex gap-1 rounded-lg bg-surface-100 p-1 text-sm dark:bg-surface-800">
+            {(['person', 'group'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMode(m)}
+                className={
+                  'flex-1 rounded-md px-3 py-1.5 font-medium transition ' +
+                  (mode === m ? 'bg-white shadow-sm dark:bg-surface-900' : 'text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')
+                }
+              >
+                {m === 'person' ? t('To a person') : t('To a group')}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {mode === 'group' ? (
+          <label className="text-sm font-medium">
+            {t('Group')}
+            <select
+              value={audienceIdx}
+              onChange={(e) => setAudienceIdx(e.target.value)}
+              required
+              className="mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"
+            >
+              <option value="">{t('Pick a group…')}</option>
+              {audiences.map((a, i) => (
+                <option key={`${a.kind}:${a.id ?? 'all'}`} value={String(i)}>{a.label}</option>
+              ))}
+            </select>
+            <span className="mt-1 block text-xs font-normal text-surface-500">
+              {t('Everyone in the group receives their own copy — they cannot see the other recipients.')}
+            </span>
+          </label>
+        ) : (
         <label className="text-sm font-medium">
           {t('To')}
           <input
@@ -372,6 +446,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
             ))}
           </datalist>
         </label>
+        )}
 
         <label className="text-sm font-medium">
           {t('Subject')}
