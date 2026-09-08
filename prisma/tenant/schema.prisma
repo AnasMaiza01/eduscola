@@ -518,9 +518,41 @@ model InternshipsInternship {
   is_remote                     Boolean                  @default(false)
   is_paid                       Boolean                  @default(false)
   salary                        Decimal?                 @db.Decimal(12, 2)
+  /// The uploaded report itself (plugin migration 0003_report_file). Stored in
+  /// the row like every other document in this module, not on disk.
+  report_filename               String?
+  report_file_size              Int?
+  report_payload                Bytes?
+  report_uploaded_at            DateTime?                @db.Timestamptz(6)
+  /// Real FKs (plugin migration 0004: `REFERENCES … (id)` with no ON DELETE,
+  /// hence NoAction on both sides). Modelled for the same reason
+  /// InternshipsApplication.internship is — an unmodelled FK reads as an
+  /// object the template does not know about, and the tenant align refuses
+  /// the resulting DROP.
+  /// Named `company_entity`, not `company`: the free-text `company` column
+  /// above predates the Company table and is still the one most rows carry.
+  company_entity                InternshipsCompany?      @relation(fields: [company_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  offer                         InternshipsOffer?        @relation(fields: [offer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   applications                  InternshipsApplication[]
 
   @@map("internships__internship")
+}
+
+/// Stage paperwork (convention, report, evaluation grid) as stored bytes, one
+/// row per document — plugin migration 0002_document.
+model InternshipsDocument {
+  id            BigInt    @id @default(autoincrement())
+  internship_id BigInt
+  kind          String
+  filename      String
+  file_size     Int
+  payload       Bytes
+  signed_by     String?
+  signed_at     DateTime? @db.Timestamptz(6)
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("internships__document")
 }
 
 /// Stages module: a real Company entity, distinct from the free-text
@@ -543,6 +575,8 @@ model InternshipsCompany {
   deleted_at     DateTime? @db.Timestamptz(6)
   created_at     DateTime  @default(now()) @db.Timestamptz(6)
   updated_at     DateTime  @default(now()) @db.Timestamptz(6)
+  offers         InternshipsOffer[]
+  internships    InternshipsInternship[]
 
   @@map("internships__company")
 }
@@ -561,6 +595,12 @@ model InternshipsOffer {
   deleted_at  DateTime? @db.Timestamptz(6)
   created_at  DateTime  @default(now()) @db.Timestamptz(6)
   updated_at  DateTime  @default(now()) @db.Timestamptz(6)
+  /// Real FK, created ON DELETE CASCADE by the plugin (an offer cannot outlive
+  /// its company) — declared with onUpdate: NoAction because that is what
+  /// Postgres gives a `REFERENCES … ON DELETE CASCADE` clause.
+  company     InternshipsCompany @relation(fields: [company_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  internships InternshipsInternship[]
+  applications InternshipsApplication[]
 
   @@index([company_id], map: "idx_internships__offer_company")
   @@map("internships__offer")
@@ -581,6 +621,8 @@ model InternshipsApplication {
   /// Real FK (migration 20260813050000: ON DELETE SET NULL) — modelled so the
   /// template matches the database and `prisma:drift` stays clean.
   internship    InternshipsInternship? @relation(fields: [internship_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  /// Real FK, ON DELETE CASCADE (withdrawing an offer takes its applications).
+  offer         InternshipsOffer       @relation(fields: [offer_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   applied_at    DateTime               @default(now()) @db.Timestamptz(6)
   created_at    DateTime               @default(now()) @db.Timestamptz(6)
   updated_at    DateTime               @default(now()) @db.Timestamptz(6)
@@ -691,7 +733,10 @@ model NotificationsNotification {
   read_at    DateTime? @db.Timestamptz(6)
   created_at DateTime  @default(now()) @db.Timestamptz(6)
 
-  @@index([user_email, created_at], map: "notifications__notification_user_idx")
+  // DESC matters: the runtime creates (user_email, created_at DESC), and an
+  // index declared without the sort is a DIFFERENT object — the tenant align
+  // then emits DROP INDEX + CREATE INDEX and is refused.
+  @@index([user_email, created_at(sort: Desc)], map: "notifications__notification_user_idx")
   @@index([user_email], map: "notifications__notification_unread_idx")
   @@map("notifications__notification")
 }
@@ -708,7 +753,9 @@ model MaterialsMaterial {
   data          Bytes
   created_at    DateTime @default(now()) @db.Timestamptz(6)
 
-  @@index([course_id, created_at], map: "materials__material_course_idx")
+  // (course_id, created_at DESC) at runtime — see the note on
+  // notifications__notification_user_idx.
+  @@index([course_id, created_at(sort: Desc)], map: "materials__material_course_idx")
   @@map("materials__material")
 }
 
