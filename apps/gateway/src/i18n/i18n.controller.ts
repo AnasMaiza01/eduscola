@@ -1,19 +1,22 @@
 import { Body, Controller, Logger, Post, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { getMany, setMany } from './translation-cache';
 
 /**
  * Machine-translation endpoint powering the app's whole-page auto-translate.
  * The web app posts a batch of UI strings; we translate them with the same LLM
- * the AI assistant uses (Mistral) and cache results in-process so repeated
- * strings are free. Data protection is instructed in the prompt: proper nouns,
- * names, emails, codes and numbers are kept unchanged. If no MISTRAL_API_KEY is
- * set (or the call fails), we return the originals — the UI just stays English.
+ * the AI assistant uses (Mistral) and cache the results so repeated strings are
+ * free. Data protection is instructed in the prompt: proper nouns, names,
+ * emails, codes and numbers are kept unchanged. If no MISTRAL_API_KEY is set
+ * (or the call fails), we return the originals — the UI just stays English.
+ *
+ * The cache lives in Redis (see ./translation-cache), NOT in this process: an
+ * LLM translation costs ~0.33 s per string against ~16 ms for a cache hit, so
+ * a cache that emptied on every restart put that cold path back in front of
+ * the first user after each deploy.
  */
 
 const MISTRAL_URL = 'https://api.mistral.ai/v1/chat/completions';
-// `${target}:${source}` -> translation. Small unbounded-ish cache; UI string
-// space is finite, so this stays modest and avoids re-hitting the LLM.
-const CACHE = new Map<string, string>();
 const MAX_BATCH = 100;
 
 /**
@@ -88,7 +91,7 @@ export class I18nController {
     if (texts.length === 0 || target === 'en') return { translations: texts };
 
     const langName = LANG_NAMES[target] ?? target;
-    const out: (string | null)[] = texts.map((t) => CACHE.get(`${target}:${t}`) ?? null);
+    const out: (string | null)[] = await getMany(target, texts);
     const missIdx = out.map((v, i) => (v === null ? i : -1)).filter((i) => i >= 0);
     const apiKey = (process.env.MISTRAL_API_KEY ?? '').trim();
 
@@ -97,11 +100,15 @@ export class I18nController {
       const miss = missIdx.map((i) => texts[i]);
       try {
         const translated = await callMistral(apiKey, langName, miss);
+        const fresh: Array<{ source: string; translation: string }> = [];
         missIdx.forEach((idx, k) => {
           const tr = translated[k] ?? texts[idx];
-          CACHE.set(`${target}:${texts[idx]}`, tr);
+          fresh.push({ source: texts[idx], translation: tr });
           out[idx] = tr;
         });
+        // Best-effort and awaited: the next request for these strings should
+        // find them, and the write is a single pipelined round trip.
+        await setMany(target, fresh);
       } catch (err) {
         if (err instanceof MistralAuthError) {
           authFailedUntil = Date.now() + AUTH_COOLDOWN_MS;

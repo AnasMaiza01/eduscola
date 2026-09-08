@@ -1,4 +1,5 @@
 import { apiTranslate } from './api';
+import { FR } from './i18n';
 
 /**
  * Whole-page auto-translation. When the app language isn't English, this walks
@@ -34,6 +35,27 @@ function saveCache(lang: string, c: Cache): void {
   } catch {
     /* quota — ignore */
   }
+}
+
+/**
+ * Text the STATIC catalogue has already rendered in the target language.
+ *
+ * `t()` translates from the reviewed dictionary in i18n.tsx before React ever
+ * paints, so by the time this module walks the DOM those strings are correct
+ * French already — but nothing here could tell them apart from untranslated
+ * English, so they were collected, sent to the LLM and rewritten anyway. That
+ * cost a round trip per catalogue string AND replaced reviewed wording with
+ * whatever the model preferred, which is how the Pédagogiques tabs turned
+ * `Planning des cours` into `Planification des cours`.
+ *
+ * Matching on the catalogue's VALUES is what makes adding a dictionary entry
+ * actually remove an LLM call, rather than merely change what gets sent.
+ * (A data string that happens to equal a catalogue value — a student named
+ * "Date" — is skipped too, which is also what we want: data is not UI copy.)
+ */
+const CATALOGUE: Record<string, Set<string>> = { fr: new Set(Object.values(FR)) };
+function alreadyInTargetLanguage(lang: string, text: string): boolean {
+  return CATALOGUE[lang]?.has(text) ?? false;
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -130,6 +152,39 @@ function schedule(root: HTMLElement, lang: string, gen: number): void {
   queue = queue.then(() => translateRoot(root, lang, gen)).catch(() => undefined);
 }
 
+/**
+ * How many strings go in one request, and how many requests run at once.
+ *
+ * The endpoint's latency is dominated by the LLM WRITING the translations, so
+ * it scales with the size of the batch, not with the number of requests:
+ * measured at ~7 s for 20 strings, ~20 s for 60 and ~34 s for 100. Sixty
+ * strings in one sequential request was therefore the worst of both — a long
+ * generation that nothing else could overlap with. Twenty at a time, several
+ * in flight, turns the same 60 strings from one 20 s wait into three ~7 s
+ * waits that happen together.
+ *
+ * PARALLELISM IS CAPPED, and the cap is the point: the gateway allows ~100
+ * authenticated requests per minute per IP (RATE_LIMIT_AUTH), which an
+ * unbounded `Promise.all` over a large page would spend in one burst — and
+ * the 429s would land on the page's own data requests, not just on
+ * translation. Six in flight keeps a page's worth of translation well inside
+ * the budget while still overlapping the waits.
+ */
+const CHUNK = 20;
+const CONCURRENCY = 6;
+
+/** Run `worker` over `items`, at most CONCURRENCY at a time. */
+async function inParallel<T>(items: T[], worker: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const runners = Array.from({ length: Math.min(CONCURRENCY, items.length) }, async () => {
+    while (next < items.length) {
+      const item = items[next++];
+      await worker(item);
+    }
+  });
+  await Promise.all(runners);
+}
+
 async function translateRoot(root: HTMLElement, lang: string, gen: number): Promise<void> {
   if (gen !== generation) return;
   {
@@ -142,23 +197,25 @@ async function translateRoot(root: HTMLElement, lang: string, gen: number): Prom
     const need = new Set<string>();
     for (const n of nodes) {
       const key = (n.nodeValue || '').trim();
-      if (!(key in cache)) need.add(key);
+      if (!(key in cache) && !alreadyInTargetLanguage(lang, key)) need.add(key);
     }
     for (const a of attrs) {
       const key = a.value.trim();
-      if (!(key in cache)) need.add(key);
+      if (!(key in cache) && !alreadyInTargetLanguage(lang, key)) need.add(key);
     }
     if (need.size) {
       const missing = [...need];
-      for (let i = 0; i < missing.length; i += 60) {
-        const chunk = missing.slice(i, i + 60);
+      const chunks: string[][] = [];
+      for (let i = 0; i < missing.length; i += CHUNK) chunks.push(missing.slice(i, i + CHUNK));
+      await inParallel(chunks, async (chunk) => {
         try {
           const translated = await apiTranslate(chunk, lang);
           chunk.forEach((s, k) => (cache[s] = translated[k] ?? s));
         } catch {
+          // Cache the originals so a failed chunk is not re-requested forever.
           chunk.forEach((s) => (cache[s] = s));
         }
-      }
+      });
       saveCache(lang, cache);
     }
 
