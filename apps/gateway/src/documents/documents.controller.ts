@@ -16,6 +16,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
+import { isStoredStudentPhoto } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
@@ -1001,13 +1002,15 @@ export class DocumentsController {
         const { program } = s.program_id
           ? await this.call('programs', 'getById', { id: String(s.program_id) }).catch(() => ({ program: null }))
           : { program: null };
-        // `photo` may be stored as a raw base64 string OR a `data:image/...;base64,`
-        // URI (never fetched here — an external URL is left as a blank photo box,
-        // same as a missing photo; studentCard's own try/catch covers bad bytes).
-        const photoRaw = typeof s.photo === 'string' ? s.photo.trim() : '';
-        const photoBase64 = photoRaw && !/^https?:\/\//i.test(photoRaw)
-          ? photoRaw.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '')
-          : null;
+        // Read the photo through its own op rather than off whichever student
+        // shape we ended up with: `findStudent()` falls back to the narrow
+        // `list` payload, which deliberately carries no photo, and `getPhoto`
+        // is also the one place that knows a legacy `/uploads/...` path is not
+        // an image (feeding one to pdfkit as base64 only reaches its catch).
+        const { photo: studentPhoto } = await this.call('students', 'getPhoto', { id: String(s.id) })
+          .catch(() => ({ photo: null }));
+        const stored = (studentPhoto as { photo?: string | null } | null)?.photo ?? null;
+        const photoBase64 = isStoredStudentPhoto(stored) ? stored.slice(stored.indexOf(',') + 1) : null;
         buffer = await this.pdf.studentCard(header, {
           name: s.name,
           id: String(s.id),

@@ -49,5 +49,6 @@ export * from './audit';
 export * from './cash';
 export * from './notification';
 export * from './material';
+export * from './student-photo';
 export * from './security/field-cipher';
 export * from './security/password-policy';

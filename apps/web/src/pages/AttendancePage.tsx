@@ -29,6 +29,8 @@ import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAuth } from '../auth';
 import { useChild } from '../child-context';
 import { useAcademicYear } from '../academic-year';
+import { StudentAvatar } from '../components/StudentAvatar';
+import { useStudentPhotos } from '../hooks/useStudentPhotos';
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
@@ -434,6 +436,11 @@ function TakeAttendance({ session, onClose, onSaved }: { session: AttendanceSess
     };
   }, []);
 
+  // Faces for the whole roster: a class is a bounded set (tens, not thousands),
+  // so unlike the students table this asks for every id rather than filtering on
+  // a flag first — the response only carries the ones that actually have a photo.
+  const photos = useStudentPhotos(roster.map((s) => String(s.id)));
+
   function toggle(id: string) {
     setPresent((prev) => {
       const next = new Set(prev);
@@ -498,8 +505,11 @@ function TakeAttendance({ session, onClose, onSaved }: { session: AttendanceSess
               {roster.map((s) => {
                 const isPresent = present.has(String(s.id));
                 return (
-                  <li key={s.id} className="flex items-center justify-between px-4 py-2.5 text-sm">
-                    <span className="font-medium">{s.name ?? `#${s.id}`}</span>
+                  <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                    <span className="flex min-w-0 items-center gap-2.5 font-medium">
+                      <StudentAvatar name={s.name} photo={photos[String(s.id)]} size="sm" />
+                      <span className="truncate">{s.name ?? `#${s.id}`}</span>
+                    </span>
                     <button
                       className={
                         'flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold ' +
@@ -597,6 +607,10 @@ function HistoryTab() {
     return groups;
   }, [entries]);
 
+  // One absence log can repeat the same student across many dates, so ask for
+  // each id once rather than once per row.
+  const photos = useStudentPhotos(Array.from(new Set((entries ?? []).map((e) => String(e.studentId)))));
+
   return (
     <div className="space-y-6">
       <div className="card flex flex-wrap items-end gap-4">
@@ -668,12 +682,15 @@ function HistoryTab() {
                 <ul className="divide-y divide-surface-100 dark:divide-surface-800">
                   {g.rows.map((e) => (
                     <li key={`${e.sessionId}-${e.studentId}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                      <div className="min-w-0">
-                        <p className="truncate font-medium">{e.studentName ?? `#${e.studentId}`}</p>
-                        <p className="truncate text-xs text-surface-500">
-                          {e.className ?? '—'}{e.time ? ` · ${e.time}` : ''}
-                          {e.notes ? ` · ${e.notes}` : ''}
-                        </p>
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <StudentAvatar name={e.studentName} photo={photos[String(e.studentId)]} size="sm" />
+                        <div className="min-w-0">
+                          <p className="truncate font-medium">{e.studentName ?? `#${e.studentId}`}</p>
+                          <p className="truncate text-xs text-surface-500">
+                            {e.className ?? '—'}{e.time ? ` · ${e.time}` : ''}
+                            {e.notes ? ` · ${e.notes}` : ''}
+                          </p>
+                        </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
                         <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${e.justified ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-300'}`}>

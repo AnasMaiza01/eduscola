@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, ChangeEvent, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft, Loader2, Pencil, Save, X, User, Trash2, AlertTriangle, Repeat, Download, Plus,
+  ArrowLeft, Loader2, Pencil, Save, X, Trash2, AlertTriangle, Repeat, Download, Plus,
 } from 'lucide-react';
 import {
   apiGetStudent, apiUpdateStudent, apiDeleteStudent, apiListPrograms, apiListCohorts,
@@ -18,10 +18,14 @@ import {
   apiListDocumentRequests, apiListDocumentTypes, apiRequestDocument, apiUpdateDocumentRequestStatus,
   apiGradesByStudent, weightedAverage, Grade,
   apiListAcademicYears, apiReenrollStudent,
+  apiGetStudentPhoto, apiSetStudentPhoto, apiDeleteStudentPhoto,
 } from '../api';
 import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
+import { useToast } from '../toast';
 import { money } from '../utils/format';
+import { StudentAvatar } from '../components/StudentAvatar';
+import { prepareStudentPhoto, STUDENT_PHOTO_ACCEPT } from '../utils/studentPhoto';
 
 /**
  * The full record for one student — every column the students table holds.
@@ -175,6 +179,7 @@ export function StudentDetailPage() {
   // enterprise feature — so the tab is hidden rather than shown and then 403ing.
   const tabs = TABS.filter((t) => t.id !== 'documents' || hasFeature('documents'));
   const { user } = useAuth();
+  const toast = useToast();
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
 
   const [tab, setTab] = useState<Tab>('info');
@@ -189,6 +194,18 @@ export function StudentDetailPage() {
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  // Profile photo. Fetched separately from the record: the detail read already
+  // carries it, but a legacy /uploads path has to be filtered out and only the
+  // photo endpoint knows how — and this keeps the state in one place after an
+  // upload or a removal, without re-reading the whole student.
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  // Only an Admin may change a photo (Manager is read-only on it), so a Manager
+  // sees the face without a control that would 403.
+  const mayEditPhoto = user?.role === 'Admin';
 
   // Re-enrol modal
   const [showEnroll, setShowEnroll] = useState(false);
@@ -217,6 +234,7 @@ export function StudentDetailPage() {
     // with raw ids instead of names.
     apiListPrograms().then((p) => live && setPrograms(p)).catch(() => undefined);
     apiListCohorts().then((c) => live && setCohorts(c)).catch(() => undefined);
+    apiGetStudentPhoto(id).then((p) => live && setPhoto(p.photo)).catch(() => undefined);
     if (isStaff) {
       apiListAcademicYears()
         .then((y) => live && setAcademicYears(y.map((a) => ({ id: String(a.id), name: a.name }))))
@@ -234,6 +252,40 @@ export function StudentDetailPage() {
     const m = new Map(cohorts.map((c) => [String(c.id), c.name]));
     return (cid: unknown) => (cid == null ? '' : m.get(String(cid)) ?? `#${cid}`);
   }, [cohorts]);
+
+  async function onPickPhoto(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // let the same file be re-picked after a failure
+    if (!file) return;
+    setPhotoError(null);
+    setPhotoBusy(true);
+    try {
+      // Resized in the browser (the server has no image library), then
+      // re-validated server-side — see utils/studentPhoto.ts.
+      const prepared = await prepareStudentPhoto(file);
+      const saved = await apiSetStudentPhoto(id, prepared);
+      setPhoto(saved.photo);
+      toast('Photo updated.', 'success');
+    } catch (err) {
+      setPhotoError((err as Error).message);
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  async function onRemovePhoto() {
+    setPhotoError(null);
+    setPhotoBusy(true);
+    try {
+      await apiDeleteStudentPhoto(id);
+      setPhoto(null);
+      toast('Photo removed.', 'success');
+    } catch (err) {
+      setPhotoError((err as Error).message);
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
 
   async function onDelete() {
     if (!student) return;
@@ -351,10 +403,35 @@ export function StudentDetailPage() {
       <BackLink />
 
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-100 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
-            <User size={18} />
-          </span>
+        <div className="flex items-start gap-4">
+          <div className="shrink-0">
+            <StudentAvatar name={student.name} photo={photo} size="2xl" />
+            {mayEditPhoto && (
+              <>
+                <input
+                  ref={photoInput}
+                  type="file"
+                  accept={STUDENT_PHOTO_ACCEPT}
+                  className="hidden"
+                  onChange={onPickPhoto}
+                />
+                <div className="mt-2 flex flex-col items-center gap-0.5">
+                  <button
+                    className="text-xs font-semibold text-brand-600 hover:underline disabled:opacity-40 dark:text-brand-300"
+                    onClick={() => photoInput.current?.click()}
+                    disabled={photoBusy}
+                  >
+                    {photoBusy ? 'Working…' : photo ? 'Change photo' : 'Add a photo'}
+                  </button>
+                  {photo && !photoBusy && (
+                    <button className="text-xs text-surface-500 hover:underline" onClick={onRemovePhoto}>
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
           <div>
             <h1 className="text-2xl font-bold tracking-tight">{student.name}</h1>
             <p className="mt-0.5 text-sm text-surface-500">
@@ -365,6 +442,7 @@ export function StudentDetailPage() {
                 </span>
               )}
             </p>
+            {photoError && <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">{photoError}</p>}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

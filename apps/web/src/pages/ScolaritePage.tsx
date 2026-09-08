@@ -21,6 +21,8 @@ import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { useSubscription } from '../subscription';
 import { useAcademicYear } from '../academic-year';
+import { StudentAvatar } from '../components/StudentAvatar';
+import { useStudentPhotos } from '../hooks/useStudentPhotos';
 import { Skeleton } from '../components/Skeleton';
 import { SetPasswordModal } from '../components/SetPasswordModal';
 import { ParentsPage } from './ParentsPage';
@@ -270,6 +272,8 @@ function StudentsTab() {
   const totalPages = Math.max(1, Math.ceil(filtered.length / STUDENTS_PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pageItems = filtered.slice((safePage - 1) * STUDENTS_PAGE_SIZE, safePage * STUDENTS_PAGE_SIZE);
+  // Faces for the visible page only; the list carries a has_photo flag, not bytes.
+  const photos = useStudentPhotos(pageItems.filter((s) => s.has_photo).map((s) => String(s.id)));
   const rangeStart = filtered.length === 0 ? 0 : (safePage - 1) * STUDENTS_PAGE_SIZE + 1;
   const rangeEnd = Math.min(safePage * STUDENTS_PAGE_SIZE, filtered.length);
 
@@ -474,7 +478,8 @@ function StudentsTab() {
                     className="cursor-pointer border-b border-surface-100 last:border-0 hover:bg-surface-50 dark:border-surface-800/60 dark:hover:bg-surface-800/40"
                   >
                     <td className="px-4 py-3 font-medium">
-                      <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-2">
+                        <StudentAvatar name={s.name} photo={photos[String(s.id)]} size="sm" />
                         {s.name}
                         {s.is_redoublant && <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">{t('Redoublant')}</span>}
                         {s.is_scholarship && <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">{t('Scholarship')}</span>}

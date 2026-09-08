@@ -5,6 +5,7 @@ import { Public } from '../auth/public.decorator';
 import { resolvePublicTenant } from '../public/public-tenant';
 import { CoreClient } from '../core-client.service';
 import { AntiSpamService } from '../leads/anti-spam.service';
+import { optionalStudentPhotoFields } from './student-photo.util';
 
 /**
  * PUBLIC pre-enrollment form (Scolarité "Pré-inscription") — no auth, tenant
@@ -45,6 +46,12 @@ export class PreEnrollController {
       throw new BadRequestException('firstName, lastName and email are required');
     }
 
+    // An applicant's photo is the one binary this PUBLIC route accepts, and it
+    // ends up rendered as an <img src> on the admissions screens — so it is
+    // validated (format, byte budget, real pixel dimensions) exactly as an
+    // Admin's upload is, rather than forwarded as an opaque string.
+    const photoFields = optionalStudentPhotoFields(body);
+
     const res = await this.bus.request({
       targetPlugin: 'students',
       operation: 'preEnroll',
@@ -60,7 +67,7 @@ export class PreEnrollController {
         placeOfBirth: body.placeOfBirth,
         cin: body.cin,
         gender: body.gender,
-        photo: body.photo,
+        ...photoFields,
         phone: body.phone,
         bacType: body.bacType,
         bacYear: body.bacYear,

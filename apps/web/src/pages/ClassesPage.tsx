@@ -28,7 +28,9 @@ import { useI18n } from '../i18n';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
-import { Overlay } from '../components/ui/Modal';
+import { Modal, Overlay } from '../components/ui/Modal';
+import { StudentAvatar } from '../components/StudentAvatar';
+import { useStudentPhotos } from '../hooks/useStudentPhotos';
 
 const PAGE_SIZE = 5;
 
@@ -355,14 +357,23 @@ function ClassModal({
   }
 
   return (
-    <Overlay onClose={onClose}>
-      <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{item ? t('Edit class') : t('Add class')}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
-            <X size={18} />
+    <Modal
+      onClose={onClose}
+      title={item ? t('Edit class') : t('Add class')}
+      onSubmit={onSubmit}
+      footer={
+        <>
+          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>
+            {t('Cancel')}
           </button>
-        </div>
+          <button type="submit" className="btn-primary" disabled={saving}>
+            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
+            {saving ? t('Saving…') : item ? t('Save changes') : t('Create class')}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Name')}</label>
           <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required />
@@ -464,23 +475,17 @@ function ClassModal({
           </div>
         )}
         {error && <p className="text-sm text-red-600">{error}</p>}
-        <div className="flex justify-end gap-2 pt-2">
-          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>
-            {t('Cancel')}
-          </button>
-          <button type="submit" className="btn-primary" disabled={saving}>
-            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}
-            {saving ? t('Saving…') : item ? t('Save changes') : t('Create class')}
-          </button>
-        </div>
-      </form>
-    </Overlay>
+      </div>
+    </Modal>
   );
 }
 
 function RosterModal({ klass, onClose, onChanged, academicYearId }: { klass: ClassItem; onClose: () => void; onChanged: () => void | Promise<void>; academicYearId?: string }) {
   const { t } = useI18n();
   const [roster, setRoster] = useState<RosterStudent[]>([]);
+  // A class roster is a bounded set, so ask for every id — the endpoint only
+  // answers with the students that actually have a photo.
+  const rosterPhotos = useStudentPhotos(roster.map((s) => String(s.id)));
   const [students, setStudents] = useState<Student[]>([]);
   const [pick, setPick] = useState('');
   const [busy, setBusy] = useState(false);
@@ -570,10 +575,13 @@ function RosterModal({ klass, onClose, onChanged, academicYearId }: { klass: Cla
           ) : (
             <ul className="divide-y divide-surface-100 dark:divide-surface-800/60">
               {roster.map((s) => (
-                <li key={s.id} className="flex items-center justify-between px-4 py-2.5 text-sm">
-                  <span>
-                    <span className="font-medium">{s.name ?? `#${s.id}`}</span>
-                    {s.email && <span className="ml-2 text-surface-500">{s.email}</span>}
+                <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <StudentAvatar name={s.name} photo={rosterPhotos[String(s.id)]} size="sm" />
+                    <span className="min-w-0 truncate">
+                      <span className="font-medium">{s.name ?? `#${s.id}`}</span>
+                      {s.email && <span className="ml-2 text-surface-500">{s.email}</span>}
+                    </span>
                   </span>
                   <button
                     className="rounded-lg px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:hover:bg-red-500/10"

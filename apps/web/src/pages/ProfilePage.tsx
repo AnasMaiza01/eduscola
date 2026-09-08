@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { UserRound, Loader2, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, ShieldCheck, MailCheck, MailX } from 'lucide-react';
-import { apiProfile, MyProfile } from '../api';
+import { apiProfile, apiStudentMe, apiGetStudentPhoto, MyProfile } from '../api';
+import { useAuth } from '../auth';
+import { StudentAvatar } from '../components/StudentAvatar';
 
 /**
  * My Profile — every authenticated role. Shows the account identity plus the
@@ -9,14 +11,31 @@ import { apiProfile, MyProfile } from '../api';
  * not configured the Teams card degrades to a "Not configured" note.
  */
 export function ProfilePage() {
+  const { user } = useAuth();
   const [profile, setProfile] = useState<MyProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<string | null>(null);
 
   useEffect(() => {
     apiProfile()
       .then(setProfile)
       .catch((e) => setError((e as Error).message));
   }, []);
+
+  // A Student's own face. This is an ACCOUNT page, and an account has no photo
+  // — the student RECORD does, so it takes the same two hops the portals use:
+  // resolve the record from the JWT email, then read its photo. Entirely
+  // best-effort: /portal/student/me is enterprise-gated and the account may not
+  // match a student row at all, and neither case is worth an error here.
+  useEffect(() => {
+    if (user?.role !== 'Student') return;
+    let live = true;
+    apiStudentMe()
+      .then(({ student }) => apiGetStudentPhoto(String(student.id)))
+      .then((p) => { if (live) setPhoto(p.photo); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [user?.role]);
 
   if (error) {
     return (
@@ -59,9 +78,13 @@ export function ProfilePage() {
 
       <section className="card space-y-4">
         <div className="flex items-center gap-3">
-          <div className="grid h-12 w-12 place-items-center rounded-full bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
-            <UserRound size={22} />
-          </div>
+          {photo ? (
+            <StudentAvatar name={profile.fullName ?? profile.email} photo={photo} size="lg" />
+          ) : (
+            <div className="grid h-12 w-12 place-items-center rounded-full bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
+              <UserRound size={22} />
+            </div>
+          )}
           <div>
             <div className="font-semibold">{profile.fullName ?? profile.email}</div>
             <div className="text-sm text-surface-500">{profile.email}</div>

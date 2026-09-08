@@ -1,4 +1,11 @@
-import { PluginExecutionContext, PluginModule, PluginRegistration } from '@eduscola/contracts';
+import {
+  MAX_STUDENT_PHOTO_BATCH,
+  PluginExecutionContext,
+  PluginModule,
+  PluginRegistration,
+  SetStudentPhotoSchema,
+  isStoredStudentPhoto,
+} from '@eduscola/contracts';
 
 /**
  * Students — the first real business plugin.
@@ -56,6 +63,30 @@ const FULL_COLUMNS = [
   'status', 'is_international', 'specialization',
 ].join(', ');
 
+/**
+ * SQL truth-test for "this student has a photo we can actually render".
+ *
+ * Not `photo IS NOT NULL`: the iTeam import left 21 rows holding legacy
+ * `/uploads/photos/...` filesystem paths, which would render as a broken image.
+ * Mirrors `isStoredStudentPhoto` in the contract.
+ */
+const HAS_PHOTO_SQL = `(s.photo LIKE 'data:image/%') AS has_photo`;
+
+/**
+ * The export projection: every column EXCEPT the photo bytes, which are
+ * replaced by a boolean.
+ *
+ * `listFull` returns every row in the tenant — 2 032 of them in
+ * iteam_university — so carrying a ~40 KB data URI per row would turn a
+ * spreadsheet export into an 80 MB response, and a base64 blob is not
+ * something a spreadsheet cell can use anyway. The bytes are reachable one
+ * student at a time through `getPhoto`, or in bounded batches through
+ * `listPhotos`.
+ */
+const EXPORT_COLUMNS = FULL_COLUMNS.split(', ')
+  .filter((c) => c !== 'photo')
+  .join(', ');
+
 /** Lifecycle of a students__student row (migration 0008). */
 export const STUDENT_STATUSES = ['pre_enrolled', 'registered', 'graduated', 'dropped_out'] as const;
 
@@ -64,11 +95,17 @@ export const STUDENT_STATUSES = ['pre_enrolled', 'registered', 'graduated', 'dro
  * `previous_student_id` are deliberately absent: identity, provenance and the
  * re-enrolment chain are not free-text fields. Anything not listed here is
  * dropped by `update`.
+ *
+ * `photo`/`photo_thumb` are absent for a different reason: they are now
+ * rendered as an `<img src>` across the app, so they have to arrive through
+ * `setPhoto`, which validates the format, the byte budget and the real pixel
+ * dimensions. A generic PATCH would let any well-formed string reach that
+ * attribute.
  */
 const EDITABLE_COLUMNS = [
   'name', 'email', 'program_id', 'class_id',
   'first_name', 'last_name', 'gender', 'nationality', 'date_of_birth', 'place_of_birth',
-  'cin', 'passport', 'photo', 'year',
+  'cin', 'passport', 'year',
   'is_definitive', 'is_scholarship', 'is_redoublant', 'has_professional_activity',
   'is_complete', 'is_cancelled',
   'phone1', 'phone2', 'address', 'email_pro',
@@ -91,7 +128,9 @@ const REQUIRED_COLUMNS = new Set<string>(['name', 'email']);
 const REENROLL_COLUMNS = [
   'name', 'email', 'program_id', 'class_id',
   'first_name', 'last_name', 'gender', 'nationality', 'date_of_birth', 'place_of_birth',
-  'cin', 'passport', 'photo',
+  // Both photo sizes follow the person across a re-enrolment — it is the same
+  // human in the same school, and re-uploading a face every September is busywork.
+  'cin', 'passport', 'photo', 'photo_thumb',
   'phone1', 'phone2', 'address', 'email_pro',
   'parent_phone', 'parent_email', 'mother_name', 'father_name',
   'arrival_date', 'pre_registration_date',
@@ -343,6 +382,10 @@ const students: PluginModule = {
       { operation: 'list', version: 1 },
       { operation: 'get', version: 1 },
       { operation: 'listFull', version: 1 },
+      { operation: 'getPhoto', version: 1 },
+      { operation: 'listPhotos', version: 1 },
+      { operation: 'setPhoto', version: 1 },
+      { operation: 'deletePhoto', version: 1 },
       { operation: 'update', version: 1 },
       { operation: 'delete', version: 1 },
       { operation: 'getCountByProgram', version: 1 },
@@ -853,6 +896,26 @@ const students: PluginModule = {
             ON students__enrollment (person_id, academic_year_id) WHERE deleted_at IS NULL;`,
         down: `DROP INDEX IF EXISTS students__enrollment_person_year_active_key;`,
       },
+      {
+        /**
+         * Profile photos. `photo` (the display size) already existed from the
+         * iTeam parity import; this adds the list-size copy beside it so a
+         * roster or an attendance sheet can paint 30 faces without pulling 30
+         * full-size images. Both are base64 data URIs — see
+         * packages/contracts/src/student-photo.ts for why the bytes live here
+         * rather than in object storage.
+         *
+         * The 21 pre-existing `photo` values in iteam_university are legacy
+         * `/uploads/photos/...` paths from the old application, pointing at a
+         * directory this one has never served. They are deliberately left
+         * alone: every read path ignores a value that is not a data URI, and
+         * scripts/import-legacy-student-photos.mjs converts the real files
+         * behind them into stored photos.
+         */
+        id: '0016_student_photo_thumb',
+        up: `ALTER TABLE students__student ADD COLUMN IF NOT EXISTS photo_thumb TEXT;`,
+        down: `ALTER TABLE students__student DROP COLUMN IF EXISTS photo_thumb;`,
+      },
     ],
   },
 
@@ -884,7 +947,10 @@ const students: PluginModule = {
       bind('place_of_birth', pick(body, 'placeOfBirth', 'place_of_birth'));
       bind('cin', pick(body, 'cin', 'cin'));
       bind('passport', pick(body, 'passport', 'passport'));
+      // Validated gateway-side (SetStudentPhotoSchema); the thumbnail rides
+      // along so a student created with a photo is not faceless in list views.
       bind('photo', pick(body, 'photoUrl', 'photo'));
+      bind('photo_thumb', pick(body, 'photoThumbnail', 'photo_thumb'));
       bind('phone1', pick(body, 'phone1', 'phone1'));
       bind('phone2', pick(body, 'phone2', 'phone2'));
       bind('address', pick(body, 'address', 'address'));
@@ -967,6 +1033,7 @@ const students: PluginModule = {
       bind('cin', pick(body, 'cin', 'cin'));
       bind('gender', pick(body, 'gender', 'gender'));
       bind('photo', pick(body, 'photo', 'photo'));
+      bind('photo_thumb', pick(body, 'photoThumbnail', 'photo_thumb'));
       bind('phone1', pick(body, 'phone', 'phone1'));
       bind('bac_type', pick(body, 'bacType', 'bac_type'));
       bind('bac_year', pick(body, 'bacYear', 'bac_year'));
@@ -1066,8 +1133,11 @@ const students: PluginModule = {
         params.push(`%${search}%`);
         where.push(`(s.name ILIKE $${params.length} OR s.email ILIKE $${params.length} OR s.first_name ILIKE $${params.length} OR s.last_name ILIKE $${params.length})`);
       }
+      // `has_photo` rather than the bytes: this list is unbounded (2 032 rows in
+      // iteam_university), so it tells a caller WHICH rows are worth asking
+      // `listPhotos` for and leaves the transfer to that bounded call.
       const students = await ctx.db.query(
-        `SELECT ${withEnrollment(cols)} FROM students__student s ${ENROLLMENT_JOIN}
+        `SELECT ${withEnrollment(cols)}, ${HAS_PHOTO_SQL} FROM students__student s ${ENROLLMENT_JOIN}
           ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.id DESC`,
         params,
       );
@@ -1087,7 +1157,7 @@ const students: PluginModule = {
       const where = academicYearId != null && String(academicYearId).trim() ? ` WHERE s.academic_year_id = $1` : '';
       const params = where ? [String(academicYearId)] : [];
       const students = await ctx.db.query(
-        `SELECT ${withEnrollment(FULL_COLUMNS)} FROM students__student s ${ENROLLMENT_JOIN}${where} ORDER BY s.id`,
+        `SELECT ${withEnrollment(EXPORT_COLUMNS)}, ${HAS_PHOTO_SQL} FROM students__student s ${ENROLLMENT_JOIN}${where} ORDER BY s.id`,
         params,
       );
       return { students };
@@ -1104,6 +1174,96 @@ const students: PluginModule = {
       );
       if (!rows[0]) throw new Error('student not found');
       return { student: rows[0] };
+    });
+
+    // ------------------------------------------------------------- photos ---
+    /**
+     * One student's photo, both sizes.
+     *
+     * Its own op rather than a read of `get` so that the surfaces which need a
+     * face (the profile header, the student card, a portal) do not have to pull
+     * CIN, passport, home address, parent contacts and fees to get one — and so
+     * that the roles allowed to see a photo are not the roles allowed to see
+     * that record. Authorisation is the gateway's, as everywhere in this plugin.
+     */
+    reg.onRequest('getPhoto', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query<{ photo: string | null; photo_thumb: string | null }>(
+        'SELECT photo, photo_thumb FROM students__student WHERE id = $1',
+        [id],
+      );
+      if (!rows[0]) throw new Error('student not found');
+      // A legacy /uploads path is not a photo this app can serve — report it as
+      // absent so callers render their placeholder instead of a broken image.
+      const photo = isStoredStudentPhoto(rows[0].photo) ? rows[0].photo : null;
+      return {
+        photo: { studentId: id, photo, thumbnail: isStoredStudentPhoto(rows[0].photo_thumb) ? rows[0].photo_thumb : null },
+      };
+    });
+
+    /**
+     * Thumbnails for an explicit set of students — what a roster, a class list
+     * or an attendance sheet calls once for the rows it is about to paint.
+     *
+     * Keyed on ids the caller names rather than on a filter, so the response
+     * size is a function of what is on screen and can never become "every photo
+     * in the tenant". Students with no photo are simply absent from the result.
+     */
+    reg.onRequest('listPhotos', 1, async (payload, ctx) => {
+      const raw = (payload as { ids?: unknown }).ids;
+      const ids = (Array.isArray(raw) ? raw : [])
+        .map((v) => String(v ?? '').trim())
+        .filter((v) => /^\d+$/.test(v))
+        .slice(0, MAX_STUDENT_PHOTO_BATCH);
+      if (ids.length === 0) return { photos: [] };
+      const rows = await ctx.db.query<{ id: string; photo_thumb: string | null }>(
+        `SELECT id::text AS id, photo_thumb FROM students__student
+          WHERE id = ANY($1::bigint[]) AND photo_thumb LIKE 'data:image/%'`,
+        [ids],
+      );
+      return { photos: rows.map((r) => ({ studentId: r.id, thumbnail: r.photo_thumb as string })) };
+    });
+
+    /**
+     * Store both sizes of a student's photo. The caller has already validated
+     * the format, byte budget and pixel dimensions (SetStudentPhotoSchema plus
+     * validateStudentPhotoBytes at the gateway) — the plugin re-checks the shape
+     * anyway, because "the gateway checked it" is not an invariant a table can
+     * rely on when the bus has other callers.
+     */
+    reg.onRequest('setPhoto', 1, async (payload, ctx) => {
+      const p = (payload ?? {}) as Record<string, unknown>;
+      const id = String(p.id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const parsed = SetStudentPhotoSchema.safeParse(p);
+      if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'invalid photo payload');
+      const rows = await ctx.db.query<{ id: string }>(
+        `UPDATE students__student SET photo = $2, photo_thumb = $3, updated_at = now()
+          WHERE id = $1 RETURNING id::text AS id`,
+        [id, parsed.data.photo, parsed.data.thumbnail],
+      );
+      if (!rows[0]) throw new Error('student not found');
+      ctx.logger.info('student photo set', { id, bytes: parsed.data.photo.length });
+      return { photo: { studentId: id, photo: parsed.data.photo, thumbnail: parsed.data.thumbnail } };
+    });
+
+    /**
+     * Clear a student's photo. Also clears a legacy `/uploads/...` path, which
+     * is the only way to get rid of one — nothing else ever writes that column
+     * now, and a value no reader accepts is worth removing when asked.
+     */
+    reg.onRequest('deletePhoto', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const rows = await ctx.db.query<{ id: string }>(
+        `UPDATE students__student SET photo = NULL, photo_thumb = NULL, updated_at = now()
+          WHERE id = $1 RETURNING id::text AS id`,
+        [id],
+      );
+      if (!rows[0]) throw new Error('student not found');
+      ctx.logger.info('student photo deleted', { id });
+      return { deleted: true };
     });
 
     /**
@@ -1315,7 +1475,7 @@ const students: PluginModule = {
         const vals: unknown[] = [
           src.name, src.email, src.program_id, src.class_id,
           src.first_name, src.last_name, src.gender, src.nationality, src.date_of_birth, src.place_of_birth,
-          src.cin, src.passport, src.photo,
+          src.cin, src.passport, src.photo, src.photo_thumb,
           src.phone1, src.phone2, src.address, src.email_pro,
           src.parent_phone, src.parent_email, src.mother_name, src.father_name,
           src.arrival_date, src.pre_registration_date,

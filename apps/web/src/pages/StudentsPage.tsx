@@ -9,6 +9,8 @@ import {
   apiExportStudents, apiDeleteStudent,
 } from '../api';
 import { SetPasswordModal } from '../components/SetPasswordModal';
+import { StudentAvatar } from '../components/StudentAvatar';
+import { useStudentPhotos } from '../hooks/useStudentPhotos';
 import { downloadCsv } from '../utils/exportCsv';
 import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
@@ -158,6 +160,9 @@ export function StudentsPage() {
   const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   const rangeStart = filtered.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
   const rangeEnd = Math.min(safePage * PAGE_SIZE, filtered.length);
+  // Faces for the CURRENT page only, and only for rows the list says have one.
+  // The list itself carries no image bytes — see `has_photo` in api.ts.
+  const photos = useStudentPhotos(pageItems.filter((s) => s.has_photo).map((s) => String(s.id)));
 
   async function reload() {
     setLoading(true);
@@ -458,7 +463,8 @@ export function StudentsPage() {
                   >
                     <td className="px-4 py-3 text-surface-400">{s.id}</td>
                     <td className="px-4 py-3 font-medium">
-                      <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-2">
+                        <StudentAvatar name={s.name} photo={photos[String(s.id)]} size="sm" />
                         {s.name}
                         {s.is_redoublant && (
                           <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">

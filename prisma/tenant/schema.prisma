@@ -1107,7 +1107,13 @@ model StudentsStudent {
   place_of_birth            String?
   cin                       String?
   passport                  String?
+  /// Profile photo, base64 `data:` URI at ~320px (students 0016). Pre-existing
+  /// rows may still hold a legacy `/uploads/photos/...` path from the iTeam
+  /// import; readers treat anything that is not a data URI as "no photo".
   photo                     String?
+  /// ~96px copy of `photo`, so rosters and attendance sheets can paint many
+  /// faces without transferring the display-size image for each one.
+  photo_thumb               String?
   year                      String?
   is_definitive             Boolean?
   is_scholarship            Boolean?

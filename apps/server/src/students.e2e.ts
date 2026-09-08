@@ -562,6 +562,85 @@ async function main(): Promise<void> {
   check('…and is still findable by filtering on that legacy value',
     ((byLegacy.payload?.students ?? []) as Array<{ id: string }>).some((x) => String(x.id) === String(rdC?.id)));
 
+  /**
+   * Profile photos (plugin migration 0016).
+   *
+   * Covers the invariants that are not visible from the type system: that the
+   * unbounded reads carry a FLAG and not image bytes, that a legacy
+   * /uploads/... path is reported as "no photo" rather than handed to an <img>,
+   * that the batch read is bounded and, most importantly, that the photo
+   * columns can no longer be written through the generic PATCH.
+   */
+  banner('15. Student profile photos');
+
+  // A 1x1 PNG and a 1x1 JPEG, small enough to inline and real enough to parse.
+  const PNG_1x1 =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const JPEG_1x1 =
+    'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==';
+
+  const ph = (await call('create', { name: 'Photo Subject', email: `ph-${uuid()}@acme.test` })).payload?.student as { id: string } | undefined;
+  const phId = String(ph?.id);
+
+  const noneYet = await call('getPhoto', { id: phId });
+  check('a new student has no photo', (noneYet.payload as any)?.photo?.photo === null);
+
+  const set = await call('setPhoto', { id: phId, photo: PNG_1x1, thumbnail: JPEG_1x1 });
+  check('setPhoto stores both sizes', (set.payload as any)?.photo?.photo === PNG_1x1);
+  const got = await call('getPhoto', { id: phId });
+  check('getPhoto reads them back', (got.payload as any)?.photo?.thumbnail === JPEG_1x1);
+
+  const badFormat = await call('setPhoto', { id: phId, photo: 'https://example.com/a.jpg', thumbnail: JPEG_1x1 });
+  check('setPhoto refuses a URL instead of image bytes', badFormat.ok === false);
+  const badGif = await call('setPhoto', { id: phId, photo: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', thumbnail: JPEG_1x1 });
+  check('setPhoto refuses a format the student card cannot embed (gif)', badGif.ok === false);
+  const stillThere = await call('getPhoto', { id: phId });
+  check('…and a refused write leaves the stored photo intact', (stillThere.payload as any)?.photo?.photo === PNG_1x1);
+
+  // The load-bearing one: the bytes are rendered as an <img src>, so the only
+  // way in is the validated op. A generic PATCH must silently drop them.
+  // `firstName` is patched with no `lastName` sent (and none stored), so
+  // `update`'s name-recompute (it keeps `name` in sync with first/last name
+  // edits — see plugins/students/src/index.ts) renames the row to "Patched"
+  // itself; the search below targets that new name, not the original.
+  await call('update', { id: phId, photo: 'data:image/png;base64,AAAA', photoThumb: 'x', firstName: 'Patched' });
+  const afterPatch = await call('getPhoto', { id: phId });
+  check('update() cannot overwrite the photo (not an editable column)',
+    (afterPatch.payload as any)?.photo?.photo === PNG_1x1);
+  const patchedRow = (await call('get', { id: phId })).payload?.student as { first_name: string } | undefined;
+  check('…while the rest of the same patch still applied', patchedRow?.first_name === 'Patched');
+
+  // Unbounded reads carry the flag, never the bytes.
+  const phList = ((await call('list', { search: 'Patched' })).payload?.students ?? []) as Array<Record<string, unknown>>;
+  const phRow = phList.find((x) => String(x.id) === phId);
+  check('list reports has_photo', phRow?.has_photo === true);
+  check('…and carries no image bytes', !('photo' in (phRow ?? {})));
+  const phExport = ((await call('listFull', {})).payload?.students ?? []) as Array<Record<string, unknown>>;
+  const phExportRow = phExport.find((x) => String(x.id) === phId);
+  check('the export reports has_photo instead of the bytes',
+    phExportRow?.has_photo === true && !('photo' in (phExportRow ?? {})));
+
+  // Batch read: bounded, and only students that actually have one come back.
+  const noPhoto = (await call('create', { name: 'Photo Absent', email: `pa-${uuid()}@acme.test` })).payload?.student as { id: string } | undefined;
+  const batch = ((await call('listPhotos', { ids: [phId, String(noPhoto?.id)] })).payload as any)?.photos as Array<{ studentId: string }>;
+  check('listPhotos returns only the students that have a photo', batch.length === 1 && String(batch[0].studentId) === phId);
+  const overCap = ((await call('listPhotos', { ids: Array.from({ length: 400 }, (_, i) => String(i + 1)) })).payload as any)?.photos as unknown[];
+  check('listPhotos caps the batch rather than answering unboundedly', overCap.length <= 200);
+
+  // A legacy /uploads path is a path, not an image: it must read as absent.
+  const legacy = (await call('create', { name: 'Photo Legacy', email: `pl-${uuid()}@acme.test` })).payload?.student as { id: string } | undefined;
+  await db.tenantQuery('acme', `UPDATE students__student SET photo = '/uploads/photos/student_1_2.jpg' WHERE id = $1`, [legacy?.id]);
+  const legacyRead = await call('getPhoto', { id: String(legacy?.id) });
+  check('a legacy /uploads path reads as "no photo"', (legacyRead.payload as any)?.photo?.photo === null);
+  const legacyList = ((await call('list', { search: 'Photo Legacy' })).payload?.students ?? []) as Array<Record<string, unknown>>;
+  check('…and has_photo is false for it, so no list renders a broken image',
+    legacyList.find((x) => String(x.id) === String(legacy?.id))?.has_photo === false);
+
+  await call('deletePhoto', { id: phId });
+  const cleared = await call('getPhoto', { id: phId });
+  check('deletePhoto clears both sizes',
+    (cleared.payload as any)?.photo?.photo === null && (cleared.payload as any)?.photo?.thumbnail === null);
+
   banner('Students plugin — Phase 2.1 regression net');
   const allPass = Object.values(results).every(Boolean);
   for (const [k, v] of Object.entries(results)) console.log(`  ${v ? '✓' : '✗'} ${k}`);

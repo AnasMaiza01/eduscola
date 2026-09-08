@@ -1,19 +1,9 @@
 import { useState, FormEvent, ChangeEvent } from 'react';
 import { GraduationCap, Loader2, CheckCircle2, Send, Upload } from 'lucide-react';
 import { apiPreEnroll } from '../api';
+import { prepareStudentPhoto, STUDENT_PHOTO_ACCEPT, PreparedStudentPhoto } from '../utils/studentPhoto';
 import { Logo } from '../components/Logo';
 import { Seo } from '../components/Seo';
-
-const PHOTO_MAX = 1_000_000; // ~750KB source file — this is stored inline on the student row, not a blob table
-
-function readAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('Could not read that file'));
-    reader.readAsDataURL(file);
-  });
-}
 
 interface FormState {
   firstName: string;
@@ -46,7 +36,7 @@ const EMPTY: FormState = {
  */
 export function PreEnrollPage() {
   const [form, setForm] = useState<FormState>(EMPTY);
-  const [photo, setPhoto] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<PreparedStudentPhoto | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,16 +47,16 @@ export function PreEnrollPage() {
   async function onPhotoChange(e: ChangeEvent<HTMLInputElement>) {
     setPhotoError(null);
     const file = e.target.files?.[0];
+    e.target.value = ''; // let the same file be re-picked after a failure
     if (!file) return;
-    if (file.size > PHOTO_MAX) {
-      setPhotoError('Photo must be under 750KB.');
-      e.target.value = '';
-      return;
-    }
     try {
-      setPhoto(await readAsDataUrl(file));
-    } catch {
-      setPhotoError('Could not read that file.');
+      // Resized to the two stored sizes here rather than sent as-is. The old
+      // path uploaded the camera's original, which was the largest thing this
+      // PUBLIC endpoint accepted and was never displayed anywhere; the server
+      // now requires both sizes and validates them.
+      setPhoto(await prepareStudentPhoto(file));
+    } catch (err) {
+      setPhotoError((err as Error).message);
     }
   }
 
@@ -83,7 +73,8 @@ export function PreEnrollPage() {
         placeOfBirth: form.placeOfBirth.trim() || undefined,
         cin: form.cin.trim() || undefined,
         gender: form.gender || undefined,
-        photo: photo ?? undefined,
+        photo: photo?.photo,
+        photoThumbnail: photo?.thumbnail,
         phone: form.phone.trim() || undefined,
         bacType: form.bacType.trim() || undefined,
         bacYear: form.bacYear ? Number(form.bacYear) : undefined,
@@ -150,11 +141,16 @@ export function PreEnrollPage() {
                   </select>
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Photo <span className="text-surface-400">(optional, under 750KB)</span></label>
-                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-surface-300 px-3 py-2.5 text-sm text-surface-600 hover:border-brand-300 dark:border-surface-700 dark:text-surface-300">
-                    <Upload size={15} /> {photo ? 'Photo selected — click to change' : 'Choose a photo'}
-                    <input type="file" accept="image/*" className="hidden" onChange={onPhotoChange} />
-                  </label>
+                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Photo <span className="text-surface-400">(optional)</span></label>
+                  <div className="flex items-center gap-3">
+                    {photo && (
+                      <img src={photo.photo} alt="" className="h-16 w-16 shrink-0 rounded-full object-cover" />
+                    )}
+                    <label className="flex flex-1 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-surface-300 px-3 py-2.5 text-sm text-surface-600 hover:border-brand-300 dark:border-surface-700 dark:text-surface-300">
+                      <Upload size={15} /> {photo ? 'Click to choose a different photo' : 'Choose a photo'}
+                      <input type="file" accept={STUDENT_PHOTO_ACCEPT} className="hidden" onChange={onPhotoChange} />
+                    </label>
+                  </div>
                   {photoError && <p className="mt-1 text-xs text-red-600 dark:text-red-400">{photoError}</p>}
                 </div>
                 <div>

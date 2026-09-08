@@ -3,6 +3,8 @@ import { UserRound, Loader2, GraduationCap, Globe2, Award, Repeat } from 'lucide
 import { apiListClasses, ClassItem } from '../api';
 import { useChild, ChildSelector } from '../child-context';
 import { useI18n } from '../i18n';
+import { StudentAvatar } from '../components/StudentAvatar';
+import { apiGetStudentPhoto } from '../api';
 
 /**
  * "Mon enfant" (Parent) — a read-only profile card for the selected child.
@@ -22,6 +24,22 @@ export function MyChildPage() {
   }, []);
 
   const child = children.find((c) => String(c.id) === selectedChildId) ?? children[0] ?? null;
+
+  // The display size, not a thumbnail: this card is the one place a parent sees
+  // their child's photo at any size, and `GET /students/:id/photo` is scoped
+  // (not StaffOnly like the record itself), so a Parent may read their own
+  // child's. Best-effort — the card is complete without it.
+  const [photo, setPhoto] = useState<string | null>(null);
+  const childId = child ? String(child.id) : null;
+  useEffect(() => {
+    setPhoto(null);
+    if (!childId) return;
+    let live = true;
+    apiGetStudentPhoto(childId)
+      .then((p) => { if (live) setPhoto(p.photo); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [childId]);
   const className = child?.class_id ? classes.find((c) => String(c.id) === String(child.class_id))?.name : null;
 
   return (
@@ -45,9 +63,7 @@ export function MyChildPage() {
       ) : (
         <div className="card space-y-5">
           <div className="flex items-center gap-4">
-            <div className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
-              <UserRound size={28} />
-            </div>
+            <StudentAvatar name={child.name} photo={photo} size="xl" />
             <div>
               <p className="text-lg font-semibold">{child.name}</p>
               <p className="text-sm text-surface-500">{child.email}</p>

@@ -712,6 +712,12 @@ export interface Student {
   status?: StudentStatus | null;
   is_international?: boolean | null;
   specialization?: string | null;
+  /**
+   * Whether this student has a profile photo. The list carries the FLAG, never
+   * the bytes — it is unbounded (2 000+ rows in the largest tenant), so the
+   * images come from `apiListStudentPhotos` for the rows actually on screen.
+   */
+  has_photo?: boolean | null;
 }
 
 export const STUDENT_STATUSES = ['pre_enrolled', 'registered', 'graduated', 'dropped_out'] as const;
@@ -738,6 +744,15 @@ export interface StudentDetail extends Student {
   place_of_birth?: string | null;
   cin?: string | null;
   passport?: string | null;
+  /**
+   * Display-size photo as a data URI, on the detail record only.
+   *
+   * Not settable through `apiUpdateStudent` — the server drops it from a PATCH
+   * on purpose, because it is rendered as an `<img src>` and so has to arrive
+   * through `apiSetStudentPhoto`, which validates it. May still hold a legacy
+   * `/uploads/photos/...` path on rows imported from the old iTeam system;
+   * `apiGetStudentPhoto` reports those as absent.
+   */
   photo?: string | null;
   is_definitive?: boolean | null;
   is_scholarship?: boolean | null;
@@ -948,12 +963,95 @@ export async function apiDeleteStudent(id: string): Promise<void> {
   }
 }
 
+// --- Student photos ---------------------------------------------------------
+
+export interface StudentPhoto {
+  studentId: string;
+  /** ~320px data URI, or null when the student has no photo. */
+  photo: string | null;
+  /** ~96px data URI, or null. */
+  thumbnail: string | null;
+}
+
+/**
+ * GET /students/:id/photo — one student's photo, both sizes.
+ *
+ * Scope-checked rather than role-gated: a Teacher may fetch a face from their
+ * own roster, a Student or Parent their own. A student the caller may not reach
+ * answers 404, like every other scoped single-row read.
+ */
+export async function apiGetStudentPhoto(id: string): Promise<StudentPhoto> {
+  const res = await fetch(`${BASE}/students/${encodeURIComponent(id)}/photo`, { headers: authHeader() });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error('Failed to load the photo');
+  }
+  return (await res.json()).photo as StudentPhoto;
+}
+
+/**
+ * GET /students/photos?ids= — thumbnails for the rows about to be painted.
+ *
+ * One call for a whole roster instead of one per face. Students with no photo
+ * are simply absent from the result, so the caller renders its placeholder for
+ * them. The server caps a request at 200 ids; `useStudentPhotos` chunks for you.
+ */
+export async function apiListStudentPhotos(ids: string[]): Promise<Record<string, string>> {
+  if (ids.length === 0) return {};
+  const res = await fetch(`${BASE}/students/photos?ids=${encodeURIComponent(ids.join(','))}`, {
+    headers: authHeader(),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new Error('Failed to load photos');
+  }
+  const { photos } = (await res.json()) as { photos: { studentId: string; thumbnail: string }[] };
+  return Object.fromEntries(photos.map((p) => [String(p.studentId), p.thumbnail]));
+}
+
+/**
+ * POST /students/:id/photo — upload or replace a photo (Admin only).
+ *
+ * Both sizes are produced by `prepareStudentPhoto` in the browser; the server
+ * re-checks format, size and pixel dimensions before storing them.
+ */
+export async function apiSetStudentPhoto(
+  id: string,
+  photo: { photo: string; thumbnail: string },
+): Promise<StudentPhoto> {
+  const res = await fetch(`${BASE}/students/${encodeURIComponent(id)}/photo`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(photo),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Failed to save the photo');
+  }
+  return (await res.json()).photo as StudentPhoto;
+}
+
+/** DELETE /students/:id/photo — remove a photo (Admin only). */
+export async function apiDeleteStudentPhoto(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/students/${encodeURIComponent(id)}/photo`, {
+    method: 'DELETE',
+    headers: authHeader(),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Failed to remove the photo');
+  }
+}
+
 // --- Scolarité: pre-enrollment, registration, re-enrollment -----------------
 
 /** POST /pre-enroll — PUBLIC, no auth header. Requires an X-Tenant-Code (the pre-enroll page is served on the school's subdomain, same as /login). */
 export async function apiPreEnroll(fields: {
   firstName: string; lastName: string; email: string; dateOfBirth?: string; placeOfBirth?: string;
-  cin?: string; gender?: string; photo?: string; phone?: string; bacType?: string; bacYear?: number; previousInstitution?: string;
+  cin?: string; gender?: string; photo?: string; photoThumbnail?: string;
+  phone?: string; bacType?: string; bacYear?: number; previousInstitution?: string;
 }): Promise<{ student: StudentDetail }> {
   const res = await fetch(`${BASE}/pre-enroll`, {
     method: 'POST',

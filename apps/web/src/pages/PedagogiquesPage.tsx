@@ -21,6 +21,8 @@ import {
 import { StaffExams } from './ExamsPage';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useI18n } from '../i18n';
+import { StudentAvatar } from '../components/StudentAvatar';
+import { useStudentPhotos } from '../hooks/useStudentPhotos';
 import { useToast } from '../toast';
 import { useAcademicYear } from '../academic-year';
 import { useSubscription } from '../subscription';
@@ -493,6 +495,8 @@ function StudentAbsences() {
   const [marking, setMarking] = useState<AttendanceSession | null>(null);
   const [absentIds, setAbsentIds] = useState<Set<string>>(new Set());
   const [roster, setRoster] = useState<Student[]>([]);
+  // Faces for the roster being marked — a class-sized, bounded set.
+  const rosterPhotos = useStudentPhotos(roster.map((s) => String(s.id)));
   const [reportStudentId, setReportStudentId] = useState('');
   const [reportSessions, setReportSessions] = useState<AttendanceSession[] | null>(null);
   const [students, setStudents] = useState<Student[]>([]);
@@ -596,8 +600,9 @@ function StudentAbsences() {
             </div>
             <ul className="max-h-72 space-y-1 overflow-y-auto">
               {roster.map((s) => (
-                <li key={s.id} className="flex items-center gap-2 text-sm">
+                <li key={s.id} className="flex items-center gap-2 py-0.5 text-sm">
                   <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={absentIds.has(String(s.id))} onChange={() => setAbsentIds((a) => { const n = new Set(a); const id = String(s.id); n.has(id) ? n.delete(id) : n.add(id); return n; })} />
+                  <StudentAvatar name={s.name} photo={rosterPhotos[String(s.id)]} size="sm" />
                   {s.name} <span className="text-xs text-surface-400">{absentIds.has(String(s.id)) ? t('absent') : t('present')}</span>
                 </li>
               ))}

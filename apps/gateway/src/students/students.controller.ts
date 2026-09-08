@@ -18,6 +18,8 @@ import {
 import { randomInt } from 'node:crypto';
 import { v4 as uuid } from 'uuid';
 import { EventBus, RequestContextService } from '@eduscola/bus';
+import { MAX_STUDENT_PHOTO_BATCH } from '@eduscola/contracts';
+import { optionalStudentPhotoFields, parseStudentPhotoPayload } from './student-photo.util';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
@@ -148,7 +150,10 @@ export class StudentsController {
       throw new ConflictException('Upgrade your subscription to add more students');
     }
 
-    const { credentials, ...fields } = body ?? {};
+    const { credentials, ...rest } = body ?? {};
+    // A photo may ride along with the create. Validated here rather than trusted:
+    // `photo` is rendered as an <img src> everywhere the student appears.
+    const fields: Record<string, unknown> = { ...rest, ...optionalStudentPhotoFields(rest) };
     // Checked BEFORE the student row is created (was checked after — a
     // Manager's 403 on "Only an Admin may create a login" still left the
     // student row behind, and retrying then hit a duplicate-email 500).
@@ -365,6 +370,40 @@ export class StudentsController {
     return this.call('students', 'listFull', { ...(academicYearId ? { academicYearId } : {}) });
   }
 
+  // --------------------------------------------------------- photos ---------
+  // Declared BEFORE @Get(':id') for the same declaration-order reason as
+  // `export` above: `GET /students/photos` would otherwise be answered as
+  // "student 'photos' not found". The `:id/photo` routes below are two
+  // segments, so they never collide with it.
+
+  /**
+   * Thumbnails for an explicit set of students — one call for the faces a
+   * roster, a class list or an attendance sheet is about to paint.
+   *
+   * Any authenticated member may ask, but the ids are put through the same
+   * scope filter as `GET /students`: a Teacher gets their own roster's faces, a
+   * Student or Parent only their own. A photo is not more sensitive than the
+   * name it sits next to, so it needs no gate the name does not already have —
+   * but it must not become the one endpoint that forgets to apply it.
+   */
+  @Get('photos')
+  async listPhotos(@Query('ids') ids?: string) {
+    const requested = (ids ?? '')
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean);
+    if (requested.length === 0) return { photos: [] };
+    if (requested.length > MAX_STUDENT_PHOTO_BATCH) {
+      throw new BadRequestException(`at most ${MAX_STUDENT_PHOTO_BATCH} ids per request`);
+    }
+    const scope = await this.scope.resolve();
+    // Filter the ids BEFORE the read, not the rows after it: a scoped caller
+    // must not be able to probe which arbitrary ids carry a photo.
+    const allowed = scope.scoped ? requested.filter((id) => this.scope.ownsStudent(scope, id)) : requested;
+    if (allowed.length === 0) return { photos: [] };
+    return this.call('students', 'listPhotos', { ids: allowed });
+  }
+
   // ------------------------------------------------------- requests ---------
   // Declared BEFORE @Get(':id') (Nest matches in declaration order).
   // GET /students/requests is the admin queue; GET /students/:id/requests is
@@ -453,6 +492,49 @@ export class StudentsController {
   @Roles('Admin', 'Manager')
   async get(@Param('id') id: string) {
     return this.call('students', 'get', { id });
+  }
+
+  /**
+   * One student's photo, both sizes.
+   *
+   * Read access is by SCOPE, not by role — unlike the record above. A Teacher
+   * needs the faces of their own roster to take attendance, and a Student or
+   * Parent needs their own; none of them gains anything else by it, because
+   * this route returns the photo and nothing else. `assertStudent` answers 404
+   * (never 403) for a student the caller may not reach, so the endpoint does
+   * not confirm which ids exist.
+   */
+  @Get(':id/photo')
+  async getPhoto(@Param('id') id: string) {
+    this.scope.assertStudent(await this.scope.resolve(), id);
+    return this.call('students', 'getPhoto', { id });
+  }
+
+  /**
+   * Upload (or replace) a student's photo. Admin only.
+   *
+   * The client sends both sizes as data URIs, having resized them with its own
+   * canvas — this codebase has no server-side image library and adding a native
+   * one for avatars is not worth it (see the contract's header). What the
+   * server will not delegate is the checking: format, byte budget and the real
+   * pixel dimensions are all re-derived here from the decoded bytes, so a
+   * caller that skipped the resize, lied about the MIME type, or sent something
+   * that is not an image at all is refused.
+   */
+  @Post(':id/photo')
+  @UseGuards(RolesGuard)
+  @Roles('Admin')
+  async setPhoto(@Param('id') id: string, @Body() body: unknown) {
+    const photo = parseStudentPhotoPayload(body);
+    return this.call('students', 'setPhoto', { id, ...photo });
+  }
+
+  /** Remove a student's photo; the placeholder takes over everywhere. */
+  @Delete(':id/photo')
+  @UseGuards(RolesGuard)
+  @Roles('Admin')
+  async deletePhoto(@Param('id') id: string) {
+    return this.call('students', 'deletePhoto', { id });
   }
 
   /** Patch a student. Admin/Manager only, same reasoning as the detail read. */
