@@ -764,10 +764,10 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
       ) : assignments.length === 0 ? (
         <p className="py-6 text-center text-sm text-surface-500">{t('No subjects assigned yet.')}</p>
       ) : (
-        <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+        <div className="grid gap-3 sm:grid-cols-2">
           {assignments.map((a) => (
-            <li key={a.id} className="py-2.5 text-sm">
-              <div className="flex items-center justify-between gap-3">
+            <div key={a.id} className="card-tight text-sm">
+              <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="truncate font-medium">{a.courseName ?? a.courseId}</p>
                   <p className="truncate text-xs text-surface-500">
@@ -776,33 +776,33 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
                     {a.semester ? ` · ${a.semester}` : ''}
                   </p>
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  {/* This class's OWN files for this subject — the same
-                      component the course page uses, scoped to (class, course)
-                      so two classes taking it keep separate handouts. */}
-                  <button
-                    className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
-                    onClick={() => setFilesFor(filesFor === a.courseId ? null : a.courseId)}
-                  >
-                    {filesFor === a.courseId ? t('Hide files') : t('Files')}
-                  </button>
-                  <button
-                    className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10"
-                    onClick={() => remove(a.courseId)}
-                    disabled={busy}
-                  >
-                    {t('Remove')}
-                  </button>
-                </div>
+              </div>
+              <div className="mt-3 flex items-center gap-1 border-t border-surface-100 pt-2.5 dark:border-surface-800">
+                {/* This class's OWN files for this subject — the same
+                    component the course page uses, scoped to (class, course)
+                    so two classes taking it keep separate handouts. */}
+                <button
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
+                  onClick={() => setFilesFor(filesFor === a.courseId ? null : a.courseId)}
+                >
+                  {filesFor === a.courseId ? t('Hide files') : t('Files')}
+                </button>
+                <button
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10"
+                  onClick={() => remove(a.courseId)}
+                  disabled={busy}
+                >
+                  {t('Remove')}
+                </button>
               </div>
               {filesFor === a.courseId && (
                 <div className="mt-3 rounded-lg border border-surface-200 p-3 dark:border-surface-800">
                   <CourseFilesTab key={`${klass.id}:${a.courseId}`} courseId={a.courseId} classId={klass.id} />
                 </div>
               )}
-            </li>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
     </div>
   );
