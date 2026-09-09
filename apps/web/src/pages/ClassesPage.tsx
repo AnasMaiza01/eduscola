@@ -29,6 +29,7 @@ import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
 import { Modal, Overlay } from '../components/ui/Modal';
+import { PageTabs } from '../components/ui/Tabs';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { useStudentPhotos } from '../hooks/useStudentPhotos';
 
@@ -56,8 +57,10 @@ export function ClassesPage() {
   const [page, setPage] = useState(1);
 
   const [editing, setEditing] = useState<{ item: ClassItem | null } | null>(null);
-  const [roster, setRoster] = useState<ClassItem | null>(null);
-  const [assigning, setAssigning] = useState<ClassItem | null>(null);
+  // One modal for the whole "who's in this class" question (teachers +
+  // students as two tabs) — it used to be two separate icons/modals
+  // (Roster, Course assignments), which split one task across two clicks.
+  const [managing, setManaging] = useState<ClassItem | null>(null);
   const [deleting, setDeleting] = useState<ClassItem | null>(null);
 
   async function reload() {
@@ -152,17 +155,10 @@ export function ClassesPage() {
                             <>
                               <button
                                 className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                                title={t('Roster')}
-                                onClick={() => setRoster(c)}
+                                title={t('Manage teachers & students')}
+                                onClick={() => setManaging(c)}
                               >
                                 <Users size={15} />
-                              </button>
-                              <button
-                                className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                                title={t('Course assignments')}
-                                onClick={() => setAssigning(c)}
-                              >
-                                <BookOpen size={15} />
                               </button>
                               <button
                                 className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
@@ -225,19 +221,11 @@ export function ClassesPage() {
         />
       )}
 
-      {roster && (
-        <RosterModal
-          klass={roster}
-          onClose={() => setRoster(null)}
+      {managing && (
+        <ManageClassModal
+          klass={managing}
+          onClose={() => setManaging(null)}
           onChanged={reload}
-          academicYearId={academicYearId}
-        />
-      )}
-
-      {assigning && (
-        <CourseTeachersModal
-          klass={assigning}
-          onClose={() => setAssigning(null)}
           academicYearId={academicYearId}
         />
       )}
@@ -480,133 +468,66 @@ function ClassModal({
   );
 }
 
-function RosterModal({ klass, onClose, onChanged, academicYearId }: { klass: ClassItem; onClose: () => void; onChanged: () => void | Promise<void>; academicYearId?: string }) {
+/**
+ * Everything about who's in a class, in one place: which teachers cover which
+ * of its courses (a cohort can take several) and which students are enrolled.
+ * These used to be two separate icon buttons/modals (Roster, Course
+ * assignments) — merged because they answer the same question ("who's in
+ * this class?") and an admin routinely needs both in the same sitting.
+ * `orientation="horizontal"` because this is a record-level sub-navigation
+ * (like a student/course detail page's tabs), not page-level — a vertical
+ * rail here would dwarf the modal.
+ */
+function ManageClassModal({
+  klass,
+  onClose,
+  onChanged,
+  academicYearId,
+}: {
+  klass: ClassItem;
+  onClose: () => void;
+  onChanged: () => void | Promise<void>;
+  academicYearId?: string;
+}) {
   const { t } = useI18n();
-  const [roster, setRoster] = useState<RosterStudent[]>([]);
-  // A class roster is a bounded set, so ask for every id — the endpoint only
-  // answers with the students that actually have a photo.
-  const rosterPhotos = useStudentPhotos(roster.map((s) => String(s.id)));
-  const [students, setStudents] = useState<Student[]>([]);
-  const [pick, setPick] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function reloadRoster() {
-    setError(null);
-    try {
-      setRoster(await apiGetClassStudents(klass.id));
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
-
-  useEffect(() => {
-    reloadRoster();
-    apiListStudents(academicYearId).then(setStudents).catch(() => setStudents([]));
-  }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const enrolledIds = new Set(roster.map((r) => r.id));
-  const available = students.filter((s) => !enrolledIds.has(String(s.id)));
-
-  async function enroll() {
-    if (!pick) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await apiEnrollStudent(klass.id, pick);
-      setPick('');
-      await reloadRoster();
-      await onChanged();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function unenroll(studentId: string) {
-    setBusy(true);
-    setError(null);
-    try {
-      await apiUnenrollStudent(klass.id, studentId);
-      await reloadRoster();
-      await onChanged();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const [tab, setTab] = useState<'teachers' | 'students'>('teachers');
 
   return (
     <Overlay onClose={onClose}>
-      <div className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+      <div className="w-full max-w-2xl space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-semibold">{klass.name} — {t('roster')}</h2>
-            <p className="text-sm text-surface-500">
-              {roster.length}/{klass.capacity} {t('enrolled')}
-            </p>
+            <h2 className="text-lg font-semibold">{klass.name}</h2>
+            {klass.course_name && <p className="text-sm text-surface-500">{klass.course_name}</p>}
           </div>
           <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
             <X size={18} />
           </button>
         </div>
 
-        <div className="flex gap-2">
-          <select className="field" value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">{t('Add a student…')}</option>
-            {available.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-          <button className="btn-primary shrink-0" onClick={enroll} disabled={!pick || busy}>
-            <UserPlus size={16} className="mr-1.5" /> {t('Enroll')}
-          </button>
-        </div>
-
-        {error && <p className="text-sm text-red-600">{error}</p>}
-
-        <div className="max-h-64 overflow-auto rounded-lg border border-surface-200 dark:border-surface-800">
-          {roster.length === 0 ? (
-            <p className="py-8 text-center text-sm text-surface-500">{t('No students enrolled yet.')}</p>
+        <PageTabs
+          label={t('Class management sections')}
+          orientation="horizontal"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { key: 'teachers', label: t('Teachers'), icon: <BookOpen size={16} /> },
+            { key: 'students', label: t('Students'), icon: <Users size={16} /> },
+          ]}
+        >
+          {tab === 'teachers' ? (
+            <ClassTeachersSection klass={klass} academicYearId={academicYearId} />
           ) : (
-            <ul className="divide-y divide-surface-100 dark:divide-surface-800/60">
-              {roster.map((s) => (
-                <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    <StudentAvatar name={s.name} photo={rosterPhotos[String(s.id)]} size="sm" />
-                    <span className="min-w-0 truncate">
-                      <span className="font-medium">{s.name ?? `#${s.id}`}</span>
-                      {s.email && <span className="ml-2 text-surface-500">{s.email}</span>}
-                    </span>
-                  </span>
-                  <button
-                    className="rounded-lg px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:hover:bg-red-500/10"
-                    onClick={() => unenroll(s.id)}
-                    disabled={busy}
-                  >
-                    {t('Remove')}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <ClassStudentsSection klass={klass} onChanged={onChanged} academicYearId={academicYearId} />
           )}
-        </div>
+        </PageTabs>
       </div>
     </Overlay>
   );
 }
 
-/**
- * Course-teacher assignments (iteam parity): who teaches which course for
- * this class/cohort, with an optional per-course CC formula + semester
- * override — most useful on a cohort, which has no single course/teacher of
- * its own (its course_id/teacher_id come back empty from the fallback).
- */
-function CourseTeachersModal({ klass, onClose, academicYearId }: { klass: ClassItem; onClose: () => void; academicYearId?: string }) {
+/** Teachers tab of ManageClassModal — see/assign/remove who teaches which course for this class. */
+function ClassTeachersSection({ klass, academicYearId }: { klass: ClassItem; academicYearId?: string }) {
   const { t } = useI18n();
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
@@ -674,75 +595,188 @@ function CourseTeachersModal({ klass, onClose, academicYearId }: { klass: ClassI
   }
 
   return (
-    <Overlay onClose={onClose}>
-      <div className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{klass.name} — {t('course assignments')}</h2>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
+    <div className="space-y-4">
+      <p className="text-xs text-surface-500">
+        {t('Assign a teacher to each course this class/cohort takes, with an optional CC-average formula and semester override.')}
+      </p>
+
+      <div className="grid gap-3 rounded-lg border border-surface-200 p-3 dark:border-surface-800 sm:grid-cols-2">
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Course')}</label>
+          <select className="field" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+            <option value="">{t('Select a course…')}</option>
+            {courses.map((c) => (<option key={c.id} value={c.id}>{c.code} — {c.name}</option>))}
+          </select>
         </div>
-        <p className="text-xs text-surface-500">
-          {t('Assign a teacher to each course this class/cohort takes, with an optional CC-average formula and semester override.')}
-        </p>
-
-        <div className="grid gap-3 rounded-lg border border-surface-200 p-3 dark:border-surface-800 sm:grid-cols-2">
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Course')}</label>
-            <select className="field" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
-              <option value="">{t('Select a course…')}</option>
-              {courses.map((c) => (<option key={c.id} value={c.id}>{c.code} — {c.name}</option>))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Teacher')}</label>
-            <select className="field" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
-              <option value="">{t('Select a teacher…')}</option>
-              {teachers.map((tc) => (<option key={tc.id} value={tc.id}>{tc.name}</option>))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-              {t('CC formula')} <span className="text-surface-400">({t('optional')})</span>
-            </label>
-            <input className="field" value={ccFormula} onChange={(e) => setCcFormula(e.target.value)} placeholder={t('e.g. Best 3 of 4 DS')} />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-              {t('Semester')} <span className="text-surface-400">({t('optional')})</span>
-            </label>
-            <input className="field" value={semester} onChange={(e) => setSemester(e.target.value)} placeholder="S1" />
-          </div>
-          <div className="sm:col-span-2">
-            <button
-              className="btn-primary w-full justify-center"
-              onClick={assign}
-              disabled={busy || !courseId || !teacherId}
-            >
-              {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <UserPlus size={16} className="mr-1.5" />} {t('Assign')}
-            </button>
-          </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Teacher')}</label>
+          <select className="field" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
+            <option value="">{t('Select a teacher…')}</option>
+            {teachers.map((tc) => (<option key={tc.id} value={tc.id}>{tc.name}</option>))}
+          </select>
         </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+            {t('CC formula')} <span className="text-surface-400">({t('optional')})</span>
+          </label>
+          <input className="field" value={ccFormula} onChange={(e) => setCcFormula(e.target.value)} placeholder={t('e.g. Best 3 of 4 DS')} />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+            {t('Semester')} <span className="text-surface-400">({t('optional')})</span>
+          </label>
+          <input className="field" value={semester} onChange={(e) => setSemester(e.target.value)} placeholder="S1" />
+        </div>
+        <div className="sm:col-span-2">
+          <button
+            className="btn-primary w-full justify-center"
+            onClick={assign}
+            disabled={busy || !courseId || !teacherId}
+          >
+            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <UserPlus size={16} className="mr-1.5" />} {t('Assign')}
+          </button>
+        </div>
+      </div>
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p className="text-sm text-red-600">{error}</p>}
 
-        {loading ? (
-          <div className="flex items-center gap-2 py-6 text-surface-500"><Loader2 size={16} className="animate-spin" /> {t('Loading…')}</div>
-        ) : assignments.length === 0 ? (
-          <p className="py-6 text-center text-sm text-surface-500">{t('No course assignments yet.')}</p>
+      {loading ? (
+        <div className="flex items-center gap-2 py-6 text-surface-500"><Loader2 size={16} className="animate-spin" /> {t('Loading…')}</div>
+      ) : assignments.length === 0 ? (
+        <p className="py-6 text-center text-sm text-surface-500">{t('No course assignments yet.')}</p>
+      ) : (
+        <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+          {assignments.map((a) => (
+            <li key={a.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+              <div className="min-w-0">
+                <p className="truncate font-medium">{a.courseName ?? a.courseId}</p>
+                <p className="truncate text-xs text-surface-500">
+                  {a.teacherName ?? a.teacherId}
+                  {a.ccFormula ? ` · ${a.ccFormula}` : ''}
+                  {a.semester ? ` · ${a.semester}` : ''}
+                </p>
+              </div>
+              <button
+                className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10"
+                onClick={() => remove(a.courseId)}
+                disabled={busy}
+              >
+                {t('Remove')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Students tab of ManageClassModal — see/enroll/unenroll this class's roster. */
+function ClassStudentsSection({
+  klass,
+  onChanged,
+  academicYearId,
+}: {
+  klass: ClassItem;
+  onChanged: () => void | Promise<void>;
+  academicYearId?: string;
+}) {
+  const { t } = useI18n();
+  const [roster, setRoster] = useState<RosterStudent[]>([]);
+  // A class roster is a bounded set, so ask for every id — the endpoint only
+  // answers with the students that actually have a photo.
+  const rosterPhotos = useStudentPhotos(roster.map((s) => String(s.id)));
+  const [students, setStudents] = useState<Student[]>([]);
+  const [pick, setPick] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function reloadRoster() {
+    setError(null);
+    try {
+      setRoster(await apiGetClassStudents(klass.id));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  useEffect(() => {
+    reloadRoster();
+    apiListStudents(academicYearId).then(setStudents).catch(() => setStudents([]));
+  }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const enrolledIds = new Set(roster.map((r) => r.id));
+  const available = students.filter((s) => !enrolledIds.has(String(s.id)));
+
+  async function enroll() {
+    if (!pick) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiEnrollStudent(klass.id, pick);
+      setPick('');
+      await reloadRoster();
+      await onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unenroll(studentId: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await apiUnenrollStudent(klass.id, studentId);
+      await reloadRoster();
+      await onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-surface-500">
+        {roster.length}/{klass.capacity} {t('enrolled')}
+      </p>
+
+      <div className="flex gap-2">
+        <select className="field" value={pick} onChange={(e) => setPick(e.target.value)}>
+          <option value="">{t('Add a student…')}</option>
+          {available.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+        <button className="btn-primary shrink-0" onClick={enroll} disabled={!pick || busy}>
+          <UserPlus size={16} className="mr-1.5" /> {t('Enroll')}
+        </button>
+      </div>
+
+      {error && <p className="text-sm text-red-600">{error}</p>}
+
+      <div className="max-h-64 overflow-auto rounded-lg border border-surface-200 dark:border-surface-800">
+        {roster.length === 0 ? (
+          <p className="py-8 text-center text-sm text-surface-500">{t('No students enrolled yet.')}</p>
         ) : (
-          <ul className="divide-y divide-surface-100 dark:divide-surface-800">
-            {assignments.map((a) => (
-              <li key={a.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                <div className="min-w-0">
-                  <p className="truncate font-medium">{a.courseName ?? a.courseId}</p>
-                  <p className="truncate text-xs text-surface-500">
-                    {a.teacherName ?? a.teacherId}
-                    {a.ccFormula ? ` · ${a.ccFormula}` : ''}
-                    {a.semester ? ` · ${a.semester}` : ''}
-                  </p>
-                </div>
+          <ul className="divide-y divide-surface-100 dark:divide-surface-800/60">
+            {roster.map((s) => (
+              <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <StudentAvatar name={s.name} photo={rosterPhotos[String(s.id)]} size="sm" />
+                  <span className="min-w-0 truncate">
+                    <span className="font-medium">{s.name ?? `#${s.id}`}</span>
+                    {s.email && <span className="ml-2 text-surface-500">{s.email}</span>}
+                  </span>
+                </span>
                 <button
-                  className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10"
-                  onClick={() => remove(a.courseId)}
+                  className="rounded-lg px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:hover:bg-red-500/10"
+                  onClick={() => unenroll(s.id)}
                   disabled={busy}
                 >
                   {t('Remove')}
@@ -752,7 +786,7 @@ function CourseTeachersModal({ klass, onClose, academicYearId }: { klass: ClassI
           </ul>
         )}
       </div>
-    </Overlay>
+    </div>
   );
 }
 

@@ -903,6 +903,9 @@ export const FR: Record<string, string> = {
   'Pick at least one recipient': 'Choisissez au moins un destinataire',
   'You cannot write to yourself': 'Vous ne pouvez pas vous écrire à vous-même',
   'You can write to 25 people at most in one message': 'Vous pouvez écrire à 25 personnes au maximum dans un même message',
+  // Classes — the merged teachers+students management modal.
+  'Manage teachers & students': 'Gérer enseignants et étudiants',
+  'Class management sections': 'Sections de gestion de la classe',
 };
 
 interface I18nContextValue {

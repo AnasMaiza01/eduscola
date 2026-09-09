@@ -145,10 +145,11 @@ test.describe('academic CRUD', () => {
     await expect(row).toBeVisible();
     await expect(row.getByRole('cell', { name: '0/30' })).toBeVisible();
 
-    // --- enroll via the roster modal --------------------------------------
-    await row.getByTitle('Roster').click();
+    // --- enroll via the Students tab of the merged manage-class modal ------
+    await row.getByTitle('Manage teachers & students').click();
     const roster = adminPage.locator(OVERLAY);
-    await expect(roster.getByRole('heading', { name: `${name} — roster` })).toBeVisible();
+    await expect(roster.getByRole('heading', { name, level: 2 })).toBeVisible();
+    await roster.getByRole('tab', { name: 'Students' }).click();
     await expect(roster.getByText('No students enrolled yet.')).toBeVisible();
 
     await selectByText(roster.locator('select'), student.name);
