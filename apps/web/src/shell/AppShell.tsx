@@ -384,7 +384,7 @@ export function AppShell() {
           // carries no academic/system data, so a hard lockout felt
           // disproportionate to what was asked for; this is a UI-only call.
           to: '/dashboard/messages', icon: Mail, label: mLabel('messages'), show: role !== 'Manager',
-          badge: unreadMessages, badgeCls: 'bg-brand-100 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300',
+          badge: unreadMessages, badgeCls: 'bg-brand-600 text-white dark:bg-brand-500 dark:text-white',
         },
         // Staff document catalogue + request queue; a Student requests documents
         // from the "My Documents" tab of their portal instead.
@@ -574,19 +574,19 @@ export function AppShell() {
         {...(!mobileNavOpen && !isDesktop ? { inert: '' as never, 'aria-hidden': true } : {})}
         className={
           /*
-           * Tinted from the TENANT's own colour, not a fixed hex: `brand-50` is
-           * their brand blended 95% toward white by theme.ts, and when they
+           * Tinted from the TENANT's own colour, not a fixed hex: `brand-100` is
+           * their brand blended 90% toward white by theme.ts, and when they
            * have only uploaded a logo those variables are already the logo's
            * dominant colours (logoTheme.ts). So the rail is the school's
            * colour with no new setting, and contrast cannot break whatever
-           * anyone uploads — even a black logo lands near #f2f2f2. A greyscale
+           * anyone uploads — even a black logo lands near #e5e5e5. A greyscale
            * logo simply degrades to a neutral grey rail.
            *
            * Dark mode keeps the tint as a WASH (`/40` over the near-black
            * canvas): a solid `brand-950` is lighter than surface-950 for most
            * hues, which would make the chrome advance instead of recede.
            */
-          'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-surface-200 bg-brand-50 p-4 transition-transform duration-200 dark:border-surface-800 dark:bg-brand-950/40 ' +
+          'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-surface-200 bg-brand-100 p-4 transition-transform duration-200 dark:border-surface-800 dark:bg-brand-950/40 ' +
           'lg:static lg:z-auto lg:w-60 lg:translate-x-0 ' +
           (mobileNavOpen ? 'translate-x-0 shadow-elevated' : '-translate-x-full')
         }
@@ -686,7 +686,7 @@ export function AppShell() {
       {/* Main column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top bar */}
-        <header className="flex h-16 items-center justify-between gap-2 border-b border-surface-200 bg-brand-50 px-4 dark:border-surface-800 dark:bg-brand-950/40 sm:px-6">
+        <header className="flex h-16 items-center justify-between gap-2 border-b border-surface-200 bg-brand-100 px-4 dark:border-surface-800 dark:bg-brand-950/40 sm:px-6">
           <div className="flex min-w-0 items-center gap-2 lg:shrink-0">
             {/* Hamburger — opens the nav drawer on mobile + tablet (below lg) */}
             <button
@@ -751,7 +751,7 @@ export function AppShell() {
               className="hidden min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-sm text-surface-600 hover:bg-white/70 dark:text-surface-300 dark:hover:bg-surface-800 2xl:inline-flex"
             >
               {(me?.role ?? user?.role) && (
-                <span className="shrink-0 rounded-md bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
+                <span className="shrink-0 rounded-md bg-white px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
                   {me?.role ?? user?.role}
                 </span>
               )}
