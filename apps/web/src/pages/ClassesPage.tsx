@@ -34,7 +34,6 @@ import { useAcademicYear } from '../academic-year';
 import { Modal, Overlay } from '../components/ui/Modal';
 import { PageTabs } from '../components/ui/Tabs';
 import { StudentAvatar } from '../components/StudentAvatar';
-import { CourseFilesTab } from '../components/CourseFilesTab';
 import { useStudentPhotos } from '../hooks/useStudentPhotos';
 
 const PAGE_SIZE = 5;
@@ -630,6 +629,7 @@ function ManageClassModal({
  */
 export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassItem; academicYearId?: string }) {
   const { t } = useI18n();
+  const navigate = useNavigate();
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -640,8 +640,6 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  /** Which subject's files are open — one at a time, inline under its row. */
-  const [filesFor, setFilesFor] = useState<string | null>(null);
 
   /*
    * The subjects on offer are the PROGRAMME's, not the whole catalogue: a class
@@ -778,14 +776,16 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
                 </div>
               </div>
               <div className="mt-3 flex items-center gap-1 border-t border-surface-100 pt-2.5 dark:border-surface-800">
-                {/* This class's OWN files for this subject — the same
-                    component the course page uses, scoped to (class, course)
-                    so two classes taking it keep separate handouts. */}
+                {/* This class's OWN files for this subject, on their own page —
+                    scoped to (class, course) so two classes taking it keep
+                    separate handouts. A page rather than an inline expand: a
+                    class with several subjects made this list scroll for a
+                    full file manager per row. */}
                 <button
                   className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
-                  onClick={() => setFilesFor(filesFor === a.courseId ? null : a.courseId)}
+                  onClick={() => navigate(`/dashboard/classes/${klass.id}/courses/${a.courseId}`)}
                 >
-                  {filesFor === a.courseId ? t('Hide files') : t('Files')}
+                  {t('Files')}
                 </button>
                 <button
                   className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10"
@@ -795,11 +795,6 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
                   {t('Remove')}
                 </button>
               </div>
-              {filesFor === a.courseId && (
-                <div className="mt-3 rounded-lg border border-surface-200 p-3 dark:border-surface-800">
-                  <CourseFilesTab key={`${klass.id}:${a.courseId}`} courseId={a.courseId} classId={klass.id} />
-                </div>
-              )}
             </div>
           ))}
         </div>
