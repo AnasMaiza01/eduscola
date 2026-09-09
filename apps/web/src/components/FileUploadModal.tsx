@@ -19,10 +19,13 @@ const MAX_MATERIAL_BYTES = 5 * 1024 * 1024;
  */
 export function FileUploadModal({
   courseId,
+  classId,
   onClose,
   onUploaded,
 }: {
   courseId: string;
+  /** Uploads the file for ONE class's copy of the subject; omitted = course-wide. */
+  classId?: string;
   onClose: () => void;
   onUploaded: (material: CourseMaterial) => void;
 }) {
@@ -51,6 +54,7 @@ export function FileUploadModal({
       });
       const { material } = await apiUploadCourseMaterial({
         courseId,
+        ...(classId ? { classId } : {}),
         title: title.trim() || file.name,
         description: description.trim() || undefined,
         originalName: file.name,

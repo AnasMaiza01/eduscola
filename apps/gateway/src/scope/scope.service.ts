@@ -142,6 +142,21 @@ export class ScopeService {
     // source; it only ever ADDS course ids, never removes class-derived ones.
     const { courses } = await this.ask('courses', 'list', { teacherId: t.id });
     for (const c of (courses as any[] | undefined) ?? []) scope.courseIds.add(String(c.id));
+    /*
+     * A third source, and the one a programme-shaped class relies on: the
+     * subjects this teacher was made responsible for FOR A GIVEN CLASS
+     * (classes__class_course_teacher). A class takes many subjects, each with
+     * its own teacher, and that assignment is what makes them the person who
+     * uploads its course materials — but it says nothing about the course's
+     * tenant-wide teacher list, so neither source above sees it. Without this
+     * the assignment granted no authority at all: `assertCourse` refused the
+     * very teacher the class named. Only ever ADDS ids.
+     */
+    const { assignments } = await this.ask('classes', 'listCourseTeachers', { teacherId: t.id });
+    for (const a of (assignments as any[] | undefined) ?? []) {
+      if (a?.courseId != null) scope.courseIds.add(String(a.courseId));
+      if (a?.classId != null) scope.classIds.add(String(a.classId));
+    }
     for (const classId of scope.classIds) {
       const { students } = await this.ask('classes', 'getStudents', { id: classId });
       for (const s of (students as any[] | undefined) ?? []) scope.studentIds.add(String(s.id));

@@ -1548,8 +1548,10 @@ export interface ClassItem {
   course_name: string | null;
   teacher_name: string | null;
   student_count: number;
-  // Cohorts carry their imported academic year id; real classes are null and
-  // scope by start_date/end_date instead.
+  /** How many SUBJECTS the class takes — one per (class, course) assignment. */
+  course_count: number;
+  // The academic year this group belongs to. Real classes carry one too now;
+  // rows created before that are null and appear under every year.
   academic_year_id: string | null;
   // The programme (filière/specialité) + year level (e.g. "2ème année") this
   // class belongs to — its own columns, independent of course_id (a class is
@@ -1562,11 +1564,17 @@ export interface ClassItem {
 }
 
 export interface ClassInput {
-  courseId: string;
-  teacherId: string;
+  // A class is a GROUP following a programme: the subjects it takes — each with
+  // its own responsible teacher — are assigned afterwards (apiAssignCourseTeacher)
+  // and live in classes__class_course_teacher. These two remain only as the
+  // server-side MIRROR of the first such subject.
+  courseId?: string;
+  teacherId?: string;
   name: string;
-  startDate: string;
-  endDate: string;
+  // Optional: the academic year scopes a class now (the header selector), and
+  // the server fills the underlying NOT NULL date columns from that year.
+  startDate?: string;
+  endDate?: string;
   room: string;
   capacity: number;
   schedule?: string | null;
@@ -1575,6 +1583,7 @@ export interface ClassInput {
   // courseId, since a class is not tied to a single subject.
   programId?: string | null;
   level?: string | null;
+  academicYearId?: string | null;
 }
 
 export interface RosterStudent {
@@ -4686,6 +4695,8 @@ export async function apiBroadcastNotification(input: { title: string; message?:
 export interface CourseMaterial {
   id: string;
   courseId: string;
+  /** The class this file belongs to; null = course-wide (visible to every class). */
+  classId: string | null;
   title: string;
   description: string | null;
   originalName: string;
@@ -4699,10 +4710,12 @@ export interface CourseMaterial {
  * "Fichiers" tab is the only surface for these files, so a 403 or a server
  * error must read as an error, not as "this course has no documents".
  */
-export const apiListCourseMaterials = (courseId: string) =>
-  portalGet<{ materials: CourseMaterial[] }>(`/materials?courseId=${encodeURIComponent(courseId)}`);
+export const apiListCourseMaterials = (courseId: string, classId?: string) =>
+  portalGet<{ materials: CourseMaterial[] }>(
+    `/materials?courseId=${encodeURIComponent(courseId)}${classId ? `&classId=${encodeURIComponent(classId)}` : ''}`,
+  );
 export async function apiUploadCourseMaterial(payload: {
-  courseId: string; title: string; description?: string; originalName: string; mimeType?: string; data: string;
+  courseId: string; classId?: string; title: string; description?: string; originalName: string; mimeType?: string; data: string;
 }): Promise<{ material: CourseMaterial }> {
   const res = await fetch(`${BASE}/materials`, {
     method: 'POST',

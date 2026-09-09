@@ -98,7 +98,7 @@ export function ClassDetailPage() {
 
   const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
     { key: 'infos', label: t('Informations'), icon: <Info size={16} /> },
-    { key: 'teachers', label: t('Teachers'), icon: <BookOpen size={16} /> },
+    { key: 'teachers', label: t('Courses'), icon: <BookOpen size={16} /> },
     { key: 'students', label: t('Students'), icon: <Users size={16} /> },
   ];
 
@@ -126,7 +126,8 @@ export function ClassDetailPage() {
               )}
             </div>
             <p className="mt-0.5 text-sm text-surface-500">
-              {klass.course_name ?? '—'} · <span className="text-surface-400">#{klass.id}</span>
+              {klass.program_name ?? '—'}{klass.level ? ` · ${klass.level}` : ''} ·{' '}
+              <span className="text-surface-400">#{klass.id}</span>
             </p>
           </div>
         </div>
@@ -171,12 +172,12 @@ export function ClassDetailPage() {
           <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{t('Details')}</h2>
           <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Course')}</dt>
-              <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{klass.course_name ?? '—'}</dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Teacher')}</dt>
-              <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{klass.teacher_name ?? '—'}</dd>
+              {/* The class's subjects, not one course: each is listed with its
+                  own responsible teacher in the Subjects tab. */}
+              <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Courses')}</dt>
+              <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">
+                {klass.course_count > 0 ? klass.course_count : t('None yet')}
+              </dd>
             </div>
             <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Program')}</dt>
@@ -185,14 +186,6 @@ export function ClassDetailPage() {
             <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Level')}</dt>
               <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{klass.level ?? '—'}</dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Start date')}</dt>
-              <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{klass.start_date?.slice(0, 10) || '—'}</dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('End date')}</dt>
-              <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{klass.end_date?.slice(0, 10) || '—'}</dd>
             </div>
             <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Room')}</dt>

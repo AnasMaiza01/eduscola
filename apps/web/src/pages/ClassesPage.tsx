@@ -34,6 +34,7 @@ import { useAcademicYear } from '../academic-year';
 import { Modal, Overlay } from '../components/ui/Modal';
 import { PageTabs } from '../components/ui/Tabs';
 import { StudentAvatar } from '../components/StudentAvatar';
+import { CourseFilesTab } from '../components/CourseFilesTab';
 import { useStudentPhotos } from '../hooks/useStudentPhotos';
 
 const PAGE_SIZE = 5;
@@ -186,7 +187,11 @@ export function ClassesPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h3 className="truncate font-semibold">{c.name}</h3>
-                    <p className="truncate text-sm text-surface-500">{c.course_name ?? '—'}</p>
+                    {/* The PROGRAMME, not a course: a class follows a filière and
+                        takes many subjects, each with its own teacher. */}
+                    <p className="truncate text-sm text-surface-500">
+                      {c.program_name ?? '—'}{c.level ? ` · ${c.level}` : ''}
+                    </p>
                   </div>
                   {mayWrite && (
                     <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
@@ -216,8 +221,10 @@ export function ClassesPage() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
-                  <span className="text-surface-500">{t('Teacher')}</span>
-                  <span className="text-right text-surface-600 dark:text-surface-300">{c.teacher_name ?? '—'}</span>
+                  <span className="text-surface-500">{t('Courses')}</span>
+                  <span className="text-right text-surface-600 dark:text-surface-300">
+                    {c.course_count > 0 ? c.course_count : t('None yet')}
+                  </span>
                   <span className="text-surface-500">{t('Room')}</span>
                   <span className="text-right text-surface-600 dark:text-surface-300">{c.room}</span>
                 </div>
@@ -321,12 +328,17 @@ export function ClassModal({
   academicYearId?: string;
 }) {
   const { t } = useI18n();
+  /*
+   * No Course, no Teacher, no dates. A class is a GROUP following a programme:
+   * its subjects — each with the teacher responsible for it, and for that
+   * subject's course materials — are assigned in the Matières tab and live in
+   * classes__class_course_teacher. And the header's academic-year selector is
+   * what places a class in a year, so asking for a start/end range here was a
+   * second, hand-maintained answer to the same question (the server fills the
+   * underlying NOT NULL columns from the year itself).
+   */
   const [form, setForm] = useState<ClassInput>({
-    courseId: item?.course_id ?? '',
-    teacherId: item?.teacher_id ?? '',
     name: item?.name ?? '',
-    startDate: item?.start_date ?? '',
-    endDate: item?.end_date ?? '',
     room: item?.room ?? '',
     capacity: item?.capacity ?? 30,
     schedule: item?.schedule ?? '',
@@ -334,8 +346,6 @@ export function ClassModal({
     programId: item?.program_id ?? '',
     level: item?.level ?? '',
   });
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -352,8 +362,6 @@ export function ClassModal({
   const [formulaMsg, setFormulaMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    apiListCourses({ academicYearId }).then(setCourses).catch(() => setCourses([]));
-    apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
     apiListPrograms(undefined, academicYearId).then(setPrograms).catch(() => setPrograms([]));
     if (item) {
       apiGetGradingFormula(item.id)
@@ -406,6 +414,8 @@ export function ClassModal({
     try {
       const payload: ClassInput = {
         ...form,
+        // The class belongs to the year the header is showing.
+        academicYearId: academicYearId ?? null,
         name: form.name.trim(),
         room: form.room.trim(),
         capacity: Number(form.capacity) || 1,
@@ -454,28 +464,6 @@ export function ClassModal({
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Course')}</label>
-            <select className="field" value={form.courseId} onChange={(e) => set('courseId', e.target.value)} required>
-              <option value="">{t('Select a course…')}</option>
-              {courses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.code} — {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Teacher')}</label>
-            <select className="field" value={form.teacherId} onChange={(e) => set('teacherId', e.target.value)} required>
-              <option value="">{t('Select a teacher…')}</option>
-              {teachers.map((tc) => (
-                <option key={tc.id} value={tc.id}>
-                  {tc.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
               {t('Program')} <span className="text-surface-400">({t('optional')})</span>
             </label>
@@ -505,14 +493,6 @@ export function ClassModal({
                 </option>
               ))}
             </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Start date')}</label>
-            <input className="field" type="date" value={form.startDate} onChange={(e) => set('startDate', e.target.value)} required />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('End date')}</label>
-            <input className="field" type="date" value={form.endDate} onChange={(e) => set('endDate', e.target.value)} required />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Room')}</label>
@@ -628,7 +608,7 @@ function ManageClassModal({
           value={tab}
           onChange={setTab}
           tabs={[
-            { key: 'teachers', label: t('Teachers'), icon: <BookOpen size={16} /> },
+            { key: 'teachers', label: t('Courses'), icon: <BookOpen size={16} /> },
             { key: 'students', label: t('Students'), icon: <Users size={16} /> },
           ]}
         >
@@ -660,6 +640,21 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** Which subject's files are open — one at a time, inline under its row. */
+  const [filesFor, setFilesFor] = useState<string | null>(null);
+
+  /*
+   * The subjects on offer are the PROGRAMME's, not the whole catalogue: a class
+   * follows a filière, so its matières come from that filière's courses. Done
+   * client-side against `program_id`, which `GET /courses` already returns —
+   * a `programId` filter would have to be added to the courses plugin, its
+   * controller and api.ts for the same result.
+   *
+   * A class with no programme still offers everything rather than nothing: the
+   * programme is optional, and an empty picker would make the tab unusable for
+   * the classes that predate it.
+   */
+  const offered = klass.program_id ? courses.filter((c) => c.program_id === klass.program_id) : courses;
 
   async function reloadAssignments() {
     setError(null);
@@ -718,7 +713,10 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
   return (
     <div className="space-y-4">
       <p className="text-xs text-surface-500">
-        {t('Assign a teacher to each course this class/cohort takes, with an optional CC-average formula and semester override.')}
+        {t('Every subject this class takes, and the teacher responsible for it — including its course materials.')}
+        {klass.program_id
+          ? ` ${t('Subjects are those of the class programme.')}`
+          : ` ${t('This class has no programme yet, so every subject is offered.')}`}
       </p>
 
       <div className="grid gap-3 rounded-lg border border-surface-200 p-3 dark:border-surface-800 sm:grid-cols-2">
@@ -726,7 +724,7 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Course')}</label>
           <select className="field" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
             <option value="">{t('Select a course…')}</option>
-            {courses.map((c) => (<option key={c.id} value={c.id}>{c.code} — {c.name}</option>))}
+            {offered.map((c) => (<option key={c.id} value={c.id}>{c.code} — {c.name}</option>))}
           </select>
         </div>
         <div>
@@ -764,26 +762,44 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
       {loading ? (
         <div className="flex items-center gap-2 py-6 text-surface-500"><Loader2 size={16} className="animate-spin" /> {t('Loading…')}</div>
       ) : assignments.length === 0 ? (
-        <p className="py-6 text-center text-sm text-surface-500">{t('No course assignments yet.')}</p>
+        <p className="py-6 text-center text-sm text-surface-500">{t('No subjects assigned yet.')}</p>
       ) : (
         <ul className="divide-y divide-surface-100 dark:divide-surface-800">
           {assignments.map((a) => (
-            <li key={a.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-              <div className="min-w-0">
-                <p className="truncate font-medium">{a.courseName ?? a.courseId}</p>
-                <p className="truncate text-xs text-surface-500">
-                  {a.teacherName ?? a.teacherId}
-                  {a.ccFormula ? ` · ${a.ccFormula}` : ''}
-                  {a.semester ? ` · ${a.semester}` : ''}
-                </p>
+            <li key={a.id} className="py-2.5 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate font-medium">{a.courseName ?? a.courseId}</p>
+                  <p className="truncate text-xs text-surface-500">
+                    {a.teacherName ?? a.teacherId}
+                    {a.ccFormula ? ` · ${a.ccFormula}` : ''}
+                    {a.semester ? ` · ${a.semester}` : ''}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  {/* This class's OWN files for this subject — the same
+                      component the course page uses, scoped to (class, course)
+                      so two classes taking it keep separate handouts. */}
+                  <button
+                    className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
+                    onClick={() => setFilesFor(filesFor === a.courseId ? null : a.courseId)}
+                  >
+                    {filesFor === a.courseId ? t('Hide files') : t('Files')}
+                  </button>
+                  <button
+                    className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10"
+                    onClick={() => remove(a.courseId)}
+                    disabled={busy}
+                  >
+                    {t('Remove')}
+                  </button>
+                </div>
               </div>
-              <button
-                className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10"
-                onClick={() => remove(a.courseId)}
-                disabled={busy}
-              >
-                {t('Remove')}
-              </button>
+              {filesFor === a.courseId && (
+                <div className="mt-3 rounded-lg border border-surface-200 p-3 dark:border-surface-800">
+                  <CourseFilesTab key={`${klass.id}:${a.courseId}`} courseId={a.courseId} classId={klass.id} />
+                </div>
+              )}
             </li>
           ))}
         </ul>

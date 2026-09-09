@@ -13,6 +13,16 @@ export const MAX_MATERIAL_BYTES = 5 * 1024 * 1024;
 export interface MaterialResponse {
   id: string;
   courseId: string;
+  /**
+   * The CLASS this file was uploaded for, when it was uploaded from a class's
+   * subject (`classes__class_course_teacher`). The same course is taught to
+   * several classes by different teachers, each with their own handouts, so a
+   * file belongs to a (class, course) pair — not to the course alone.
+   * NULL means course-wide: every file uploaded before this existed, and
+   * anything uploaded from the course page itself. Those stay visible to every
+   * class taking that course, which is what they already were.
+   */
+  classId: string | null;
   title: string;
   description: string | null;
   originalName: string;
@@ -25,6 +35,8 @@ export interface MaterialResponse {
 
 export const UploadMaterialSchema = z.object({
   courseId: z.string().min(1),
+  /** Scopes the file to one class's subject; omitted = course-wide (see MaterialResponse). */
+  classId: z.string().min(1).optional(),
   title: z.string().min(1).max(200),
   description: z.string().max(2000).optional(),
   originalName: z.string().min(1),

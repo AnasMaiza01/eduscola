@@ -12,11 +12,29 @@ import { blankToUndefined } from './zod-optional-id';
 
 export const CreateClassSchema = blankToUndefined(
   z.object({
-  courseId: z.string().min(1),
-  teacherId: z.string().min(1),
+  /**
+   * OPTIONAL since the class became programme-shaped: a class is a GROUP of
+   * students following a programme, and the subjects it takes — each with its
+   * own teacher — live in `classes__class_course_teacher` (see
+   * `assignCourseTeacher`). These two stay as a MIRROR of the first assigned
+   * subject/teacher, never the authority, exactly like
+   * `courses__course.teacher_id` since Phase 39: every legacy single-course
+   * consumer (exams' resolveCourseId, teacher-payments, the timetable,
+   * ScopeService.indexClasses) keeps resolving a real value.
+   */
+  courseId: z.string().min(1).optional(),
+  teacherId: z.string().min(1).optional(),
   name: z.string().min(1),
-  startDate: z.string().min(1),
-  endDate: z.string().min(1),
+  /**
+   * OPTIONAL: the academic YEAR is what scopes a class now (the global header
+   * selector), so the form no longer asks for a date range. The columns are
+   * NOT NULL and stay — they are filled from the chosen year's own start/end
+   * dates, so everything that reads them (the timetable palette's
+   * `classMatchesYear` date-overlap fallback, hour totals over a range) keeps
+   * working and keeps AGREEING with the year.
+   */
+  startDate: z.string().min(1).optional(),
+  endDate: z.string().min(1).optional(),
   room: z.string().min(1),
   capacity: z.number().int().positive(),
   schedule: z.string().min(1).optional(),
@@ -27,6 +45,8 @@ export const CreateClassSchema = blankToUndefined(
   // subject, so these are never derived from the course it references.
   programId: z.string().min(1).optional(),
   level: z.string().min(1).optional(),
+  /** Defaults to the tenant's active year when omitted (like every other module). */
+  academicYearId: z.string().min(1).optional(),
 }),
 );
 export type CreateClassDto = z.infer<typeof CreateClassSchema>;
@@ -45,6 +65,7 @@ export const UpdateClassSchema = z
     hoursPerWeek: z.number().nonnegative().optional(),
     programId: z.string().min(1).nullable().optional(),
     level: z.string().min(1).nullable().optional(),
+    academicYearId: z.string().min(1).nullable().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: 'at least one field is required',
@@ -80,10 +101,18 @@ export interface ClassResponse {
   course_name: string | null;
   teacher_name: string | null;
   student_count: number;
-  // Set for cohorts (their imported academic year, matching a
-  // scheduling__academic_year id); null for classes__class rows, which scope by
-  // start_date/end_date instead. Lets callers narrow a list to one year.
+  // The academic year this group belongs to (a scheduling__academic_year id).
+  // Cohorts carry their imported year; classes__class rows now carry one too
+  // (classes/0008) — pre-0008 rows are NULL and are shown under EVERY year
+  // rather than vanishing from all of them.
   academic_year_id: string | null;
+  /**
+   * How many SUBJECTS (matières) this class takes — one row per
+   * (class, course) in `classes__class_course_teacher`, each with its own
+   * assigned teacher. This is the real shape of a class; `course_id`/
+   * `course_name` above are only the first of them, kept for legacy callers.
+   */
+  course_count: number;
   /**
    * The programme (filière/specialité) this class belongs to, and its year
    * level within it (e.g. "2ème année"). A classes__class row carries these

@@ -24,6 +24,7 @@ import {
 interface MaterialRow {
   id: string;
   course_id: string;
+  class_id: string | null;
   title: string;
   description: string | null;
   original_name: string;
@@ -33,11 +34,12 @@ interface MaterialRow {
   created_at: string;
 }
 
-const COLUMNS = `id, course_id, title, description, original_name, mime_type, size_bytes, uploaded_by, created_at`;
+const COLUMNS = `id, course_id, class_id, title, description, original_name, mime_type, size_bytes, uploaded_by, created_at`;
 
 const toMaterial = (r: MaterialRow): MaterialResponse => ({
   id: r.id,
   courseId: r.course_id,
+  classId: r.class_id,
   title: r.title,
   description: r.description,
   originalName: r.original_name,
@@ -85,6 +87,26 @@ const materials: PluginModule = {
           CREATE INDEX IF NOT EXISTS materials__material_course_idx ON materials__material (course_id, created_at DESC);`,
         down: 'DROP TABLE IF EXISTS materials__material;',
       },
+      {
+        /**
+         * Which CLASS a file was uploaded for.
+         *
+         * The same course is taught to several classes, each by the teacher
+         * assigned to it in `classes__class_course_teacher` — so handouts
+         * belong to a (class, course) pair, not to the course alone. Nullable
+         * and additive: every existing row stays course-wide and keeps showing
+         * up for every class taking that course, which is exactly what it was
+         * before this column existed.
+         */
+        id: '0002_material_class',
+        up: `
+          ALTER TABLE materials__material ADD COLUMN IF NOT EXISTS class_id TEXT;
+          CREATE INDEX IF NOT EXISTS materials__material_class_idx
+            ON materials__material (class_id, course_id, created_at DESC);`,
+        down: `
+          DROP INDEX IF EXISTS materials__material_class_idx;
+          ALTER TABLE materials__material DROP COLUMN IF EXISTS class_id;`,
+      },
     ],
   },
 
@@ -102,11 +124,11 @@ const materials: PluginModule = {
       if (buf.length > MAX_MATERIAL_BYTES) throw new Error('file is larger than 5MB');
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO materials__material (course_id, title, description, original_name, mime_type, size_bytes, uploaded_by, data)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-          [p.courseId, p.title.trim().slice(0, 200), p.description?.trim()?.slice(0, 2000) ?? null, p.originalName.slice(0, 255), p.mimeType ?? null, buf.length, uploadedBy, buf],
+          `INSERT INTO materials__material (course_id, class_id, title, description, original_name, mime_type, size_bytes, uploaded_by, data)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+          [p.courseId, p.classId ?? null, p.title.trim().slice(0, 200), p.description?.trim()?.slice(0, 2000) ?? null, p.originalName.slice(0, 255), p.mimeType ?? null, buf.length, uploadedBy, buf],
         );
-        t.emit('materials.material.uploaded', 1, { id: rows[0].id, courseId: p.courseId });
+        t.emit('materials.material.uploaded', 1, { id: rows[0].id, courseId: p.courseId, classId: p.classId ?? null });
         return rows[0].id;
       });
       ctx.logger.info('material uploaded', { id, courseId: p.courseId, bytes: buf.length });
@@ -118,10 +140,24 @@ const materials: PluginModule = {
     reg.onRequest('list', 1, async (payload, ctx) => {
       const courseId = String((payload as { courseId?: unknown }).courseId ?? '').trim();
       if (!courseId) throw new Error('courseId is required');
-      const rows = await ctx.db.query<MaterialRow>(
-        `SELECT ${COLUMNS} FROM materials__material WHERE course_id = $1 ORDER BY id DESC`,
-        [courseId],
-      );
+      const classId = String((payload as { classId?: unknown }).classId ?? '').trim();
+      /*
+       * With a class: that class's own files PLUS the course-wide ones
+       * (class_id IS NULL) — every file uploaded before this column existed is
+       * course-wide, so scoping strictly would empty every class's Fichiers
+       * tab on the day this shipped. Without a class: the whole course, which
+       * is what the course page has always shown.
+       */
+      const rows = classId
+        ? await ctx.db.query<MaterialRow>(
+            `SELECT ${COLUMNS} FROM materials__material
+              WHERE course_id = $1 AND (class_id = $2 OR class_id IS NULL) ORDER BY id DESC`,
+            [courseId, classId],
+          )
+        : await ctx.db.query<MaterialRow>(
+            `SELECT ${COLUMNS} FROM materials__material WHERE course_id = $1 ORDER BY id DESC`,
+            [courseId],
+          );
       return { materials: rows.map(toMaterial) };
     });
 

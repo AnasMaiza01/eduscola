@@ -906,6 +906,17 @@ export const FR: Record<string, string> = {
   // Classes — the merged teachers+students management modal.
   'Manage teachers & students': 'Gérer enseignants et étudiants',
   'Class management sections': 'Sections de gestion de la classe',
+  // Classes — a class follows a programme and takes many subjects, each with
+  // its own responsible teacher and its own course materials.
+  'No subjects assigned yet.': 'Aucune matière affectée pour l’instant.',
+  'None yet': 'Aucune',
+  'Files': 'Fichiers',
+  'Hide files': 'Masquer les fichiers',
+  'Every subject this class takes, and the teacher responsible for it — including its course materials.':
+    'Chaque matière suivie par cette classe, et l’enseignant qui en est responsable — y compris ses supports de cours.',
+  'Subjects are those of the class programme.': 'Les matières proposées sont celles de la filière de la classe.',
+  'This class has no programme yet, so every subject is offered.':
+    'Cette classe n’a pas encore de filière : toutes les matières sont proposées.',
 };
 
 interface I18nContextValue {

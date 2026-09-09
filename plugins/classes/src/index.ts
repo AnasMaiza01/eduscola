@@ -34,6 +34,8 @@ interface ClassRow {
   schedule: string | null;
   hours_per_week: number;
   student_count: number;
+  course_count: number;
+  academic_year_id: string | null;
   program_id: string | null;
   level: string | null;
   created_at: string;
@@ -150,6 +152,29 @@ async function resolveClassNames(ctx: PluginExecutionContext, ids: string[]): Pr
   return out;
 }
 
+/** The tenant's active academic year, best-effort over the bus (same as every other plugin). */
+async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
+  const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
+  const year = res.ok ? (res.payload as { year?: { id?: unknown } }).year : null;
+  return year?.id != null ? String(year.id) : null;
+}
+
+/**
+ * The start/end dates of an academic year, for the NOT NULL date columns the
+ * form no longer asks for. Best-effort: an unresolvable year (scheduling
+ * disabled, no year created yet) falls back to today, which is what the column
+ * would have held anyway — never a fabricated span that contradicts a real year.
+ */
+async function resolveYearRange(ctx: PluginExecutionContext, yearId: string | null): Promise<{ start: string; end: string }> {
+  const today = new Date().toISOString().slice(0, 10);
+  if (!yearId) return { start: today, end: today };
+  const res = await ctx.request('scheduling', 'getYear', 1, { id: yearId });
+  const year = res.ok ? (res.payload as { year?: { startDate?: unknown; endDate?: unknown } }).year : null;
+  const start = year?.startDate != null ? String(year.startDate).slice(0, 10) : today;
+  const end = year?.endDate != null ? String(year.endDate).slice(0, 10) : today;
+  return { start, end };
+}
+
 const toResponse = (row: ClassRow, courseName: string | null, teacherName: string | null, programName: string | null = null): ClassResponse => ({
   id: row.id,
   course_id: row.course_id,
@@ -164,7 +189,8 @@ const toResponse = (row: ClassRow, courseName: string | null, teacherName: strin
   course_name: courseName,
   teacher_name: teacherName,
   student_count: row.student_count,
-  academic_year_id: null, // classes__class scopes by date range, not a year id
+  course_count: row.course_count ?? 0,
+  academic_year_id: row.academic_year_id ?? null,
   program_id: row.program_id,
   program_name: programName,
   level: row.level,
@@ -177,9 +203,10 @@ const SELECT_CLASS = `
   SELECT c.id, c.course_id, c.teacher_id, c.name,
          c.start_date::text AS start_date, c.end_date::text AS end_date,
          c.room, c.capacity, c.schedule, c.hours_per_week::float8 AS hours_per_week,
-         c.program_id, c.level,
+         c.program_id, c.level, c.academic_year_id,
          c.created_at, c.updated_at,
-         (SELECT count(*)::int FROM classes__class_student cs WHERE cs.class_id = c.id) AS student_count
+         (SELECT count(*)::int FROM classes__class_student cs WHERE cs.class_id = c.id) AS student_count,
+         (SELECT count(*)::int FROM classes__class_course_teacher ct WHERE ct.class_id = c.id::text) AS course_count
     FROM classes__class c`;
 
 /**
@@ -238,6 +265,10 @@ const cohortToResponse = (row: CohortRow, studentCount: number, programName: str
   course_name: null,
   teacher_name: null,
   student_count: studentCount,
+  // A cohort's subjects live in the same class_course_teacher table, keyed by
+  // its id — but the count is resolved by the caller (selectCohorts does not
+  // join), so a cohort reports 0 rather than a wrong number.
+  course_count: 0,
   // The cohort's imported year (matches a scheduling__academic_year id) — lets
   // the UI narrow a 100+-cohort list to the selected academic year.
   academic_year_id: row.academic_year_id ?? null,
@@ -452,6 +483,31 @@ const classes: PluginModule = {
                                      ADD COLUMN IF NOT EXISTS level      TEXT;`,
         down: `ALTER TABLE classes__class DROP COLUMN IF EXISTS program_id, DROP COLUMN IF EXISTS level;`,
       },
+      {
+        /**
+         * The academic YEAR a class belongs to, as its own column — mirroring
+         * classes__cohort, which has had one since 0003.
+         *
+         * Until now a `classes__class` row was placed in a year only by its
+         * start_date/end_date range, which is why the form asked for both. The
+         * global header year selector is the real scoping control, so the dates
+         * became a second, hand-maintained source of the same fact.
+         *
+         * Deliberately ADD-only: start_date/end_date/course_id/teacher_id stay
+         * NOT NULL and are filled by `create` (dates from the chosen year, the
+         * two ids as a mirror of the first assigned subject). Making them
+         * nullable would emit `ALTER TABLE … DROP NOT NULL` into the Prisma
+         * align diff, which `scripts/prisma-migrate-tenants.sh` REFUSES
+         * (`^\s*(DROP|ALTER TABLE .* DROP)`) — that is what stalls a deploy.
+         */
+        id: '0008_class_academic_year',
+        up: `
+          ALTER TABLE classes__class ADD COLUMN IF NOT EXISTS academic_year_id TEXT;
+          CREATE INDEX IF NOT EXISTS idx_classes__class_academic_year ON classes__class (academic_year_id);`,
+        down: `
+          DROP INDEX IF EXISTS idx_classes__class_academic_year;
+          ALTER TABLE classes__class DROP COLUMN IF EXISTS academic_year_id;`,
+      },
     ],
   },
 
@@ -470,19 +526,31 @@ const classes: PluginModule = {
 
     reg.onRequest('create', 1, async (payload, ctx) => {
       const parsed = CreateClassSchema.safeParse(payload);
-      if (!parsed.success) throw new Error('courseId, teacherId, name, startDate, endDate, room and capacity are required');
+      if (!parsed.success) throw new Error('name, room and capacity are required');
       const c = parsed.data;
+      // The year is the class's scope now (the header selector), so it defaults
+      // to the active one like every other module's rows.
+      const yearId = c.academicYearId ?? (await resolveActiveYearId(ctx));
+      // start_date/end_date are NOT NULL and no longer asked for: fill them
+      // from the year itself, so the date range a legacy reader sees always
+      // AGREES with the year rather than being a second, stale answer.
+      const range = await resolveYearRange(ctx, yearId);
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO classes__class (course_id, teacher_id, name, start_date, end_date, room, capacity, schedule, hours_per_week, program_id, level)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+          `INSERT INTO classes__class (course_id, teacher_id, name, start_date, end_date, room, capacity, schedule, hours_per_week, program_id, level, academic_year_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
           [
-            c.courseId, c.teacherId, c.name.trim(), c.startDate, c.endDate, c.room.trim(), c.capacity,
-            c.schedule?.trim() ?? null, c.hoursPerWeek, c.programId ?? null, c.level ?? null,
+            // '' rather than NULL: the columns stay NOT NULL (see 0008) and are
+            // a MIRROR of the first assigned subject, written by
+            // assignCourseTeacher — never the authority.
+            c.courseId ?? '', c.teacherId ?? '', c.name.trim(),
+            c.startDate ?? range.start, c.endDate ?? range.end,
+            c.room.trim(), c.capacity,
+            c.schedule?.trim() ?? null, c.hoursPerWeek, c.programId ?? null, c.level ?? null, yearId,
           ],
         );
         const created = rows[0];
-        t.emit('classes.class.created', 1, { id: created.id, name: c.name, courseId: c.courseId });
+        t.emit('classes.class.created', 1, { id: created.id, name: c.name, courseId: c.courseId ?? null });
         return created.id;
       });
       const row = await fetchRow(ctx, id);
@@ -503,8 +571,21 @@ const classes: PluginModule = {
      */
     reg.onRequest('list', 1, async (payload, ctx) => {
       const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
-      const rows = await ctx.db.query<ClassRow>(`${SELECT_CLASS} ORDER BY c.id DESC`);
-      if (rows.length) {
+      const all = await ctx.db.query<ClassRow>(`${SELECT_CLASS} ORDER BY c.id DESC`);
+      const yearId = academicYearId != null ? String(academicYearId).trim() : '';
+      if (all.length) {
+        /*
+         * The year filter is applied HERE, in JS, not in the SQL above: the
+         * cohort fallback below is gated on "classes__class is COMPLETELY
+         * empty" (see the block comment), and filtering in SQL would turn that
+         * into "no class matches this year" — a tenant with classes in 2025/26
+         * would silently start listing cohorts the moment 2026/27 was selected.
+         *
+         * A NULL academic_year_id (every row created before 0008) matches EVERY
+         * year rather than none: those classes are still real, and hiding them
+         * from all years is the worse failure.
+         */
+        const rows = yearId ? all.filter((r) => !r.academic_year_id || r.academic_year_id === yearId) : all;
         // Resolve each unique course/teacher/programme once.
         const courseNames = new Map<string, string | null>();
         const teacherNames = new Map<string, string | null>();
@@ -517,9 +598,7 @@ const classes: PluginModule = {
           ),
         };
       }
-      // classes__class has no academic_year_id — the year filter applies to the
-      // cohort fallback only (a cohort's imported year IS a scheduling year id).
-      const yearId = academicYearId != null ? String(academicYearId).trim() : '';
+      // Cohort fallback — a cohort's imported year IS a scheduling year id.
       const whereSql = yearId ? 'WHERE c.deleted_at IS NULL AND c.academic_year_id = $1 ORDER BY c.name' : 'WHERE c.deleted_at IS NULL ORDER BY c.name';
       const cohorts = await selectCohorts(ctx, whereSql, yearId ? [yearId] : []);
       if (!cohorts.length) return { classes: [] };
@@ -743,16 +822,27 @@ const classes: PluginModule = {
      */
     reg.onRequest('listCourseTeachers', 1, async (payload, ctx) => {
       const classId = String((payload as { classId?: unknown }).classId ?? '').trim();
-      const rows = classId
-        ? await ctx.db.query<CourseTeacherRow>(
-            `SELECT id, class_id, course_id, teacher_id, cc_formula, semester, created_at, updated_at
-               FROM classes__class_course_teacher WHERE class_id = $1 ORDER BY id ASC`,
-            [classId],
-          )
-        : await ctx.db.query<CourseTeacherRow>(
-            `SELECT id, class_id, course_id, teacher_id, cc_formula, semester, created_at, updated_at
-               FROM classes__class_course_teacher ORDER BY id ASC`,
-          );
+      // `teacherId` is what ScopeService asks for: the subjects this teacher was
+      // assigned PER CLASS. Without it a teacher's course authority came only
+      // from the course-level teacher list, so being made responsible for a
+      // subject *for one class* granted nothing — not even uploading its files.
+      const teacherId = String((payload as { teacherId?: unknown }).teacherId ?? '').trim();
+      const where: string[] = [];
+      const params: string[] = [];
+      if (classId) {
+        params.push(classId);
+        where.push(`class_id = $${params.length}`);
+      }
+      if (teacherId) {
+        params.push(teacherId);
+        where.push(`teacher_id = $${params.length}`);
+      }
+      const rows = await ctx.db.query<CourseTeacherRow>(
+        `SELECT id, class_id, course_id, teacher_id, cc_formula, semester, created_at, updated_at
+           FROM classes__class_course_teacher
+           ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id ASC`,
+        params,
+      );
       const [courseNames, teacherNames, classNames] = await Promise.all([
         resolveNames(ctx, 'courses', rows.map((r) => r.course_id), 'course'),
         resolveNames(ctx, 'teachers', rows.map((r) => r.teacher_id), 'teacher'),
@@ -804,6 +894,24 @@ const classes: PluginModule = {
            RETURNING id`,
           [classId, courseId, teacherId, ccFormula, semester],
         );
+        /*
+         * Mirror the FIRST subject onto the class's legacy scalars, exactly as
+         * Phase 39 mirrors a course's first teacher onto courses__course.
+         * They are NOT NULL and a programme-shaped class is created with them
+         * empty, so without this every single-course consumer that was never
+         * touched — exams' resolveCourseId, teacher-payments, the timetable,
+         * ScopeService.indexClasses — would resolve '' instead of a real
+         * subject. Only filled while empty: it is a mirror, never a second
+         * answer that can disagree once several subjects exist.
+         */
+        await t.query(
+          `UPDATE classes__class
+              SET course_id  = CASE WHEN COALESCE(course_id, '')  = '' THEN $2 ELSE course_id  END,
+                  teacher_id = CASE WHEN COALESCE(teacher_id, '') = '' THEN $3 ELSE teacher_id END,
+                  updated_at = now()
+            WHERE id::text = $1`,
+          [classId, courseId, teacherId],
+        );
         t.emit('classes.course-teacher.assigned', 1, { id: inserted[0].id, classId, courseId, teacherId });
         return inserted[0].id;
       });
@@ -838,6 +946,16 @@ const classes: PluginModule = {
           [classId, courseId],
         );
         if (!rows[0]) throw new Error('assignment not found');
+        // Re-point the mirror at whatever subject is now first — a scalar left
+        // naming a subject the class no longer takes is worse than an empty one.
+        await t.query(
+          `UPDATE classes__class c
+              SET course_id  = COALESCE((SELECT ct.course_id  FROM classes__class_course_teacher ct WHERE ct.class_id = $1 ORDER BY ct.id ASC LIMIT 1), ''),
+                  teacher_id = COALESCE((SELECT ct.teacher_id FROM classes__class_course_teacher ct WHERE ct.class_id = $1 ORDER BY ct.id ASC LIMIT 1), ''),
+                  updated_at = now()
+            WHERE c.id::text = $1 AND c.course_id = $2`,
+          [classId, courseId],
+        );
         t.emit('classes.course-teacher.removed', 1, { id: rows[0].id, classId, courseId });
         return rows[0].id;
       });

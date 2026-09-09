@@ -26,7 +26,7 @@ import { FileUploadModal } from './FileUploadModal';
  * here simply keeps the app from rendering a button that would 403 — the same
  * arrangement every other page in the dashboard uses.
  */
-export function CourseFilesTab({ courseId }: { courseId: string }) {
+export function CourseFilesTab({ courseId, classId }: { courseId: string; classId?: string }) {
   const toast = useToast();
   const { canWrite } = useSubscription();
   const mayWrite = canWrite('course-materials');
@@ -43,12 +43,12 @@ export function CourseFilesTab({ courseId }: { courseId: string }) {
     let live = true;
     setLoading(true);
     setError(null);
-    apiListCourseMaterials(courseId)
+    apiListCourseMaterials(courseId, classId)
       .then((r) => { if (live) setMaterials(r.materials); })
       .catch((e) => { if (live) setError((e as Error).message); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [courseId]);
+  }, [courseId, classId]);
 
   async function onDownload(m: CourseMaterial) {
     setDownloadingId(m.id);
@@ -109,6 +109,7 @@ export function CourseFilesTab({ courseId }: { courseId: string }) {
       {uploading && (
         <FileUploadModal
           courseId={courseId}
+          classId={classId}
           onClose={() => setUploading(false)}
           onUploaded={(material) => {
             setMaterials((prev) => [material, ...prev]);

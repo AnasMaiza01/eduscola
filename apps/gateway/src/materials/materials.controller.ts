@@ -55,11 +55,21 @@ export class MaterialsController {
     });
   }
 
+  /**
+   * `classId` narrows to one class's copy of a subject: the same course is
+   * taught to several classes, each by the teacher assigned to it, so each
+   * keeps its own handouts (course-wide files — everything uploaded before
+   * this existed — stay visible to all of them; the plugin unions them in).
+   * The class is scope-checked too, so a teacher cannot read another class's
+   * files for a course they happen to teach elsewhere.
+   */
   @Get()
-  async list(@Query('courseId') courseId?: string) {
+  async list(@Query('courseId') courseId?: string, @Query('classId') classId?: string) {
     if (!courseId) throw new BadRequestException('courseId is required');
-    this.scope.assertCourse(await this.scope.resolve(), courseId);
-    const res = await this.call('list', { courseId });
+    const scope = await this.scope.resolve();
+    this.scope.assertCourse(scope, courseId);
+    if (classId) this.scope.assertClass(scope, classId);
+    const res = await this.call('list', { courseId, ...(classId ? { classId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     return res.payload; // { materials }
   }
@@ -81,6 +91,7 @@ export class MaterialsController {
     const scope = await this.scope.resolve();
     this.scope.assertMayWrite(scope); // a scoped Student/Parent may never upload
     this.scope.assertCourse(scope, parsed.data.courseId); // a teacher only for their own courses
+    if (parsed.data.classId) this.scope.assertClass(scope, parsed.data.classId); // …and only their own classes
     const email = req?.user?.email ? String(req.user.email).toLowerCase() : null;
     const res = await this.call('upload', { ...parsed.data, ...(email ? { uploadedBy: email } : {}) });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'upload failed');

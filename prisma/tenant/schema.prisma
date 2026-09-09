@@ -133,8 +133,21 @@ model ClassesClass {
   /// point at either (see the classes plugin's 0004 migration).
   cc_weight           Int?
   exam_weight         Int?
+  /// The programme + year level this class belongs to (classes 0007), mirroring
+  /// ClassesCohort. Independent of course_id: a class is a group of students,
+  /// not a property of whichever subject it happens to name first.
+  program_id          String?
+  level               String?
+  /// The academic year this class belongs to (classes 0008). NULL on rows that
+  /// predate it — those are listed under every year rather than none.
+  /// course_id/teacher_id/start_date/end_date above stay NOT NULL on purpose:
+  /// they are a mirror of the first assigned subject and the chosen year's own
+  /// dates, and making them nullable would put `ALTER TABLE … DROP NOT NULL`
+  /// into the align diff, which scripts/prisma-migrate-tenants.sh refuses.
+  academic_year_id    String?
   classesClassStudent ClassesClassStudent[]
 
+  @@index([academic_year_id], map: "idx_classes__class_academic_year")
   @@map("classes__class")
 }
 
@@ -750,6 +763,9 @@ model NotificationsNotification {
 model MaterialsMaterial {
   id            BigInt   @id @default(autoincrement())
   course_id     String
+  /// The class this file was uploaded for (materials 0002). NULL = course-wide,
+  /// which is every row that predates the column.
+  class_id      String?
   title         String
   description   String?
   original_name String
@@ -762,6 +778,7 @@ model MaterialsMaterial {
   // (course_id, created_at DESC) at runtime — see the note on
   // notifications__notification_user_idx.
   @@index([course_id, created_at(sort: Desc)], map: "materials__material_course_idx")
+  @@index([class_id, course_id, created_at(sort: Desc)], map: "materials__material_class_idx")
   @@map("materials__material")
 }
 
