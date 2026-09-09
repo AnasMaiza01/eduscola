@@ -24,5 +24,18 @@ export default defineConfig({
       : []),
   ],
   build: { sourcemap: sentryUpload },
-  server: { host: true, port: 5180, strictPort: true },
+  server: {
+    host: true,
+    port: 5180,
+    strictPort: true,
+    // The Dev Editor (automation/src/dev-editor.js) listens on loopback only;
+    // this proxy is the SOLE way in, so no port is exposed and the browser
+    // talks same-origin (which is also what lets its SSE stream through).
+    proxy: {
+      '/__dev-editor': {
+        target: 'http://127.0.0.1:4090',
+        rewrite: (path) => path.replace(/^\/__dev-editor/, ''),
+      },
+    },
+  },
 });

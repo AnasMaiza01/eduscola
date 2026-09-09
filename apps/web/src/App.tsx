@@ -12,6 +12,12 @@ import { ModuleGuard } from './components/navigation/ModuleGuard';
 import { ToastProvider } from './toast';
 import { CookieBanner } from './components/CookieBanner';
 import { AnalyticsRouteTracker } from './components/AnalyticsRouteTracker';
+
+// DEV ONLY. `import.meta.env.DEV` is a compile-time constant, so in a
+// production build the ternary folds to `null`, the dynamic import is
+// unreachable and the whole Dev Editor (html2canvas call included) is
+// tree-shaken out — verified by grepping the dist for it. See src/dev/.
+const DevEditor = import.meta.env.DEV ? lazy(() => import('./dev/DevEditor')) : null;
 import { MarketingLocaleProvider } from './i18n/MarketingLocaleProvider';
 import { getTenantCode } from './api';
 
@@ -494,6 +500,7 @@ export default function App() {
           {/* Site-wide, and inside BrowserRouter because it links to the privacy
               policy. Renders nothing once a choice has been stored. */}
           <CookieBanner />
+          {DevEditor && <DevEditor />}
           {/* §16 page views. Inside the router (it reads the location) and a
               no-op until the visitor has accepted the cookie banner. */}
           <AnalyticsRouteTracker />
