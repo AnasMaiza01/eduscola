@@ -27,8 +27,8 @@
   --brand-950: 30 27 75;
   /* The shell chrome's tint — indigo's hue at the pinned chrome lightness
      (see chromeTint in theme.ts, which overrides these per tenant). */
-  --chrome: 231 232 246;
-  --chrome-dark: 24 24 38;
+  --chrome: 22 20 67;
+  --chrome-dark: 21 20 41;
 
   --accent-50: 236 254 255;
   --accent-100: 207 250 254;

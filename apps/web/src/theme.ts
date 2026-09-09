@@ -98,11 +98,17 @@ export function buildRamp(base: Rgb, anchor: number): Record<number, Rgb> {
  *
  * Pinning the LIGHTNESS and flooring the SATURATION instead makes the tint
  * perceptually the same strength for every tenant: a navy, a pastel and a neon
- * all land on an equally-soft wash of their own hue. A greyscale mark has no
- * hue to keep (the extractor returns null and the defaults apply), so it stays
- * neutral, which is the right answer for it.
+ * all land on an equally-deep version of their own hue. A greyscale mark has no
+ * hue to keep, so it stays neutral — a near-black rail, which is the right
+ * answer for it.
+ *
+ * The chrome is DARK IN BOTH MODES (l 0.17 / 0.12). A pale tint was tried first
+ * and rejected on sight: washed 90% toward white, a logo-derived navy is
+ * indistinguishable from grey, and the whole point is for the rail to look like
+ * the school's mark. Dark also matches where these logos actually come from —
+ * they are designed for letterheads, not for pale UI chrome.
  */
-const CHROME_LIGHT = { l: 0.93, minS: 0.3, maxS: 0.45 };
+const CHROME_LIGHT = { l: 0.17, minS: 0.25, maxS: 0.55 };
 const CHROME_DARK = { l: 0.12, minS: 0.2, maxS: 0.35 };
 
 function rgbToHsl(c: Rgb): { h: number; s: number; l: number } {
