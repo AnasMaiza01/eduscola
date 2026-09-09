@@ -1,1 +1,0 @@
-dev-editor smoke test
