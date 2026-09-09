@@ -557,154 +557,56 @@ export function AppShell() {
   };
 
   return (
-    <div className="flex h-full">
-      {/* Mobile/tablet nav backdrop */}
-      {mobileNavOpen && (
-        <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setMobileNavOpen(false)} aria-hidden="true" />
-      )}
-      {/* Sidebar — a static column on ≥lg, a slide-in drawer below (mobile + tablet) */}
-      <aside
-        aria-label="Main navigation"
-        /**
-         * When the drawer is closed below `lg` it is only translated OFF-SCREEN,
-         * not unmounted — so its ~40 links stayed in the tab order and a phone
-         * keyboard or screen-reader user had to traverse the entire invisible
-         * sidebar before reaching the page. `inert` removes it from the tab
-         * order and the accessibility tree while it is hidden; it must NOT be
-         * applied at `lg`+, where the same element is the visible static column.
-         */
-        {...(!mobileNavOpen && !isDesktop ? { inert: '' as never, 'aria-hidden': true } : {})}
-        className={
-          /*
-           * Tinted from the TENANT's own colour, not a fixed hex: `--chrome` is
-           * their brand's HUE at a pinned lightness (chromeTint in theme.ts), and when they
-           * have only uploaded a logo those variables are already the logo's
-           * dominant colours (logoTheme.ts). So the rail is the school's
-           * colour with no new setting, and contrast cannot break whatever
-           * anyone uploads — a near-grey mark stays grey rather than inventing a hue. A greyscale
-           * logo simply degrades to a neutral grey rail.
-           *
-           * Dark mode keeps the tint as a WASH (`/40` over the near-black
-           * canvas): a solid `brand-950` is lighter than surface-950 for most
-           * hues, which would make the chrome advance instead of recede.
-           */
-          'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-white/10 bg-chrome p-4 transition-transform duration-200 dark:bg-chrome-dark ' +
-          'lg:static lg:z-auto lg:w-60 lg:translate-x-0 ' +
-          (mobileNavOpen ? 'translate-x-0 shadow-elevated' : '-translate-x-full')
-        }
-      >
-        <div className="mb-6 flex h-9 items-center justify-between gap-2 px-2">
-          <div className="flex min-w-0 items-center gap-2">
-            {branding?.logoUrl ? (
-              /*
-               * The org's uploaded logo (Admin → Settings), on a WHITE CHIP.
-               * The rail is the tenant's own dark colour and these marks are
-               * drawn for letterheads — iTeam's is dark navy on transparent,
-               * i.e. exactly the rail's colour, so unpadded it would vanish.
-               * A chip is the one treatment that is safe for every upload
-               * (dark mark, light mark, transparent PNG) without inspecting
-               * the pixels and guessing.
-               */
-              <span className="flex min-w-0 items-center rounded-lg bg-white px-2 py-1">
-                <img
-                  src={branding.logoUrl}
-                  alt={branding.name}
-                  className="h-7 w-auto max-w-[10rem] object-contain object-left"
-                  draggable={false}
-                />
-              </span>
-            ) : (
-              <>
-                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/15 text-white">
-                  <GraduationCap size={20} />
-                </div>
-                <span className="truncate text-lg font-bold tracking-tight text-white">{branding?.name ?? 'eduscola'}</span>
-              </>
-            )}
-          </div>
-          <button
-            onClick={() => setMobileNavOpen(false)}
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-white/70 hover:bg-white/10 hover:text-white lg:hidden"
-            aria-label="Close menu"
-          >
-            <X size={18} />
-          </button>
-        </div>
-        {/* Mobile/tablet-only: controls that live in the header on desktop (≥lg) */}
-        <div className="mb-4 flex flex-wrap items-center gap-2 lg:hidden">
-          <AcademicYearSelector />
-          <LanguageSwitcher />
-        </div>
-        <nav className="-mr-2 min-h-0 flex-1 space-y-4 overflow-y-auto pb-4 pr-2">
-          {sections.map((section, i) => {
-            if ('flat' in section) {
-              const items = section.flat.filter((item) => item.show !== false);
-              if (!items.length) return null;
-              return (
-                <div key={i} className="flex flex-col gap-0.5">
-                  {items.map((item) => (
-                    <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={navClass(item)}>
-                      <item.icon size={18} className="shrink-0" />
-                      <span className="flex-1 truncate">{item.raw ? item.label : t(item.label)}</span>
-                      {item.badge !== undefined && item.badge > 0 && (
-                        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${item.badgeCls}`} title={`${item.badge}`}>
-                          {item.badge}
-                        </span>
-                      )}
-                    </NavLink>
-                  ))}
-                </div>
-              );
-            }
-            const { group } = section;
-            const items = group.items.filter((item) => item.show !== false);
-            if (!items.length) return null;
-            // Landing on a route inside a collapsed group (deep link, browser
-            // back/forward) should still reveal it — never hide where you are.
-            const hasActive = items.some((it) => (it.end ? pathname === it.to : pathname.startsWith(it.to)));
-            const expanded = hasActive || !collapsedGroups[group.id];
-            return (
-              <div key={group.id}>
-                <button
-                  onClick={() => toggleGroup(group.id)}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/50 hover:bg-white/10 hover:text-white"
-                  aria-expanded={expanded}
-                >
-                  <group.icon size={14} className="shrink-0" />
-                  <span className="flex-1 truncate text-left">{t(group.label)}</span>
-                  {expanded ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />}
-                </button>
-                {expanded && (
-                  <div className="mt-0.5 flex flex-col gap-0.5">
-                    {items.map((item) => (
-                      <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={navClass(item)}>
-                        <item.icon size={18} className="shrink-0" />
-                        <span className="flex-1 truncate">{item.raw ? item.label : t(item.label)}</span>
-                        {item.badge !== undefined && item.badge > 0 && (
-                          <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${item.badgeCls}`} title={`${item.badge}`}>
-                            {item.badge}
-                          </span>
-                        )}
-                      </NavLink>
-                    ))}
-                  </div>
-                )}
+    <div className="flex h-full flex-col">
+      {/*
+        Top bar — now full-width, ABOVE the sidebar/content row rather than
+        beside the sidebar. Its far-left segment is exactly the sidebar's own
+        width (`w-64 lg:w-60`, the same values `<aside>` uses below) and
+        carries the same `bg-chrome` + right divider, so it reads as the top
+        of the sidebar's column continuing upward — the logo sits directly
+        above the nav, not floating in a corner of a white bar. Everything
+        else in the header starts right where that column ends, which is
+        exactly where <main>'s content starts one row down.
+      */}
+      <header className="flex h-16 shrink-0 items-stretch border-b border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
+        {/*
+          Fixed to the sidebar's OWN width only at `lg:`, where `<aside>` is
+          the real static column this has to align above — below `lg` the
+          sidebar is a fixed overlay drawer with no layout footprint, so
+          there is no column to match, and forcing 256px there just starved
+          the rest of the bar (measured: 390px viewport, ~134px left for the
+          hamburger, École chip and every icon — overflow, not alignment).
+          Natural width there, sized to the logo/name alone.
+        */}
+        <div className="flex shrink-0 items-center border-r border-white/10 bg-chrome px-4 dark:bg-chrome-dark lg:w-60">
+          {branding?.logoUrl ? (
+            /*
+             * The org's uploaded logo (Admin → Settings), on a WHITE CHIP.
+             * The bar behind it is the tenant's own dark colour and these
+             * marks are drawn for letterheads — iTeam's is dark navy on
+             * transparent, i.e. exactly this background, so unpadded it
+             * would vanish. A chip is the one treatment that is safe for
+             * every upload (dark mark, light mark, transparent PNG) without
+             * inspecting the pixels and guessing.
+             */
+            <span className="flex min-w-0 items-center rounded-lg bg-white px-2 py-1">
+              <img
+                src={branding.logoUrl}
+                alt={branding.name}
+                className="h-7 w-auto max-w-[10rem] object-contain object-left"
+                draggable={false}
+              />
+            </span>
+          ) : (
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/15 text-white">
+                <GraduationCap size={20} />
               </div>
-            );
-          })}
-        </nav>
-      </aside>
-
-      {/* Main column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top bar */}
-        {/* Deliberately NOT `bg-chrome`. The rail carries the tenant's colour;
-            the header stays neutral because five separate widgets live in it
-            (AcademicYearSelector, LanguageSwitcher, GlobalSearch, the two
-            notification menus, SchoolSwitcher) and every one is styled
-            dark-on-light — a dark header without inverting all of them first
-            would leave dark text on a dark bar. */}
-        <header className="flex h-16 items-center justify-between gap-2 border-b border-surface-200 bg-white px-4 dark:border-surface-800 dark:bg-surface-900 sm:px-6">
+              <span className="truncate text-lg font-bold tracking-tight text-white">{branding?.name ?? 'eduscola'}</span>
+            </div>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-1 items-center justify-between gap-2 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2 lg:shrink-0">
             {/* Hamburger — opens the nav drawer on mobile + tablet (below lg) */}
             <button
@@ -797,15 +699,134 @@ export function AppShell() {
               <LogOut size={16} /> <span className="hidden sm:inline">{t('Logout')}</span>
             </button>
           </div>
-        </header>
-        {showChangePw && <ChangePasswordModal onClose={() => setShowChangePw(false)} />}
-        {showLogout && <LogoutConfirmModal onCancel={() => setShowLogout(false)} onConfirm={logout} />}
+        </div>
+      </header>
+      {showChangePw && <ChangePasswordModal onClose={() => setShowChangePw(false)} />}
+      {showLogout && <LogoutConfirmModal onCancel={() => setShowLogout(false)} onConfirm={logout} />}
 
-        {/* Page content. The Suspense boundary HERE (not only at the app root)
-            is what keeps navigation inside the shell: lazy page chunks suspend
-            just this main area, so the sidebar/header stay mounted instead of
-            the whole window being replaced by the root fallback. */}
-        <main ref={mainRef} className="flex-1 overflow-auto overscroll-x-none p-4 sm:p-6">
+      {/* Sidebar/content row, below the top bar. */}
+      <div className="flex min-h-0 flex-1">
+      {/* Mobile/tablet nav backdrop */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setMobileNavOpen(false)} aria-hidden="true" />
+      )}
+      {/* Sidebar — a static column on ≥lg, a slide-in drawer below (mobile + tablet) */}
+      <aside
+        aria-label="Main navigation"
+        /**
+         * When the drawer is closed below `lg` it is only translated OFF-SCREEN,
+         * not unmounted — so its ~40 links stayed in the tab order and a phone
+         * keyboard or screen-reader user had to traverse the entire invisible
+         * sidebar before reaching the page. `inert` removes it from the tab
+         * order and the accessibility tree while it is hidden; it must NOT be
+         * applied at `lg`+, where the same element is the visible static column.
+         */
+        {...(!mobileNavOpen && !isDesktop ? { inert: '' as never, 'aria-hidden': true } : {})}
+        className={
+          /*
+           * Tinted from the TENANT's own colour, not a fixed hex: `--chrome` is
+           * their brand's HUE at a pinned lightness (chromeTint in theme.ts), and when they
+           * have only uploaded a logo those variables are already the logo's
+           * dominant colours (logoTheme.ts). So the rail is the school's
+           * colour with no new setting, and contrast cannot break whatever
+           * anyone uploads — a near-grey mark stays grey rather than inventing a hue. A greyscale
+           * logo simply degrades to a neutral grey rail.
+           *
+           * Dark mode keeps the tint as a WASH (`/40` over the near-black
+           * canvas): a solid `brand-950` is lighter than surface-950 for most
+           * hues, which would make the chrome advance instead of recede.
+           */
+          'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-white/10 bg-chrome p-4 transition-transform duration-200 dark:bg-chrome-dark ' +
+          'lg:static lg:z-auto lg:w-60 lg:translate-x-0 ' +
+          (mobileNavOpen ? 'translate-x-0 shadow-elevated' : '-translate-x-full')
+        }
+      >
+        {/* The logo now lives in the header's own sidebar-width column (see
+            above), directly over this rail — showing it again here would be a
+            duplicate. This row survives on mobile ONLY for the drawer's close
+            button; at lg+, where the header logo already sits right above the
+            nav, it renders nothing and takes no space. */}
+        <div className="mb-6 flex items-center justify-end lg:hidden">
+          <button
+            onClick={() => setMobileNavOpen(false)}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-white/70 hover:bg-white/10 hover:text-white"
+            aria-label="Close menu"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        {/* Mobile/tablet-only: controls that live in the header on desktop (≥lg) */}
+        <div className="mb-4 flex flex-wrap items-center gap-2 lg:hidden">
+          <AcademicYearSelector />
+          <LanguageSwitcher />
+        </div>
+        <nav className="-mr-2 min-h-0 flex-1 space-y-4 overflow-y-auto pb-4 pr-2">
+          {sections.map((section, i) => {
+            if ('flat' in section) {
+              const items = section.flat.filter((item) => item.show !== false);
+              if (!items.length) return null;
+              return (
+                <div key={i} className="flex flex-col gap-0.5">
+                  {items.map((item) => (
+                    <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={navClass(item)}>
+                      <item.icon size={18} className="shrink-0" />
+                      <span className="flex-1 truncate">{item.raw ? item.label : t(item.label)}</span>
+                      {item.badge !== undefined && item.badge > 0 && (
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${item.badgeCls}`} title={`${item.badge}`}>
+                          {item.badge}
+                        </span>
+                      )}
+                    </NavLink>
+                  ))}
+                </div>
+              );
+            }
+            const { group } = section;
+            const items = group.items.filter((item) => item.show !== false);
+            if (!items.length) return null;
+            // Landing on a route inside a collapsed group (deep link, browser
+            // back/forward) should still reveal it — never hide where you are.
+            const hasActive = items.some((it) => (it.end ? pathname === it.to : pathname.startsWith(it.to)));
+            const expanded = hasActive || !collapsedGroups[group.id];
+            return (
+              <div key={group.id}>
+                <button
+                  onClick={() => toggleGroup(group.id)}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/50 hover:bg-white/10 hover:text-white"
+                  aria-expanded={expanded}
+                >
+                  <group.icon size={14} className="shrink-0" />
+                  <span className="flex-1 truncate text-left">{t(group.label)}</span>
+                  {expanded ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />}
+                </button>
+                {expanded && (
+                  <div className="mt-0.5 flex flex-col gap-0.5">
+                    {items.map((item) => (
+                      <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={navClass(item)}>
+                        <item.icon size={18} className="shrink-0" />
+                        <span className="flex-1 truncate">{item.raw ? item.label : t(item.label)}</span>
+                        {item.badge !== undefined && item.badge > 0 && (
+                          <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${item.badgeCls}`} title={`${item.badge}`}>
+                            {item.badge}
+                          </span>
+                        )}
+                      </NavLink>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </nav>
+      </aside>
+
+      {/* Page content — the header (incl. its modals) now lives ABOVE this
+          whole row; see the top of the return. The Suspense boundary HERE
+          (not only at the app root) is what keeps navigation inside the
+          shell: lazy page chunks suspend just this main area, so the
+          sidebar/header stay mounted instead of the whole window being
+          replaced by the root fallback. */}
+      <main ref={mainRef} className="flex-1 overflow-auto overscroll-x-none p-4 sm:p-6">
           <MfaReminderBanner isAdmin={user?.role === 'Admin'} />
           {/* "Académique / Pédagogiques"-style trail for the current page,
               derived from the same grouped nav tree above — reflects the new
