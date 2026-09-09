@@ -106,6 +106,46 @@ export interface MessageAudienceOption {
   label: string;
 }
 
+/**
+ * Upper bound on one send to individually-picked people.
+ *
+ * Deliberately far below MAX_AUDIENCE_RECIPIENTS: this route is open to EVERY
+ * role (a parent looping in their child's two teachers is ordinary mail), so it
+ * has to stay "write to a few people at once" and never become a way for a
+ * student to mail the whole directory in one click. A genuine broadcast goes
+ * through the audience route, which is staff-only and resolves its own
+ * recipient list server-side rather than trusting a client-supplied one.
+ */
+export const MAX_DIRECT_RECIPIENTS = 25;
+
+/**
+ * What a multi-recipient send is filed under in the SENDER's list.
+ *
+ * A neutral label, never the recipients' names: `audienceLabel` is stored on
+ * EVERY copy and read back by each recipient, so naming the others there would
+ * turn a set of private messages into a visible mailing list — precisely what
+ * the fan-out model exists to avoid.
+ */
+export const MULTI_RECIPIENT_LABEL = 'Plusieurs destinataires';
+
+/** Several named people, one copy each — see `POST /messages/people`. */
+export const SendToPeopleSchema = z.object({
+  recipients: z
+    .array(z.object({ email: z.string().email(), name: z.string().min(1).max(200).optional() }))
+    .min(1)
+    .max(MAX_DIRECT_RECIPIENTS),
+  subject: z.string().min(1).max(300),
+  body: z.string().min(1).max(20000),
+  attachments: z.array(MessageAttachmentSchema).max(MAX_MESSAGE_ATTACHMENTS).optional(),
+});
+export type SendToPeopleDto = z.infer<typeof SendToPeopleSchema>;
+
+/** `batchId` is null when the send resolved to ordinary 1:1 mail (a single pick). */
+export interface DirectSendResult {
+  batchId: string | null;
+  recipientCount: number;
+}
+
 export interface AudienceSendResult {
   batchId: string;
   audienceLabel: string;

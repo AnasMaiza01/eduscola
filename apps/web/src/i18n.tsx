@@ -896,6 +896,13 @@ export const FR: Record<string, string> = {
   'Pick a group…': 'Choisir un groupe…',
   'Pick a group to write to': 'Choisissez un groupe à qui écrire',
   'Everyone in the group receives their own copy — they cannot see the other recipients.': 'Chaque membre du groupe reçoit sa propre copie — les destinataires ne se voient pas entre eux.',
+  // Messagerie — writing to several named people at once.
+  'Add another person…': 'Ajouter une autre personne…',
+  'Press Enter to add several recipients.': 'Appuyez sur Entrée pour ajouter plusieurs destinataires.',
+  'Each recipient gets their own copy — they cannot see the other recipients.': 'Chaque destinataire reçoit sa propre copie — ils ne se voient pas entre eux.',
+  'Pick at least one recipient': 'Choisissez au moins un destinataire',
+  'You cannot write to yourself': 'Vous ne pouvez pas vous écrire à vous-même',
+  'You can write to 25 people at most in one message': 'Vous pouvez écrire à 25 personnes au maximum dans un même message',
 };
 
 interface I18nContextValue {

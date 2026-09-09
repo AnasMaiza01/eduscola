@@ -5579,6 +5579,28 @@ export async function apiSendToAudience(input: {
   if (!res.ok) return messageError(res, 'Failed to send to the group');
   return (await res.json()).result;
 }
+/**
+ * Several individually-picked people, one copy each.
+ *
+ * Not the audience route: those are GROUPS the server resolves and only staff
+ * may address. Here the sender names the people, so every role may use it —
+ * capped server-side (25) so it stays "loop a few people in" rather than a
+ * broadcast. Recipients never see one another: each gets an ordinary message.
+ */
+export async function apiSendMessageToPeople(input: {
+  recipients: Array<{ email: string; name?: string }>;
+  subject: string;
+  body: string;
+  attachments?: MessageAttachment[];
+}): Promise<{ batchId: string | null; recipientCount: number }> {
+  const res = await fetch(`${BASE}/messages/people`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return messageError(res, 'Failed to send the message');
+  return (await res.json()).result;
+}
 export async function apiMarkMessageRead(id: string): Promise<void> {
   const res = await fetch(`${BASE}/messages/${id}/read`, { method: 'POST', headers: authHeader() });
   if (!res.ok) await messageError(res, 'Failed to mark as read');

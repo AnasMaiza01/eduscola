@@ -11,6 +11,7 @@ import {
   apiMessageDirectory,
   apiMessageThread,
   apiSendMessage,
+  apiSendMessageToPeople,
   apiMessageAudiences,
   apiSendToAudience,
   MessageAudience,
@@ -39,6 +40,12 @@ const FOLDERS: { key: Folder; label: string; icon: typeof Inbox }[] = [
 ];
 
 const MAX_ATTACHMENT_BYTES = 512 * 1024;
+/*
+ * Mirrors MAX_DIRECT_RECIPIENTS in @eduscola/contracts — the web app
+ * deliberately does not import contracts (same arrangement as
+ * MANAGEABLE_FEATURES), so the cap is restated here and enforced server-side.
+ */
+const MAX_RECIPIENTS = 25;
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -289,7 +296,14 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
   const { t } = useI18n();
   const [directory, setDirectory] = useState<MessageDirectoryEntry[]>([]);
   const [myEmail, setMyEmail] = useState('');
-  const [recipient, setRecipient] = useState('');
+  /*
+   * Several recipients, not one: the compose box builds a LIST of named people
+   * (chips), which the send fans out to one ordinary copy each — they never see
+   * one another. A single pick still goes through the plain 1:1 route below, so
+   * replies keep threading exactly as before.
+   */
+  const [recipients, setRecipients] = useState<Array<{ email: string; name: string | null }>>([]);
+  const [recipientInput, setRecipientInput] = useState('');
   /*
    * Audiences are fetched, not assumed: the endpoint already filters them to
    * what THIS caller may address (a teacher gets their own classes, a student
@@ -312,7 +326,8 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
       setMyEmail(mine);
       if (replyTo) {
         // Reply to whichever party isn't me.
-        setRecipient(replyTo.senderEmail === mine ? replyTo.recipientEmail : replyTo.senderEmail);
+        const other = replyTo.senderEmail === mine ? replyTo.recipientEmail : replyTo.senderEmail;
+        setRecipients([{ email: other, name: replyTo.senderEmail === mine ? replyTo.recipientName : replyTo.senderName }]);
       }
     }).catch(() => undefined);
     apiMessageDirectory().then(setDirectory).catch(() => undefined);
@@ -327,6 +342,18 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
       document.body.style.overflow = prevOverflow;
     };
   }, []);
+
+  /** Commit a typed or picked address as a chip. */
+  function addRecipient(value: string) {
+    const email = value.trim().toLowerCase();
+    if (!email) return;
+    setRecipientInput('');
+    if (email === myEmail) { setError(t('You cannot write to yourself')); return; }
+    if (recipients.some((r) => r.email === email)) return;
+    if (recipients.length >= MAX_RECIPIENTS) { setError(t('You can write to 25 people at most in one message')); return; }
+    setError(null);
+    setRecipients([...recipients, { email, name: directory.find((d) => d.email === email)?.name ?? null }]);
+  }
 
   function onPickFiles(files: FileList | null) {
     if (!files) return;
@@ -363,15 +390,34 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
         onSent();
         return;
       }
-      const entry = directory.find((d) => d.email === recipient.toLowerCase());
-      await apiSendMessage({
-        recipientEmail: recipient.trim().toLowerCase(),
-        recipientName: entry?.name,
-        subject: subject.trim(),
-        body,
-        parentMessageId: replyTo?.id,
-        attachments: attachments.length ? attachments : undefined,
-      });
+      // An address typed but not yet turned into a chip is still a recipient —
+      // clicking Send must not silently drop it.
+      const list = [...recipients];
+      const pending = recipientInput.trim().toLowerCase();
+      if (pending && pending !== myEmail && !list.some((r) => r.email === pending)) {
+        list.push({ email: pending, name: directory.find((d) => d.email === pending)?.name ?? null });
+      }
+      if (list.length === 0) throw new Error(t('Pick at least one recipient'));
+      if (list.length > MAX_RECIPIENTS) throw new Error(t('You can write to 25 people at most in one message'));
+      if (list.length === 1) {
+        // One person is ordinary mail — and the only shape that can carry
+        // parentMessageId, since a thread is between two mailboxes.
+        await apiSendMessage({
+          recipientEmail: list[0].email,
+          recipientName: list[0].name ?? undefined,
+          subject: subject.trim(),
+          body,
+          parentMessageId: replyTo?.id,
+          attachments: attachments.length ? attachments : undefined,
+        });
+      } else {
+        await apiSendMessageToPeople({
+          recipients: list.map((r) => ({ email: r.email, name: r.name ?? undefined })),
+          subject: subject.trim(),
+          body,
+          attachments: attachments.length ? attachments : undefined,
+        });
+      }
       onSent();
     } catch (err) {
       setError((err as Error).message);
@@ -430,22 +476,60 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
             </span>
           </label>
         ) : (
-        <label className="text-sm font-medium">
-          {t('To')}
+        <div className="text-sm font-medium">
+          <label htmlFor="messages-to">{t('To')}</label>
+          {recipients.length > 0 && (
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {recipients.map((r) => (
+                <span
+                  key={r.email}
+                  className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-700 dark:bg-brand-900/40 dark:text-brand-200"
+                >
+                  {r.name ?? r.email}
+                  <button
+                    type="button"
+                    onClick={() => setRecipients((list) => list.filter((x) => x.email !== r.email))}
+                    aria-label={`${t('Remove')} ${r.name ?? r.email}`}
+                    className="text-brand-500 hover:text-brand-800 dark:hover:text-white"
+                  >
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
           <input
+            id="messages-to"
             list="messages-directory"
-            value={recipient}
-            onChange={(e) => setRecipient(e.target.value)}
-            required
-            placeholder={t('Pick a person or type an email…')}
-            className="mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"
+            value={recipientInput}
+            onChange={(e) => {
+              // Picking from the datalist lands the whole address in one change —
+              // commit it as a chip rather than leaving it as loose text.
+              const v = e.target.value;
+              if (options.some((d) => d.email === v.trim().toLowerCase())) addRecipient(v);
+              else setRecipientInput(v);
+            }}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.key === ',') && recipientInput.trim()) {
+                e.preventDefault(); // Enter adds a recipient here; it must not submit the form
+                addRecipient(recipientInput);
+              }
+            }}
+            required={recipients.length === 0}
+            placeholder={recipients.length ? t('Add another person…') : t('Pick a person or type an email…')}
+            className="mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm font-normal dark:border-surface-700 dark:bg-surface-800"
           />
           <datalist id="messages-directory">
             {options.map((d) => (
               <option key={d.email} value={d.email}>{`${d.name} (${d.kind})`}</option>
             ))}
           </datalist>
-        </label>
+          <span className="mt-1 block text-xs font-normal text-surface-500">
+            {recipients.length > 1
+              ? t('Each recipient gets their own copy — they cannot see the other recipients.')
+              : t('Press Enter to add several recipients.')}
+          </span>
+        </div>
         )}
 
         <label className="text-sm font-medium">

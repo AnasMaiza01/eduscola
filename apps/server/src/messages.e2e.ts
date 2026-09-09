@@ -299,6 +299,72 @@ async function main(): Promise<void> {
     events.filter((e) => e.type === 'messages.message.sent' && (e.payload as any)?.recipientEmail === 's.aud2@acme.test').length >= 1);
 
   // ==========================================================================
+  banner('11. Writing to several individually-picked people');
+  /*
+   * The other half of "more than one recipient": here the SENDER names the
+   * people, so it is ordinary mail every role may send — the cap is what keeps
+   * it from becoming a broadcast, not a role check. The recipients must never
+   * learn about each other, which is why the batch label is neutral.
+   */
+  const multi = await send('POST', '/messages/people', adminTok, {
+    recipients: [
+      { email: 's.aud1@acme.test', name: 'Aud S1' },
+      { email: 's.aud2@acme.test', name: 'Aud S2' },
+      { email: 't.aud@acme.test', name: 'Aud Teacher' },
+    ],
+    subject: 'Réunion mardi',
+    body: 'Merci de confirmer votre présence.',
+  });
+  check('a message to several named people reaches each of them', multi.ok && multi.body.result?.recipientCount === 3);
+
+  const s2Box = (await send('GET', '/messages/inbox', roled('s.aud2@acme.test', 'Student'))).body.messages as any[];
+  const s2Copy = s2Box.find((m) => m.subject === 'Réunion mardi');
+  check('each named person gets their OWN ordinary copy', !!s2Copy);
+  check('the copy is filed under a NEUTRAL label — a recipient never learns who else got it',
+    s2Copy?.audienceLabel === 'Plusieurs destinataires'
+      && !JSON.stringify(s2Copy ?? {}).includes('s.aud1@acme.test')
+      && s2Copy?.recipientCount === undefined);
+
+  const sentAfterMulti = (await send('GET', '/messages/sent', adminTok)).body.messages as any[];
+  const multiRows = sentAfterMulti.filter((m) => m.subject === 'Réunion mardi');
+  check('the sender sees ONE entry for it, reporting how many people it reached',
+    multiRows.length === 1 && multiRows[0]?.recipientCount === 3);
+
+  check('a Student may write to several people — this is mail, not a broadcast',
+    (await send('POST', '/messages/people', studentTok, {
+      recipients: [{ email: 't.aud@acme.test' }, { email: 't.other@acme.test' }],
+      subject: 'Question de cours', body: 'Bonjour, …',
+    })).ok);
+
+  const oneOnly = await send('POST', '/messages/people', adminTok, {
+    recipients: [{ email: 's.aud1@acme.test', name: 'Aud S1' }, { email: 's.aud1@acme.test' }, { email: 'admin@acme.test' }],
+    subject: 'Convocation', body: 'Passez au secrétariat.',
+  });
+  check('duplicates and the sender themselves are dropped from the list',
+    oneOnly.ok && oneOnly.body.result?.recipientCount === 1);
+  const s1AfterOne = ((await send('GET', '/messages/inbox', roled('s.aud1@acme.test', 'Student'))).body.messages as any[])
+    .find((m) => m.subject === 'Convocation');
+  check('…and a single remaining recipient is ordinary 1:1 mail, not a batch of one',
+    !!s1AfterOne && s1AfterOne.audienceLabel === null && oneOnly.body.result?.batchId === null);
+
+  check('writing to yourself only is refused rather than silently sent to nobody',
+    (await send('POST', '/messages/people', adminTok, {
+      recipients: [{ email: 'admin@acme.test' }], subject: 'x', body: 'y',
+    })).status === 400);
+  check('an empty recipient list → 400',
+    (await send('POST', '/messages/people', adminTok, { recipients: [], subject: 'x', body: 'y' })).status === 400);
+  check('a malformed address → 400',
+    (await send('POST', '/messages/people', adminTok, { recipients: [{ email: 'not-an-email' }], subject: 'x', body: 'y' })).status === 400);
+  check('more than 25 recipients → 400 (a wider send is a group send)',
+    (await send('POST', '/messages/people', adminTok, {
+      recipients: Array.from({ length: 26 }, (_, i) => ({ email: `bulk${i}@acme.test` })), subject: 'x', body: 'y',
+    })).status === 400);
+  check('writing to several people without a token → 401',
+    (await send('POST', '/messages/people', undefined, {
+      recipients: [{ email: 's.aud1@acme.test' }], subject: 'x', body: 'y',
+    })).status === 401);
+
+  // ==========================================================================
   banner('Messages plugin — E2E');
   const allPass = Object.values(results).every(Boolean);
   console.log(allPass ? '\nALL CHECKS PASSED ✅' : '\nSOME CHECKS FAILED ❌');

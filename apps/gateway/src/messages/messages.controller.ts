@@ -14,7 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
-import { SendToAudienceSchema } from '@eduscola/contracts';
+import { MAX_DIRECT_RECIPIENTS, MULTI_RECIPIENT_LABEL, SendToAudienceSchema, SendToPeopleSchema } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
@@ -153,6 +153,73 @@ export class MessagesController {
       attachments: dto.attachments ?? [],
       audienceLabel: label,
     });
+  }
+
+  /**
+   * One message to several individually-picked people.
+   *
+   * NOT the audience route with a hand-built list, and the difference is the
+   * authority: an audience is a GROUP whose membership the server resolves and
+   * guards (staff only, `AudienceService`), while this is ordinary mail sent to
+   * people the sender named — something every role may already do by sending
+   * the same message N times by hand. What keeps it from becoming a broadcast
+   * channel is MAX_DIRECT_RECIPIENTS, not a role check.
+   *
+   * The recipients are filed under a NEUTRAL label, never each other's names:
+   * that label is stored on every copy and read back by each recipient.
+   */
+  @Post('people')
+  async sendToPeople(@Req() req: any, @Body() body: Record<string, unknown>) {
+    const parsed = SendToPeopleSchema.safeParse(body);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new BadRequestException(
+        issue?.code === 'too_big'
+          ? `you may write to at most ${MAX_DIRECT_RECIPIENTS} people at once — a wider send is a group send`
+          : (issue?.message ?? 'recipients, subject and body are required'),
+      );
+    }
+    const dto = parsed.data;
+    const senderEmail = this.emailFrom(req);
+    const senderName = typeof body.senderName === 'string' ? body.senderName : null;
+
+    // De-duplicate, and drop the sender: picking yourself out of the directory
+    // is a slip, not a request to mail yourself a copy.
+    const seen = new Set<string>();
+    const recipients: Array<{ email: string; name: string | null }> = [];
+    for (const r of dto.recipients) {
+      const email = r.email.trim().toLowerCase();
+      if (email === senderEmail || seen.has(email)) continue;
+      seen.add(email);
+      recipients.push({ email, name: r.name?.trim() || null });
+    }
+    if (recipients.length === 0) throw new BadRequestException('pick at least one recipient other than yourself');
+
+    // One person is ORDINARY mail, not a batch of one: it stays threadable and
+    // the sender's list files it under that person's name rather than a label.
+    if (recipients.length === 1) {
+      await this.call('send', {
+        senderEmail,
+        senderName,
+        recipientEmail: recipients[0].email,
+        recipientName: recipients[0].name ?? undefined,
+        subject: dto.subject,
+        body: dto.body,
+        attachments: dto.attachments ?? [],
+      });
+      return { result: { batchId: null, recipientCount: 1 } };
+    }
+
+    const { result } = await this.call('sendToMany', {
+      senderEmail,
+      senderName,
+      recipients,
+      subject: dto.subject,
+      body: dto.body,
+      attachments: dto.attachments ?? [],
+      audienceLabel: MULTI_RECIPIENT_LABEL,
+    });
+    return { result: { batchId: result.batchId, recipientCount: result.recipientCount } };
   }
 
   @Post(':id/read')
