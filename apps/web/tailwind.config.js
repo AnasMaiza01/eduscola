@@ -29,6 +29,12 @@ export default {
         brand: varPalette('brand'),
         accent: varPalette('accent'),
         surface: colors.slate,
+        // The shell chrome (sidebar + header): the tenant's own hue at a fixed
+        // lightness, written by theme.ts. Not a `brand` shade — see chromeTint.
+        chrome: {
+          DEFAULT: 'rgb(var(--chrome) / <alpha-value>)',
+          dark: 'rgb(var(--chrome-dark) / <alpha-value>)',
+        },
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],

@@ -574,19 +574,19 @@ export function AppShell() {
         {...(!mobileNavOpen && !isDesktop ? { inert: '' as never, 'aria-hidden': true } : {})}
         className={
           /*
-           * Tinted from the TENANT's own colour, not a fixed hex: `brand-100` is
-           * their brand blended 90% toward white by theme.ts, and when they
+           * Tinted from the TENANT's own colour, not a fixed hex: `--chrome` is
+           * their brand's HUE at a pinned lightness (chromeTint in theme.ts), and when they
            * have only uploaded a logo those variables are already the logo's
            * dominant colours (logoTheme.ts). So the rail is the school's
            * colour with no new setting, and contrast cannot break whatever
-           * anyone uploads — even a black logo lands near #e5e5e5. A greyscale
+           * anyone uploads — a near-grey mark stays grey rather than inventing a hue. A greyscale
            * logo simply degrades to a neutral grey rail.
            *
            * Dark mode keeps the tint as a WASH (`/40` over the near-black
            * canvas): a solid `brand-950` is lighter than surface-950 for most
            * hues, which would make the chrome advance instead of recede.
            */
-          'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-surface-200 bg-brand-100 p-4 transition-transform duration-200 dark:border-surface-800 dark:bg-brand-950/40 ' +
+          'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-surface-200 bg-chrome p-4 transition-transform duration-200 dark:border-surface-800 dark:bg-chrome-dark ' +
           'lg:static lg:z-auto lg:w-60 lg:translate-x-0 ' +
           (mobileNavOpen ? 'translate-x-0 shadow-elevated' : '-translate-x-full')
         }
@@ -686,7 +686,7 @@ export function AppShell() {
       {/* Main column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top bar */}
-        <header className="flex h-16 items-center justify-between gap-2 border-b border-surface-200 bg-brand-100 px-4 dark:border-surface-800 dark:bg-brand-950/40 sm:px-6">
+        <header className="flex h-16 items-center justify-between gap-2 border-b border-surface-200 bg-chrome px-4 dark:border-surface-800 dark:bg-chrome-dark sm:px-6">
           <div className="flex min-w-0 items-center gap-2 lg:shrink-0">
             {/* Hamburger — opens the nav drawer on mobile + tablet (below lg) */}
             <button

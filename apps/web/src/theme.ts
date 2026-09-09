@@ -84,6 +84,71 @@ export function buildRamp(base: Rgb, anchor: number): Record<number, Rgb> {
   return out;
 }
 
+/**
+ * The shell chrome's tint (sidebar + header), derived from the brand HUE
+ * rather than from a blend of the brand colour.
+ *
+ * Why not just `brand-100`: the ramp above blends toward white by a fixed
+ * FRACTION, so how much colour survives depends entirely on how light the
+ * tenant's own colour is. Verified against the real thing — iTeam University's
+ * logo-derived navy (#132F4D, lightness 0.19) came out as rgb(231 234 237):
+ * a dull grey, muddier than the app's own slate, with no blue left in it. A
+ * vivid mid-tone like indigo-600 looked fine, which is exactly how the problem
+ * hides.
+ *
+ * Pinning the LIGHTNESS and flooring the SATURATION instead makes the tint
+ * perceptually the same strength for every tenant: a navy, a pastel and a neon
+ * all land on an equally-soft wash of their own hue. A greyscale mark has no
+ * hue to keep (the extractor returns null and the defaults apply), so it stays
+ * neutral, which is the right answer for it.
+ */
+const CHROME_LIGHT = { l: 0.93, minS: 0.3, maxS: 0.45 };
+const CHROME_DARK = { l: 0.12, minS: 0.2, maxS: 0.35 };
+
+function rgbToHsl(c: Rgb): { h: number; s: number; l: number } {
+  const r = c.r / 255;
+  const g = c.g / 255;
+  const b = c.b / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h: number;
+  if (max === r) h = ((g - b) / d) % 6;
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  h *= 60;
+  if (h < 0) h += 360;
+  return { h, s, l };
+}
+
+function hslToRgb(h: number, s: number, l: number): Rgb {
+  if (s === 0) return { r: clamp(l * 255), g: clamp(l * 255), b: clamp(l * 255) };
+  const hk = h / 360;
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const channel = (t: number): number => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  return { r: clamp(channel(hk + 1 / 3) * 255), g: clamp(channel(hk) * 255), b: clamp(channel(hk - 1 / 3) * 255) };
+}
+
+/** A chrome tint carrying `base`'s hue at a fixed lightness. */
+export function chromeTint(base: Rgb, mode: { l: number; minS: number; maxS: number }): Rgb {
+  const { h, s } = rgbToHsl(base);
+  // A near-grey mark has no hue worth keeping — leave it grey rather than
+  // inventing a colour out of rounding noise.
+  if (s < 0.08) return hslToRgb(0, 0, mode.l);
+  return hslToRgb(h, Math.min(mode.maxS, Math.max(mode.minS, s)), mode.l);
+}
+
 const varName = (name: string, shade: number): string => `--${name}-${shade}`;
 
 /** Write one ramp onto an element's inline style as `R G B` triplets. */
@@ -110,8 +175,17 @@ function clearRamp(el: HTMLElement, name: string): void {
 export function applyTenantTheme(primary?: string | null, secondary?: string | null): void {
   const root = document.documentElement;
   const p = parseHex(primary);
-  if (p) applyRamp(root, 'brand', buildRamp(p, 600));
-  else clearRamp(root, 'brand');
+  if (p) {
+    applyRamp(root, 'brand', buildRamp(p, 600));
+    const light = chromeTint(p, CHROME_LIGHT);
+    const dark = chromeTint(p, CHROME_DARK);
+    root.style.setProperty('--chrome', `${light.r} ${light.g} ${light.b}`);
+    root.style.setProperty('--chrome-dark', `${dark.r} ${dark.g} ${dark.b}`);
+  } else {
+    clearRamp(root, 'brand');
+    root.style.removeProperty('--chrome');
+    root.style.removeProperty('--chrome-dark');
+  }
 
   const s = parseHex(secondary);
   if (s) applyRamp(root, 'accent', buildRamp(s, 500));
@@ -122,4 +196,6 @@ export function applyTenantTheme(primary?: string | null, secondary?: string | n
 export function clearTenantTheme(): void {
   clearRamp(document.documentElement, 'brand');
   clearRamp(document.documentElement, 'accent');
+  document.documentElement.style.removeProperty('--chrome');
+  document.documentElement.style.removeProperty('--chrome-dark');
 }
