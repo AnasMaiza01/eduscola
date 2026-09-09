@@ -71,7 +71,7 @@ const CoursesPage = lazy(() => import('./pages/CoursesPage').then((m) => ({ defa
 const CourseDetailPage = lazy(() => import('./pages/CourseDetailPage').then((m) => ({ default: m.CourseDetailPage })));
 const ClassesPage = lazy(() => import('./pages/ClassesPage').then((m) => ({ default: m.ClassesPage })));
 const ClassDetailPage = lazy(() => import('./pages/ClassDetailPage').then((m) => ({ default: m.ClassDetailPage })));
-const ClassCourseFilesPage = lazy(() => import('./pages/ClassCourseFilesPage').then((m) => ({ default: m.ClassCourseFilesPage })));
+const ClassCoursePage = lazy(() => import('./pages/ClassCoursePage').then((m) => ({ default: m.ClassCoursePage })));
 const GradesPage = lazy(() => import('./pages/GradesPage').then((m) => ({ default: m.GradesPage })));
 const TranscriptsPage = lazy(() => import('./pages/TranscriptsPage').then((m) => ({ default: m.TranscriptsPage })));
 const AttendancePage = lazy(() => import('./pages/AttendancePage').then((m) => ({ default: m.AttendancePage })));
@@ -350,10 +350,11 @@ export default function App() {
                 <Route path="courses/:id" element={<ModuleGuard module="courses"><CourseDetailPage /></ModuleGuard>} />
                 <Route path="classes" element={<ModuleGuard module="classes"><ClassesPage /></ModuleGuard>} />
                 <Route path="classes/:id" element={<ModuleGuard module="classes"><ClassDetailPage /></ModuleGuard>} />
-                {/* A class's own files for one of its subjects — scoped to
-                    (class, course), so it needs both ids and can't reuse
-                    courses/:id. Reached from the class's "Courses" tab. */}
-                <Route path="classes/:classId/courses/:courseId" element={<ModuleGuard module="classes"><ClassCourseFilesPage /></ModuleGuard>} />
+                {/* One of a class's subjects, in the context of that class —
+                    scoped to (class, course), so it needs both ids and can't
+                    reuse courses/:id. Reached from the class's "Courses" tab
+                    cards. */}
+                <Route path="classes/:classId/courses/:courseId" element={<ModuleGuard module="classes"><ClassCoursePage /></ModuleGuard>} />
                 <Route path="grades" element={<FeatureGate feature={withClasses('grades')} title="Grades"><GradesPage /></FeatureGate>} />
                 <Route path="transcripts" element={<FeatureGate feature={['transcripts', 'students']} title="Transcripts"><TranscriptsPage /></FeatureGate>} />
                 <Route path="attendance" element={<FeatureGate feature={withClasses('attendance')} title="Attendance"><AttendancePage /></FeatureGate>} />

@@ -763,40 +763,67 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
         <p className="py-6 text-center text-sm text-surface-500">{t('No subjects assigned yet.')}</p>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
-          {assignments.map((a) => (
-            <div key={a.id} className="card-tight text-sm">
-              <div className="flex items-start justify-between gap-3">
+          {assignments.map((a) => {
+            // The assignment only names the course; its code/module/hours come
+            // from the full catalogue already loaded for the picker above.
+            const subject = courses.find((c) => String(c.id) === String(a.courseId));
+            const coursePath = `/dashboard/classes/${klass.id}/courses/${a.courseId}`;
+            return (
+              <div
+                key={a.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => navigate(coursePath)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(coursePath); } }}
+                className="card-tight cursor-pointer text-sm transition hover:border-brand-300 hover:shadow-sm dark:hover:border-brand-500/40"
+              >
                 <div className="min-w-0">
-                  <p className="truncate font-medium">{a.courseName ?? a.courseId}</p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="truncate font-medium">{a.courseName ?? a.courseId}</p>
+                    {subject?.code && (
+                      <span className="shrink-0 rounded bg-surface-100 px-1.5 py-0.5 font-mono text-[11px] text-surface-500 dark:bg-surface-800 dark:text-surface-400">
+                        {subject.code}
+                      </span>
+                    )}
+                  </div>
                   <p className="truncate text-xs text-surface-500">
                     {a.teacherName ?? a.teacherId}
                     {a.ccFormula ? ` · ${a.ccFormula}` : ''}
                     {a.semester ? ` · ${a.semester}` : ''}
                   </p>
+                  {(subject?.module_name || subject?.hours_per_week != null) && (
+                    <p className="mt-0.5 truncate text-xs text-surface-400">
+                      {subject?.module_name ?? ''}
+                      {subject?.module_name && subject?.hours_per_week != null ? ' · ' : ''}
+                      {subject?.hours_per_week != null ? `${subject.hours_per_week} ${t('h/week')}` : ''}
+                    </p>
+                  )}
+                </div>
+                {/* This class's own files for this subject live on that same
+                    course page (Fichiers tab) — scoped to (class, course) so
+                    two classes taking it keep separate handouts. Deep-linked
+                    here so "Files" still jumps straight past Informations. */}
+                <div
+                  className="mt-3 flex items-center gap-1 border-t border-surface-100 pt-2.5 dark:border-surface-800"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
+                    onClick={() => navigate(`${coursePath}?tab=fichiers`)}
+                  >
+                    {t('Files')}
+                  </button>
+                  <button
+                    className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10"
+                    onClick={() => remove(a.courseId)}
+                    disabled={busy}
+                  >
+                    {t('Remove')}
+                  </button>
                 </div>
               </div>
-              <div className="mt-3 flex items-center gap-1 border-t border-surface-100 pt-2.5 dark:border-surface-800">
-                {/* This class's OWN files for this subject, on their own page —
-                    scoped to (class, course) so two classes taking it keep
-                    separate handouts. A page rather than an inline expand: a
-                    class with several subjects made this list scroll for a
-                    full file manager per row. */}
-                <button
-                  className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
-                  onClick={() => navigate(`/dashboard/classes/${klass.id}/courses/${a.courseId}`)}
-                >
-                  {t('Files')}
-                </button>
-                <button
-                  className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10"
-                  onClick={() => remove(a.courseId)}
-                  disabled={busy}
-                >
-                  {t('Remove')}
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
