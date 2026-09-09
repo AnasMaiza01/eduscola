@@ -2,18 +2,23 @@ import {
   PluginModule,
   PluginRegistration,
   MaterialResponse,
+  MaterialKind,
   UploadMaterialSchema,
+  CreateMaterialPostSchema,
   MAX_MATERIAL_BYTES,
 } from '@eduscola/contracts';
 
 /**
- * Course materials — teacher-uploaded files attached to a course (iteam/Audexy
- * "Documents de cours" parity).
+ * Course materials — teacher-uploaded files AND text posts attached to a
+ * course (iteam/Audexy "Documents de cours" parity, plus a lightweight
+ * announcement feed so a teacher can share something without a file).
  *
- * One table, one row per material. The file itself is BYTEA exactly like the
- * documents plugin's `documents__student_document` (base64 across the bus — the
- * outbox is JSONB, no binary). `uploaded_by` is the uploading teacher's login
- * EMAIL. Isolation is by SCHEMA: rows live in t_<tenant>.materials__material.
+ * One table, one row per material or post (`kind`). The file itself is BYTEA
+ * exactly like the documents plugin's `documents__student_document` (base64
+ * across the bus — the outbox is JSONB, no binary); a post has no `data`/
+ * `original_name`, only `content`. `uploaded_by` is the uploading/posting
+ * teacher's login EMAIL. Isolation is by SCHEMA: rows live in
+ * t_<tenant>.materials__material.
  *
  * The plugin validates the course exists over the bus (courses.getById) but
  * stores no course join: `course_id` is a plain text reference. Read/write
@@ -25,23 +30,27 @@ interface MaterialRow {
   id: string;
   course_id: string;
   class_id: string | null;
+  kind: MaterialKind;
   title: string;
   description: string | null;
-  original_name: string;
+  content: string | null;
+  original_name: string | null;
   mime_type: string | null;
   size_bytes: number;
   uploaded_by: string | null;
   created_at: string;
 }
 
-const COLUMNS = `id, course_id, class_id, title, description, original_name, mime_type, size_bytes, uploaded_by, created_at`;
+const COLUMNS = `id, course_id, class_id, kind, title, description, content, original_name, mime_type, size_bytes, uploaded_by, created_at`;
 
 const toMaterial = (r: MaterialRow): MaterialResponse => ({
   id: r.id,
   courseId: r.course_id,
   classId: r.class_id,
+  kind: r.kind,
   title: r.title,
   description: r.description,
+  content: r.content,
   originalName: r.original_name,
   mimeType: r.mime_type,
   sizeBytes: r.size_bytes,
@@ -58,11 +67,13 @@ const materials: PluginModule = {
     data: { namespace: 'materials' },
     publishes: [
       { type: 'materials.material.uploaded', version: 1 },
+      { type: 'materials.post.created', version: 1 },
       { type: 'materials.material.deleted', version: 1 },
     ],
     subscribes: [],
     rpc: [
       { operation: 'upload', version: 1 },
+      { operation: 'post', version: 1 },
       { operation: 'list', version: 1 },
       { operation: 'getFile', version: 1 },
       { operation: 'delete', version: 1 },
@@ -107,6 +118,24 @@ const materials: PluginModule = {
           DROP INDEX IF EXISTS materials__material_class_idx;
           ALTER TABLE materials__material DROP COLUMN IF EXISTS class_id;`,
       },
+      {
+        /**
+         * Text posts — a teacher announcement with no attached file, living in
+         * the same feed as uploaded files (`kind` discriminates the row).
+         * `data`/`original_name` are only meaningful for kind='file', so both
+         * are relaxed to nullable rather than adding a second table for what
+         * is otherwise identical (course/class scoping, ordering, delete).
+         */
+        id: '0003_material_post',
+        up: `
+          ALTER TABLE materials__material ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'file';
+          ALTER TABLE materials__material ADD COLUMN IF NOT EXISTS content TEXT;
+          ALTER TABLE materials__material ALTER COLUMN data DROP NOT NULL;
+          ALTER TABLE materials__material ALTER COLUMN original_name DROP NOT NULL;`,
+        down: `
+          ALTER TABLE materials__material DROP COLUMN IF EXISTS content;
+          ALTER TABLE materials__material DROP COLUMN IF EXISTS kind;`,
+      },
     ],
   },
 
@@ -132,6 +161,27 @@ const materials: PluginModule = {
         return rows[0].id;
       });
       ctx.logger.info('material uploaded', { id, courseId: p.courseId, bytes: buf.length });
+      const row = (await ctx.db.query<MaterialRow>(`SELECT ${COLUMNS} FROM materials__material WHERE id = $1`, [id]))[0];
+      return { material: toMaterial(row) };
+    });
+
+    reg.onRequest('post', 1, async (payload, ctx) => {
+      const parsed = CreateMaterialPostSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('courseId, title and content are required');
+      const p = parsed.data;
+      const course = await ctx.request('courses', 'getById', 1, { id: p.courseId });
+      if (!course.ok || !(course.payload as { course?: unknown } | undefined)?.course) throw new Error('course not found');
+      const postedBy = String((payload as { uploadedBy?: unknown }).uploadedBy ?? '').trim() || null;
+      const id = await ctx.tx(async (t) => {
+        const rows = await t.query<{ id: string }>(
+          `INSERT INTO materials__material (course_id, class_id, kind, title, content, uploaded_by)
+           VALUES ($1,$2,'post',$3,$4,$5) RETURNING id`,
+          [p.courseId, p.classId ?? null, p.title.trim().slice(0, 200), p.content.trim().slice(0, 5000), postedBy],
+        );
+        t.emit('materials.post.created', 1, { id: rows[0].id, courseId: p.courseId, classId: p.classId ?? null });
+        return rows[0].id;
+      });
+      ctx.logger.info('course post created', { id, courseId: p.courseId });
       const row = (await ctx.db.query<MaterialRow>(`SELECT ${COLUMNS} FROM materials__material WHERE id = $1`, [id]))[0];
       return { material: toMaterial(row) };
     });
@@ -164,11 +214,11 @@ const materials: PluginModule = {
     reg.onRequest('getFile', 1, async (payload, ctx) => {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
-      const row = (await ctx.db.query<MaterialRow & { data: Buffer }>(
+      const row = (await ctx.db.query<MaterialRow & { data: Buffer | null }>(
         `SELECT ${COLUMNS}, data FROM materials__material WHERE id = $1`,
         [id],
       ))[0];
-      if (!row) throw new Error('material not found');
+      if (!row || row.kind !== 'file' || !row.data) throw new Error('material not found');
       return { material: { ...toMaterial(row), dataBase64: row.data.toString('base64') } };
     });
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { MessageSquarePlus, Plus } from 'lucide-react';
 import {
   apiListCourseMaterials,
   apiOpenMaterialFile,
@@ -11,20 +11,24 @@ import { useToast } from '../toast';
 import { ConfirmModal } from './ui/Modal';
 import { FileList } from './FileList';
 import { FileUploadModal } from './FileUploadModal';
+import { PostComposerModal } from './PostComposerModal';
 
 /**
- * The "Fichiers" tab of a course — teacher-uploaded documents that the enrolled
- * students download.
+ * The "Fichiers" tab of a course — teacher-uploaded documents AND text posts
+ * (announcements with no attachment) that the enrolled students see, mixed
+ * into one chronological feed (`CourseMaterial.kind` tells a row apart).
  *
  * This is the whole of the former "E-Learning" module: the Moodle plugin it sat
- * next to was removed, and course files are what actually served students.
+ * next to was removed, and course files (now also course posts) are what
+ * actually served students.
  *
  * Authority is the server's, not this component's. `GET/POST/DELETE /materials`
- * run behind `@Feature('course-materials')` plus ScopeService, which lets a
- * teacher touch only the courses they teach and a student only the ones they are
- * enrolled in, and refuses a scoped Student/Parent any write at all. `canWrite`
- * here simply keeps the app from rendering a button that would 403 — the same
- * arrangement every other page in the dashboard uses.
+ * (+ `POST /materials/posts`) run behind `@Feature('course-materials')` plus
+ * ScopeService, which lets a teacher touch only the courses they teach and a
+ * student only the ones they are enrolled in, and refuses a scoped Student/
+ * Parent any write at all. `canWrite` here simply keeps the app from rendering
+ * a button that would 403 — the same arrangement every other page in the
+ * dashboard uses.
  */
 export function CourseFilesTab({ courseId, classId }: { courseId: string; classId?: string }) {
   const toast = useToast();
@@ -36,6 +40,7 @@ export function CourseFilesTab({ courseId, classId }: { courseId: string; classI
   const [error, setError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [posting, setPosting] = useState(false);
   const [deleting, setDeleting] = useState<CourseMaterial | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -53,7 +58,7 @@ export function CourseFilesTab({ courseId, classId }: { courseId: string; classI
   async function onDownload(m: CourseMaterial) {
     setDownloadingId(m.id);
     try {
-      await apiOpenMaterialFile(m.id, m.originalName);
+      await apiOpenMaterialFile(m.id, m.originalName ?? '');
     } catch (e) {
       toast((e as Error).message, 'error');
     } finally {
@@ -67,7 +72,7 @@ export function CourseFilesTab({ courseId, classId }: { courseId: string; classI
     try {
       await apiDeleteCourseMaterial(deleting.id);
       setMaterials((prev) => prev.filter((m) => m.id !== deleting.id));
-      toast('Fichier supprimé.', 'success');
+      toast(deleting.kind === 'post' ? 'Message supprimé.' : 'Fichier supprimé.', 'success');
       setDeleting(null);
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -76,6 +81,9 @@ export function CourseFilesTab({ courseId, classId }: { courseId: string; classI
     }
   }
 
+  const fileCount = materials.filter((m) => m.kind !== 'post').length;
+  const postCount = materials.length - fileCount;
+
   return (
     <div className="card space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -83,14 +91,19 @@ export function CourseFilesTab({ courseId, classId }: { courseId: string; classI
           <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">Fichiers du cours</h2>
           <p className="mt-0.5 text-xs text-surface-400">
             {materials.length === 0
-              ? 'Documents mis à disposition des étudiants.'
-              : `${materials.length} fichier${materials.length > 1 ? 's' : ''} · visibles par les étudiants inscrits.`}
+              ? 'Documents et messages mis à disposition des étudiants.'
+              : `${fileCount} fichier${fileCount > 1 ? 's' : ''} · ${postCount} message${postCount > 1 ? 's' : ''} · visibles par les étudiants inscrits.`}
           </p>
         </div>
         {mayWrite && (
-          <button type="button" className="btn-primary" onClick={() => setUploading(true)}>
-            <Plus size={15} className="mr-1.5" /> Ajouter un fichier
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn-secondary" onClick={() => setPosting(true)}>
+              <MessageSquarePlus size={15} className="mr-1.5" /> Publier un message
+            </button>
+            <button type="button" className="btn-primary" onClick={() => setUploading(true)}>
+              <Plus size={15} className="mr-1.5" /> Ajouter un fichier
+            </button>
+          </div>
         )}
       </div>
 
@@ -118,10 +131,26 @@ export function CourseFilesTab({ courseId, classId }: { courseId: string; classI
         />
       )}
 
+      {posting && (
+        <PostComposerModal
+          courseId={courseId}
+          classId={classId}
+          onClose={() => setPosting(false)}
+          onPosted={(material) => {
+            setMaterials((prev) => [material, ...prev]);
+            toast('Message publié.', 'success');
+          }}
+        />
+      )}
+
       {deleting && (
         <ConfirmModal
-          title="Supprimer ce fichier ?"
-          description={`« ${deleting.title} » sera définitivement supprimé et ne sera plus accessible aux étudiants.`}
+          title={deleting.kind === 'post' ? 'Supprimer ce message ?' : 'Supprimer ce fichier ?'}
+          description={
+            deleting.kind === 'post'
+              ? `« ${deleting.title} » sera définitivement supprimé et ne sera plus visible par les étudiants.`
+              : `« ${deleting.title} » sera définitivement supprimé et ne sera plus accessible aux étudiants.`
+          }
           confirmLabel="Supprimer"
           cancelLabel="Annuler"
           destructive

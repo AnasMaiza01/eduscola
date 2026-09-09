@@ -763,16 +763,24 @@ model NotificationsNotification {
 model MaterialsMaterial {
   id            BigInt   @id @default(autoincrement())
   course_id     String
-  /// The class this file was uploaded for (materials 0002). NULL = course-wide,
+  /// The class this row was created for (materials 0002). NULL = course-wide,
   /// which is every row that predates the column.
   class_id      String?
+  /// 'file' (the original meaning) or 'post', a text announcement with no
+  /// attachment (materials 0003). Default keeps every pre-existing row a file.
+  kind          String   @default("file")
   title         String
   description   String?
-  original_name String
+  /// The post body, when kind = 'post' (materials 0003). Null for a file.
+  content       String?
+  /// Null for a post — it has no attached file (materials 0003 relaxed this
+  /// from NOT NULL).
+  original_name String?
   mime_type     String?
   size_bytes    Int      @default(0)
   uploaded_by   String?
-  data          Bytes
+  /// Null for a post (materials 0003 relaxed this from NOT NULL).
+  data          Bytes?
   created_at    DateTime @default(now()) @db.Timestamptz(6)
 
   // (course_id, created_at DESC) at runtime — see the note on

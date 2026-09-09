@@ -10,25 +10,33 @@ import { z } from 'zod';
  */
 export const MAX_MATERIAL_BYTES = 5 * 1024 * 1024;
 
+/** A course's "Fichiers" feed carries two kinds of row: an uploaded file, or a text POST (an announcement with no attachment). */
+export type MaterialKind = 'file' | 'post';
+
 export interface MaterialResponse {
   id: string;
   courseId: string;
   /**
-   * The CLASS this file was uploaded for, when it was uploaded from a class's
+   * The CLASS this row was created for, when it was created from a class's
    * subject (`classes__class_course_teacher`). The same course is taught to
-   * several classes by different teachers, each with their own handouts, so a
-   * file belongs to a (class, course) pair — not to the course alone.
-   * NULL means course-wide: every file uploaded before this existed, and
-   * anything uploaded from the course page itself. Those stay visible to every
-   * class taking that course, which is what they already were.
+   * several classes by different teachers, each with their own handouts and
+   * announcements, so a row belongs to a (class, course) pair — not to the
+   * course alone. NULL means course-wide: every row created before this
+   * column existed, and anything created from the course page itself. Those
+   * stay visible to every class taking that course, which is what they
+   * already were.
    */
   classId: string | null;
+  kind: MaterialKind;
   title: string;
   description: string | null;
-  originalName: string;
+  /** The post body, when kind === 'post'; null for files. */
+  content: string | null;
+  /** null for a post — it has no attached file. */
+  originalName: string | null;
   mimeType: string | null;
   sizeBytes: number;
-  /** Login email of the uploading teacher (resolved by the gateway). */
+  /** Login email of the uploading/posting teacher (resolved by the gateway). */
   uploadedBy: string | null;
   createdAt: string;
 }
@@ -45,6 +53,15 @@ export const UploadMaterialSchema = z.object({
   data: z.string().min(1),
 });
 export type UploadMaterialDto = z.infer<typeof UploadMaterialSchema>;
+
+/** A text announcement posted to a course — no attachment, unlike UploadMaterialSchema. */
+export const CreateMaterialPostSchema = z.object({
+  courseId: z.string().min(1),
+  classId: z.string().min(1).optional(),
+  title: z.string().min(1).max(200),
+  content: z.string().min(1).max(5000),
+});
+export type CreateMaterialPostDto = z.infer<typeof CreateMaterialPostSchema>;
 
 export interface MaterialListResponse {
   materials: MaterialResponse[];

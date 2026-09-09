@@ -17,20 +17,22 @@ import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
 import { ScopeService } from '../scope/scope.service';
-import { UploadMaterialSchema } from '@eduscola/contracts';
+import { UploadMaterialSchema, CreateMaterialPostSchema } from '@eduscola/contracts';
 
 /**
- * Course materials routes (teacher-uploaded files per course).
+ * Course materials routes (teacher-uploaded files AND text posts per course —
+ * the same feed, `kind` tells them apart).
  *
  * Forwarding controller like the module controllers — no business logic here.
  * Access control:
  *  - @Feature('course-materials') gates the whole controller by role permission
- *    (view = read, write = upload/delete); Admin bypasses.
+ *    (view = read, write = upload/post/delete); Admin bypasses.
  *  - ScopeService rows: `assertCourse` lets a teacher manage THEIR classes'
  *    courses (and a student/parent view the courses they are enrolled in);
- *    `assertMayWrite` blocks a scoped Student/Parent from uploading/deleting.
- *  - The uploader's email is stamped from the JWT (the materials plugin stores
- *    it as `uploaded_by`, no user↔profile FK).
+ *    `assertMayWrite` blocks a scoped Student/Parent from uploading/posting/
+ *    deleting.
+ *  - The uploader/poster's email is stamped from the JWT (the materials
+ *    plugin stores it as `uploaded_by`, no user↔profile FK).
  */
 @Controller('materials')
 @UseGuards(AuthGuard, FeatureGuard)
@@ -95,6 +97,21 @@ export class MaterialsController {
     const email = req?.user?.email ? String(req.user.email).toLowerCase() : null;
     const res = await this.call('upload', { ...parsed.data, ...(email ? { uploadedBy: email } : {}) });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'upload failed');
+    return res.payload; // { material }
+  }
+
+  /** A text announcement with no attachment — same authority as upload, so a scoped Student/Parent may never post either. */
+  @Post('posts')
+  async post(@Req() req: any, @Body() body: unknown) {
+    const parsed = CreateMaterialPostSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('courseId, title and content are required');
+    const scope = await this.scope.resolve();
+    this.scope.assertMayWrite(scope);
+    this.scope.assertCourse(scope, parsed.data.courseId);
+    if (parsed.data.classId) this.scope.assertClass(scope, parsed.data.classId);
+    const email = req?.user?.email ? String(req.user.email).toLowerCase() : null;
+    const res = await this.call('post', { ...parsed.data, ...(email ? { uploadedBy: email } : {}) });
+    if (!res.ok) throw new BadRequestException(res.error?.message ?? 'post failed');
     return res.payload; // { material }
   }
 

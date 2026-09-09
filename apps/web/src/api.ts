@@ -4691,15 +4691,20 @@ export async function apiBroadcastNotification(input: { title: string; message?:
   return res.json();
 }
 
-// Course materials (teacher uploads per course)
+// Course materials (teacher uploads AND text posts per course — same feed, `kind` tells them apart)
+export type CourseMaterialKind = 'file' | 'post';
 export interface CourseMaterial {
   id: string;
   courseId: string;
-  /** The class this file belongs to; null = course-wide (visible to every class). */
+  /** The class this row belongs to; null = course-wide (visible to every class). */
   classId: string | null;
+  kind: CourseMaterialKind;
   title: string;
   description: string | null;
-  originalName: string;
+  /** The post body, when kind === 'post'; null for files. */
+  content: string | null;
+  /** null for a post — it has no attached file. */
+  originalName: string | null;
   mimeType: string | null;
   sizeBytes: number;
   uploadedBy: string | null;
@@ -4746,6 +4751,21 @@ export async function apiOpenMaterialFile(id: string, originalName: string): Pro
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+export async function apiPostCourseMessage(payload: {
+  courseId: string; classId?: string; title: string; content: string;
+}): Promise<{ material: CourseMaterial }> {
+  const res = await fetch(`${BASE}/materials/posts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? 'Post failed');
+  }
+  return (await res.json()) as { material: CourseMaterial };
 }
 export async function apiDeleteCourseMaterial(id: string): Promise<{ id: string; deleted: boolean }> {
   const res = await fetch(`${BASE}/materials/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeader() });
