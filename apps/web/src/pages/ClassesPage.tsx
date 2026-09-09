@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { CalendarDays, Plus, Loader2, Pencil, Trash2, Users, ChevronLeft, ChevronRight, X, UserPlus, BookOpen } from 'lucide-react';
+import { CalendarDays, Plus, Loader2, Pencil, Trash2, Users, ChevronLeft, ChevronRight, X, UserPlus, BookOpen, Search } from 'lucide-react';
 import {
   apiListClasses,
   apiCreateClass,
@@ -55,6 +55,9 @@ export function ClassesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  // The list already loads in full for client-side pagination, so filtering it
+  // here (rather than a server round-trip) keeps this in sync with that.
+  const [search, setSearch] = useState('');
 
   const [editing, setEditing] = useState<{ item: ClassItem | null } | null>(null);
   // One modal for the whole "who's in this class" question (teachers +
@@ -79,8 +82,19 @@ export function ClassesPage() {
     reload();
   }, [academicYearId]);
 
-  const pageCount = Math.max(1, Math.ceil(classes.length / PAGE_SIZE));
-  const current = useMemo(() => classes.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [classes, page]);
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return classes;
+    return classes.filter((c) =>
+      [c.name, c.course_name, c.teacher_name, c.room].some((v) => v?.toLowerCase().includes(q))
+    );
+  }, [classes, search]);
+  useEffect(() => {
+    setPage(1);
+  }, [search]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const current = useMemo(() => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [filtered, page]);
   useEffect(() => {
     if (page > pageCount) setPage(pageCount);
   }, [page, pageCount]);
@@ -115,6 +129,21 @@ export function ClassesPage() {
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
       )}
 
+      {classes.length > 0 && (
+        <div className="card">
+          <div className="relative">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
+            <input
+              className="field pl-9"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t('Search by class, course, teacher or room')}
+              aria-label={t('Search classes')}
+            />
+          </div>
+        </div>
+      )}
+
       <div className="card p-0 overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
@@ -124,6 +153,11 @@ export function ClassesPage() {
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <CalendarDays size={26} className="text-surface-400" />
             <p className="text-sm text-surface-500">{t('No classes yet. Click “Add Class”.')}</p>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center">
+            <Search size={26} className="text-surface-400" />
+            <p className="text-sm text-surface-500">{t('No classes match your search.')}</p>
           </div>
         ) : (
           <>
@@ -147,7 +181,31 @@ export function ClassesPage() {
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.teacher_name ?? '—'}</td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.room}</td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                        {c.student_count}/{c.capacity}
+                        <div className="w-24">
+                          <p>
+                            {c.student_count}/{c.capacity}
+                          </p>
+                          <div
+                            className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-200 dark:bg-surface-700"
+                            role="progressbar"
+                            aria-valuenow={c.capacity ? Math.round((c.student_count / c.capacity) * 100) : 0}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-label={`${c.name} — ${c.student_count} ${t('of')} ${c.capacity} ${t('enrolled')}`}
+                          >
+                            <div
+                              className={
+                                'h-full rounded-full ' +
+                                (!c.capacity || c.student_count < c.capacity * 0.7
+                                  ? 'bg-emerald-500'
+                                  : c.student_count < c.capacity
+                                    ? 'bg-amber-500'
+                                    : 'bg-red-500')
+                              }
+                              style={{ width: `${c.capacity ? Math.min(100, (c.student_count / c.capacity) * 100) : 0}%` }}
+                            />
+                          </div>
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1">
@@ -186,7 +244,7 @@ export function ClassesPage() {
 
             <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
               <span>
-                {classes.length} {classes.length === 1 ? t('class') : t('classes')} · {t('page')} {page} {t('of')} {pageCount}
+                {filtered.length} {filtered.length === 1 ? t('class') : t('classes')} · {t('page')} {page} {t('of')} {pageCount}
               </span>
               <div className="flex items-center gap-1">
                 <button
