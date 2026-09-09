@@ -71,6 +71,7 @@ export function FileList({
             )}
           </span>
           <button
+            type="button"
             onClick={() => onDownload(m)}
             disabled={busyId === m.id}
             className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-surface-600 hover:bg-surface-100 disabled:opacity-50 dark:text-surface-300 dark:hover:bg-surface-800"
@@ -81,6 +82,7 @@ export function FileList({
           </button>
           {onDelete && (
             <button
+              type="button"
               onClick={() => onDelete(m)}
               className="inline-flex items-center rounded-lg px-2 py-1.5 text-surface-400 hover:text-red-600"
               title="Supprimer le fichier"

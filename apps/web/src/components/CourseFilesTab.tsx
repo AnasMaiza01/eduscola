@@ -88,7 +88,7 @@ export function CourseFilesTab({ courseId }: { courseId: string }) {
           </p>
         </div>
         {mayWrite && (
-          <button className="btn-primary" onClick={() => setUploading(true)}>
+          <button type="button" className="btn-primary" onClick={() => setUploading(true)}>
             <Plus size={15} className="mr-1.5" /> Ajouter un fichier
           </button>
         )}
