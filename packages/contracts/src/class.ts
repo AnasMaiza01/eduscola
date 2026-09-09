@@ -77,6 +77,18 @@ export interface ClassResponse {
   // scheduling__academic_year id); null for classes__class rows, which scope by
   // start_date/end_date instead. Lets callers narrow a list to one year.
   academic_year_id: string | null;
+  /**
+   * The programme (filière/specialité) this class belongs to, and its level
+   * within it (e.g. "2ème année"). A classes__class row has no programme
+   * column of its own — it is resolved from the COURSE it is a section of
+   * (courses already carry an optional programId + level). A cohort carries
+   * its own program_id + level directly (imported alongside the group), with
+   * the name resolved the same way. Null when the underlying course/cohort
+   * has no programme set.
+   */
+  program_id: string | null;
+  program_name: string | null;
+  level: string | null;
   created_at: string;
   updated_at: string;
 }

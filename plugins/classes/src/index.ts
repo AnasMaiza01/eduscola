@@ -63,6 +63,74 @@ async function resolveName(
   return entity?.name ?? null;
 }
 
+/** A class's programme (filière/specialité) + level, as resolved onto a class row. */
+interface CourseProgramInfo {
+  programId: string | null;
+  programName: string | null;
+  level: string | null;
+}
+
+const NO_PROGRAM: CourseProgramInfo = { programId: null, programName: null, level: null };
+
+/**
+ * A `classes__class` row has no programme column of its own — it is a section
+ * of a COURSE, and courses already carry an optional `program_id` + `level`
+ * (see courses.ts). This resolves that once per unique course id, batching the
+ * same way `resolveNames` does: past a small threshold it asks `courses.list`
+ * ONCE and indexes it, falling back to per-id `getById` for anything the list
+ * did not carry.
+ */
+async function resolveCoursePrograms(ctx: PluginExecutionContext, courseIds: Array<string | null>): Promise<Map<string, CourseProgramInfo>> {
+  const out = new Map<string, CourseProgramInfo>();
+  const unique = [...new Set(courseIds.filter((id): id is string => !!id))];
+  if (unique.length === 0) return out;
+  const asInfo = (course: { program_id?: unknown; program_name?: unknown; level?: unknown } | undefined): CourseProgramInfo => ({
+    programId: course?.program_id == null ? null : String(course.program_id),
+    programName: course?.program_name == null ? null : String(course.program_name),
+    level: course?.level == null ? null : String(course.level),
+  });
+  if (unique.length > 2) {
+    const res = await ctx.request('courses', 'list', 1, {});
+    if (res.ok) {
+      const all = (res.payload as { courses?: Array<{ id?: unknown; program_id?: unknown; program_name?: unknown; level?: unknown }> } | undefined)?.courses ?? [];
+      const byId = new Map(all.map((c) => [String(c.id), asInfo(c)]));
+      for (const id of unique) if (byId.has(id)) out.set(id, byId.get(id)!);
+    }
+  }
+  for (const id of unique) {
+    if (out.has(id)) continue;
+    const res = await ctx.request('courses', 'getById', 1, { id });
+    out.set(id, res.ok ? asInfo((res.payload as { course?: Record<string, unknown> }).course) : NO_PROGRAM);
+  }
+  return out;
+}
+
+/**
+ * Programme NAMES for a set of cohort program_ids. Unlike courses, a cohort
+ * already stores program_id + level as plain columns (imported alongside the
+ * group) — only the name needs resolving, over the bus to the programs plugin.
+ * Same batching shape as resolveCoursePrograms.
+ */
+async function resolveProgramNames(ctx: PluginExecutionContext, programIds: Array<string | null>): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  const unique = [...new Set(programIds.filter((id): id is string => !!id))];
+  if (unique.length === 0) return out;
+  if (unique.length > 2) {
+    const res = await ctx.request('programs', 'list', 1, {});
+    if (res.ok) {
+      const all = (res.payload as { programs?: Array<{ id?: unknown; name?: unknown }> } | undefined)?.programs ?? [];
+      const byId = new Map(all.map((p) => [String(p.id), p.name == null ? null : String(p.name)]));
+      for (const id of unique) if (byId.has(id)) out.set(id, byId.get(id) ?? null);
+    }
+  }
+  for (const id of unique) {
+    if (out.has(id)) continue;
+    const res = await ctx.request('programs', 'getById', 1, { id });
+    out.set(id, res.ok ? ((res.payload as { program?: { name?: string } }).program?.name ?? null) : null);
+  }
+  return out;
+}
+
 /**
  * Bulk name lookup for the tenant-wide affectation listing.
  *
@@ -119,7 +187,7 @@ async function resolveClassNames(ctx: PluginExecutionContext, ids: string[]): Pr
   return out;
 }
 
-const toResponse = (row: ClassRow, courseName: string | null, teacherName: string | null): ClassResponse => ({
+const toResponse = (row: ClassRow, courseName: string | null, teacherName: string | null, program: CourseProgramInfo = NO_PROGRAM): ClassResponse => ({
   id: row.id,
   course_id: row.course_id,
   teacher_id: row.teacher_id,
@@ -134,6 +202,9 @@ const toResponse = (row: ClassRow, courseName: string | null, teacherName: strin
   teacher_name: teacherName,
   student_count: row.student_count,
   academic_year_id: null, // classes__class scopes by date range, not a year id
+  program_id: program.programId,
+  program_name: program.programName,
+  level: program.level,
   created_at: row.created_at,
   updated_at: row.updated_at,
 });
@@ -177,16 +248,19 @@ interface CohortRow {
   name: string;
   capacity: number | null;
   academic_year_id: string | null;
+  program_id: string | null;
+  level: string | null;
   created_at: string;
   updated_at: string;
 }
 
 const SELECT_COHORT = `
   SELECT c.id::text AS id, c.name, c.capacity, c.academic_year_id::text AS academic_year_id,
+         c.program_id, c.level,
          c.created_at, c.updated_at, c.deleted_at
     FROM classes__cohort c`;
 
-const cohortToResponse = (row: CohortRow, studentCount: number): ClassResponse => ({
+const cohortToResponse = (row: CohortRow, studentCount: number, programName: string | null = null): ClassResponse => ({
   id: String(row.id),
   course_id: '',
   teacher_id: '',
@@ -203,6 +277,11 @@ const cohortToResponse = (row: CohortRow, studentCount: number): ClassResponse =
   // The cohort's imported year (matches a scheduling__academic_year id) — lets
   // the UI narrow a 100+-cohort list to the selected academic year.
   academic_year_id: row.academic_year_id ?? null,
+  // Imported alongside the cohort itself (see the 0003 migration) — only the
+  // name needs a bus round-trip.
+  program_id: row.program_id ?? null,
+  program_name: programName,
+  level: row.level ?? null,
   created_at: row.created_at,
   updated_at: row.updated_at,
 });
@@ -403,6 +482,7 @@ const classes: PluginModule = {
         row,
         await resolveName(ctx, 'courses', row.course_id, 'course'),
         await resolveName(ctx, 'teachers', row.teacher_id, 'teacher'),
+        (await resolveCoursePrograms(ctx, [row.course_id])).get(row.course_id) ?? NO_PROGRAM,
       );
 
     reg.onRequest('create', 1, async (payload, ctx) => {
@@ -439,12 +519,17 @@ const classes: PluginModule = {
       const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
       const rows = await ctx.db.query<ClassRow>(`${SELECT_CLASS} ORDER BY c.id DESC`);
       if (rows.length) {
-        // Resolve each unique course/teacher once.
+        // Resolve each unique course/teacher/programme once.
         const courseNames = new Map<string, string | null>();
         const teacherNames = new Map<string, string | null>();
         for (const cid of new Set(rows.map((r) => r.course_id))) courseNames.set(cid, await resolveName(ctx, 'courses', cid, 'course'));
         for (const tid of new Set(rows.map((r) => r.teacher_id))) teacherNames.set(tid, await resolveName(ctx, 'teachers', tid, 'teacher'));
-        return { classes: rows.map((r) => toResponse(r, courseNames.get(r.course_id) ?? null, teacherNames.get(r.teacher_id) ?? null)) };
+        const programs = await resolveCoursePrograms(ctx, rows.map((r) => r.course_id));
+        return {
+          classes: rows.map((r) =>
+            toResponse(r, courseNames.get(r.course_id) ?? null, teacherNames.get(r.teacher_id) ?? null, programs.get(r.course_id) ?? NO_PROGRAM),
+          ),
+        };
       }
       // classes__class has no academic_year_id — the year filter applies to the
       // cohort fallback only (a cohort's imported year IS a scheduling year id).
@@ -453,7 +538,10 @@ const classes: PluginModule = {
       const cohorts = await selectCohorts(ctx, whereSql, yearId ? [yearId] : []);
       if (!cohorts.length) return { classes: [] };
       const counts = await cohortStudentCounts(ctx, cohorts.map((c) => String(c.id)));
-      return { classes: cohorts.map((c) => cohortToResponse(c, counts[String(c.id)] ?? 0)) };
+      const programNames = await resolveProgramNames(ctx, cohorts.map((c) => c.program_id));
+      return {
+        classes: cohorts.map((c) => cohortToResponse(c, counts[String(c.id)] ?? 0, c.program_id ? programNames.get(c.program_id) ?? null : null)),
+      };
     });
 
     reg.onRequest('getById', 1, async (payload, ctx) => {
@@ -471,7 +559,8 @@ const classes: PluginModule = {
       const cohort = await selectCohorts(ctx, 'WHERE c.id::text = $1', [id]);
       if (!cohort[0]) return { class: null };
       const counts = await cohortStudentCounts(ctx, [id]);
-      return { class: cohortToResponse(cohort[0], counts[id] ?? 0) };
+      const programName = cohort[0].program_id ? (await resolveProgramNames(ctx, [cohort[0].program_id])).get(cohort[0].program_id) ?? null : null;
+      return { class: cohortToResponse(cohort[0], counts[id] ?? 0, programName) };
     });
 
     // Resolve course/teacher names for a set of class rows (deduped) — used by the
@@ -481,7 +570,10 @@ const classes: PluginModule = {
       const teacherNames = new Map<string, string | null>();
       for (const cid of new Set(rows.map((r) => r.course_id))) courseNames.set(cid, await resolveName(ctx, 'courses', cid, 'course'));
       for (const tid of new Set(rows.map((r) => r.teacher_id))) teacherNames.set(tid, await resolveName(ctx, 'teachers', tid, 'teacher'));
-      return rows.map((r) => toResponse(r, courseNames.get(r.course_id) ?? null, teacherNames.get(r.teacher_id) ?? null));
+      const programs = await resolveCoursePrograms(ctx, rows.map((r) => r.course_id));
+      return rows.map((r) =>
+        toResponse(r, courseNames.get(r.course_id) ?? null, teacherNames.get(r.teacher_id) ?? null, programs.get(r.course_id) ?? NO_PROGRAM),
+      );
     };
 
     // Classes taught by a teacher (teacher portal / My Classes) — also feeds
@@ -510,7 +602,10 @@ const classes: PluginModule = {
       if (!links.length) return { classes: [] };
       const cohorts = await selectCohorts(ctx, 'WHERE c.id::text = ANY($1::text[])', [links.map((r) => r.class_id)]);
       const counts = await cohortStudentCounts(ctx, cohorts.map((c) => String(c.id)));
-      return { classes: cohorts.map((c) => cohortToResponse(c, counts[String(c.id)] ?? 0)) };
+      const programNames = await resolveProgramNames(ctx, cohorts.map((c) => c.program_id));
+      return {
+        classes: cohorts.map((c) => cohortToResponse(c, counts[String(c.id)] ?? 0, c.program_id ? programNames.get(c.program_id) ?? null : null)),
+      };
     });
 
     // Classes a student is enrolled in (student portal / My Classes) — also
@@ -537,7 +632,10 @@ const classes: PluginModule = {
       const cohort = await selectCohorts(ctx, 'WHERE c.id::text = $1', [String(classId)]);
       if (!cohort[0]) return { classes: [] };
       const counts = await cohortStudentCounts(ctx, [String(cohort[0].id)]);
-      return { classes: [cohortToResponse(cohort[0], counts[String(cohort[0].id)] ?? 0)] };
+      const programName = cohort[0].program_id
+        ? (await resolveProgramNames(ctx, [cohort[0].program_id])).get(cohort[0].program_id) ?? null
+        : null;
+      return { classes: [cohortToResponse(cohort[0], counts[String(cohort[0].id)] ?? 0, programName)] };
     });
 
     /**

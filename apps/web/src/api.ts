@@ -1551,6 +1551,12 @@ export interface ClassItem {
   // Cohorts carry their imported academic year id; real classes are null and
   // scope by start_date/end_date instead.
   academic_year_id: string | null;
+  // The programme (filière/specialité) + level (e.g. "2ème année") this class
+  // belongs to — resolved server-side from the course it is a section of, or
+  // from the cohort's own program/level columns. Null when unset.
+  program_id: string | null;
+  program_name: string | null;
+  level: string | null;
   created_at: string;
   updated_at: string;
 }

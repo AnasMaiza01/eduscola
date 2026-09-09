@@ -179,6 +179,14 @@ export function ClassDetailPage() {
               <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{klass.teacher_name ?? '—'}</dd>
             </div>
             <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Program')}</dt>
+              <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{klass.program_name ?? '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Level')}</dt>
+              <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{klass.level ?? '—'}</dd>
+            </div>
+            <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Start date')}</dt>
               <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{klass.start_date?.slice(0, 10) || '—'}</dd>
             </div>
