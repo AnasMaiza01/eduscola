@@ -269,7 +269,17 @@ export function Overlay({ children, onClose }: { children: React.ReactNode; onCl
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
-        className="flex max-h-[calc(100vh-2rem)] w-full justify-center overflow-y-auto outline-none"
+        /* `items-start` is load-bearing, not cosmetic. This is a flex ROW, so
+           the default `align-items: stretch` forced the caller's panel to the
+           wrapper's CAPPED height: on a short viewport the panel's own content
+           then overflowed its box, painting past the white background and off
+           the screen — and because the wrapper's scrollable region is measured
+           from the (stretched) item box, nothing scrolled. The Save button of
+           any tall dialog was simply unreachable, which is the exact defect
+           this wrapper was added to fix (feedback #1, "Ajouter une filière" on
+           a 522px-tall window). Aligning to the start lets the panel keep its
+           natural height, so the overflow is the WRAPPER's and it scrolls. */
+        className="flex max-h-[calc(100vh-2rem)] w-full items-start justify-center overflow-y-auto outline-none"
       >
         {children}
       </div>
