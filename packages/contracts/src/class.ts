@@ -22,6 +22,11 @@ export const CreateClassSchema = blankToUndefined(
   schedule: z.string().min(1).optional(),
   // Weekly teaching hours — drives teacher-payment calculation. Additive & optional (default 0).
   hoursPerWeek: z.number().nonnegative().default(0),
+  // The programme (filière) + year level this class belongs to. A class's own
+  // columns, independent of courseId — a class is not tied to a single
+  // subject, so these are never derived from the course it references.
+  programId: z.string().min(1).optional(),
+  level: z.string().min(1).optional(),
 }),
 );
 export type CreateClassDto = z.infer<typeof CreateClassSchema>;
@@ -38,6 +43,8 @@ export const UpdateClassSchema = z
     capacity: z.number().int().positive().optional(),
     schedule: z.string().min(1).nullable().optional(),
     hoursPerWeek: z.number().nonnegative().optional(),
+    programId: z.string().min(1).nullable().optional(),
+    level: z.string().min(1).nullable().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: 'at least one field is required',
@@ -78,13 +85,13 @@ export interface ClassResponse {
   // start_date/end_date instead. Lets callers narrow a list to one year.
   academic_year_id: string | null;
   /**
-   * The programme (filière/specialité) this class belongs to, and its level
-   * within it (e.g. "2ème année"). A classes__class row has no programme
-   * column of its own — it is resolved from the COURSE it is a section of
-   * (courses already carry an optional programId + level). A cohort carries
-   * its own program_id + level directly (imported alongside the group), with
-   * the name resolved the same way. Null when the underlying course/cohort
-   * has no programme set.
+   * The programme (filière/specialité) this class belongs to, and its year
+   * level within it (e.g. "2ème année"). A classes__class row carries these
+   * as its OWN columns, exactly like classes__cohort does — a class is a
+   * course SECTION, but the programme/level it belongs to is independent of
+   * WHICH course it happens to teach, so they are never derived from
+   * courseId. Only the name needs a bus round-trip to the programs plugin.
+   * Null when unset.
    */
   program_id: string | null;
   program_name: string | null;

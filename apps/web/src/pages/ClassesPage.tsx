@@ -17,12 +17,14 @@ import {
   apiRemoveCourseTeacher,
   apiListTeachers,
   apiListStudents,
+  apiListPrograms,
   ClassItem,
   ClassInput,
   RosterStudent,
   Course,
   Teacher,
   Student,
+  Program,
   CourseTeacherAssignment,
 } from '../api';
 import { useI18n } from '../i18n';
@@ -302,6 +304,11 @@ export function ClassesPage() {
   );
 }
 
+// Year levels offered on a class's own "Level" field — independent of a
+// programme's own `level` (Licence/Master/Ingénieur, a degree type), this is
+// the year WITHIN that programme (e.g. "2ème année").
+const CLASS_LEVELS = ['1ère année', '2ème année', '3ème année', '4ème année', '5ème année'];
+
 export function ClassModal({
   item,
   onClose,
@@ -324,9 +331,12 @@ export function ClassModal({
     capacity: item?.capacity ?? 30,
     schedule: item?.schedule ?? '',
     hoursPerWeek: item?.hours_per_week ?? 0,
+    programId: item?.program_id ?? '',
+    level: item?.level ?? '',
   });
   const [courses, setCourses] = useState<Course[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [programs, setPrograms] = useState<Program[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -344,6 +354,7 @@ export function ClassModal({
   useEffect(() => {
     apiListCourses({ academicYearId }).then(setCourses).catch(() => setCourses([]));
     apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
+    apiListPrograms(undefined, academicYearId).then(setPrograms).catch(() => setPrograms([]));
     if (item) {
       apiGetGradingFormula(item.id)
         .then((f) => {
@@ -400,9 +411,17 @@ export function ClassModal({
         capacity: Number(form.capacity) || 1,
         schedule: (form.schedule ?? '').toString().trim() || null,
         hoursPerWeek: Number(form.hoursPerWeek) || 0,
+        programId: (form.programId ?? '').toString().trim() || null,
+        level: (form.level ?? '').toString().trim() || null,
       };
       if (item) await apiUpdateClass(item.id, payload);
-      else await apiCreateClass({ ...payload, schedule: payload.schedule ?? undefined });
+      else
+        await apiCreateClass({
+          ...payload,
+          schedule: payload.schedule ?? undefined,
+          programId: payload.programId ?? undefined,
+          level: payload.level ?? undefined,
+        });
       await onSaved();
     } catch (err) {
       setError((err as Error).message);
@@ -452,6 +471,37 @@ export function ClassModal({
               {teachers.map((tc) => (
                 <option key={tc.id} value={tc.id}>
                   {tc.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+              {t('Program')} <span className="text-surface-400">({t('optional')})</span>
+            </label>
+            {/*
+              Independent of Course — a class is not tied to a single subject,
+              so its programme (filière) is set here rather than derived from
+              whichever course it happens to teach.
+            */}
+            <select className="field" value={form.programId ?? ''} onChange={(e) => set('programId', e.target.value)}>
+              <option value="">{t('No program')}</option>
+              {programs.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.code} — {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+              {t('Level')} <span className="text-surface-400">({t('optional')})</span>
+            </label>
+            <select className="field" value={form.level ?? ''} onChange={(e) => set('level', e.target.value)}>
+              <option value="">{t('No level')}</option>
+              {CLASS_LEVELS.map((lvl) => (
+                <option key={lvl} value={lvl}>
+                  {lvl}
                 </option>
               ))}
             </select>

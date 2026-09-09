@@ -34,6 +34,8 @@ interface ClassRow {
   schedule: string | null;
   hours_per_week: number;
   student_count: number;
+  program_id: string | null;
+  level: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -63,53 +65,14 @@ async function resolveName(
   return entity?.name ?? null;
 }
 
-/** A class's programme (filière/specialité) + level, as resolved onto a class row. */
-interface CourseProgramInfo {
-  programId: string | null;
-  programName: string | null;
-  level: string | null;
-}
-
-const NO_PROGRAM: CourseProgramInfo = { programId: null, programName: null, level: null };
-
 /**
- * A `classes__class` row has no programme column of its own — it is a section
- * of a COURSE, and courses already carry an optional `program_id` + `level`
- * (see courses.ts). This resolves that once per unique course id, batching the
- * same way `resolveNames` does: past a small threshold it asks `courses.list`
- * ONCE and indexes it, falling back to per-id `getById` for anything the list
- * did not carry.
- */
-async function resolveCoursePrograms(ctx: PluginExecutionContext, courseIds: Array<string | null>): Promise<Map<string, CourseProgramInfo>> {
-  const out = new Map<string, CourseProgramInfo>();
-  const unique = [...new Set(courseIds.filter((id): id is string => !!id))];
-  if (unique.length === 0) return out;
-  const asInfo = (course: { program_id?: unknown; program_name?: unknown; level?: unknown } | undefined): CourseProgramInfo => ({
-    programId: course?.program_id == null ? null : String(course.program_id),
-    programName: course?.program_name == null ? null : String(course.program_name),
-    level: course?.level == null ? null : String(course.level),
-  });
-  if (unique.length > 2) {
-    const res = await ctx.request('courses', 'list', 1, {});
-    if (res.ok) {
-      const all = (res.payload as { courses?: Array<{ id?: unknown; program_id?: unknown; program_name?: unknown; level?: unknown }> } | undefined)?.courses ?? [];
-      const byId = new Map(all.map((c) => [String(c.id), asInfo(c)]));
-      for (const id of unique) if (byId.has(id)) out.set(id, byId.get(id)!);
-    }
-  }
-  for (const id of unique) {
-    if (out.has(id)) continue;
-    const res = await ctx.request('courses', 'getById', 1, { id });
-    out.set(id, res.ok ? asInfo((res.payload as { course?: Record<string, unknown> }).course) : NO_PROGRAM);
-  }
-  return out;
-}
-
-/**
- * Programme NAMES for a set of cohort program_ids. Unlike courses, a cohort
- * already stores program_id + level as plain columns (imported alongside the
- * group) — only the name needs resolving, over the bus to the programs plugin.
- * Same batching shape as resolveCoursePrograms.
+ * Programme NAMES for a set of program_ids. Both `classes__class` and
+ * `classes__cohort` store `program_id` + `level` as plain columns of their
+ * own (a class is not tied to one subject, so this is never derived from
+ * courseId) — only the NAME needs resolving, over the bus to the programs
+ * plugin. Same batching shape as `resolveNames`: past a small threshold ask
+ * `programs.list` ONCE and index it, falling back to per-id `getById` for
+ * anything the list did not carry.
  */
 async function resolveProgramNames(ctx: PluginExecutionContext, programIds: Array<string | null>): Promise<Map<string, string | null>> {
   const out = new Map<string, string | null>();
@@ -187,7 +150,7 @@ async function resolveClassNames(ctx: PluginExecutionContext, ids: string[]): Pr
   return out;
 }
 
-const toResponse = (row: ClassRow, courseName: string | null, teacherName: string | null, program: CourseProgramInfo = NO_PROGRAM): ClassResponse => ({
+const toResponse = (row: ClassRow, courseName: string | null, teacherName: string | null, programName: string | null = null): ClassResponse => ({
   id: row.id,
   course_id: row.course_id,
   teacher_id: row.teacher_id,
@@ -202,9 +165,9 @@ const toResponse = (row: ClassRow, courseName: string | null, teacherName: strin
   teacher_name: teacherName,
   student_count: row.student_count,
   academic_year_id: null, // classes__class scopes by date range, not a year id
-  program_id: program.programId,
-  program_name: program.programName,
-  level: program.level,
+  program_id: row.program_id,
+  program_name: programName,
+  level: row.level,
   created_at: row.created_at,
   updated_at: row.updated_at,
 });
@@ -214,6 +177,7 @@ const SELECT_CLASS = `
   SELECT c.id, c.course_id, c.teacher_id, c.name,
          c.start_date::text AS start_date, c.end_date::text AS end_date,
          c.room, c.capacity, c.schedule, c.hours_per_week::float8 AS hours_per_week,
+         c.program_id, c.level,
          c.created_at, c.updated_at,
          (SELECT count(*)::int FROM classes__class_student cs WHERE cs.class_id = c.id) AS student_count
     FROM classes__class c`;
@@ -469,6 +433,25 @@ const classes: PluginModule = {
           DROP INDEX IF EXISTS classes__class_course_teacher_class_course_key;
           ALTER TABLE classes__class_course_teacher DROP COLUMN IF EXISTS updated_at;`,
       },
+      {
+        /**
+         * A `classes__class` row's programme (filière) + year level, as its
+         * OWN columns — mirroring classes__cohort (see 0003_cohort) instead
+         * of being derived from courseId. A class is a course SECTION, but
+         * the programme/level it belongs to is a fact about the class, not
+         * about whichever course it happens to be teaching; deriving it from
+         * courseId conflated the two. No data backfill here — a plugin
+         * migration has no bus access to the programs catalogue, so existing
+         * rows are filled by `scripts/backfill-class-programs.mjs` instead
+         * (dry-run by default, drives the HTTP API, same convention as
+         * scripts/backfill-payment-academic-year.mjs).
+         */
+        id: '0007_class_program_level',
+        up: `
+          ALTER TABLE classes__class ADD COLUMN IF NOT EXISTS program_id TEXT,
+                                     ADD COLUMN IF NOT EXISTS level      TEXT;`,
+        down: `ALTER TABLE classes__class DROP COLUMN IF EXISTS program_id, DROP COLUMN IF EXISTS level;`,
+      },
     ],
   },
 
@@ -482,7 +465,7 @@ const classes: PluginModule = {
         row,
         await resolveName(ctx, 'courses', row.course_id, 'course'),
         await resolveName(ctx, 'teachers', row.teacher_id, 'teacher'),
-        (await resolveCoursePrograms(ctx, [row.course_id])).get(row.course_id) ?? NO_PROGRAM,
+        row.program_id ? (await resolveProgramNames(ctx, [row.program_id])).get(row.program_id) ?? null : null,
       );
 
     reg.onRequest('create', 1, async (payload, ctx) => {
@@ -491,9 +474,12 @@ const classes: PluginModule = {
       const c = parsed.data;
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO classes__class (course_id, teacher_id, name, start_date, end_date, room, capacity, schedule, hours_per_week)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-          [c.courseId, c.teacherId, c.name.trim(), c.startDate, c.endDate, c.room.trim(), c.capacity, c.schedule?.trim() ?? null, c.hoursPerWeek],
+          `INSERT INTO classes__class (course_id, teacher_id, name, start_date, end_date, room, capacity, schedule, hours_per_week, program_id, level)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+          [
+            c.courseId, c.teacherId, c.name.trim(), c.startDate, c.endDate, c.room.trim(), c.capacity,
+            c.schedule?.trim() ?? null, c.hoursPerWeek, c.programId ?? null, c.level ?? null,
+          ],
         );
         const created = rows[0];
         t.emit('classes.class.created', 1, { id: created.id, name: c.name, courseId: c.courseId });
@@ -524,10 +510,10 @@ const classes: PluginModule = {
         const teacherNames = new Map<string, string | null>();
         for (const cid of new Set(rows.map((r) => r.course_id))) courseNames.set(cid, await resolveName(ctx, 'courses', cid, 'course'));
         for (const tid of new Set(rows.map((r) => r.teacher_id))) teacherNames.set(tid, await resolveName(ctx, 'teachers', tid, 'teacher'));
-        const programs = await resolveCoursePrograms(ctx, rows.map((r) => r.course_id));
+        const programNames = await resolveProgramNames(ctx, rows.map((r) => r.program_id));
         return {
           classes: rows.map((r) =>
-            toResponse(r, courseNames.get(r.course_id) ?? null, teacherNames.get(r.teacher_id) ?? null, programs.get(r.course_id) ?? NO_PROGRAM),
+            toResponse(r, courseNames.get(r.course_id) ?? null, teacherNames.get(r.teacher_id) ?? null, r.program_id ? programNames.get(r.program_id) ?? null : null),
           ),
         };
       }
@@ -570,9 +556,9 @@ const classes: PluginModule = {
       const teacherNames = new Map<string, string | null>();
       for (const cid of new Set(rows.map((r) => r.course_id))) courseNames.set(cid, await resolveName(ctx, 'courses', cid, 'course'));
       for (const tid of new Set(rows.map((r) => r.teacher_id))) teacherNames.set(tid, await resolveName(ctx, 'teachers', tid, 'teacher'));
-      const programs = await resolveCoursePrograms(ctx, rows.map((r) => r.course_id));
+      const programNames = await resolveProgramNames(ctx, rows.map((r) => r.program_id));
       return rows.map((r) =>
-        toResponse(r, courseNames.get(r.course_id) ?? null, teacherNames.get(r.teacher_id) ?? null, programs.get(r.course_id) ?? NO_PROGRAM),
+        toResponse(r, courseNames.get(r.course_id) ?? null, teacherNames.get(r.teacher_id) ?? null, r.program_id ? programNames.get(r.program_id) ?? null : null),
       );
     };
 
@@ -877,6 +863,8 @@ const classes: PluginModule = {
                   capacity   = COALESCE($8, capacity),
                   schedule   = CASE WHEN $9::boolean THEN $10 ELSE schedule END,
                   hours_per_week = COALESCE($11, hours_per_week),
+                  program_id = CASE WHEN $12::boolean THEN $13 ELSE program_id END,
+                  level      = CASE WHEN $14::boolean THEN $15 ELSE level END,
                   updated_at = now()
             WHERE id = $1
           RETURNING id`,
@@ -892,6 +880,10 @@ const classes: PluginModule = {
             p.schedule !== undefined,
             p.schedule ?? null,
             p.hoursPerWeek ?? null,
+            p.programId !== undefined,
+            p.programId ?? null,
+            p.level !== undefined,
+            p.level ?? null,
           ],
         );
         if (!rows[0]) throw new Error('class not found');
