@@ -12,6 +12,7 @@ import {
   apiListArchivedDocumentRequests, apiRestoreDocumentRequest, DocumentRequest,
 } from '../api';
 import { useToast } from '../toast';
+import { PageTabs } from '../components/ui/Tabs';
 
 /**
  * Administration — deliberately narrow scope, see CLAUDE.md's "Administration"
@@ -42,27 +43,13 @@ export function AdministrationPage() {
           Database health, users &amp; roles, document archiving, backup status and data migration — in one place.
         </p>
       </div>
-      <div className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800">
-        {TABS.map((tb) => (
-          <button
-            key={tb.key}
-            onClick={() => setTab(tb.key)}
-            className={
-              'flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition ' +
-              (tab === tb.key
-                ? 'border-brand-600 text-brand-700 dark:text-brand-300'
-                : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')
-            }
-          >
-            {tb.icon} {tb.label}
-          </button>
-        ))}
-      </div>
-      {tab === 'database' && <DatabaseTab />}
-      {tab === 'users' && <UsersRolesTab />}
-      {tab === 'archive' && <ArchiveTab />}
-      {tab === 'backups' && <BackupsTab />}
-      {tab === 'migration' && <ImportPage />}
+      <PageTabs label="Administration" value={tab} onChange={setTab} tabs={TABS}>
+        {tab === 'database' && <DatabaseTab />}
+        {tab === 'users' && <UsersRolesTab />}
+        {tab === 'archive' && <ArchiveTab />}
+        {tab === 'backups' && <BackupsTab />}
+        {tab === 'migration' && <ImportPage />}
+      </PageTabs>
     </div>
   );
 }

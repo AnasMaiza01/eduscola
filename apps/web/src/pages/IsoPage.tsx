@@ -7,6 +7,7 @@ import {
   IsoRequirement, IsoRequirementInput, IsoRequirementStatus, IsoComplianceSummary, Audit, AuditInput,
 } from '../api';
 import { Overlay } from '../components/ui/Modal';
+import { PageTabs } from '../components/ui/Tabs';
 
 const REQ_STATUSES: IsoRequirementStatus[] = ['draft', 'implemented', 'under-review', 'compliant', 'non-compliant'];
 const STATUS_CLS: Record<IsoRequirementStatus, string> = {
@@ -20,19 +21,25 @@ const STATUS_CLS: Record<IsoRequirementStatus, string> = {
 export function IsoPage() {
   const [tab, setTab] = useState<'overview' | 'requirements' | 'audits'>('overview');
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">ISO 21001</h1>
         <p className="mt-1 text-surface-500">Track requirements, evidence and internal audits toward ISO 21001:2018 compliance.</p>
       </div>
-      <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
-        {(['overview', 'requirements', 'audits'] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={'border-b-2 px-4 py-2.5 text-sm font-medium capitalize transition ' + (tab === t ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}>{t}</button>
-        ))}
-      </div>
-      {tab === 'overview' && <Overview />}
-      {tab === 'requirements' && <Requirements />}
-      {tab === 'audits' && <Audits />}
+      <PageTabs
+        label="ISO 21001 sections"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { key: 'overview' as const, label: 'Overview', icon: <ShieldCheck size={16} /> },
+          { key: 'requirements' as const, label: 'Requirements', icon: <ClipboardList size={16} /> },
+          { key: 'audits' as const, label: 'Audits', icon: <FileCheck2 size={16} /> },
+        ]}
+      >
+        {tab === 'overview' && <Overview />}
+        {tab === 'requirements' && <Requirements />}
+        {tab === 'audits' && <Audits />}
+      </PageTabs>
     </div>
   );
 }

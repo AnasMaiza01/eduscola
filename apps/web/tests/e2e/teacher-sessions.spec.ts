@@ -38,7 +38,7 @@ test.describe('teacher sessions', () => {
     const teacher = seedData.teachers[1];
 
     await adminPage.goto('/dashboard/teacher-sessions');
-    await adminPage.getByRole('button', { name: 'Teacher attendance' }).click();
+    await adminPage.getByRole('tab', { name: 'Teacher attendance' }).click();
 
     await selectByText(adminPage.locator('select').first(), teacher.name);
     await adminPage.getByRole('button', { name: 'Mark' }).click();

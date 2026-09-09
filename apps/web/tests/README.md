@@ -110,3 +110,8 @@ await closeOverlay(modal);   // modals close on a BACKDROP click; Escape does no
 Modals render into a full-screen overlay, so unscoped
 `getByRole('button', { name: 'Delete' })` also matches every row's delete icon —
 always scope to `div.fixed.inset-0.z-50`.
+
+Page tabs are **`role="tab"`, not buttons** (`components/ui/Tabs.tsx`), so a tab
+is `getByRole('tab', { name: 'Salles' })` — `getByRole('button')` will not find
+it. They are a vertical rail from `lg` up and a scrollable row below it; both
+render the same element, so a spec never has to care which viewport it is on.

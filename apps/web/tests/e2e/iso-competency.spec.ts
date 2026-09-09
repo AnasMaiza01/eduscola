@@ -15,7 +15,7 @@ test.describe('ISO + competencies', () => {
 
     await adminPage.goto('/dashboard/iso');
     await expect(adminPage.getByRole('heading', { name: 'ISO 21001', level: 1 })).toBeVisible();
-    await adminPage.getByRole('button', { name: 'requirements' }).click();
+    await adminPage.getByRole('tab', { name: 'requirements' }).click();
     await adminPage.getByRole('button', { name: 'Add Requirement' }).click();
 
     const modal = adminPage.locator('div.fixed.inset-0.z-50');
@@ -30,7 +30,7 @@ test.describe('ISO + competencies', () => {
     await expect(row.getByRole('cell', { name: clause })).toBeVisible();
 
     await adminPage.reload();
-    await adminPage.getByRole('button', { name: 'requirements' }).click();
+    await adminPage.getByRole('tab', { name: 'requirements' }).click();
     await expect(adminPage.getByRole('cell', { name: title })).toBeVisible();
   });
 
@@ -73,7 +73,7 @@ test.describe('ISO + competencies', () => {
     await closeOverlay(reopened);
 
     // --- assess a student --------------------------------------------------
-    await adminPage.getByRole('button', { name: 'Assess Students' }).click();
+    await adminPage.getByRole('tab', { name: 'Assess Students' }).click();
     await selectByText(adminPage.locator('select').first(), student.name);
 
     const assessRow = adminPage.locator('tr', { hasText: code });
@@ -82,7 +82,7 @@ test.describe('ISO + competencies', () => {
 
     // Persisted: reload, re-pick the student, the level is still advanced.
     await adminPage.reload();
-    await adminPage.getByRole('button', { name: 'Assess Students' }).click();
+    await adminPage.getByRole('tab', { name: 'Assess Students' }).click();
     await selectByText(adminPage.locator('select').first(), student.name);
     await expect(adminPage.locator('tr', { hasText: code }).locator('select')).toHaveValue('advanced');
   });

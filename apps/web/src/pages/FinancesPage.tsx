@@ -79,6 +79,7 @@ import { InstallmentsPage } from './dashboard/caisse/InstallmentsPage';
 import { useSubscription } from '../subscription';
 import { useAcademicYear } from '../academic-year';
 import { PageContainer, PageHeader } from '../components/ui/Page';
+import { PageTabs } from '../components/ui/Tabs';
 import { EmptyState } from '../components/ui/States';
 import { money } from '../utils/format';
 import { StatusBadge } from '../components/ui/Badge';
@@ -190,36 +191,19 @@ export function FinancesPage() {
           />
         </div>
       ) : (
-      <>
-      <div
-        role="tablist"
-        aria-label="Finance sections"
-        className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800"
-      >
-        {visible.map((tb) => (
-          <button
-            key={tb.key}
-            role="tab"
-            aria-selected={tab === tb.key}
-            onClick={() => select(tb.key)}
-            className={'flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 ' + (tab === tb.key ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}
-          >
-            {tb.icon} {tb.label}
-          </button>
-        ))}
-      </div>
-      {tab === 'dashboard' && <DashboardTab />}
-      {tab === 'fees' && <FeesTab />}
-      {tab === 'payments' && <PaymentsPage embedded />}
-      {tab === 'installments' && <InstallmentsPage embedded />}
-      {tab === 'invoices' && <InvoicesTab />}
-      {tab === 'documents' && <DocumentsTab />}
-      {tab === 'scholarships' && <ScholarshipsTab />}
-      {tab === 'reports' && <ReportsTab />}
-      {tab === 'payroll' && <TeacherPaymentsPage embedded />}
-      {tab === 'expenses' && <ExpensesPage embedded />}
-      {tab === 'register' && <RegisterPage embedded />}
-      </>
+      <PageTabs label="Finance sections" value={tab} onChange={select} tabs={visible}>
+        {tab === 'dashboard' && <DashboardTab />}
+        {tab === 'fees' && <FeesTab />}
+        {tab === 'payments' && <PaymentsPage embedded />}
+        {tab === 'installments' && <InstallmentsPage embedded />}
+        {tab === 'invoices' && <InvoicesTab />}
+        {tab === 'documents' && <DocumentsTab />}
+        {tab === 'scholarships' && <ScholarshipsTab />}
+        {tab === 'reports' && <ReportsTab />}
+        {tab === 'payroll' && <TeacherPaymentsPage embedded />}
+        {tab === 'expenses' && <ExpensesPage embedded />}
+        {tab === 'register' && <RegisterPage embedded />}
+      </PageTabs>
       )}
     </PageContainer>
   );

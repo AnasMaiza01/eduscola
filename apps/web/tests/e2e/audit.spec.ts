@@ -20,7 +20,7 @@ test.describe('audit', () => {
 
   test('the error logs tab renders (no crash) with its own stats', async ({ adminPage }) => {
     await adminPage.goto('/dashboard/audit');
-    await adminPage.getByRole('button', { name: 'Error logs' }).click();
+    await adminPage.getByRole('tab', { name: 'Error logs' }).click();
     await expect(adminPage.getByText('Errors').first()).toBeVisible();
     await expect(adminPage.getByRole('button', { name: /Clean up/ })).toBeVisible();
   });

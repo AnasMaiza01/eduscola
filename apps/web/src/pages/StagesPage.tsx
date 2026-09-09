@@ -58,6 +58,7 @@ import {
 import { InternshipsList } from './InternshipsPage';
 import { useToast } from '../toast';
 import { Overlay } from '../components/ui/Modal';
+import { PageTabs } from '../components/ui/Tabs';
 
 /**
  * StagesPage — the single staff entry point for the internship lifecycle,
@@ -100,22 +101,13 @@ export function StagesPage() {
         <h1 className="text-2xl font-bold tracking-tight" data-no-translate>Internships</h1>
         <p className="mt-1 text-surface-500">Documents, encadrement, offres & candidatures — the internship lifecycle in one place.</p>
       </div>
-      <div className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800">
-        {TABS.map((tb) => (
-          <button
-            key={tb.key}
-            onClick={() => setTab(tb.key)}
-            className={'flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition ' + (tab === tb.key ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}
-          >
-            {tb.icon} {tb.label}
-          </button>
-        ))}
-      </div>
-      {tab === 'internships' && <InternshipsList />}
-      {tab === 'documents' && <DocumentsTab />}
-      {tab === 'encadrement' && <SupervisionTab />}
-      {tab === 'offers' && <OffersTab />}
-      {tab === 'dashboard' && <DashboardTab />}
+      <PageTabs label="Internships" value={tab} onChange={setTab} tabs={TABS}>
+        {tab === 'internships' && <InternshipsList />}
+        {tab === 'documents' && <DocumentsTab />}
+        {tab === 'encadrement' && <SupervisionTab />}
+        {tab === 'offers' && <OffersTab />}
+        {tab === 'dashboard' && <DashboardTab />}
+      </PageTabs>
     </div>
   );
 }

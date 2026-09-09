@@ -18,6 +18,7 @@ import {
   TeacherSessionStatus,
   TeacherSessionType,
 } from '../api';
+import { PageTabs } from '../components/ui/Tabs';
 
 /**
  * Teacher sessions administration (/dashboard/teacher-sessions) — two tabs:
@@ -47,21 +48,17 @@ export function TeacherSessionsPage() {
         <h1 className="text-2xl font-bold tracking-tight">Teacher Sessions</h1>
         <p className="text-sm text-surface-500">Teaching-session clock (actual hours for pay) and teacher attendance.</p>
       </div>
-      <div className="flex gap-2">
-        {(['sessions', 'attendance'] as const).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={
-              'rounded-full px-4 py-1.5 text-sm font-semibold transition ' +
-              (tab === t ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')
-            }
-          >
-            {t === 'sessions' ? 'Sessions' : 'Teacher attendance'}
-          </button>
-        ))}
-      </div>
-      {tab === 'sessions' ? <SessionsTab /> : <AttendanceTab />}
+      <PageTabs
+        label="Teacher session sections"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { key: 'sessions' as const, label: 'Sessions', icon: <CalendarClock size={16} /> },
+          { key: 'attendance' as const, label: 'Teacher attendance', icon: <CheckCircle2 size={16} /> },
+        ]}
+      >
+        {tab === 'sessions' ? <SessionsTab /> : <AttendanceTab />}
+      </PageTabs>
     </div>
   );
 }

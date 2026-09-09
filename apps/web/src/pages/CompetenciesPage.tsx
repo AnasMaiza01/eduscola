@@ -9,6 +9,7 @@ import { useI18n } from '../i18n';
 import { useStaffWrite } from '../hooks/useStaffWrite';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { Overlay } from '../components/ui/Modal';
+import { PageTabs } from '../components/ui/Tabs';
 
 const LEVELS: CompetencyLevel[] = ['beginner', 'intermediate', 'advanced', 'expert'];
 const SC_LEVELS: StudentCompetencyLevel[] = ['not-assessed', 'beginner', 'intermediate', 'advanced', 'expert'];
@@ -26,16 +27,22 @@ export function CompetenciesPage() {
   const { t } = useI18n();
   const [tab, setTab] = useState<'list' | 'assess'>('list');
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
         <p className="mt-1 text-surface-500">{t('Define competencies, map them to courses, and assess student levels (ISO 21001 clause 7.2).')}</p>
       </div>
-      <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
-        <button onClick={() => setTab('list')} className={'flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium transition ' + (tab === 'list' ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}><Target size={16} /> {t('Competencies')}</button>
-        <button onClick={() => setTab('assess')} className={'flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium transition ' + (tab === 'assess' ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}><ClipboardCheck size={16} /> {t('Assess Students')}</button>
-      </div>
-      {tab === 'list' ? <CompetencyList /> : <AssessTab />}
+      <PageTabs
+        label="Competency sections"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { key: 'list' as const, label: t('Competencies'), icon: <Target size={16} /> },
+          { key: 'assess' as const, label: t('Assess Students'), icon: <ClipboardCheck size={16} /> },
+        ]}
+      >
+        {tab === 'list' ? <CompetencyList /> : <AssessTab />}
+      </PageTabs>
     </div>
   );
 }

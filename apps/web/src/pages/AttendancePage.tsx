@@ -31,6 +31,7 @@ import { useChild } from '../child-context';
 import { useAcademicYear } from '../academic-year';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { useStudentPhotos } from '../hooks/useStudentPhotos';
+import { PageTabs } from '../components/ui/Tabs';
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
@@ -96,7 +97,7 @@ function MyAttendance({ moduleTitle }: { moduleTitle: string }) {
   }, [sessions]);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
         <p className="mt-1 text-surface-500">
@@ -179,27 +180,19 @@ function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
         <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
         <p className="mt-1 text-surface-500">Hold a session per class date, then mark who's present.</p>
       </div>
-      <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
-        <TabButton active={tab === 'sessions'} onClick={() => setTab('sessions')} icon={<CalendarCheck size={16} />} label="Sessions" />
-        <TabButton active={tab === 'history'} onClick={() => setTab('history')} icon={<History size={16} />} label="History" />
-        {canSeeAnalytics && <TabButton active={tab === 'analytics'} onClick={() => setTab('analytics')} icon={<BarChart3 size={16} />} label="Analytics" />}
-      </div>
-      {tab === 'sessions' ? <SessionsTab /> : tab === 'history' ? <HistoryTab /> : <AnalyticsTab />}
+      <PageTabs
+        label="Attendance sections"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { key: 'sessions' as const, label: 'Sessions', icon: <CalendarCheck size={16} /> },
+          { key: 'history' as const, label: 'History', icon: <History size={16} /> },
+          ...(canSeeAnalytics ? [{ key: 'analytics' as const, label: 'Analytics', icon: <BarChart3 size={16} /> }] : []),
+        ]}
+      >
+        {tab === 'sessions' ? <SessionsTab /> : tab === 'history' ? <HistoryTab /> : <AnalyticsTab />}
+      </PageTabs>
     </div>
-  );
-}
-
-function TabButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
-  return (
-    <button
-      onClick={onClick}
-      className={
-        'flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium transition ' +
-        (active ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')
-      }
-    >
-      {icon} {label}
-    </button>
   );
 }
 

@@ -27,6 +27,7 @@ import { Skeleton } from '../components/Skeleton';
 import { SetPasswordModal } from '../components/SetPasswordModal';
 import { ParentsPage } from './ParentsPage';
 import { Overlay } from '../components/ui/Modal';
+import { PageTabs } from '../components/ui/Tabs';
 
 type Tab = 'overview' | 'students' | 'pre-enrollments' | 're-enrollments' | 'teachers' | 'parents' | 'documents' | 'requests';
 
@@ -84,29 +85,21 @@ export function ScolaritePage() {
         <p className="mt-1 text-surface-500">{t('The whole student lifecycle — pre-enrollment to administrative printing — in one place.')}</p>
       </div>
 
-      <div className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800">
-        {visibleTabs.map((tb) => (
-          <button
-            key={tb.key}
-            onClick={() => setTab(tb.key)}
-            className={
-              'flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition ' +
-              (tab === tb.key ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')
-            }
-          >
-            {tb.icon} {t(tb.label)}
-          </button>
-        ))}
-      </div>
-
-      {tab === 'overview' && <OverviewTab onNavigate={setTab} />}
-      {tab === 'students' && <StudentsTab />}
-      {tab === 'pre-enrollments' && <PreEnrollmentsTab />}
-      {tab === 're-enrollments' && <ReEnrollmentTab />}
-      {tab === 'teachers' && <TeachersTab />}
-      {tab === 'parents' && <ParentsPage />}
-      {tab === 'documents' && <DocumentsAdminTab />}
-      {tab === 'requests' && <RequestsTab />}
+      <PageTabs
+        label="Scolarité"
+        value={tab}
+        onChange={setTab}
+        tabs={visibleTabs.map((tb) => ({ key: tb.key, label: t(tb.label), icon: tb.icon }))}
+      >
+        {tab === 'overview' && <OverviewTab onNavigate={setTab} />}
+        {tab === 'students' && <StudentsTab />}
+        {tab === 'pre-enrollments' && <PreEnrollmentsTab />}
+        {tab === 're-enrollments' && <ReEnrollmentTab />}
+        {tab === 'teachers' && <TeachersTab />}
+        {tab === 'parents' && <ParentsPage />}
+        {tab === 'documents' && <DocumentsAdminTab />}
+        {tab === 'requests' && <RequestsTab />}
+      </PageTabs>
     </div>
   );
 }

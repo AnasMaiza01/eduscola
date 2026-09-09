@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Gavel, Loader2, Printer, RotateCcw, Save, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Gavel, Loader2, Printer, RotateCcw, Save, ShieldCheck } from 'lucide-react';
 import {
   apiComputeDeliberation,
   apiOpenDocumentPdf,
@@ -17,6 +17,7 @@ import {
   PvStatus,
 } from '../api';
 import { EmptyState } from '../components/ui/States';
+import { PageTabs } from '../components/ui/Tabs';
 
 const STATUS_LABEL: Record<PvStatus, string> = {
   draft: 'Draft',
@@ -56,21 +57,17 @@ export function DeliberationPage() {
         <h1 className="text-2xl font-bold tracking-tight">Deliberation</h1>
         <p className="text-sm text-surface-500">Jury results per class — averages, decisions, mentions and PV validation.</p>
       </div>
-      <div className="flex gap-2">
-        {(['deliberation', 'debts'] as const).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={
-              'rounded-full px-4 py-1.5 text-sm font-semibold transition ' +
-              (tab === t ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')
-            }
-          >
-            {t === 'deliberation' ? 'Jury deliberation' : 'Module debts'}
-          </button>
-        ))}
-      </div>
-      {tab === 'deliberation' ? <JuryTab /> : <DebtsTab />}
+      <PageTabs
+        label="Deliberation sections"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { key: 'deliberation' as const, label: 'Jury deliberation', icon: <Gavel size={16} /> },
+          { key: 'debts' as const, label: 'Module debts', icon: <AlertTriangle size={16} /> },
+        ]}
+      >
+        {tab === 'deliberation' ? <JuryTab /> : <DebtsTab />}
+      </PageTabs>
     </div>
   );
 }

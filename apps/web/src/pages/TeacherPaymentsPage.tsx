@@ -17,6 +17,7 @@ import { useSubscription } from '../subscription';
 import { money } from '../utils/format';
 import { Badge } from '../components/ui/Badge';
 import { Overlay } from '../components/ui/Modal';
+import { PageTabs } from '../components/ui/Tabs';
 
 const PAGE_SIZE = 8;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -44,36 +45,28 @@ const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
 export function TeacherPaymentsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [tab, setTab] = useState<'payments' | 'rates' | 'fee-configs'>('payments');
   return (
-    <div className={embedded ? 'space-y-6' : 'mx-auto max-w-5xl space-y-6'}>
+    <div className={embedded ? 'space-y-6' : 'mx-auto max-w-6xl space-y-6'}>
       {!embedded && (
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Teacher Payments</h1>
         <p className="mt-1 text-surface-500">Configure hourly rates and record teacher honoraria for teaching periods.</p>
       </div>
       )}
-      <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
-        <TabButton active={tab === 'payments'} onClick={() => setTab('payments')} icon={<Wallet size={16} />} label="Payments" />
-        <TabButton active={tab === 'rates'} onClick={() => setTab('rates')} icon={<Banknote size={16} />} label="Rates" />
-        <TabButton active={tab === 'fee-configs'} onClick={() => setTab('fee-configs')} icon={<Settings2 size={16} />} label="Fee Configs" />
-      </div>
-      {tab === 'payments' ? <PaymentsTab /> : tab === 'rates' ? <RatesTab /> : <FeeConfigsTab />}
+      {/* Nested inside Finances → PageTabs falls back to the horizontal row
+          there, and paints the rail only when this page is reached directly. */}
+      <PageTabs
+        label="Teacher payment sections"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { key: 'payments' as const, label: 'Payments', icon: <Wallet size={16} /> },
+          { key: 'rates' as const, label: 'Rates', icon: <Banknote size={16} /> },
+          { key: 'fee-configs' as const, label: 'Fee Configs', icon: <Settings2 size={16} /> },
+        ]}
+      >
+        {tab === 'payments' ? <PaymentsTab /> : tab === 'rates' ? <RatesTab /> : <FeeConfigsTab />}
+      </PageTabs>
     </div>
-  );
-}
-
-function TabButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
-  return (
-    <button
-      onClick={onClick}
-      className={
-        'flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium transition ' +
-        (active
-          ? 'border-brand-600 text-brand-700 dark:text-brand-300'
-          : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')
-      }
-    >
-      {icon} {label}
-    </button>
   );
 }
 

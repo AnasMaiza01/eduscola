@@ -1,7 +1,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
-import { Archive, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye } from 'lucide-react';
+import { Archive, Inbox, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useStaffWrite } from '../hooks/useStaffWrite';
 import { downloadCsv } from '../utils/exportCsv';
@@ -31,6 +31,7 @@ import {
   DocumentType,
   Student,
 } from '../api';
+import { PageTabs } from '../components/ui/Tabs';
 
 /** Reads a File as base64 (strips the data: URL prefix). */
 function readAsBase64(file: File): Promise<string> {
@@ -79,21 +80,17 @@ export function DocumentsPage() {
         <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
         <p className="text-sm text-surface-500">{t('Administrative documents — requests, delivery workflow, e-signatures and PDF generation.')}</p>
       </div>
-      <div className="flex gap-2">
-        {(['requests', 'types'] as const).map((tabKey) => (
-          <button
-            key={tabKey}
-            onClick={() => setTab(tabKey)}
-            className={
-              'rounded-full px-4 py-1.5 text-sm font-semibold transition ' +
-              (tab === tabKey ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')
-            }
-          >
-            {tabKey === 'requests' ? t('Requests') : t('Document types')}
-          </button>
-        ))}
-      </div>
-      {tab === 'requests' ? <RequestsTab /> : <TypesTab />}
+      <PageTabs
+        label="Document sections"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { key: 'requests' as const, label: t('Requests'), icon: <Inbox size={16} /> },
+          { key: 'types' as const, label: t('Document types'), icon: <FileText size={16} /> },
+        ]}
+      >
+        {tab === 'requests' ? <RequestsTab /> : <TypesTab />}
+      </PageTabs>
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
   ErrorLog,
   ErrorSeverity,
 } from '../api';
+import { PageTabs } from '../components/ui/Tabs';
 
 /**
  * Audit & errors (/dashboard/audit, Admin-only) — the audit trail written
@@ -38,21 +39,17 @@ export function AuditLogsPage() {
         <h1 className="text-2xl font-bold tracking-tight">Audit & Errors</h1>
         <p className="text-sm text-surface-500">Who changed what (recorded automatically) and reported application errors.</p>
       </div>
-      <div className="flex gap-2">
-        {(['audit', 'errors'] as const).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={
-              'rounded-full px-4 py-1.5 text-sm font-semibold transition ' +
-              (tab === t ? 'bg-brand-600 text-white' : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300')
-            }
-          >
-            {t === 'audit' ? 'Audit trail' : 'Error logs'}
-          </button>
-        ))}
-      </div>
-      {tab === 'audit' ? <AuditTab /> : <ErrorsTab />}
+      <PageTabs
+        label="Audit sections"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { key: 'audit' as const, label: 'Audit trail', icon: <ScrollText size={16} /> },
+          { key: 'errors' as const, label: 'Error logs', icon: <AlertTriangle size={16} /> },
+        ]}
+      >
+        {tab === 'audit' ? <AuditTab /> : <ErrorsTab />}
+      </PageTabs>
     </div>
   );
 }

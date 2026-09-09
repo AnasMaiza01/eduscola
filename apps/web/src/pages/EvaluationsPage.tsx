@@ -45,6 +45,7 @@ import { useAuth } from '../auth';
 import { GradesPage } from './GradesPage';
 import { DeliberationPage } from './DeliberationPage';
 import { TranscriptsPage } from './TranscriptsPage';
+import { PageTabs } from '../components/ui/Tabs';
 
 /**
  * Evaluations — a staff-only umbrella page over the grading lifecycle. Grade
@@ -101,29 +102,25 @@ export function EvaluationsPage() {
             : t('Grade entry, formulas, averages, PVs, retakes, publication and transcripts — in one place.')}
         </p>
       </div>
-      <div className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800">
-        {tabs.map((tb) => (
-          <button
-            key={tb.key}
-            onClick={() => setTab(tb.key)}
-            className={'flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition ' + (tab === tb.key ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}
-          >
-            {tb.icon} {t(tb.label)}
-          </button>
-        ))}
-      </div>
-      {tab === 'entry' && <GradesPage />}
-      {tab === 'averages' && <AveragesTab />}
-      {!isTeacher && tab === 'formulas' && <FormulasTab />}
-      {!isTeacher && tab === 'pv' && <DeliberationPage />}
-      {!isTeacher && tab === 'retakes' && <RetakesTab />}
-      {!isTeacher && tab === 'publication' && <PublicationTab />}
-      {!isTeacher && tab === 'documents' && (
-        <div className="space-y-6">
-          <CertificatesPanel />
-          <TranscriptsPage />
-        </div>
-      )}
+      <PageTabs
+        label="Evaluations"
+        value={tab}
+        onChange={setTab}
+        tabs={tabs.map((tb) => ({ key: tb.key, label: t(tb.label), icon: tb.icon }))}
+      >
+        {tab === 'entry' && <GradesPage />}
+        {tab === 'averages' && <AveragesTab />}
+        {!isTeacher && tab === 'formulas' && <FormulasTab />}
+        {!isTeacher && tab === 'pv' && <DeliberationPage />}
+        {!isTeacher && tab === 'retakes' && <RetakesTab />}
+        {!isTeacher && tab === 'publication' && <PublicationTab />}
+        {!isTeacher && tab === 'documents' && (
+          <div className="space-y-6">
+            <CertificatesPanel />
+            <TranscriptsPage />
+          </div>
+        )}
+      </PageTabs>
     </div>
   );
 }

@@ -13,7 +13,7 @@ test.describe('daily planning', () => {
   test('staff sees the day sheet render', async ({ adminPage }) => {
     await adminPage.goto('/dashboard/daily-planning');
     await expect(adminPage).toHaveURL(/\/dashboard\/planning$/);
-    await adminPage.getByRole('button', { name: 'Planning journalier' }).click();
+    await adminPage.getByRole('tab', { name: 'Planning journalier' }).click();
     await expect(adminPage.getByRole('heading', { name: 'Daily Planning', level: 1 })).toBeVisible();
     await expect(adminPage.getByRole('button', { name: 'Print' })).toBeVisible();
     // Whatever today's day sheet contains (sessions, holiday, or empty), the

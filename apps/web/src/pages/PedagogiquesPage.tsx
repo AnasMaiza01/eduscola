@@ -30,6 +30,7 @@ import { Overlay, Modal, ConfirmModal } from '../components/ui/Modal';
 import { ModuleModal } from '../components/ModuleModal';
 import { CourseModal } from '../components/CourseModal';
 import { EntityPicker } from '../components/EntityPicker';
+import { PageTabs } from '../components/ui/Tabs';
 
 type Tab = 'modules' | 'absences' | 'affectation' | 'planning' | 'calendar' | 'exams' | 'complaints';
 
@@ -73,31 +74,26 @@ export function PedagogiquesPage() {
         <p className="mt-1 text-surface-500">{t('Curriculum structure, absences, assignments, planning and exams — in one place.')}</p>
       </div>
       {/*
-        A single scrollable row instead of the old `flex-wrap` strip — 8 tabs
-        wrapped onto two ragged rows on anything narrower than ~1400px
-        (feedback #413's report on this exact view: "messy tab navigation").
-        `shrink-0` keeps a tab's label from compressing/wrapping mid-word as
-        the row is squeezed; overflow scrolls horizontally instead, with the
-        app's existing slim themed scrollbar (index.css) as the affordance.
+        Eight tabs used to wrap onto two ragged rows on anything narrower than
+        ~1400px (feedback #413 on this exact view: "messy tab navigation") and
+        then became a scrollable row. They are now the shared left rail, which
+        removes the problem outright on desktop and keeps the scrollable row on
+        phones — see components/ui/Tabs.tsx.
       */}
-      <div className="flex flex-nowrap gap-1 overflow-x-auto border-b border-surface-200 dark:border-surface-800">
-        {TABS.map((tb) => (
-          <button
-            key={tb.key}
-            onClick={() => setTab(tb.key)}
-            className={'flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition ' + (tab === tb.key ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}
-          >
-            {tb.icon} {t(tb.label)}
-          </button>
-        ))}
-      </div>
-      {tab === 'modules' && <ModulesMatieresTab />}
-      {tab === 'absences' && <AbsencesTab />}
-      {tab === 'affectation' && <AffectationTab />}
-      {tab === 'planning' && <PlanningTab />}
-      {tab === 'calendar' && <CalendarTab />}
-      {tab === 'exams' && <ExamsTabContent />}
-      {tab === 'complaints' && <ComplaintsTab />}
+      <PageTabs
+        label="Pédagogiques"
+        value={tab}
+        onChange={setTab}
+        tabs={TABS.map((tb) => ({ key: tb.key, label: t(tb.label), icon: tb.icon }))}
+      >
+        {tab === 'modules' && <ModulesMatieresTab />}
+        {tab === 'absences' && <AbsencesTab />}
+        {tab === 'affectation' && <AffectationTab />}
+        {tab === 'planning' && <PlanningTab />}
+        {tab === 'calendar' && <CalendarTab />}
+        {tab === 'exams' && <ExamsTabContent />}
+        {tab === 'complaints' && <ComplaintsTab />}
+      </PageTabs>
     </div>
   );
 }

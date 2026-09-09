@@ -8,6 +8,7 @@ import {
 import { useAcademicYear } from '../academic-year';
 import { useAuth } from '../auth';
 import { Overlay } from '../components/ui/Modal';
+import { PageTabs } from '../components/ui/Tabs';
 
 const TYPE_META: Record<CalendarEventType, { label: string; chip: string; dot: string }> = {
   holiday: { label: 'Holiday', chip: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300', dot: 'bg-red-500' },
@@ -26,31 +27,29 @@ export function CalendarPage() {
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
   const [tab, setTab] = useState<'calendar' | 'years'>('calendar');
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Academic Calendar</h1>
         <p className="mt-1 text-surface-500">Holidays, exams, breaks and events{isStaff ? ' — plus your academic years.' : '.'}</p>
       </div>
       {isStaff ? (
         <>
-          <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
-            <TabButton active={tab === 'calendar'} onClick={() => setTab('calendar')} icon={<CalendarDays size={16} />} label="Calendar" />
-            <TabButton active={tab === 'years'} onClick={() => setTab('years')} icon={<Star size={16} />} label="Academic Years" />
-          </div>
-          {tab === 'calendar' ? <CalendarTab /> : <YearsTab />}
+          <PageTabs
+            label="Calendar sections"
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              { key: 'calendar' as const, label: 'Calendar', icon: <CalendarDays size={16} /> },
+              { key: 'years' as const, label: 'Academic Years', icon: <Star size={16} /> },
+            ]}
+          >
+            {tab === 'calendar' ? <CalendarTab /> : <YearsTab />}
+          </PageTabs>
         </>
       ) : (
         <CalendarTab />
       )}
     </div>
-  );
-}
-
-function TabButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
-  return (
-    <button onClick={onClick} className={'flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium transition ' + (active ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}>
-      {icon} {label}
-    </button>
   );
 }
 

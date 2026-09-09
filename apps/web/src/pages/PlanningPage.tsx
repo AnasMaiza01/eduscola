@@ -12,6 +12,7 @@ import { CalendarPage } from './CalendarPage';
 import { TeacherSessionsPage } from './TeacherSessionsPage';
 import { ExamsPage } from './ExamsPage';
 import { SeancesTab } from './planning/SeancesTab';
+import { PageTabs } from '../components/ui/Tabs';
 
 /**
  * The "Emplois du temps" tab (the drag-and-drop grid) was RETIRED from this
@@ -62,24 +63,20 @@ export function PlanningPage() {
         <h1 className="text-2xl font-bold tracking-tight">{t('Planning')}</h1>
         <p className="mt-1 text-surface-500">{t('Sessions, rooms, calendar, daily planning, teacher sessions, exams and supervision — in one place.')}</p>
       </div>
-      <div className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800">
-        {TABS.map((tb) => (
-          <button
-            key={tb.key}
-            onClick={() => setTab(tb.key)}
-            className={'flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition ' + (tab === tb.key ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}
-          >
-            {tb.icon} {t(tb.label)}
-          </button>
-        ))}
-      </div>
-      {tab === 'seances' && <SeancesTab />}
-      {tab === 'daily' && <DailyPlanningPage />}
-      {tab === 'rooms' && <RoomsPage />}
-      {tab === 'calendar' && <CalendarPage />}
-      {tab === 'sessions' && <TeacherSessionsPage />}
-      {tab === 'evaluation' && <ExamsPage />}
-      {tab === 'supervision' && <SupervisionTab />}
+      <PageTabs
+        label="Planning"
+        value={tab}
+        onChange={setTab}
+        tabs={TABS.map((tb) => ({ key: tb.key, label: t(tb.label), icon: tb.icon }))}
+      >
+        {tab === 'seances' && <SeancesTab />}
+        {tab === 'daily' && <DailyPlanningPage />}
+        {tab === 'rooms' && <RoomsPage />}
+        {tab === 'calendar' && <CalendarPage />}
+        {tab === 'sessions' && <TeacherSessionsPage />}
+        {tab === 'evaluation' && <ExamsPage />}
+        {tab === 'supervision' && <SupervisionTab />}
+      </PageTabs>
     </div>
   );
 }

@@ -28,7 +28,7 @@ test.describe('finances template picker', () => {
 
     // ---- 1. Create a throwaway document type linked to payment-receipt ----
     await adminPage.goto('/dashboard/documents');
-    await adminPage.getByRole('button', { name: 'Document types' }).click();
+    await adminPage.getByRole('tab', { name: 'Document types' }).click();
     await adminPage.getByRole('button', { name: 'New type' }).click();
 
     const modal = adminPage.locator('div.fixed.inset-0.z-50');
@@ -83,7 +83,7 @@ test.describe('finances template picker', () => {
 
     // ---- 5. Clean up the throwaway type ----
     await adminPage.goto('/dashboard/documents');
-    await adminPage.getByRole('button', { name: 'Document types' }).click();
+    await adminPage.getByRole('tab', { name: 'Document types' }).click();
     adminPage.once('dialog', (d) => d.accept());
     await adminPage.locator('tr', { hasText: typeName }).getByRole('button').last().click();
     await expect(adminPage.locator('tr', { hasText: typeName })).toHaveCount(0);

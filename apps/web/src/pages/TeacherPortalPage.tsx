@@ -7,6 +7,7 @@ import {
 } from '../api';
 import { useSubscription } from '../subscription';
 import { money } from '../utils/format';
+import { PageTabs } from '../components/ui/Tabs';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -44,18 +45,19 @@ export function TeacherPortalPage() {
   if (error) return <PortalError title="Teacher Portal" message={error} />;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
       <PortalHeader icon={<GraduationCap size={22} />} title="Teacher Portal" subtitle={teacher ? `Welcome, ${teacher.name}` : 'Loading…'} />
-      <TabBar tabs={TABS} active={tab} onChange={(t) => setTab(t as Tab)} />
-      {tab === 'classes' && <ClassesTab />}
-      {tab === 'schedule' && <ScheduleTab />}
-      {tab === 'students' && <StudentsTab />}
-      {tab === 'exams' && <ExamsTab />}
-      {tab === 'grades' && <GradesTab />}
-      {tab === 'attendance' && <AttendanceTab />}
-      {tab === 'honoraires' && <HonorairesTab />}
-      {tab === 'internships' && <InternshipsTab />}
-      {tab === 'sessions' && <SessionsTab />}
+      <TabBar tabs={TABS} active={tab} onChange={(t) => setTab(t as Tab)}>
+        {tab === 'classes' && <ClassesTab />}
+        {tab === 'schedule' && <ScheduleTab />}
+        {tab === 'students' && <StudentsTab />}
+        {tab === 'exams' && <ExamsTab />}
+        {tab === 'grades' && <GradesTab />}
+        {tab === 'attendance' && <AttendanceTab />}
+        {tab === 'honoraires' && <HonorairesTab />}
+        {tab === 'internships' && <InternshipsTab />}
+        {tab === 'sessions' && <SessionsTab />}
+      </TabBar>
     </div>
   );
 }
@@ -256,16 +258,16 @@ export function PortalHeader({ icon, title, subtitle }: { icon: ReactNode; title
     </div>
   );
 }
-export function TabBar({ tabs, active, onChange }: { tabs: Array<{ key: string; label: string; icon: ReactNode }>; active: string; onChange: (k: string) => void }) {
+/**
+ * The portals' tab bar — now a thin wrapper over the shared PageTabs so a
+ * portal gets the same left rail as every other page (and the same keyboard
+ * and ARIA behaviour) without each portal page knowing about the layout.
+ */
+export function TabBar({ tabs, active, onChange, children }: { tabs: Array<{ key: string; label: string; icon: ReactNode }>; active: string; onChange: (k: string) => void; children: ReactNode }) {
   return (
-    <div className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800">
-      {tabs.map((t) => (
-        <button key={t.key} onClick={() => onChange(t.key)}
-          className={'flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition ' + (active === t.key ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')}>
-          {t.icon} {t.label}
-        </button>
-      ))}
-    </div>
+    <PageTabs label="Portal sections" tabs={tabs} value={active} onChange={onChange}>
+      {children}
+    </PageTabs>
   );
 }
 export function Loading() {
