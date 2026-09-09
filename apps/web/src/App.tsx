@@ -70,6 +70,7 @@ const TeacherDetailPage = lazy(() => import('./pages/TeacherDetailPage').then((m
 const CoursesPage = lazy(() => import('./pages/CoursesPage').then((m) => ({ default: m.CoursesPage })));
 const CourseDetailPage = lazy(() => import('./pages/CourseDetailPage').then((m) => ({ default: m.CourseDetailPage })));
 const ClassesPage = lazy(() => import('./pages/ClassesPage').then((m) => ({ default: m.ClassesPage })));
+const ClassDetailPage = lazy(() => import('./pages/ClassDetailPage').then((m) => ({ default: m.ClassDetailPage })));
 const GradesPage = lazy(() => import('./pages/GradesPage').then((m) => ({ default: m.GradesPage })));
 const TranscriptsPage = lazy(() => import('./pages/TranscriptsPage').then((m) => ({ default: m.TranscriptsPage })));
 const AttendancePage = lazy(() => import('./pages/AttendancePage').then((m) => ({ default: m.AttendancePage })));
@@ -347,6 +348,7 @@ export default function App() {
                     canWrite('courses') in the page. */}
                 <Route path="courses/:id" element={<ModuleGuard module="courses"><CourseDetailPage /></ModuleGuard>} />
                 <Route path="classes" element={<ModuleGuard module="classes"><ClassesPage /></ModuleGuard>} />
+                <Route path="classes/:id" element={<ModuleGuard module="classes"><ClassDetailPage /></ModuleGuard>} />
                 <Route path="grades" element={<FeatureGate feature={withClasses('grades')} title="Grades"><GradesPage /></FeatureGate>} />
                 <Route path="transcripts" element={<FeatureGate feature={['transcripts', 'students']} title="Transcripts"><TranscriptsPage /></FeatureGate>} />
                 <Route path="attendance" element={<FeatureGate feature={withClasses('attendance')} title="Attendance"><AttendancePage /></FeatureGate>} />

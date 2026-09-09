@@ -1588,6 +1588,13 @@ export async function apiListClasses(academicYearId?: string): Promise<ClassItem
   return (await res.json()).classes as ClassItem[];
 }
 
+/** GET /classes/:id — a single class (course + teacher names + roster count resolved server-side). */
+export async function apiGetClass(id: string): Promise<ClassItem> {
+  const res = await fetch(`${BASE}/classes/${id}`, { headers: authHeader() });
+  if (!res.ok) return classError(res, 'Failed to load class');
+  return (await res.json()).class as ClassItem;
+}
+
 /** POST /classes — create a class. */
 export async function apiCreateClass(input: ClassInput): Promise<ClassItem> {
   const res = await fetch(`${BASE}/classes`, {

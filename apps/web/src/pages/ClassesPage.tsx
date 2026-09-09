@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { CalendarDays, Plus, Loader2, Pencil, Trash2, Users, ChevronLeft, ChevronRight, X, UserPlus, BookOpen, Search } from 'lucide-react';
 import {
   apiListClasses,
@@ -48,6 +49,7 @@ export function ClassesPage() {
   // and `canWrite` hides every mutating control (the backend enforces too).
   const mayWrite = useSubscription().canWrite('classes');
   const { t } = useI18n();
+  const navigate = useNavigate();
   // Scopes the cohort fallback to the header's selected year; real classes have
   // no year column and are returned regardless (they scope by start/end date).
   const { academicYearId } = useAcademicYear();
@@ -162,14 +164,30 @@ export function ClassesPage() {
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {current.map((c) => (
-              <div key={c.id} className="card flex flex-col gap-3">
+              <div
+                key={c.id}
+                // Clicking the card opens its own page (name, dates, roster,
+                // grading formula, teachers & students) — the quick-action
+                // icons below stopPropagation so they keep working in place.
+                onClick={() => navigate(`/dashboard/classes/${c.id}`)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    navigate(`/dashboard/classes/${c.id}`);
+                  }
+                }}
+                tabIndex={0}
+                role="link"
+                aria-label={`${t('Open')} ${c.name}`}
+                className="card flex cursor-pointer flex-col gap-3 transition hover:bg-surface-50 focus:outline-none focus-visible:bg-surface-50 dark:hover:bg-surface-800/50 dark:focus-visible:bg-surface-800/50"
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h3 className="truncate font-semibold">{c.name}</h3>
                     <p className="truncate text-sm text-surface-500">{c.course_name ?? '—'}</p>
                   </div>
                   {mayWrite && (
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
                         className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
                         title={t('Manage teachers & students')}
@@ -284,7 +302,7 @@ export function ClassesPage() {
   );
 }
 
-function ClassModal({
+export function ClassModal({
   item,
   onClose,
   onSaved,
@@ -575,8 +593,12 @@ function ManageClassModal({
   );
 }
 
-/** Teachers tab of ManageClassModal — see/assign/remove who teaches which course for this class. */
-function ClassTeachersSection({ klass, academicYearId }: { klass: ClassItem; academicYearId?: string }) {
+/**
+ * Teachers tab — see/assign/remove who teaches which course for this class.
+ * Shared between ManageClassModal (the list page's quick-manage modal) and
+ * ClassDetailPage (the class's own page).
+ */
+export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassItem; academicYearId?: string }) {
   const { t } = useI18n();
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
@@ -720,8 +742,11 @@ function ClassTeachersSection({ klass, academicYearId }: { klass: ClassItem; aca
   );
 }
 
-/** Students tab of ManageClassModal — see/enroll/unenroll this class's roster. */
-function ClassStudentsSection({
+/**
+ * Students tab — see/enroll/unenroll this class's roster. Shared between
+ * ManageClassModal and ClassDetailPage, same reason as ClassTeachersSection.
+ */
+export function ClassStudentsSection({
   klass,
   onChanged,
   academicYearId,
@@ -839,7 +864,7 @@ function ClassStudentsSection({
   );
 }
 
-function ConfirmDelete({ klass, onCancel, onConfirm }: { klass: ClassItem; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
+export function ConfirmDelete({ klass, onCancel, onConfirm }: { klass: ClassItem; onCancel: () => void; onConfirm: () => void | Promise<void> }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   return (
