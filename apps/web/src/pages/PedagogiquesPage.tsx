@@ -31,6 +31,7 @@ import { ModuleModal } from '../components/ModuleModal';
 import { CourseModal } from '../components/CourseModal';
 import { EntityPicker } from '../components/EntityPicker';
 import { PageTabs } from '../components/ui/Tabs';
+import { CourseFilesTab } from '../components/CourseFilesTab';
 
 type Tab = 'modules' | 'absences' | 'affectation' | 'planning' | 'calendar' | 'exams' | 'complaints';
 
@@ -365,6 +366,13 @@ function ModulesMatieresTab() {
 function FicheMatiereModal({ course, onClose, onSaved }: { course: Course; onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
+  const { hasFeature } = useSubscription();
+  // Every teacher assigned to this course (Phase 39: 0..N) can already reach
+  // it via /dashboard/courses/:id → Fichiers — this just surfaces the same
+  // materials here, where the subject's fiche is being reviewed, instead of
+  // requiring a trip to the separate Courses page to check whether the
+  // teacher(s) of this subject have put anything up for their classes.
+  const showFiles = hasFeature('course-materials');
   const [form, setForm] = useState({
     semester: course.semester ?? '', level: course.level ?? '',
     // ECTS + coefficient (feedback #369). Both were settable only from the
@@ -458,6 +466,7 @@ function FicheMatiereModal({ course, onClose, onSaved }: { course: Course; onClo
         <div><label className="mb-1.5 block text-sm font-medium">{t('Méthodes pédagogiques')}</label><textarea className="field w-full" rows={2} value={form.teachingMethods} onChange={(e) => set('teachingMethods', e.target.value)} /></div>
         <div><label className="mb-1.5 block text-sm font-medium">{t('Bibliographie')}</label><textarea className="field w-full" rows={2} value={form.bibliography} onChange={(e) => set('bibliography', e.target.value)} /></div>
         {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        {showFiles && <CourseFilesTab courseId={String(course.id)} />}
       </div>
     </Modal>
   );
