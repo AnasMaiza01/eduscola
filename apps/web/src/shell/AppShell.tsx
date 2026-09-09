@@ -546,8 +546,11 @@ export function AppShell() {
     return (
       'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 ' +
       (active
-        ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300'
-        : 'text-surface-600 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-400 dark:hover:bg-surface-800')
+        // A RAISED PILL, not a tint: the rail is now `bg-brand-50` itself, so
+        // the old `bg-brand-50` active state was the same colour as its
+        // background and disappeared.
+        ? 'bg-white text-brand-700 shadow-sm dark:bg-brand-500/15 dark:text-brand-300'
+        : 'text-surface-600 hover:bg-white/70 hover:text-surface-900 dark:text-surface-400 dark:hover:bg-surface-800')
     );
   };
 
@@ -570,7 +573,20 @@ export function AppShell() {
          */
         {...(!mobileNavOpen && !isDesktop ? { inert: '' as never, 'aria-hidden': true } : {})}
         className={
-          'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-surface-200 bg-white p-4 transition-transform duration-200 dark:border-surface-800 dark:bg-surface-900 ' +
+          /*
+           * Tinted from the TENANT's own colour, not a fixed hex: `brand-50` is
+           * their brand blended 95% toward white by theme.ts, and when they
+           * have only uploaded a logo those variables are already the logo's
+           * dominant colours (logoTheme.ts). So the rail is the school's
+           * colour with no new setting, and contrast cannot break whatever
+           * anyone uploads — even a black logo lands near #f2f2f2. A greyscale
+           * logo simply degrades to a neutral grey rail.
+           *
+           * Dark mode keeps the tint as a WASH (`/40` over the near-black
+           * canvas): a solid `brand-950` is lighter than surface-950 for most
+           * hues, which would make the chrome advance instead of recede.
+           */
+          'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-surface-200 bg-brand-50 p-4 transition-transform duration-200 dark:border-surface-800 dark:bg-brand-950/40 ' +
           'lg:static lg:z-auto lg:w-60 lg:translate-x-0 ' +
           (mobileNavOpen ? 'translate-x-0 shadow-elevated' : '-translate-x-full')
         }
@@ -596,7 +612,7 @@ export function AppShell() {
           </div>
           <button
             onClick={() => setMobileNavOpen(false)}
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800 lg:hidden"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-white/70 dark:hover:bg-surface-800 lg:hidden"
             aria-label="Close menu"
           >
             <X size={18} />
@@ -639,7 +655,7 @@ export function AppShell() {
               <div key={group.id}>
                 <button
                   onClick={() => toggleGroup(group.id)}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-surface-400 hover:bg-surface-100 hover:text-surface-600 dark:hover:bg-surface-800 dark:hover:text-surface-300"
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-surface-400 hover:bg-white/70 hover:text-surface-600 dark:hover:bg-surface-800 dark:hover:text-surface-300"
                   aria-expanded={expanded}
                 >
                   <group.icon size={14} className="shrink-0" />
@@ -670,12 +686,12 @@ export function AppShell() {
       {/* Main column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top bar */}
-        <header className="flex h-16 items-center justify-between gap-2 border-b border-surface-200 bg-white px-4 dark:border-surface-800 dark:bg-surface-900 sm:px-6">
+        <header className="flex h-16 items-center justify-between gap-2 border-b border-surface-200 bg-brand-50 px-4 dark:border-surface-800 dark:bg-brand-950/40 sm:px-6">
           <div className="flex min-w-0 items-center gap-2 lg:shrink-0">
             {/* Hamburger — opens the nav drawer on mobile + tablet (below lg) */}
             <button
               onClick={() => setMobileNavOpen(true)}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800 lg:hidden"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-white/70 dark:hover:bg-surface-800 lg:hidden"
               aria-label="Open menu"
             >
               <Menu size={20} />
@@ -720,7 +736,7 @@ export function AppShell() {
             />
             <button
               onClick={toggleTheme}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-white/70 dark:hover:bg-surface-800"
               title="Toggle theme"
             >
               {dark ? <Sun size={18} /> : <Moon size={18} />}
@@ -732,7 +748,7 @@ export function AppShell() {
             <NavLink
               to="/dashboard/profile"
               title={me?.email ?? user?.userId ?? 'My profile'}
-              className="hidden min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-sm text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800 2xl:inline-flex"
+              className="hidden min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-sm text-surface-600 hover:bg-white/70 dark:text-surface-300 dark:hover:bg-surface-800 2xl:inline-flex"
             >
               {(me?.role ?? user?.role) && (
                 <span className="shrink-0 rounded-md bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
@@ -744,20 +760,20 @@ export function AppShell() {
             <NavLink
               to="/dashboard/profile"
               title="My profile"
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800 2xl:hidden"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-white/70 dark:hover:bg-surface-800 2xl:hidden"
             >
               <UserRound size={18} />
             </NavLink>
             <button
               onClick={() => setShowChangePw(true)}
-              className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800 2xl:grid"
+              className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-white/70 dark:hover:bg-surface-800 2xl:grid"
               title="Change password"
             >
               <KeyRound size={18} />
             </button>
             <button
               onClick={() => setShowLogout(true)}
-              className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800 sm:px-3"
+              className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-surface-600 hover:bg-white/70 dark:text-surface-300 dark:hover:bg-surface-800 sm:px-3"
               title={t('Logout')}
             >
               <LogOut size={16} /> <span className="hidden sm:inline">{t('Logout')}</span>
