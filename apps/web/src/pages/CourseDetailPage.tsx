@@ -6,7 +6,9 @@ import {
   apiUpdateCourse,
   apiDeleteCourse,
   apiListTeachers,
+  apiListAllCourseTeachers,
   Course,
+  CourseTeacherAssignment,
   Teacher,
 } from '../api';
 import { useSubscription } from '../subscription';
@@ -55,6 +57,12 @@ export function CourseDetailPage() {
 
   const [course, setCourse] = useState<Course | null>(null);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
+  // Per-class assignments (classes__class_course_teacher) for THIS course — a
+  // different table from `course.teachers` (courses__course_teacher, the
+  // default teacher for "all classes"). Both are real and a course commonly
+  // has one without the other, so both must be shown or the page misreports
+  // the school's state (same reasoning as PedagogiquesPage's Affectation tab).
+  const [classAssignments, setClassAssignments] = useState<CourseTeacherAssignment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -86,6 +94,9 @@ export function CourseDetailPage() {
       .finally(() => { if (live) setLoading(false); });
     // Reference data is best-effort: names render as raw ids when it fails.
     apiListTeachers().then((t) => live && setTeachers(t)).catch(() => undefined);
+    apiListAllCourseTeachers()
+      .then((all) => { if (live) setClassAssignments(all.filter((a) => String(a.courseId) === id)); })
+      .catch(() => undefined);
     return () => { live = false; };
   }, [id]);
 
@@ -210,7 +221,7 @@ export function CourseDetailPage() {
         */}
         <div className="card space-y-4">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">
-            Teachers{course.teachers.length > 1 ? ` (${course.teachers.length})` : ''}
+            Teachers (all classes){course.teachers.length > 1 ? ` · ${course.teachers.length}` : ''}
           </h2>
           {course.teachers.length > 0 ? (
             <ul className="space-y-2">
@@ -237,8 +248,38 @@ export function CourseDetailPage() {
                 </li>
               ))}
             </ul>
+          ) : classAssignments.length > 0 ? (
+            <p className="text-sm text-surface-500">
+              No default teacher for all classes — but it is assigned per class below.
+            </p>
           ) : (
             <p className="text-sm text-surface-500">This course has no assigned teacher.</p>
+          )}
+
+          {/*
+            classes__class_course_teacher — a DIFFERENT table (who teaches this
+            course for a specific class, set from the class's own Matières tab
+            or Pédagogiques → Affectation). Read-only here: editing it needs the
+            class context, which this page does not have.
+          */}
+          {classAssignments.length > 0 && (
+            <div className="border-t border-surface-100 pt-4 dark:border-surface-800">
+              <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-surface-400">
+                Assigned per class
+              </h3>
+              <ul className="space-y-1.5">
+                {classAssignments.map((a) => (
+                  <li key={a.id} className="flex items-center justify-between gap-3 text-sm">
+                    <Link to={`/dashboard/classes/${a.classId}`} className="text-surface-600 hover:underline dark:text-surface-300">
+                      {a.className ?? `#${a.classId}`}
+                    </Link>
+                    <Link to={`/dashboard/teachers/${a.teacherId}`} className="font-medium text-brand-700 hover:underline dark:text-brand-300">
+                      {a.teacherName ?? `#${a.teacherId}`}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
 
           {mayWrite && (
