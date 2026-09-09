@@ -261,18 +261,50 @@ export default function DevEditor() {
     }
   }, [refresh]);
 
-  // Opening the panel: load state, and re-attach to a job that is still running
-  // (a reload mid-job must not lose the stream).
+  // A ref, not a dependency, on purpose: `reattach` is called from a
+  // setInterval closure that lives for 5s at a time, and closing over the
+  // `busy` STATE would freeze it at whatever `busy` was when that particular
+  // interval tick was scheduled — reading `busy` again would silently start
+  // a second, overlapping stream the moment a job began after that snapshot.
+  // The ref is always current, so `reattach` itself can be a stable function.
+  const busyRef = useRef(false);
   useEffect(() => {
-    if (!open) return;
-    void refresh().then((st) => {
-      if (st?.running && !busy) {
-        setJobId(st.running.id);
-        void stream(st.running.id);
-      }
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+    busyRef.current = busy;
+  }, [busy]);
+
+  /**
+   * Re-attach to a job that is still running, so the collapsed wand's spinner
+   * (and the accumulated log, once reopened) survive HIDING the panel —
+   * closing it must not look or behave like losing track of the job.
+   */
+  const reattach = useCallback(async () => {
+    const st = await refresh();
+    if (st?.running && !busyRef.current) {
+      setJobId(st.running.id);
+      void stream(st.running.id);
+    }
+  }, [refresh, stream]);
+
+  // Runs on MOUNT (not just when the panel opens): a job started before this
+  // page load — or from another tab — must still show as running on the
+  // collapsed icon, and its log must already be building when the panel is
+  // opened, not start empty. Also polls every 5s while idle, so a job kicked
+  // off elsewhere while this tab sits minimized is picked up without a
+  // reload; the poll is a no-op once streaming (stream()'s own SSE keeps
+  // status current, and its `finally` refreshes once the job ends).
+  useEffect(() => {
+    void reattach();
+    const poll = setInterval(() => {
+      if (!busyRef.current) void reattach();
+    }, 5000);
+    return () => clearInterval(poll);
+  }, [reattach]);
+
+  // Also re-check the instant the panel is opened by hand — covers the
+  // window between page load and the first poll tick.
+  useEffect(() => {
+    if (open) void reattach();
+  }, [open, reattach]);
 
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
@@ -347,9 +379,13 @@ export default function DevEditor() {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          title="Dev Editor — describe a change on this page"
+          title={running ? 'Dev Editor is working — click to view progress' : 'Dev Editor — describe a change on this page'}
           className="fixed bottom-6 left-6 z-[70] grid h-12 w-12 place-items-center rounded-full bg-fuchsia-600 text-white shadow-elevated transition hover:bg-fuchsia-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-500/50"
         >
+          {/* A ping ring, not just the spin icon: closing the panel while a
+              job runs must read as "still going, minimized", not as "idle" —
+              a spinning icon alone is easy to mistake for a loading spinner. */}
+          {running && <span className="absolute inset-0 -z-10 animate-ping rounded-full bg-fuchsia-500/60" aria-hidden />}
           {running ? <Loader2 size={20} className="animate-spin" /> : <Wand2 size={20} />}
         </button>
       )}
