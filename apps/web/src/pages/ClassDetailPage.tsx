@@ -172,14 +172,6 @@ export function ClassDetailPage() {
           <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{t('Details')}</h2>
           <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
             <div>
-              {/* The class's subjects, not one course: each is listed with its
-                  own responsible teacher in the Subjects tab. */}
-              <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Courses')}</dt>
-              <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">
-                {klass.course_count > 0 ? klass.course_count : t('None yet')}
-              </dd>
-            </div>
-            <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Program')}</dt>
               <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{klass.program_name ?? '—'}</dd>
             </div>
