@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useEffect, useRef } from 'react';
+import { ReactNode, cloneElement, isValidElement, useCallback, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { twMerge } from 'tailwind-merge';
@@ -245,6 +245,22 @@ export function Overlay({ children, onClose }: { children: React.ReactNode; onCl
     };
   }, [onClose]);
 
+  /*
+   * The height cap rides on the CALLER'S PANEL, not on a box around it, so the
+   * scrollbar belongs to the dialog and sits inside its rounded edge instead of
+   * appearing at the far right of the viewport, visually detached from the
+   * thing it scrolls (feedback #2). All 61 call sites pass a plain <div> or
+   * <form>, so cloning to merge the class covers every one of them; our classes
+   * go FIRST so a panel that sets its own max-height still wins. Anything that
+   * is not an element falls back to the wrapper's own cap below rather than
+   * losing the scroll altogether.
+   */
+  const panel = isValidElement<{ className?: string }>(children)
+    ? cloneElement(children, {
+        className: twMerge('max-h-[calc(100vh-2rem)] overflow-y-auto', children.props.className),
+      })
+    : children;
+
   return createPortal(
     <div
       className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
@@ -253,14 +269,23 @@ export function Overlay({ children, onClose }: { children: React.ReactNode; onCl
       }}
       role="presentation"
     >
-      {/* The height cap lives on this wrapper rather than on the caller's panel,
-          so every existing panel keeps its own width/padding/rounding while
-          gaining an internal scroll region.
+      {/* This box holds the dialog semantics and the focus target, and carries
+          the same guarded close handler as the backdrop: being `w-full` it
+          covers the gutter either side of the panel, and without this a click
+          there would land on the wrapper and do nothing — silently narrowing
+          click-to-dismiss to the p-4 border.
 
-          It carries the same guarded close handler as the backdrop: being
-          `w-full` it now covers the gutter either side of the panel, and
-          without this a click there would land on the wrapper and do nothing —
-          silently narrowing click-to-dismiss to the p-4 border. */}
+          `items-start` is load-bearing, not cosmetic. This is a flex ROW, so
+          the default `align-items: stretch` would force the panel to this
+          box's CAPPED height; the panel's own content then overflowed its box,
+          painting past the white background and off the screen, and because a
+          flex container's scrollable region is measured from the (stretched)
+          item, nothing scrolled — the Save button of any tall dialog was
+          unreachable (feedback #1, "Ajouter une filière" on a 522px window).
+
+          The cap and overflow here are now only the FALLBACK for a child that
+          is not an element and so could not be cloned; in every real call site
+          the panel caps itself (see above) and this never engages. */}
       <div
         ref={panelRef}
         role="dialog"
@@ -269,19 +294,9 @@ export function Overlay({ children, onClose }: { children: React.ReactNode; onCl
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
-        /* `items-start` is load-bearing, not cosmetic. This is a flex ROW, so
-           the default `align-items: stretch` forced the caller's panel to the
-           wrapper's CAPPED height: on a short viewport the panel's own content
-           then overflowed its box, painting past the white background and off
-           the screen — and because the wrapper's scrollable region is measured
-           from the (stretched) item box, nothing scrolled. The Save button of
-           any tall dialog was simply unreachable, which is the exact defect
-           this wrapper was added to fix (feedback #1, "Ajouter une filière" on
-           a 522px-tall window). Aligning to the start lets the panel keep its
-           natural height, so the overflow is the WRAPPER's and it scrolls. */
         className="flex max-h-[calc(100vh-2rem)] w-full items-start justify-center overflow-y-auto outline-none"
       >
-        {children}
+        {panel}
       </div>
     </div>,
     modalHost(),
