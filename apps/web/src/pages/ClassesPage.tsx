@@ -144,128 +144,119 @@ export function ClassesPage() {
         </div>
       )}
 
-      <div className="card p-0 overflow-hidden">
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
-            <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
-          </div>
-        ) : classes.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-12 text-center">
-            <CalendarDays size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">{t('No classes yet. Click “Add Class”.')}</p>
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-12 text-center">
-            <Search size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">{t('No classes match your search.')}</p>
-          </div>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                    <th className="px-4 py-3 font-medium">{t('Class')}</th>
-                    <th className="px-4 py-3 font-medium">{t('Course')}</th>
-                    <th className="px-4 py-3 font-medium">{t('Teacher')}</th>
-                    <th className="px-4 py-3 font-medium">{t('Room')}</th>
-                    <th className="px-4 py-3 font-medium">{t('Roster')}</th>
-                    <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {current.map((c) => (
-                    <tr key={c.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                      <td className="px-4 py-3 font-medium">{c.name}</td>
-                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.course_name ?? '—'}</td>
-                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.teacher_name ?? '—'}</td>
-                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{c.room}</td>
-                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
-                        <div className="w-24">
-                          <p>
-                            {c.student_count}/{c.capacity}
-                          </p>
-                          <div
-                            className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-200 dark:bg-surface-700"
-                            role="progressbar"
-                            aria-valuenow={c.capacity ? Math.round((c.student_count / c.capacity) * 100) : 0}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-label={`${c.name} — ${c.student_count} ${t('of')} ${c.capacity} ${t('enrolled')}`}
-                          >
-                            <div
-                              className={
-                                'h-full rounded-full ' +
-                                (!c.capacity || c.student_count < c.capacity * 0.7
-                                  ? 'bg-emerald-500'
-                                  : c.student_count < c.capacity
-                                    ? 'bg-amber-500'
-                                    : 'bg-red-500')
-                              }
-                              style={{ width: `${c.capacity ? Math.min(100, (c.student_count / c.capacity) * 100) : 0}%` }}
-                            />
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-1">
-                          {mayWrite && (
-                            <>
-                              <button
-                                className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                                title={t('Manage teachers & students')}
-                                onClick={() => setManaging(c)}
-                              >
-                                <Users size={15} />
-                              </button>
-                              <button
-                                className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                                title={t('Edit')}
-                                onClick={() => setEditing({ item: c })}
-                              >
-                                <Pencil size={15} />
-                              </button>
-                              <button
-                                className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                                title={t('Delete')}
-                                onClick={() => setDeleting(c)}
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+      {loading ? (
+        <div className="card flex items-center justify-center gap-2 py-12 text-surface-500">
+          <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
+        </div>
+      ) : classes.length === 0 ? (
+        <div className="card flex flex-col items-center gap-2 py-12 text-center">
+          <CalendarDays size={26} className="text-surface-400" />
+          <p className="text-sm text-surface-500">{t('No classes yet. Click “Add Class”.')}</p>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="card flex flex-col items-center gap-2 py-12 text-center">
+          <Search size={26} className="text-surface-400" />
+          <p className="text-sm text-surface-500">{t('No classes match your search.')}</p>
+        </div>
+      ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {current.map((c) => (
+              <div key={c.id} className="card flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="truncate font-semibold">{c.name}</h3>
+                    <p className="truncate text-sm text-surface-500">{c.course_name ?? '—'}</p>
+                  </div>
+                  {mayWrite && (
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                        title={t('Manage teachers & students')}
+                        onClick={() => setManaging(c)}
+                      >
+                        <Users size={15} />
+                      </button>
+                      <button
+                        className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                        title={t('Edit')}
+                        onClick={() => setEditing({ item: c })}
+                      >
+                        <Pencil size={15} />
+                      </button>
+                      <button
+                        className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                        title={t('Delete')}
+                        onClick={() => setDeleting(c)}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  )}
+                </div>
 
-            <div className="flex items-center justify-between border-t border-surface-200 px-4 py-3 text-sm text-surface-500 dark:border-surface-800">
-              <span>
-                {filtered.length} {filtered.length === 1 ? t('class') : t('classes')} · {t('page')} {page} {t('of')} {pageCount}
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  <ChevronLeft size={16} />
-                </button>
-                <button
-                  className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800"
-                  disabled={page >= pageCount}
-                  onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-                >
-                  <ChevronRight size={16} />
-                </button>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+                  <span className="text-surface-500">{t('Teacher')}</span>
+                  <span className="text-right text-surface-600 dark:text-surface-300">{c.teacher_name ?? '—'}</span>
+                  <span className="text-surface-500">{t('Room')}</span>
+                  <span className="text-right text-surface-600 dark:text-surface-300">{c.room}</span>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-sm text-surface-600 dark:text-surface-300">
+                    <span>{t('Roster')}</span>
+                    <span>
+                      {c.student_count}/{c.capacity}
+                    </span>
+                  </div>
+                  <div
+                    className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-200 dark:bg-surface-700"
+                    role="progressbar"
+                    aria-valuenow={c.capacity ? Math.round((c.student_count / c.capacity) * 100) : 0}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={`${c.name} — ${c.student_count} ${t('of')} ${c.capacity} ${t('enrolled')}`}
+                  >
+                    <div
+                      className={
+                        'h-full rounded-full ' +
+                        (!c.capacity || c.student_count < c.capacity * 0.7
+                          ? 'bg-emerald-500'
+                          : c.student_count < c.capacity
+                            ? 'bg-amber-500'
+                            : 'bg-red-500')
+                      }
+                      style={{ width: `${c.capacity ? Math.min(100, (c.student_count / c.capacity) * 100) : 0}%` }}
+                    />
+                  </div>
+                </div>
               </div>
+            ))}
+          </div>
+
+          <div className="card flex items-center justify-between py-3 text-sm text-surface-500">
+            <span>
+              {filtered.length} {filtered.length === 1 ? t('class') : t('classes')} · {t('page')} {page} {t('of')} {pageCount}
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                className="grid h-8 w-8 place-items-center rounded-lg hover:bg-surface-100 disabled:opacity-40 dark:hover:bg-surface-800"
+                disabled={page >= pageCount}
+                onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+              >
+                <ChevronRight size={16} />
+              </button>
             </div>
-          </>
-        )}
-      </div>
+          </div>
+        </>
+      )}
 
       {editing && (
         <ClassModal
