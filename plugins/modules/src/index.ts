@@ -320,8 +320,12 @@ const modules: PluginModule = {
         clauses.push(`semester = $${params.length}`);
       }
       if (f.academicYearId) {
+        // A NULL academic_year_id (every row imported before the study-plan
+        // rows were year-tagged) matches EVERY year rather than none — same
+        // rule as classes__class's list — so switching the header year never
+        // makes an already-loaded filière's modules vanish.
         params.push(f.academicYearId);
-        clauses.push(`academic_year_id = $${params.length}`);
+        clauses.push(`(academic_year_id = $${params.length} OR academic_year_id IS NULL)`);
       }
       clauses.push('deleted_at IS NULL');
       const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';

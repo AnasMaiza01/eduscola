@@ -497,8 +497,10 @@ const courses: PluginModule = {
         );
       }
       if (f.academicYearId != null && String(f.academicYearId).trim()) {
+        // A NULL academic_year_id matches EVERY year rather than none — same
+        // rule as classes__class's list and the modules plugin's mirror of it.
         params.push(String(f.academicYearId));
-        where.push(`academic_year_id = $${params.length}`);
+        where.push(`(academic_year_id = $${params.length} OR academic_year_id IS NULL)`);
       }
       where.push('deleted_at IS NULL');
       let sql = `SELECT ${COLUMNS} FROM courses__course ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC`;
