@@ -28,7 +28,6 @@ import { useAcademicYear } from '../academic-year';
 import { useSubscription } from '../subscription';
 import { Overlay, Modal, ConfirmModal } from '../components/ui/Modal';
 import { ModuleModal } from '../components/ModuleModal';
-import { CourseModal } from '../components/CourseModal';
 import { EntityPicker } from '../components/EntityPicker';
 import { PageTabs } from '../components/ui/Tabs';
 import { CourseFilesTab } from '../components/CourseFilesTab';
@@ -109,7 +108,6 @@ function ModulesMatieresTab() {
   const { canWrite } = useSubscription();
   const { academicYearId } = useAcademicYear();
   const canWriteModules = canWrite('modules');
-  const canWriteCourses = canWrite('courses');
   const [courses, setCourses] = useState<Course[] | null>(null);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [modules, setModules] = useState<Module[]>([]);
@@ -119,7 +117,6 @@ function ModulesMatieresTab() {
   const [page, setPage] = useState(1);
   const [fiche, setFiche] = useState<Course | null>(null);
   const [addingModule, setAddingModule] = useState(false);
-  const [addingCourse, setAddingCourse] = useState(false);
 
   async function reload() {
     // Courses and modules belong to a year (feedback #370 — switching the
@@ -181,22 +178,17 @@ function ModulesMatieresTab() {
 
   return (
     <div className="space-y-4">
-      {(canWriteModules || canWriteCourses) && (
+      {/* "Nouvelle matière" was removed at the user's direction (feedback
+          #438): a matière is CREATED in /dashboard/academics, which owns the
+          whole Program → Units → Modules → Courses hierarchy. This tab is the
+          course-level DETAIL surface (fiche matière), so it still edits an
+          existing course — it just no longer offers a second, parallel place
+          to add one. Same reasoning that removed "Structure académique" above. */}
+      {canWriteModules && (
         <div className="flex flex-wrap justify-end gap-2">
-          {canWriteModules && (
-            <button type="button" onClick={() => setAddingModule(true)} className="btn-primary py-1.5 text-sm">
-              <Plus size={15} className="mr-1.5" /> {t('New module')}
-            </button>
-          )}
-          {canWriteCourses && (
-            <button
-              type="button"
-              onClick={() => setAddingCourse(true)}
-              className="inline-flex items-center rounded-lg border border-surface-200 px-3.5 py-1.5 text-sm font-medium text-surface-700 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
-            >
-              <Plus size={15} className="mr-1.5" /> {t('New course')}
-            </button>
-          )}
+          <button type="button" onClick={() => setAddingModule(true)} className="btn-primary py-1.5 text-sm">
+            <Plus size={15} className="mr-1.5" /> {t('New module')}
+          </button>
         </div>
       )}
       {/* Was two `field w-auto` selects stacked full-width on their own rows —
@@ -349,14 +341,6 @@ function ModulesMatieresTab() {
           academicYearId={academicYearId}
           onClose={() => setAddingModule(false)}
           onSaved={async () => { setAddingModule(false); await reload(); }}
-        />
-      )}
-      {addingCourse && (
-        <CourseModal
-          course={null}
-          academicYearId={academicYearId}
-          onClose={() => setAddingCourse(false)}
-          onSaved={async () => { setAddingCourse(false); await reload(); }}
         />
       )}
     </div>
