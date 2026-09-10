@@ -6580,16 +6580,31 @@ export async function apiCleanupErrors(olderThanDays = 30): Promise<number> {
   return (await res.json()).deleted as number;
 }
 
+/**
+ * Report one client-side error to /errors (no-op when logged out).
+ *
+ * DEDUPED on message within a short window: React surfaces a single render
+ * crash several times over (the boundary, plus React's own rethrow reaching
+ * window.onerror twice in dev), which wrote three identical rows per incident
+ * into the error log and made the list read as if the app had failed three
+ * times. The log is a diagnosis tool — one incident should be one row.
+ */
+const REPORT_DEDUPE_MS = 5_000;
+let lastReport = { message: '', at: 0 };
+export function reportClientError(message: string, stack?: string): void {
+  if (!getToken()) return;
+  const now = Date.now();
+  if (message === lastReport.message && now - lastReport.at < REPORT_DEDUPE_MS) return;
+  lastReport = { message, at: now };
+  apiReportError({ message: message.slice(0, 2000), stack: stack?.slice(0, 10000), url: window.location.href });
+}
+
 /** Global client-side error reporter — call once at app start (no-op when logged out). */
 export function installErrorReporter(): void {
-  const report = (message: string, stack?: string) => {
-    if (!getToken()) return;
-    apiReportError({ message: message.slice(0, 2000), stack: stack?.slice(0, 10000), url: window.location.href });
-  };
-  window.addEventListener('error', (e) => report(e.message || 'Unhandled error', e.error?.stack));
+  window.addEventListener('error', (e) => reportClientError(e.message || 'Unhandled error', e.error?.stack));
   window.addEventListener('unhandledrejection', (e) => {
     const reason = (e as PromiseRejectionEvent).reason;
-    report(reason?.message ?? String(reason ?? 'Unhandled rejection'), reason?.stack);
+    reportClientError(reason?.message ?? String(reason ?? 'Unhandled rejection'), reason?.stack);
   });
 }
 

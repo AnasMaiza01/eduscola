@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { reportClientError } from './api';
 
 /**
  * Recovery from "stale bundle after deploy" errors.
@@ -102,27 +103,88 @@ export function installStylesheetReload(): void {
 }
 
 /**
+ * Recovery from "the dev server just hot-swapped a module under us" crashes.
+ *
+ * The Vite dev app is browsed while files are being edited. React Fast Refresh
+ * gives up on any module that exports something other than a component (our
+ * providers all export a hook beside their Provider — `useBranding`,
+ * `useAcademicYear`, …), logs `hmr invalidate … export is incompatible`, and
+ * re-executes the whole importer chain instead. A component that reads a
+ * binding from a module caught mid-swap then throws a bare
+ * `ReferenceError: X is not defined` (the error log is full of them:
+ * PageSkeleton, NotificationsMenu, STATUS_META …) — which the root
+ * ErrorBoundary turns into a dead-end "Something went wrong" page for an app
+ * that is, in fact, perfectly fine one reload later.
+ *
+ * So: remember when an HMR update was last applied, and treat a crash landing
+ * within a few seconds of one as transient — reload once, exactly like the
+ * stale-chunk case. A crash with no recent HMR update is a REAL bug and is
+ * still shown (and now reported), because auto-reloading those would hide
+ * them. `import.meta.hot` is statically false in a production build, so none
+ * of this ships to users.
+ */
+const HMR_CRASH_WINDOW_MS = 8_000;
+let lastHmrUpdate = 0;
+
+export function installHmrCrashRecovery(): void {
+  if (!import.meta.hot) return;
+  const mark = () => { lastHmrUpdate = Date.now(); };
+  import.meta.hot.on('vite:beforeUpdate', mark);
+  import.meta.hot.on('vite:afterUpdate', mark);
+  import.meta.hot.on('vite:invalidate', mark);
+}
+
+/** True when a hot update was applied to this tab just before the crash. */
+export function isHmrCrash(): boolean {
+  return lastHmrUpdate > 0 && Date.now() - lastHmrUpdate < HMR_CRASH_WINDOW_MS;
+}
+
+/**
  * ErrorBoundary fallback. A stale-chunk error is benign and transient → reload
  * silently (showing a neutral "updating" note, never the scary message). Any
  * OTHER error, or a stale-chunk error that a reload already failed to fix, shows
  * the real message with a manual Reload.
  */
 export function ErrorFallback({ error }: { error: unknown }) {
-  const stale = isStaleChunkError(error);
-  const [recovering, setRecovering] = useState(stale);
+  const transient = isStaleChunkError(error) || isHmrCrash();
+  const [recovering, setRecovering] = useState(transient);
+  const reported = useRef(false);
 
   useEffect(() => {
     // If the reload is blocked by the loop-guard, stop pretending to recover and
     // surface the real error instead.
-    if (stale && !reloadForStaleChunk()) setRecovering(false);
-  }, [stale]);
+    if (transient && !reloadForStaleChunk()) setRecovering(false);
+  }, [transient]);
+
+  useEffect(() => {
+    /*
+     * Report the crash. An error caught by a boundary does NOT reach
+     * window.onerror in a production React build, so installErrorReporter()
+     * never saw any of these — the whole class of "the app showed the error
+     * page" was invisible in Admin → Audit & Errors, which is why there was
+     * nothing to diagnose from. Skipped while recovering: a transient
+     * stale-chunk/HMR reload is not an incident worth a row.
+     */
+    if (recovering || reported.current) return;
+    reported.current = true;
+    const e = error as { message?: unknown; stack?: unknown } | null;
+    const message = typeof e?.message === 'string' ? e.message : String(error ?? 'Unknown error');
+    reportClientError(`App crashed: ${message}`, typeof e?.stack === 'string' ? e.stack : undefined);
+  }, [error, recovering]);
 
   if (recovering) {
     return <p style={{ padding: 24, fontFamily: 'system-ui, sans-serif' }}>Updating to the latest version…</p>;
   }
+  const detail = (error as { message?: unknown } | null)?.message;
   return (
     <div style={{ padding: 24, fontFamily: 'system-ui, sans-serif' }}>
       <p style={{ margin: 0 }}>Something went wrong. Please reload.</p>
+      {/* The message was hidden, so a report of this page could only ever say
+          "it happened again". Showing it costs nothing and is the difference
+          between a reproducible bug and an anecdote. */}
+      {typeof detail === 'string' && detail && (
+        <p style={{ margin: '8px 0 0', fontSize: 13, color: '#64748b', wordBreak: 'break-word' }}>{detail}</p>
+      )}
       <button
         onClick={() => window.location.reload()}
         style={{ marginTop: 12, padding: '6px 16px', cursor: 'pointer', borderRadius: 6, border: '1px solid #cbd5e1' }}

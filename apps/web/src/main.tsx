@@ -4,7 +4,7 @@ import { HelmetProvider } from 'react-helmet-async';
 import * as Sentry from '@sentry/react';
 import App from './App';
 import { installErrorReporter } from './api';
-import { installChunkReload, installStylesheetReload, ErrorFallback } from './chunk-recovery';
+import { installChunkReload, installStylesheetReload, installHmrCrashRecovery, ErrorFallback } from './chunk-recovery';
 import { captureUtm } from './utm';
 import { installAnalytics } from './analytics';
 import './index.css';
@@ -56,6 +56,10 @@ installChunkReload();
 // <link>, not a dynamic import — see chunk-recovery.tsx for why it needs a
 // separate listener).
 installStylesheetReload();
+// DEV ONLY (compiled out of the production bundle): recover from crashes caused
+// by a hot module swap landing mid-render, instead of dead-ending the whole app
+// on the error page while a file is being edited.
+installHmrCrashRecovery();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
