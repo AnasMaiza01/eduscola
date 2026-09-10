@@ -185,14 +185,46 @@ export const FR: Catalogue = {
   // ── page: Intelligence, quality, competencies ────────────────────────────
   Differentiators: 'Différenciateurs',
   'Educational intelligence, quality and competencies': 'Intelligence éducative, qualité et compétences',
+  "Three capabilities that separate an educational ERP from a school administration tool: a competency approach that is actually operated, a quality system aligned with ISO 21001, and analysis over the institution's own data.":
+    'Trois capacités qui distinguent un ERP éducatif d’un simple outil d’administration scolaire : une approche par compétences réellement opérée, un système qualité aligné sur l’ISO 21001, et une analyse portant sur les données propres de l’établissement.',
   'The competency approach': 'L’approche par compétences',
-  'Quality and ISO 21001': 'Qualité et ISO 21001',
+  'A competency framework is easy to write and hard to run. The difference is whether competencies are attached to the teaching that develops them and assessed alongside the marks.':
+    'Un référentiel de compétences est facile à rédiger et difficile à exploiter. Ce qui fait la différence, c’est que les compétences soient rattachées aux enseignements qui les développent et évaluées aux côtés des notes.',
+  'Competency reference frameworks maintained by the institution': 'Référentiels de compétences tenus à jour par l’établissement',
+  'Mapping between competencies and programmes': 'Correspondance entre compétences et programmes',
+  'Association of competencies with teaching units': 'Association des compétences aux unités d’enseignement',
+  'Assessment by competency, alongside conventional marks': 'Évaluation par compétence, aux côtés des notes classiques',
+  'Attainment tracking per student, with the gaps made visible': 'Suivi de l’acquisition par étudiant, avec les écarts rendus visibles',
   'Why it matters at accreditation': 'Pourquoi cela compte lors de l’accréditation',
+  'An assessor does not ask whether you have a framework: they ask for evidence that a named student attained a named competency through a named teaching unit. That chain is the thing most institutions cannot produce, and it is what this module records as a by-product of normal assessment.':
+    'Un évaluateur ne demande pas si vous disposez d’un référentiel : il demande la preuve qu’un étudiant nommé a acquis une compétence nommée à travers un enseignement nommé. C’est cette chaîne que la plupart des établissements ne peuvent pas produire, et c’est ce que ce module enregistre comme sous-produit de l’évaluation courante.',
+  'Quality and ISO 21001': 'Qualité et ISO 21001',
+  'Quality follow-up usually gets assembled in the fortnight before an audit, from documents scattered across services. It works, once, and then has to be done again.':
+    'Le suivi qualité est généralement assemblé dans les quinze jours précédant un audit, à partir de documents dispersés entre les services. Cela fonctionne, une fois, puis il faut tout recommencer.',
+  'Tracking of quality objectives': 'Suivi des objectifs qualité',
+  'Documentary management': 'Gestion documentaire',
+  'Quality indicators and their history': 'Indicateurs qualité et leur historique',
+  'Preparation of internal audits': 'Préparation des audits internes',
+  'Follow-up of non-conformities': 'Suivi des non-conformités',
+  'Improvement plans with a history of actions taken': 'Plans d’amélioration avec historique des actions menées',
   'What EduScola claims, precisely': 'Ce qu’EduScola affirme, précisément',
+  'EduScola assists institutions in structuring their documentation, monitoring indicators, identifying gaps and preparing their quality process in accordance with ISO 21001. It does not certify an institution, and it does not replace quality experts or pedagogical managers.':
+    'EduScola aide les établissements à structurer leur documentation, à suivre leurs indicateurs, à identifier les écarts et à préparer leur démarche qualité conformément à l’ISO 21001. La plateforme ne certifie pas un établissement et ne remplace ni les experts qualité ni les responsables pédagogiques.',
+  // 'Educational intelligence' (section title) is already translated above (page: Modules).
+  "Analysis runs over the institution's own records (its marks, its attendance, its cohorts) rather than over a general model of what students elsewhere do.":
+    'L’analyse porte sur les données propres de l’établissement (ses notes, son assiduité, ses promotions) et non sur un modèle général du comportement d’étudiants ailleurs.',
   'Performance analysis': 'Analyse des performances',
+  'Academic results examined by cohort, module and period, with the comparisons a coordinator would otherwise build by hand.':
+    'Résultats académiques examinés par promotion, module et période, avec les comparaisons qu’un responsable pédagogique devrait sinon construire à la main.',
   'Trends and risk': 'Tendances et situations à risque',
+  'Identification of trends across periods, and detection of situations that resemble those which previously ended in failure or withdrawal.':
+    'Identification des tendances d’une période à l’autre, et détection des situations qui ressemblent à celles ayant précédemment mené à un échec ou un abandon.',
   'Recommended actions': 'Recommandations d’actions',
+  "Suggested interventions and an assistant that answers questions about the institution's own data, as support for a decision, never as the decision.":
+    'Interventions suggérées et un assistant qui répond aux questions portant sur les données propres de l’établissement, en aide à la décision, jamais en tant que décision.',
   'Results are an aid to analysis, not a decision': 'Les résultats sont une aide à l’analyse, pas une décision',
+  'Everything produced by the educational-intelligence module (analyses, risk detection and recommendations) constitutes decision support and remains subject to validation by the responsible staff of the institution. No academic, disciplinary or administrative decision is taken automatically, and no recommendation is applied without a human acting on it.':
+    'Tout ce que produit le module d’intelligence éducative (analyses, détection des risques et recommandations) constitue une aide à la décision et reste soumis à la validation des responsables compétents de l’établissement. Aucune décision académique, disciplinaire ou administrative n’est prise automatiquement, et aucune recommandation n’est appliquée sans l’intervention d’une personne.',
 
   // ── page: Migration ───────────────────────────────────────────────────────
   'Migration and integration': 'Migration et intégration',
