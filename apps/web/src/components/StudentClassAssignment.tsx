@@ -1,90 +1,65 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Search, X } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { apiListClasses, ClassItem, apiListStudents, Student, apiAssignStudentsBatch } from '../api';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { useAcademicYear } from '../academic-year';
+import { StudentPicker } from './StudentPicker';
 
 /**
- * Bulk "students → class" assignment: pick students (optionally from one
- * class), pick a target class, assign.
+ * Single "student → class" assignment: pick a student, see their current
+ * class if they have one, pick the class to assign them to.
+ *
+ * Replaces the earlier bulk multi-select picker (feedback, 2026-09-10):
+ * assigning one student meant scrolling a 2000-row checkbox list to find and
+ * tick a single name. `StudentPicker` (search-as-you-type combobox) already
+ * solves finding one student out of thousands elsewhere in the app — reused
+ * here instead of a second search+pagination widget for the same list.
  *
  * Lived on Pédagogiques → Affectation until feedback #440 ("Affectation
  * Élèves–classes : tâche de la scolarité"): putting a student in a class is
  * enrolment work, so it belongs to Scolarité, next to the student registry —
  * the Pédagogiques Affectation tab keeps only Enseignants → Matières.
- * Moved verbatim, behaviour unchanged.
  */
 export function StudentClassAssignment() {
   const { t } = useI18n();
   const toast = useToast();
   const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [sourceClassId, setSourceClassId] = useState('');
-  const [targetClassId, setTargetClassId] = useState('');
   const [students, setStudents] = useState<Student[]>([]);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [studentId, setStudentId] = useState('');
+  const [targetClassId, setTargetClassId] = useState('');
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ succeeded: number; failed: number } | null>(null);
-
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
 
   // Both lists follow the header year (feedback #370): under 2025/2026 this
   // picker offered all 2 043 students the school has ever had, 889 of whom
-  // are 2024/2025 enrolments. The bulk-assign therefore also only ever
-  // targets classes of the year being looked at.
+  // are 2024/2025 enrolments. The assign target therefore only ever offers
+  // classes of the year being looked at.
   useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => undefined); }, [academicYearId]);
-  useEffect(() => { apiListStudents({ classId: sourceClassId || undefined, academicYearId }).then(setStudents).catch(() => setStudents([])); }, [sourceClassId, academicYearId]);
+  useEffect(() => { apiListStudents({ academicYearId }).then(setStudents).catch(() => setStudents([])); }, [academicYearId]);
 
-  function toggle(id: string) { setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; }); }
+  const selectedStudent = students.find((s) => String(s.id) === studentId) ?? null;
+  const currentClass = selectedStudent?.class_id
+    ? classes.find((c) => String(c.id) === String(selectedStudent.class_id)) ?? null
+    : null;
 
-  /*
-   * Paginate the picker (feedback #427: "I want to apply pagination here").
-   * This list is every student in the school — 2048 on iteam_university — and
-   * all of them were rendered into one 320px-tall scroll box, so choosing
-   * anyone meant dragging through a couple of thousand rows inside a window
-   * eight rows high.
-   *
-   * Two things this must not break, both because the list is a MULTI-SELECT
-   * feeding a bulk assign:
-   *  - `selected` holds ids, not indices, so a selection SURVIVES paging and
-   *    searching. Assigning after picking people on three different pages
-   *    sends all of them.
-   *  - the counter therefore stays "<selected> / <all matching>", not
-   *    "/ this page" — the number a user needs before pressing Assign is how
-   *    many they have picked in total, including the ones now off-screen.
-   * A "clear" control is offered whenever anything is selected, since those
-   * off-page picks are otherwise invisible and impossible to undo.
-   *
-   * PAGE_SIZE is 12 rather than the 25 used by the course/student tables:
-   * this is a picker sitting inside a card next to other controls, so a page
-   * short enough to render WITHOUT a nested scrollbar is worth more than
-   * matching the other lists — nesting a scroll region inside a paginated
-   * list is exactly the fiddliness being reported.
-   */
-  const searchNorm = search.trim().toLowerCase();
-  const matching = students.filter(
-    (s) => !searchNorm || (s.name ?? '').toLowerCase().includes(searchNorm) || (s.email ?? '').toLowerCase().includes(searchNorm),
-  );
-  const PICKER_PAGE_SIZE = 12;
-  const totalPages = Math.max(1, Math.ceil(matching.length / PICKER_PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pageStudents = matching.slice((safePage - 1) * PICKER_PAGE_SIZE, safePage * PICKER_PAGE_SIZE);
-  const rangeStart = matching.length === 0 ? 0 : (safePage - 1) * PICKER_PAGE_SIZE + 1;
-  const rangeEnd = Math.min(safePage * PICKER_PAGE_SIZE, matching.length);
-  // Narrowing the list invalidates the current page — go back to the first.
-  useEffect(() => { setPage(1); }, [sourceClassId, searchNorm, academicYearId]);
+  // Picking a different student invalidates a target chosen for the last one.
+  useEffect(() => { setTargetClassId(''); }, [studentId]);
 
   async function onAssign() {
-    if (!targetClassId || selected.size === 0) return;
+    if (!studentId || !targetClassId) return;
     setBusy(true);
-    setResult(null);
     try {
-      const res = await apiAssignStudentsBatch({ studentIds: [...selected], classId: targetClassId });
-      setResult({ succeeded: res.succeeded, failed: res.failed });
-      toast(t('Assigned {n} student(s)').replace('{n}', String(res.succeeded)), 'success');
-      setSelected(new Set());
+      const res = await apiAssignStudentsBatch({ studentIds: [studentId], classId: targetClassId });
+      if (res.succeeded > 0) {
+        const assignedTo = classes.find((c) => String(c.id) === targetClassId);
+        toast(t('Student assigned') + (assignedTo ? ` — ${assignedTo.name}` : ''), 'success');
+        setStudents((prev) => prev.map((s) => (String(s.id) === studentId ? { ...s, class_id: targetClassId } : s)));
+        setStudentId('');
+        setTargetClassId('');
+      } else {
+        toast(res.results[0]?.error || t('Assignment failed'), 'error');
+      }
     } catch (err) {
       toast((err as Error).message, 'error');
     } finally {
@@ -93,106 +68,36 @@ export function StudentClassAssignment() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="card grid gap-4 sm:grid-cols-2">
-        <div>
-          <label className="mb-1.5 block text-sm font-medium">{t('From class')} <span className="text-surface-400">({t('optional filter')})</span></label>
-          {/*
-            The empty option prompts for a CLASS, not "All students" (feedback
-            #437). Every other option in this list is a class name, so a
-            student-noun as the first one was a category error — and in French
-            "De la classe → Tous les élèves" does not even agree with its own
-            label. It still means "no filter"; the label says so.
-          */}
-          <select className="field w-full" value={sourceClassId} onChange={(e) => setSourceClassId(e.target.value)}>
-            <option value="">{t('Select a class')}</option>
-            {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
-          </select>
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium">{t('Assign to class')}</label>
-          <select className="field w-full" value={targetClassId} onChange={(e) => setTargetClassId(e.target.value)}>
-            <option value="">{t('Select a class')}</option>
-            {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
-          </select>
-        </div>
+    <div className="card max-w-xl space-y-4">
+      <StudentPicker students={students} value={studentId} onChange={setStudentId} label={t('Student')} placeholder={t('Type a name, e-mail or code…')} />
+
+      {selectedStudent && (
+        <p className="text-sm text-surface-500">
+          {t('Current class')}:{' '}
+          {currentClass ? (
+            <span className="font-medium text-surface-800 dark:text-surface-100">{currentClass.name}</span>
+          ) : (
+            <span className="italic">{t('None')}</span>
+          )}
+        </p>
+      )}
+
+      <div>
+        <label className="mb-1.5 block text-sm font-medium">{t('Assign to class')}</label>
+        <select
+          className="field w-full"
+          value={targetClassId}
+          onChange={(e) => setTargetClassId(e.target.value)}
+          disabled={!selectedStudent}
+        >
+          <option value="">{t('Select a class')}</option>
+          {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+        </select>
       </div>
-      {result && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">{t('Done')}: {result.succeeded} {t('succeeded')}{result.failed > 0 ? `, ${result.failed} ${t('failed')}` : ''}.</p>}
-      <div className="card overflow-hidden p-0">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-200 px-4 py-2.5 dark:border-surface-800">
-          <span className="text-sm font-medium">
-            {selected.size} / {matching.length} {t('selected')}
-            {selected.size > 0 && (
-              <button
-                type="button"
-                onClick={() => setSelected(new Set())}
-                className="ml-2 text-xs font-medium text-brand-700 hover:underline dark:text-brand-300"
-              >
-                {t('Clear')}
-              </button>
-            )}
-          </span>
-          <button className="btn-primary py-1.5 text-xs" onClick={onAssign} disabled={busy || selected.size === 0 || !targetClassId}>{busy ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : null}{t('Assign selected')}</button>
-        </div>
 
-        <div className="border-b border-surface-200 px-4 py-2.5 dark:border-surface-800">
-          <div className="relative">
-            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
-            <input
-              className="field w-full pl-9 pr-9"
-              placeholder={t('Search students by name or email…')}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
-                title={t('Clear')}
-                aria-label={t('Clear')}
-              >
-                <X size={14} />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {pageStudents.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-surface-400">{t('No students found.')}</p>
-        ) : pageStudents.map((s) => (
-          <label key={s.id} className="flex cursor-pointer items-center gap-2 border-b border-surface-100 px-4 py-2 text-sm last:border-0 hover:bg-surface-50 dark:border-surface-800/60 dark:hover:bg-surface-800/40">
-            <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={selected.has(String(s.id))} onChange={() => toggle(String(s.id))} />
-            <span className="min-w-0 truncate">{s.name} <span className="text-xs text-surface-400">{s.email}</span></span>
-          </label>
-        ))}
-
-        {matching.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 px-4 py-2.5 text-sm dark:border-surface-800">
-            <span className="text-surface-500">
-              {rangeStart}–{rangeEnd} {t('of')} {matching.length}
-              {searchNorm && ` (${t('filtered from')} ${students.length})`}
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={safePage <= 1}
-              >
-                {t('Previous')}
-              </button>
-              <span className="text-surface-500">{t('Page')} {safePage} {t('of')} {totalPages}</span>
-              <button
-                className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700"
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={safePage >= totalPages}
-              >
-                {t('Next')}
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+      <button className="btn-primary" onClick={onAssign} disabled={busy || !studentId || !targetClassId}>
+        {busy ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : null}{t('Assign')}
+      </button>
     </div>
   );
 }
