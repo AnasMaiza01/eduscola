@@ -104,6 +104,7 @@ const COURSE_PAGE_SIZE = 25;
 
 function ModulesMatieresTab() {
   const { t } = useI18n();
+  const navigate = useNavigate();
   const { academicYearId } = useAcademicYear();
   const [courses, setCourses] = useState<Course[] | null>(null);
   const [programs, setPrograms] = useState<Program[]>([]);
@@ -246,7 +247,30 @@ function ModulesMatieresTab() {
       ) : filtered.length === 0 ? (
         <div className="card flex flex-col items-center gap-2 py-16 text-center">
           <BookMarked size={26} className="text-surface-400" />
-          <p className="text-sm text-surface-500">{filtersActive ? t('No courses match your filters.') : t('No courses found.')}</p>
+          {filtersActive ? (
+            <>
+              <p className="text-sm text-surface-500">{t('No courses match your filters.')}</p>
+              <button
+                type="button"
+                onClick={() => onFilterChange(() => { setProgramId(''); setModuleId(''); setSearch(''); })}
+                className="btn-secondary mt-1 py-1.5 text-sm"
+              >
+                {t('Clear filters')}
+              </button>
+            </>
+          ) : (
+            <>
+              {/* This grid is the SAME courses data /dashboard/academics manages
+                  (same courses plugin, same academicYearId) — there is nowhere
+                  else to look. A tenant with none yet is pointed straight at
+                  where a matière is created, since this tab deliberately no
+                  longer offers that itself (feedback #438). */}
+              <p className="text-sm text-surface-500">{t('No courses found. Subjects are added from Académique.')}</p>
+              <button type="button" onClick={() => navigate('/dashboard/academics')} className="btn-secondary mt-1 py-1.5 text-sm">
+                {t('Go to Académique')}
+              </button>
+            </>
+          )}
         </div>
       ) : (
         <>
