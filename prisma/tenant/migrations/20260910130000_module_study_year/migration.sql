@@ -7,8 +7,20 @@
 -- the runtime provisioner has already updated (modules 0006, prisma/README.md).
 ALTER TABLE "modules__module" ADD COLUMN IF NOT EXISTS "study_year" INTEGER;
 
-UPDATE "modules__module"
-   SET "study_year" = CASE WHEN "level" ~ '^[0-9]' THEN substring("level" from '^([0-9]+)')::int
-                           ELSE (("semester" - 1) / 2) + 1 END,
-       "semester"   = (("semester" - 1) % 2) + 1
- WHERE "study_year" IS NULL AND "semester" >= 1;
+DO $$
+BEGIN
+  -- `level` ('1A'/'2A') exists only where the iteam parity columns were added.
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = current_schema() AND table_name = 'modules__module' AND column_name = 'level') THEN
+    UPDATE "modules__module"
+       SET "study_year" = CASE WHEN "level" ~ '^[0-9]' THEN substring("level" from '^([0-9]+)')::int
+                               ELSE (("semester" - 1) / 2) + 1 END,
+           "semester"   = (("semester" - 1) % 2) + 1
+     WHERE "study_year" IS NULL AND "semester" >= 1;
+  ELSE
+    UPDATE "modules__module"
+       SET "study_year" = (("semester" - 1) / 2) + 1,
+           "semester"   = (("semester" - 1) % 2) + 1
+     WHERE "study_year" IS NULL AND "semester" >= 1;
+  END IF;
+END $$;
