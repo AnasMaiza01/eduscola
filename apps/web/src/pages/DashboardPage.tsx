@@ -615,7 +615,7 @@ function AdminDashboard() {
   }, [identity]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="space-y-6">
       <GreetingClock name={displayName} school={user?.school} />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -691,7 +691,7 @@ function RoleDashboardShell({
   }, [identity]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="space-y-6">
       <GreetingClock name={displayName} school={user?.school} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{tiles}</div>
       {strip && <div className="grid gap-4 lg:grid-cols-2">{strip}</div>}
@@ -1114,7 +1114,7 @@ function StudentDashboard() {
   const classLabel = classes && classes.length > 0 ? classes.map((c) => c.name).join(', ') : null;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="space-y-6">
       <StudentHeader name={displayName} classLabel={classLabel} school={user?.school} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <TodayScheduleWidget />
