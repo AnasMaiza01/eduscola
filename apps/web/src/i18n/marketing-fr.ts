@@ -418,8 +418,8 @@ export const FR: Catalogue = {
     'Indiquez le code de votre établissement (2 caractères minimum).',
   'No institution found with the code "': 'Aucun établissement trouvé avec le code "',
   '". Check the code and try again.': '". Vérifiez le code et réessayez.',
-  "It's the first part of your institution's address, for example":
-    'C’est la première partie de l’adresse de votre établissement, par exemple',
+  "This is the first part of your institution's web address, for example":
+    'Il s’agit de la première partie de l’adresse web de votre établissement, par exemple',
   in: 'dans',
   'Timetable, grades, attendance, documents and payments.': 'Emploi du temps, notes, présence, documents et paiements.',
   'Classes, marks, attendance, internships and messages.': 'Classes, notes, présence, stages et messages.',
