@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BookMarked, CalendarCheck, Users2, CalendarClock, CalendarRange, FileSpreadsheet, MessageSquareWarning,
   X, Loader2, CheckCircle2, Printer, AlertTriangle,
-  Search, Plus, Pencil, Trash2,
+  Search, Pencil, Trash2,
 } from 'lucide-react';
 import {
   apiListPrograms, Program, apiListModules, Module, apiListCourses, Course,
@@ -27,7 +27,6 @@ import { useToast } from '../toast';
 import { useAcademicYear } from '../academic-year';
 import { useSubscription } from '../subscription';
 import { Overlay, Modal, ConfirmModal } from '../components/ui/Modal';
-import { ModuleModal } from '../components/ModuleModal';
 import { EntityPicker } from '../components/EntityPicker';
 import { PageTabs } from '../components/ui/Tabs';
 import { CourseFilesTab } from '../components/CourseFilesTab';
@@ -105,9 +104,7 @@ const COURSE_PAGE_SIZE = 25;
 
 function ModulesMatieresTab() {
   const { t } = useI18n();
-  const { canWrite } = useSubscription();
   const { academicYearId } = useAcademicYear();
-  const canWriteModules = canWrite('modules');
   const [courses, setCourses] = useState<Course[] | null>(null);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [modules, setModules] = useState<Module[]>([]);
@@ -116,7 +113,6 @@ function ModulesMatieresTab() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [fiche, setFiche] = useState<Course | null>(null);
-  const [addingModule, setAddingModule] = useState(false);
 
   async function reload() {
     // Courses and modules belong to a year (feedback #370 — switching the
@@ -178,19 +174,13 @@ function ModulesMatieresTab() {
 
   return (
     <div className="space-y-4">
-      {/* "Nouvelle matière" was removed at the user's direction (feedback
-          #438): a matière is CREATED in /dashboard/academics, which owns the
-          whole Program → Units → Modules → Courses hierarchy. This tab is the
-          course-level DETAIL surface (fiche matière), so it still edits an
-          existing course — it just no longer offers a second, parallel place
-          to add one. Same reasoning that removed "Structure académique" above. */}
-      {canWriteModules && (
-        <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" onClick={() => setAddingModule(true)} className="btn-primary py-1.5 text-sm">
-            <Plus size={15} className="mr-1.5" /> {t('New module')}
-          </button>
-        </div>
-      )}
+      {/* "Nouvelle matière" (feedback #438) and "+ Nouveau module" were both
+          removed at the user's direction: a matière and a module are CREATED
+          in /dashboard/academics, which owns the whole Program → Units →
+          Modules → Courses hierarchy. This tab is the course-level DETAIL
+          surface (fiche matière), so it still edits an existing course — it
+          just no longer offers a second, parallel place to add one. Same
+          reasoning that removed "Structure académique" above. */}
       {/* Was two `field w-auto` selects stacked full-width on their own rows —
           `.field` bakes in `width: 100%` (index.css: `.field { @apply w-full … }`),
           which `w-auto` does not reliably override (feedback #420: "this tab
@@ -334,15 +324,6 @@ function ModulesMatieresTab() {
         </>
       )}
       {fiche && <FicheMatiereModal course={fiche} onClose={() => setFiche(null)} onSaved={async () => { setFiche(null); await reload(); }} />}
-      {addingModule && (
-        <ModuleModal
-          module={null}
-          programs={programs}
-          academicYearId={academicYearId}
-          onClose={() => setAddingModule(false)}
-          onSaved={async () => { setAddingModule(false); await reload(); }}
-        />
-      )}
     </div>
   );
 }
