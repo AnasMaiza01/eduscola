@@ -105,6 +105,16 @@ async function main(): Promise<void> {
     });
   const acme = token('acme');
   const globex = token('globex');
+  /**
+   * The student-side membership doors (`PATCH /students/:id`,
+   * `POST /students/assign-batch`, `GET /students/:id`) are Admin/Manager only,
+   * while every class route this suite otherwise uses is not — so section 9
+   * needs a token carrying a role.
+   */
+  const acmeAdmin = jwt.sign({ userId: 'e2e-acme-admin', email: 'admin@acme.e2e.test', tenantId: 'acme', role: 'Admin' }, secret, {
+    algorithm: 'HS256',
+    expiresIn: 3600,
+  });
 
   const PORT = Number(process.env.E2E_CLASSES_PORT ?? 4094);
   await app.listen(PORT);
@@ -326,6 +336,116 @@ async function main(): Promise<void> {
   await send('DELETE', `/classes/${realClass.body?.class?.id}`, acme);
   await db.tenantQuery('acme', 'UPDATE students__student SET class_id = NULL WHERE class_id = $1', ['900001']);
   await db.tenantQuery('acme', 'DELETE FROM classes__cohort WHERE id IN (900001, 900002)');
+
+  // ==========================================================================
+  banner('9. ONE membership store — the two doors agree by construction');
+  /*
+   * Membership used to be written to two stores that never spoke: the roster
+   * table (classes.enroll) and the student record (students.update {classId}).
+   * A student assigned from one door was invisible to the other. Both doors now
+   * go through `applyMembership`; these checks are what stops them drifting
+   * apart again. `scripts/class-membership-report.mjs` audits live data for the
+   * same invariant.
+   */
+  const uniClass = (await send('POST', '/classes', acme, {
+    courseId: course.id, teacherId: teacher.id, name: 'Unified 1A',
+    startDate: '2026-09-01', endDate: '2026-12-15', room: 'U-1', capacity: 2,
+  })).body.class;
+  const uniId = String(uniClass?.id ?? '');
+  const rosterIds = async (id: string): Promise<string[]> =>
+    (((await send('GET', `/classes/${id}/students`, acme)).body.students ?? []) as Array<{ id: string }>).map((r) => String(r.id));
+  const recordClass = async (id: string): Promise<string> =>
+    String((await send('GET', `/students/${id}`, acmeAdmin)).body?.student?.class_id ?? '');
+
+  // a) the STUDENT-RECORD door writes the roster.
+  check('PATCH /students/:id {classId} → 2xx', (await send('PATCH', `/students/${s1.id}`, acmeAdmin, { classId: uniId })).ok);
+  check('…and the student now appears in the class roster', (await rosterIds(uniId)).includes(String(s1.id)));
+
+  // b) the CLASS-ROSTER door writes the student record.
+  check('POST /classes/:id/students → 2xx', (await send('POST', `/classes/${uniId}/students`, acme, { studentId: s2.id })).ok);
+  check('…and the student record now carries that class', (await recordClass(s2.id)) === uniId);
+
+  // c) unenrolling clears BOTH — a student off the roster must not still show
+  //    the class on their own file.
+  check('DELETE /classes/:id/students/:sid → 2xx', (await send('DELETE', `/classes/${uniId}/students/${s2.id}`, acme)).ok);
+  check('…roster no longer lists them', !(await rosterIds(uniId)).includes(String(s2.id)));
+  check('…and their record no longer shows the class', (await recordClass(s2.id)) === '');
+
+  // d) capacity is enforced identically whichever door is used (1 of 2 taken).
+  check('roster door fills the class (2/2)', (await send('POST', `/classes/${uniId}/students`, acme, { studentId: s2.id })).ok);
+  const fullViaRoster = await send('POST', `/classes/${uniId}/students`, acme, { studentId: s3.id });
+  check('roster door refuses a full class → 409', fullViaRoster.status === 409 && /full/.test(String(fullViaRoster.body.message)));
+  const fullViaAssign = await send('POST', '/students/assign-batch', acmeAdmin, { studentIds: [s3.id], classId: uniId });
+  check('assign-batch reports the SAME capacity refusal per student',
+    fullViaAssign.ok && fullViaAssign.body.failed === 1 && /full/.test(String(fullViaAssign.body.results[0].error)));
+  // s3 still belongs to the section-2 class — a refusal must leave the
+  // membership they DO have untouched, not clear it.
+  check('…and the refused student was written to neither store',
+    !(await rosterIds(uniId)).includes(String(s3.id)) && (await recordClass(s3.id)) !== uniId);
+
+  // e) idempotence: repeating an assignment neither duplicates nor errors.
+  const before = (await rosterIds(uniId)).length;
+  check('assign-batch of an existing member → 2xx, no error', (await send('POST', '/students/assign-batch', acmeAdmin, { studentIds: [s1.id], classId: uniId })).body.succeeded === 1);
+  check('…roster size unchanged (no duplicate row)', (await rosterIds(uniId)).length === before);
+
+  // f) a MOVE leaves no stale roster row behind — the join table's PK allows a
+  //    student in two classes at once, and 1 such row existed in production.
+  const moveTo = (await send('POST', '/classes', acme, {
+    courseId: course.id, teacherId: teacher.id, name: 'Unified 1B',
+    startDate: '2026-09-01', endDate: '2026-12-15', room: 'U-2', capacity: 5,
+  })).body.class;
+  const moveId = String(moveTo?.id ?? '');
+  check('moving a student to another class → 2xx', (await send('POST', '/students/assign-batch', acmeAdmin, { studentIds: [s1.id], classId: moveId })).body.succeeded === 1);
+  check('…they left the old roster', !(await rosterIds(uniId)).includes(String(s1.id)));
+  check('…they are on the new roster', (await rosterIds(moveId)).includes(String(s1.id)));
+  check('…and their record names exactly the new class', (await recordClass(s1.id)) === moveId);
+
+  // g) the invariant itself, asserted against the DB rather than the API.
+  const divergence = await db.tenantQuery<{ n: string }>(
+    'acme',
+    `SELECT count(*)::text AS n FROM classes__class_student cs
+       JOIN students__student s ON s.id::text = cs.student_id
+      WHERE s.deleted_at IS NULL AND COALESCE(s.class_id, '') <> cs.class_id::text`,
+  );
+  check('no roster row disagrees with its student record', Number(divergence[0]?.n ?? -1) === 0);
+
+  await send('DELETE', `/classes/${uniId}`, acme);
+  await send('DELETE', `/classes/${moveId}`, acme);
+  await db.tenantQuery('acme', 'UPDATE students__student SET class_id = NULL WHERE id = ANY($1::bigint[])', [[s1.id, s2.id, s3.id]]);
+
+  // ==========================================================================
+  banner('10. Cohort mode — the roster door works without a classes__class row');
+  /*
+   * On a cohort tenant (`iteam_university`: 1 970 students, zero
+   * classes__class rows) the roster modal could not enrol ANYONE — `enroll`
+   * demanded a `classes__class` row that by definition never exists there, so
+   * it answered "class not found". Membership in that mode IS the student's own
+   * class_id, and the join table cannot hold a cohort id at all: its FK targets
+   * classes__class.
+   */
+  await db.tenantQuery('acme', 'DELETE FROM classes__class_student');
+  await db.tenantQuery('acme', 'DELETE FROM classes__class');
+  await db.tenantQuery(
+    'acme',
+    `INSERT INTO classes__cohort (id, name, capacity, deleted_at) VALUES (900003, 'Cohort Enrol', 2, NULL)
+     ON CONFLICT (id) DO NOTHING`,
+  );
+  const cohortEnroll = await send('POST', '/classes/900003/students', acme, { studentId: s1.id });
+  check('cohort mode: roster enrol → 2xx (was "class not found")', cohortEnroll.ok);
+  check('cohort mode: the student record carries the cohort', (await recordClass(s1.id)) === '900003');
+  check('cohort mode: the roster lists them (resolved over the bus)', (await rosterIds('900003')).includes(String(s1.id)));
+  const joinRows = await db.tenantQuery<{ n: string }>('acme', 'SELECT count(*)::text AS n FROM classes__class_student');
+  check('cohort mode: nothing was written to the join table', Number(joinRows[0]?.n ?? -1) === 0);
+
+  check('cohort mode: enrolling the same student again → 409', (await send('POST', '/classes/900003/students', acme, { studentId: s1.id })).status === 409);
+  check('cohort mode: a second student fills it (2/2)', (await send('POST', '/classes/900003/students', acme, { studentId: s2.id })).ok);
+  const cohortFull = await send('POST', '/classes/900003/students', acme, { studentId: s3.id });
+  check('cohort mode: capacity is enforced too → 409', cohortFull.status === 409 && /full/.test(String(cohortFull.body.message)));
+  check('cohort mode: unenrol clears the record', (await send('DELETE', `/classes/900003/students/${s1.id}`, acme)).ok && (await recordClass(s1.id)) === '');
+  check('cohort mode: unenrolling a non-member → 404', (await send('DELETE', `/classes/900003/students/${s3.id}`, acme)).status === 404);
+
+  await db.tenantQuery('acme', 'UPDATE students__student SET class_id = NULL WHERE class_id = $1', ['900003']);
+  await db.tenantQuery('acme', 'DELETE FROM classes__cohort WHERE id = 900003');
 
   // ==========================================================================
   banner('Classes plugin — Phase 4 E2E');

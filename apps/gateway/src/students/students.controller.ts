@@ -311,12 +311,20 @@ export class StudentsController {
   }
 
   /**
-   * Pédagogiques "Affectation" — batch-assign a list of students to a class
-   * (start-of-year assignment, or a mid-year move for a whole group at once).
-   * Loops the existing single-student `update` op unchanged, so a mid-year
-   * move only ever touches `class_id` on the CURRENT row — grades/attendance
-   * reference class_id at the time they were recorded, not derived from the
-   * student's current class, so past records are untouched by construction.
+   * Batch-assign a list of students to a class (start-of-year assignment, or a
+   * mid-year move for a whole group at once).
+   *
+   * Goes through `classes.setStudentClass` — the ONE membership write path —
+   * rather than `students.update {classId}`. Both end up writing both stores,
+   * but only this one REPORTS the class's own rules: a full class or an
+   * unknown class comes back as a per-student error the operator can read,
+   * instead of being logged inside a best-effort mirror. Editing the class on
+   * the student's own record stays on the update path, where a membership
+   * failure must never block saving the rest of the form.
+   *
+   * A mid-year move only ever changes the CURRENT membership: grades and
+   * attendance reference the class they were recorded against, never the
+   * student's present class, so past records are untouched by construction.
    */
   @Post('assign-batch')
   @UseGuards(RolesGuard)
@@ -331,7 +339,7 @@ export class StudentsController {
     const results: Array<{ id: string; ok: boolean; error?: string }> = [];
     for (const id of ids) {
       try {
-        await this.call('students', 'update', { id, classId });
+        await this.call('classes', 'setStudentClass', { studentId: id, classId });
         results.push({ id, ok: true });
       } catch (err) {
         results.push({ id, ok: false, error: (err as Error).message ?? 'assignment failed' });

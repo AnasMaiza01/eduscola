@@ -345,6 +345,33 @@ async function syncEnrollmentFromStudent(
   );
 }
 
+/**
+ * Mirror this student's class onto the class roster (`classes__class_student`).
+ *
+ * Membership has ONE write path and it lives in the classes plugin, which owns
+ * the roster table, its capacity rule and the class/cohort distinction (see
+ * `applyMembership` there). Everything in THIS plugin that sets `class_id` —
+ * update, register, re-enrolment, creation — therefore reports the change to
+ * it rather than deciding anything itself.
+ *
+ * `mirror: false` marks this as the inbound hop of a two-way sync: the classes
+ * plugin will write the roster and will NOT call back here, so a write is
+ * always exactly two hops and can never loop.
+ *
+ * Best-effort on purpose: the classes plugin may be disabled for a tenant, and
+ * a student's record must stay editable when it is. A failure is logged and
+ * caught by `scripts/class-membership-report.mjs`, not thrown at the user.
+ */
+async function syncClassMembership(ctx: PluginExecutionContext, studentId: string, classId: unknown): Promise<void> {
+  const value = classId == null || String(classId).trim() === '' ? null : String(classId).trim();
+  const res = await ctx.request('classes', 'setStudentClass', 1, { studentId, classId: value, mirror: false });
+  if (!res.ok) {
+    ctx.logger.warn('class membership: roster mirror failed', {
+      studentId, classId: value, reason: res.error?.message ?? 'unknown',
+    });
+  }
+}
+
 /** Read a camelCase OR snake_case key (create payloads were historically camel). */
 function pick(payload: Record<string, unknown>, camel: string, snake: string): unknown {
   return payload[camel] !== undefined ? payload[camel] : payload[snake];
@@ -1080,7 +1107,12 @@ const students: PluginModule = {
           `UPDATE students__student SET program_id = $1, class_id = $2, academic_year_id = $3, status = 'registered', updated_at = now() WHERE id = $4`,
           [programId, classId, academicYearId, id],
         );
+        // Registration assigns the year, programme AND class — the three things
+        // students__enrollment exists to record — but was the one writer that
+        // never mirrored into it.
+        await syncEnrollmentFromStudent(t, id, 'register');
       });
+      await syncClassMembership(ctx, id, classId);
       ctx.logger.info('student registered', { id });
       const row = (await ctx.db.query(`SELECT ${withEnrollment(FULL_COLUMNS)} FROM students__student s ${ENROLLMENT_JOIN} WHERE s.id = $1`, [id]))[0];
       return { student: row };
@@ -1330,6 +1362,13 @@ const students: PluginModule = {
         await syncEnrollmentFromStudent(t, id);
         return updated;
       });
+      // The roster follows the record — unless this update IS the roster's own
+      // mirror hop (`syncMembership: false`), which would otherwise bounce
+      // straight back into the classes plugin.
+      const touchedClass = 'class_id' in body || 'classId' in body;
+      if (touchedClass && body.syncMembership !== false) {
+        await syncClassMembership(ctx, id, pick(body, 'classId', 'class_id'));
+      }
       ctx.logger.info('student updated', { id, fields: sets.length });
       return { student: rows[0] };
     });
@@ -1446,6 +1485,13 @@ const students: PluginModule = {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       const academicYearId = String((payload as { academicYearId?: unknown }).academicYearId ?? '').trim();
       const yearLabel = String((payload as { year?: unknown }).year ?? '').trim() || null;
+      /**
+       * Optional class override for the new year. The gateway's bulk
+       * re-enrolment has always SENT this ("move this whole group into 1B")
+       * and this handler silently ignored it, so every re-enrolled student
+       * kept last year's class no matter what the operator chose.
+       */
+      const classOverride = String((payload as { classId?: unknown }).classId ?? '').trim() || null;
       if (!id) throw new Error('id is required');
       if (!academicYearId) throw new Error('academicYearId is required');
 
@@ -1473,7 +1519,7 @@ const students: PluginModule = {
         await t.query('UPDATE students__student SET email = $2 WHERE id = $1', [id, `${src.email}+prev-${id}@history.internal`]);
         const cols: string[] = [...REENROLL_COLUMNS, 'year', 'academic_year_id', 'previous_student_id', 'is_redoublant'];
         const vals: unknown[] = [
-          src.name, src.email, src.program_id, src.class_id,
+          src.name, src.email, src.program_id, classOverride ?? src.class_id,
           src.first_name, src.last_name, src.gender, src.nationality, src.date_of_birth, src.place_of_birth,
           src.cin, src.passport, src.photo, src.photo_thumb,
           src.phone1, src.phone2, src.address, src.email_pro,
@@ -1490,9 +1536,14 @@ const students: PluginModule = {
           `INSERT INTO students__student (${cols.join(', ')}) VALUES (${placeholders}) RETURNING id`,
           vals,
         );
+        // The new row is a new enrolment year — mirror it like create/update do.
+        await syncEnrollmentFromStudent(t, rows[0].id, 'reenroll');
         t.emit('students.student.enrolled', 1, { id: rows[0].id, fromId: id, academicYearId });
         return rows[0].id;
       });
+      // The new row carries a class, so it needs its own roster entry; the
+      // PREVIOUS row keeps its own, because last year's roster is history.
+      await syncClassMembership(ctx, student, classOverride ?? src.class_id);
       ctx.logger.info('student re-enrolled', { from: id, to: academicYearId, newId: student });
       const row = (await ctx.db.query(`SELECT ${withEnrollment(FULL_COLUMNS)} FROM students__student s ${ENROLLMENT_JOIN} WHERE s.id = $1`, [student]))[0];
       return { student: row, previous: src, reenrolled: true };

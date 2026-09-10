@@ -319,6 +319,173 @@ async function selectCohorts(ctx: PluginExecutionContext, where: string, params:
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Class membership — the ONE write path                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Where a student's class membership is decided, for every door in the app.
+ *
+ * THE PROBLEM THIS SOLVES. Membership used to be written to two stores that
+ * never spoke to each other: `classes__class_student` (this plugin's
+ * enroll/unenroll, i.e. Classes → Gérer la classe → Roster) and
+ * `students__student.class_id` (the students plugin's update/register/
+ * enrollStudent, i.e. the student record, Scolarité, re-enrolment,
+ * assign-batch). A student assigned from one door was invisible to the other:
+ * on the day this was unified, EVERY roster row in a real-class tenant had a
+ * NULL `class_id` on the student record (`scripts/class-membership-report.mjs`).
+ *
+ * THE MODEL. Two modes, one function:
+ *   • REAL CLASS  — `classId` names a `classes__class` row. That table is
+ *     canonical (it carries capacity and the enrolment date); `class_id` on the
+ *     student is its mirror.
+ *   • COHORT      — `classId` names a `classes__cohort` row. The join table
+ *     CANNOT hold it (its FK targets `classes__class`), so the student's own
+ *     `class_id` is canonical and the join table stays empty. This is the state
+ *     of `iteam_university` and it is why the roster modal there could not
+ *     enrol anyone: `enroll` demanded a `classes__class` row that never exists.
+ *
+ * WHY THE MIRROR IS A BUS CALL AND NOT PART OF THE TRANSACTION. The two stores
+ * belong to two plugins, and a plugin may not touch another's tables (the
+ * boundaries gate). So the primary write commits first, then the mirror is
+ * requested over the bus. A failed mirror is logged, never thrown: the students
+ * plugin being unavailable must not make a class unusable — the same
+ * best-effort rule every other cross-plugin call here follows. The mismatch
+ * report is the safety net for that window.
+ *
+ * NO RECURSION BY CONSTRUCTION. `students.update` mirrors back into this
+ * function; this function mirrors into `students.update`. Each carries
+ * `syncMembership: false` on its outbound hop, so a write is always exactly two
+ * hops and can never loop, whichever door it entered by.
+ */
+interface MembershipResult {
+  studentId: string;
+  classId: string | null;
+  mode: 'class' | 'cohort' | 'cleared';
+  /** True when the student was already exactly where they were asked to be. */
+  unchanged: boolean;
+}
+
+/** Cohort row lookup that tolerates a tenant still on classes migration 0002 (no cohort table). */
+async function findCohort(ctx: PluginExecutionContext, id: string): Promise<{ id: string; capacity: number | null } | null> {
+  try {
+    const rows = await ctx.db.query<{ id: string; capacity: number | null }>(
+      'SELECT id::text AS id, capacity FROM classes__cohort WHERE id::text = $1 AND deleted_at IS NULL',
+      [id],
+    );
+    return rows[0] ?? null;
+  } catch {
+    return null; // table absent — treated as "not a cohort"
+  }
+}
+
+async function applyMembership(
+  ctx: PluginExecutionContext,
+  input: { studentId: string; classId: string | null; mirror?: boolean; strict?: boolean },
+): Promise<MembershipResult> {
+  const studentId = String(input.studentId ?? '').trim();
+  if (!studentId) throw new Error('studentId is required');
+  const classId = input.classId == null || String(input.classId).trim() === '' ? null : String(input.classId).trim();
+  const strict = input.strict === true;
+  const mirror = input.mirror !== false;
+
+  /** Mirror onto the student record. Best-effort by design — see the block comment. */
+  const mirrorToStudent = async (value: string | null): Promise<void> => {
+    if (!mirror) return;
+    const res = await ctx.request('students', 'update', 1, {
+      id: studentId,
+      classId: value ?? '',
+      // Stops the students plugin calling straight back into this function.
+      syncMembership: false,
+    });
+    if (!res.ok) {
+      ctx.logger.warn('class membership: student mirror failed', {
+        studentId, classId: value, reason: res.error?.message ?? 'unknown',
+      });
+    }
+  };
+
+  // ---- clearing -----------------------------------------------------------
+  if (classId === null) {
+    const removed = await ctx.tx(async (t) => {
+      const rows = await t.query<{ class_id: string }>(
+        'DELETE FROM classes__class_student WHERE student_id = $1 RETURNING class_id::text AS class_id', [studentId]);
+      for (const r of rows) t.emit('classes.class.unenrolled', 1, { classId: r.class_id, studentId });
+      return rows;
+    });
+    await mirrorToStudent(null);
+    ctx.logger.info('class membership cleared', { studentId, removed: removed.length });
+    return { studentId, classId: null, mode: 'cleared', unchanged: removed.length === 0 };
+  }
+
+  // ---- a real class -------------------------------------------------------
+  const real = (await ctx.db.query<{ id: string; capacity: number }>(
+    'SELECT id::text AS id, capacity FROM classes__class WHERE id::text = $1', [classId]))[0];
+
+  if (real) {
+    const outcome = await ctx.tx(async (t) => {
+      const already = await t.query('SELECT 1 FROM classes__class_student WHERE class_id = $1 AND student_id = $2', [classId, studentId]);
+      if (already.length) {
+        // Idempotent for every caller EXCEPT the enroll endpoint, whose 409 is
+        // part of its published contract.
+        if (strict) throw new Error('student already enrolled');
+        return { unchanged: true as const };
+      }
+      const count = await t.query<{ c: number }>('SELECT count(*)::int AS c FROM classes__class_student WHERE class_id = $1', [classId]);
+      if (Number(count[0].c) >= real.capacity) throw new Error('class is full');
+
+      // A student belongs to ONE class: moving them leaves no stale roster row
+      // behind. Without this the join table's (class_id, student_id) PK happily
+      // holds the same student in several classes at once — 1 such row existed
+      // in production when this shipped.
+      const moved = await t.query<{ class_id: string }>(
+        'DELETE FROM classes__class_student WHERE student_id = $1 AND class_id <> $2 RETURNING class_id::text AS class_id',
+        [studentId, classId]);
+      for (const m of moved) t.emit('classes.class.unenrolled', 1, { classId: m.class_id, studentId });
+
+      await t.query('INSERT INTO classes__class_student (class_id, student_id) VALUES ($1, $2)', [classId, studentId]);
+      t.emit('classes.class.enrolled', 1, { classId, studentId });
+      return { unchanged: false as const };
+    });
+    await mirrorToStudent(classId);
+    if (!outcome.unchanged) ctx.logger.info('student enrolled', { classId, studentId });
+    return { studentId, classId, mode: 'class', unchanged: outcome.unchanged };
+  }
+
+  // ---- a cohort -----------------------------------------------------------
+  const cohort = await findCohort(ctx, classId);
+  if (!cohort) throw new Error('class not found');
+
+  // Capacity applies to a cohort too, but its roster lives in the students
+  // plugin, so the count comes over the bus. A failed count does NOT block the
+  // enrolment — refusing to enrol because another plugin is unreachable is the
+  // worse failure, and capacity is an administrative limit, not an invariant.
+  if (cohort.capacity != null && cohort.capacity > 0) {
+    const counts = await cohortStudentCounts(ctx, [classId]);
+    const current = counts[classId] ?? 0;
+    const isMember = await ctx.request('students', 'get', 1, { id: studentId });
+    const currentClass = isMember.ok
+      ? String((isMember.payload as { student?: { class_id?: unknown } }).student?.class_id ?? '')
+      : '';
+    if (currentClass === classId) {
+      if (strict) throw new Error('student already enrolled');
+      return { studentId, classId, mode: 'cohort', unchanged: true };
+    }
+    if (current >= cohort.capacity) throw new Error('class is full');
+  }
+
+  // Defensive: a cohort id can never be in the join table (FK), but a stale row
+  // from a PREVIOUS real-class membership must not survive the move.
+  await ctx.tx(async (t) => {
+    const stale = await t.query<{ class_id: string }>(
+      'DELETE FROM classes__class_student WHERE student_id = $1 RETURNING class_id::text AS class_id', [studentId]);
+    for (const r of stale) t.emit('classes.class.unenrolled', 1, { classId: r.class_id, studentId });
+  });
+  await mirrorToStudent(classId);
+  ctx.logger.info('student enrolled in cohort', { classId, studentId });
+  return { studentId, classId, mode: 'cohort', unchanged: false };
+}
+
 const classes: PluginModule = {
   manifest: {
     id: 'classes',
@@ -344,6 +511,7 @@ const classes: PluginModule = {
       { operation: 'delete', version: 1 },
       { operation: 'enroll', version: 1 },
       { operation: 'unenroll', version: 1 },
+      { operation: 'setStudentClass', version: 1 },
       { operation: 'getStudents', version: 1 },
       { operation: 'getTotalHoursByTeacher', version: 1 },
       { operation: 'getByTeacher', version: 1 },
@@ -1026,38 +1194,59 @@ const classes: PluginModule = {
       return { id: deletedId, deleted: true };
     });
 
-    // Enroll a student — enforces capacity + no duplicates, atomically.
+    /**
+     * Enroll a student. Capacity + duplicate rules are unchanged (both still
+     * 409 through the gateway); what changed is that the student record is now
+     * kept in step, and a COHORT id is accepted instead of being rejected as
+     * "class not found" — which is what made the roster modal unusable on
+     * every cohort-mode tenant. See applyMembership.
+     */
     reg.onRequest('enroll', 1, async (payload, ctx) => {
       const classId = String((payload as { id?: unknown }).id ?? '').trim();
       if (!classId) throw new Error('id is required');
       const parsed = EnrollStudentSchema.safeParse(payload);
       if (!parsed.success) throw new Error('studentId is required');
-      const studentId = parsed.data.studentId;
-
-      await ctx.tx(async (t) => {
-        const cls = await t.query<{ capacity: number }>('SELECT capacity FROM classes__class WHERE id = $1', [classId]);
-        if (!cls[0]) throw new Error('class not found');
-        const dup = await t.query('SELECT 1 FROM classes__class_student WHERE class_id = $1 AND student_id = $2', [classId, studentId]);
-        if (dup.length) throw new Error('student already enrolled');
-        const count = await t.query<{ c: number }>('SELECT count(*)::int AS c FROM classes__class_student WHERE class_id = $1', [classId]);
-        if (Number(count[0].c) >= cls[0].capacity) throw new Error('class is full');
-        await t.query('INSERT INTO classes__class_student (class_id, student_id) VALUES ($1, $2)', [classId, studentId]);
-        t.emit('classes.class.enrolled', 1, { classId, studentId });
-      });
-      ctx.logger.info('student enrolled', { classId, studentId });
-      return { classId, studentId, enrolled: true };
+      await applyMembership(ctx, { studentId: parsed.data.studentId, classId, strict: true });
+      return { classId, studentId: parsed.data.studentId, enrolled: true };
     });
 
+    /**
+     * The single membership use-case, exposed so the students plugin can mirror
+     * back into it. `mirror: false` marks that inbound hop, which is what makes
+     * the two-way sync terminate.
+     */
+    reg.onRequest('setStudentClass', 1, async (payload, ctx) => {
+      const p = (payload ?? {}) as { studentId?: unknown; classId?: unknown; mirror?: unknown };
+      const r = await applyMembership(ctx, {
+        studentId: String(p.studentId ?? ''),
+        classId: p.classId == null ? null : String(p.classId),
+        mirror: p.mirror !== false,
+      });
+      return { studentId: r.studentId, classId: r.classId, mode: r.mode, unchanged: r.unchanged };
+    });
+
+    /**
+     * Unenroll. Removing the roster row now also clears the student record's
+     * `class_id` — leaving it set was how an unenrolled student kept showing a
+     * class on their own file. In cohort mode there is no roster row to delete,
+     * so membership IS that field and clearing it is the whole operation.
+     */
     reg.onRequest('unenroll', 1, async (payload, ctx) => {
       const classId = String((payload as { id?: unknown }).id ?? '').trim();
       const studentId = String((payload as { studentId?: unknown }).studentId ?? '').trim();
       if (!classId || !studentId) throw new Error('id and studentId are required');
-      await ctx.tx(async (t) => {
-        const rows = await t.query('DELETE FROM classes__class_student WHERE class_id = $1 AND student_id = $2 RETURNING student_id', [classId, studentId]);
-        if (!rows.length) throw new Error('student not enrolled');
-        t.emit('classes.class.unenrolled', 1, { classId, studentId });
-      });
-      ctx.logger.info('student unenrolled', { classId, studentId });
+
+      const joined = await ctx.db.query(
+        'SELECT 1 FROM classes__class_student WHERE class_id::text = $1 AND student_id = $2', [classId, studentId]);
+      if (!joined.length) {
+        // Not on the roster: only a cohort member of THIS class may still be
+        // unenrolled (their membership is the field, not a row). Anything else
+        // is the 404 the endpoint has always returned.
+        const res = await ctx.request('students', 'get', 1, { id: studentId });
+        const own = res.ok ? String((res.payload as { student?: { class_id?: unknown } }).student?.class_id ?? '') : '';
+        if (own !== classId) throw new Error('student not enrolled');
+      }
+      await applyMembership(ctx, { studentId, classId: null });
       return { classId, studentId, unenrolled: true };
     });
 
