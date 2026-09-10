@@ -17,7 +17,16 @@ export function ProgramsPublicPage() {
     setLoading(true);
     apiGetPrograms()
       .then((p) => alive && (setPrograms(p), setError(null)))
-      .catch((e) => alive && setError((e as Error).message))
+      .catch((e) => {
+        if (!alive) return;
+        // On the apex origin there is no institution to read from, and the
+        // gateway says so ("unable to resolve institution — send an
+        // X-Tenant-Code header…"). That is an empty catalogue for a visitor,
+        // not an error to print verbatim on a public page.
+        const msg = (e as Error).message;
+        if (/unable to resolve institution/i.test(msg)) { setError(null); return; }
+        setError(msg);
+      })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;

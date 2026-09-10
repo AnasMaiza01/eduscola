@@ -34,10 +34,15 @@ export function ModulesMarketingPage() {
       url="/modules"
     >
       <p className="-mt-4 mb-8 text-sm text-surface-500 dark:text-surface-400">
-        {roadmapCount > 0 && (
+        {/* Whole sentences, one text node each: the catalogue translator keys on
+            a text node's full content, and "{One further module is} announced…"
+            was two nodes, neither of which matched anything — the sentence
+            stayed English on the French page. */}
+        {roadmapCount === 1 && 'One further module is announced on the roadmap and marked as such below: nothing on this page is presented as available before it is.'}
+        {roadmapCount > 1 && (
           <>
-            {roadmapCount === 1 ? 'One further module is' : `${roadmapCount} further modules are`} announced on the
-            roadmap and marked as such below: nothing on this page is presented as available before it is.
+            {roadmapCount}{' '}
+            further modules are announced on the roadmap and marked as such below: nothing on this page is presented as available before it is.
           </>
         )}
       </p>

@@ -3,6 +3,7 @@ import { useNavigate, Navigate, Link } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { subdomainRedirectUrl, ssoEnabled, ssoProviders, ssoLoginUrl } from '../api';
 import { AuthShell } from '../components/AuthShell';
+import { useMarketingLocale } from '../i18n/MarketingLocaleProvider';
 import { Button } from '../components/ui/Button';
 import {
   ORG_TYPE_OPTIONS,
@@ -113,6 +114,8 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
  */
 export function RegisterPage() {
   const { user, register } = useAuth();
+  // Country names follow the site language (see DemoPage).
+  const { locale } = useMarketingLocale();
   const navigate = useNavigate();
 
   const [step, setStep] = useState(0);
@@ -146,7 +149,7 @@ export function RegisterPage() {
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
 
   // 249 entries × Intl.DisplayNames — build once, not on every keystroke.
-  const countries = useMemo(() => countryOptions(), []);
+  const countries = useMemo(() => countryOptions(locale), [locale]);
   const timezones = useMemo(() => timezoneOptions(), []);
 
   if (user) return <Navigate to="/dashboard" replace />;

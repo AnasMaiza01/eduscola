@@ -98,7 +98,10 @@ export function PublicFooter() {
             </div>
           </div>
         </div>
-        <div className="py-6 text-center text-xs text-surface-400">© {year} eduscola. All rights reserved.</div>
+        {/* `{year}` splits the line into three text nodes, so the catalogue
+            translator saw " eduscola. All rights reserved." and matched nothing.
+            The translatable part is its own node. */}
+        <div className="py-6 text-center text-xs text-surface-400">© {year} <span>eduscola. All rights reserved.</span></div>
       </div>
     </footer>
   );

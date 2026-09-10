@@ -6,6 +6,7 @@ import { ConsentCheckbox, Field } from '../../components/ContactSection';
 import { useAntiSpam, HoneypotField, TurnstileWidget } from '../../components/FormProtection';
 import { apiSubmitLead, LeadInput, LeadModuleKey, LeadTimeframe, LEAD_TIMEFRAMES } from '../../api';
 import { ORG_TYPE_OPTIONS, countryOptions } from '../../registration-options';
+import { useMarketingLocale } from '../../i18n/MarketingLocaleProvider';
 import { readUtm, currentPagePath } from '../../utm';
 import { formTracker } from '../../analytics';
 
@@ -99,7 +100,11 @@ export function DemoPage() {
   const [done, setDone] = useState(false);
   const antiSpam = useAntiSpam();
 
-  const countries = useMemo(() => countryOptions('en'), []);
+  const { locale } = useMarketingLocale();
+  // Country names come from Intl.DisplayNames, so they follow the SITE language
+  // rather than a hard-coded 'en' — 245 English country names on a French form
+  // were the largest single block of untranslated text on the site.
+  const countries = useMemo(() => countryOptions(locale), [locale]);
 
   // §16: this is the form whose abandonment matters most — ten fields is where
   // prospects give up, and knowing how often is the point of measuring it.
