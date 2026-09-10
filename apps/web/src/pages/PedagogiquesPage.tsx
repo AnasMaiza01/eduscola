@@ -323,12 +323,12 @@ function ModulesMatieresTab() {
           </div>
         </>
       )}
-      {fiche && <FicheMatiereModal course={fiche} onClose={() => setFiche(null)} onSaved={async () => { setFiche(null); await reload(); }} />}
+      {fiche && <FicheMatiereModal course={fiche} modules={modules} onClose={() => setFiche(null)} onSaved={async () => { setFiche(null); await reload(); }} />}
     </div>
   );
 }
 
-function FicheMatiereModal({ course, onClose, onSaved }: { course: Course; onClose: () => void; onSaved: () => void }) {
+function FicheMatiereModal({ course, modules, onClose, onSaved }: { course: Course; modules: Module[]; onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
   const { hasFeature } = useSubscription();
@@ -338,19 +338,28 @@ function FicheMatiereModal({ course, onClose, onSaved }: { course: Course; onClo
   // requiring a trip to the separate Courses page to check whether the
   // teacher(s) of this subject have put anything up for their classes.
   const showFiles = hasFeature('course-materials');
+  // The course's module (UE), managed in Académique (AcademicsPage), already
+  // carries crédits/coefficient/régime/heures Cours/TP for the whole unit —
+  // dev-editor request: a matière should not need those retyped here when
+  // they're already known one level up. Used only to DEFAULT an empty course
+  // field, never to override a value the fiche already has: plenty of courses
+  // (imports, tenants with no UE structure) legitimately set these per-course
+  // with no module at all. Heures Projet has no module-level counterpart (only
+  // the course table carries it), so it stays course-only.
+  const module = course.module_id ? modules.find((m) => String(m.id) === String(course.module_id)) ?? null : null;
   const [form, setForm] = useState({
     semester: course.semester ?? '', level: course.level ?? '',
     // ECTS + coefficient (feedback #369). Both were settable only from the
     // course create/edit dialog, yet the PDF this very sheet generates PRINTS
     // them — so the fiche offered a "Générer le PDF" button for a document
     // whose Crédits line it gave you no way to fill in.
-    credits: course.credits != null ? String(course.credits) : '',
-    coefficient: course.coefficient != null ? String(course.coefficient) : '',
-    heuresCours: course.heures_cours != null ? String(course.heures_cours) : '',
-    heuresTp: course.heures_tp != null ? String(course.heures_tp) : '',
+    credits: course.credits != null ? String(course.credits) : (module?.credits != null ? String(module.credits) : ''),
+    coefficient: course.coefficient != null ? String(course.coefficient) : (module?.coefficient != null ? String(module.coefficient) : ''),
+    heuresCours: course.heures_cours != null ? String(course.heures_cours) : (module?.heuresCours != null ? String(module.heuresCours) : ''),
+    heuresTp: course.heures_tp != null ? String(course.heures_tp) : (module?.heuresTp != null ? String(module.heuresTp) : ''),
     heuresProjet: course.heures_projet != null ? String(course.heures_projet) : '',
     heuresTravailPersonnel: course.heures_travail_personnel != null ? String(course.heures_travail_personnel) : '',
-    regime: course.regime ?? '',
+    regime: course.regime ?? module?.regime ?? '',
     objectives: course.objectives ?? '', learningOutcomes: course.learning_outcomes ?? '',
     teachingMethods: course.teaching_methods ?? '', bibliography: course.bibliography ?? '',
   });
@@ -415,6 +424,11 @@ function FicheMatiereModal({ course, onClose, onSaved }: { course: Course; onClo
       }
     >
       <div className="space-y-4">
+        {module && (
+          <p className="text-xs text-surface-500">
+            {t('Crédits, Coefficient, Régime, Cours (h) and TP (h) are pre-filled from the module')} « {module.name} » — {t('edit any of them to override just this matière.')}
+          </p>
+        )}
         <div className="grid gap-4 sm:grid-cols-4">
           <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Semester')}</label><input className="field w-full" value={form.semester} onChange={(e) => set('semester', e.target.value)} placeholder="S1" /></div>
           <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Level')}</label><input className="field w-full" value={form.level} onChange={(e) => set('level', e.target.value)} placeholder="L1" /></div>
