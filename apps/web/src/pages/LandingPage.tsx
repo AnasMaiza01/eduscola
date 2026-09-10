@@ -78,7 +78,7 @@ export function LandingPage() {
           a generic "platform". These land in <head>, which the auto-translator
           does not touch (it only walks <main>), so they stay French. */}
       <Seo
-        title="EduScola — ERP éducatif pour l’enseignement supérieur et la formation professionnelle"
+        title="EduScola : ERP éducatif pour l’enseignement supérieur et la formation professionnelle"
         description="EduScola est un ERP éducatif SaaS qui centralise la scolarité, la pédagogie, l’enseignement en ligne, la qualité, les compétences et l’aide à la décision. Chaque établissement dispose d’un environnement totalement isolé, de sa propre identité visuelle et de son sous-domaine dédié."
         url="/"
       />
@@ -380,7 +380,7 @@ const TENANCY = [
   {
     icon: Building2,
     title: 'True multi-tenancy',
-    body: 'Each institution gets its own database schema and subdomain ({school}.eduscola.net). Complete data isolation — your data stays yours.',
+    body: 'Each institution gets its own database schema and subdomain ({school}.eduscola.net). Complete data isolation: your data stays yours.',
   },
   {
     icon: Palette,
@@ -390,12 +390,12 @@ const TENANCY = [
   {
     icon: Rocket,
     title: 'Instant onboarding',
-    body: 'Register, set up your institution and start managing students in minutes — no complex deployment required.',
+    body: 'Register, set up your institution and start managing students in minutes, with no complex deployment required.',
   },
   {
     icon: Lock,
     title: 'Enterprise-grade security',
-    body: 'MFA, field-level encryption, SSO and role-based permissions — built for the highest education standards.',
+    body: 'MFA, field-level encryption, SSO and role-based permissions, built for the highest education standards.',
   },
 ];
 
@@ -449,7 +449,7 @@ function MigrationTeaser() {
                 Your existing data should not become an obstacle to your digital transformation
               </h2>
               <p className="mt-4 text-surface-500">
-                Migration is treated as a project with its own stages and its own acceptance — not as a data load
+                Migration is treated as a project with its own stages and its own acceptance, not as a data load
                 performed the weekend before go-live. The previous system stays available until your teams have
                 validated the result.
               </p>
@@ -513,7 +513,7 @@ function MultiTenancy() {
         <SectionHeading
           eyebrow="Built for multi-tenancy"
           title="Designed for scale & isolation"
-          subtitle="One platform serving many institutions — each in its own fully isolated space, never sharing data."
+          subtitle="One platform serving many institutions, each in its own fully isolated space, never sharing data."
         />
         <div className="mt-12 grid gap-5 sm:mt-14 sm:grid-cols-2 lg:grid-cols-4">
           {TENANCY.map((f, i) => (
@@ -530,7 +530,7 @@ function MultiTenancy() {
         </div>
         <motion.p {...fadeUp} className="mt-10 flex items-center justify-center gap-2 text-center text-sm text-surface-500">
           <Globe className="h-4 w-4 shrink-0 text-brand-500" />
-          Designed for universities, faculties, schools and training centers — each fully independent.
+          Designed for universities, faculties, schools and training centers, each fully independent.
         </motion.p>
       </div>
     </section>
@@ -646,7 +646,7 @@ const MODULES: { icon: typeof Building2; title: string; body: string; roadmap?: 
   {
     icon: GraduationCap,
     title: 'Student records',
-    body: 'Students, teachers, classes and parents — the complete registry, with role-scoped access to every record.',
+    body: 'Students, teachers, classes and parents: the complete registry, with role-scoped access to every record.',
   },
   {
     icon: BookOpen,
@@ -672,7 +672,7 @@ const MODULES: { icon: typeof Building2; title: string; body: string; roadmap?: 
   {
     icon: FileText,
     title: 'Documents',
-    body: 'Certificates, attestations and transcripts — requested, approved, e-signed by parents and issued as PDF.',
+    body: 'Certificates, attestations and transcripts: requested, approved, e-signed by parents and issued as PDF.',
   },
   {
     icon: FolderOpen,
@@ -687,7 +687,7 @@ const MODULES: { icon: typeof Building2; title: string; body: string; roadmap?: 
   {
     icon: BadgeCheck,
     title: 'Quality & accreditation',
-    body: 'ISO 21001 requirements, compliance indicators, audits and improvement plans — accreditation-ready.',
+    body: 'ISO 21001 requirements, compliance indicators, audits and improvement plans, accreditation-ready.',
   },
   {
     icon: Brain,
@@ -719,7 +719,7 @@ function Modules() {
       <SectionHeading
         eyebrow="Platform modules"
         title="Everything your institution runs on"
-        subtitle="Fourteen integrated modules in production, from admissions to accreditation — each institution with its own structure and data. Module availability depends on the chosen offer."
+        subtitle="Fourteen integrated modules in production, from admissions to accreditation, each institution with its own structure and data. Module availability depends on the chosen offer."
       />
       <div className="mt-12 grid gap-5 sm:mt-14 sm:grid-cols-2 lg:grid-cols-3">
         {MODULES.map((f, i) => (
@@ -786,7 +786,7 @@ const NEIVOS_PILLARS = [
   {
     icon: Brain,
     title: 'AI intelligence',
-    body: "The built-in AI assistant and educational-intelligence modules come out of Neivos Groupe's own AI practice — the same one behind its wider portfolio of AI and digital solutions.",
+    body: "The built-in AI assistant and educational-intelligence modules come out of Neivos Groupe's own AI practice, the same one behind its wider portfolio of AI and digital solutions.",
   },
   {
     icon: Rocket,
@@ -802,7 +802,7 @@ function NeivosEcosystem() {
         <SectionHeading
           eyebrow="Powered by the Neivos ecosystem"
           title="Engineered on Neivos Groupe's enterprise foundation"
-          subtitle="EduScola is Neivos Groupe's flagship product — the same infrastructure discipline, AI practice and architecture the group brings to every enterprise engagement."
+          subtitle="EduScola is Neivos Groupe's flagship product, the same infrastructure discipline, AI practice and architecture the group brings to every enterprise engagement."
         />
         <div className="mt-12 grid gap-5 sm:mt-14 sm:grid-cols-3">
           {NEIVOS_PILLARS.map((p, i) => (
@@ -840,17 +840,17 @@ const HOW_STEPS = [
   {
     n: '01',
     t: 'Register your institution',
-    b: 'Sign up and your workspace is provisioned automatically — its own database schema, its own subdomain, isolated from every other institution.',
+    b: 'Sign up and your workspace is provisioned automatically: its own database schema, its own subdomain, isolated from every other institution.',
   },
   {
     n: '02',
     t: 'Customise branding & invite users',
-    b: 'Add your logo and colours, then invite admins, teachers, students and parents — each with exactly the permissions their role needs.',
+    b: 'Add your logo and colours, then invite admins, teachers, students and parents, each with exactly the permissions their role needs.',
   },
   {
     n: '03',
     t: 'Run your educational activities',
-    b: 'Admissions, academics, planning, assessment, finance and accreditation — all from your own space, from day one.',
+    b: 'Admissions, academics, planning, assessment, finance and accreditation, all from your own space, from day one.',
   },
 ];
 
@@ -861,7 +861,7 @@ function HowItWorks() {
         <SectionHeading
           eyebrow="How it works"
           title="From sign-up to a live workspace in minutes"
-          subtitle="Self-service onboarding — no deployment, no infrastructure, no waiting on IT."
+          subtitle="Self-service onboarding: no deployment, no infrastructure, no waiting on IT."
         />
         <div className="mt-10 grid gap-6 sm:mt-12 md:grid-cols-3">
           {HOW_STEPS.map((s, i) => (
@@ -982,7 +982,7 @@ const AUDIENCES: { icon: typeof GraduationCap; title: string; expects: string; m
     points: [
       'Timetable, marks and attendance from any device',
       'Documents requested and tracked without queuing at a counter',
-      'Parents see their own children — and only their own children',
+      'Parents see their own children, and only their own children',
     ],
   },
 ];
@@ -993,7 +993,7 @@ function Audiences() {
       <SectionHeading
         eyebrow="Solutions"
         title="What each role gets out of it"
-        subtitle="An educational ERP is bought by management, configured by IT, and lived in by everyone else. Each of these publics has a different first question — these are the answers."
+        subtitle="An educational ERP is bought by management, configured by IT, and lived in by everyone else. Each of these publics has a different first question: these are the answers."
       />
       <div className="mt-10 grid gap-6 sm:mt-12 md:grid-cols-2 lg:grid-cols-4">
         {AUDIENCES.map((a, i) => (
@@ -1169,19 +1169,19 @@ function Pricing() {
 const FAQS = [
   {
     q: 'How isolated is each institution’s data?',
-    a: 'Completely. Every institution gets its own database schema and a dedicated subdomain — data is never shared or co-mingled between institutions, and every request is scoped by role on top of that.',
+    a: 'Completely. Every institution gets its own database schema and a dedicated subdomain: data is never shared or co-mingled between institutions, and every request is scoped by role on top of that.',
   },
   {
     q: 'Can several institutions really run on the same platform?',
-    a: 'Yes — that is the core design. Universities, faculties, schools and training centers each run in their own fully independent space, with their own branding, users, roles and data, all on one platform.',
+    a: 'Yes, that is the core design. Universities, faculties, schools and training centers each run in their own fully independent space, with their own branding, users, roles and data, all on one platform.',
   },
   {
     q: 'How long does onboarding take?',
-    a: 'Minutes. Registration provisions your workspace automatically — schema, modules and default roles included. There is no deployment step and nothing to install.',
+    a: 'Minutes. Registration provisions your workspace automatically: schema, modules and default roles included. There is no deployment step and nothing to install.',
   },
   {
     q: 'Can I bring my existing courses?',
-    a: 'Yes. Build courses from scratch or import your materials — PDFs, slides and videos — into modules and lessons.',
+    a: 'Yes. Build courses from scratch or import your materials (PDFs, slides and videos) into modules and lessons.',
   },
   {
     q: 'Does it work on phones and tablets?',
@@ -1230,7 +1230,7 @@ const VALUES = [
   {
     icon: <Target size={22} />,
     title: 'Purpose-built for schools',
-    body: 'Every feature is designed around how institutions actually run — admissions, academics, and administration in one connected platform.',
+    body: 'Every feature is designed around how institutions actually run: admissions, academics, and administration in one connected platform.',
   },
   {
     icon: <Heart size={22} />,
@@ -1240,7 +1240,7 @@ const VALUES = [
   {
     icon: <ShieldCheck size={22} />,
     title: 'Secure and private',
-    body: 'Complete isolation between institutions, role-based access, and data protection are built into the foundation — not bolted on.',
+    body: 'Complete isolation between institutions, role-based access, and data protection are built into the foundation, not bolted on.',
   },
   {
     icon: <Sparkles size={22} />,
@@ -1256,7 +1256,7 @@ function About() {
         <SectionHeading
           eyebrow="About us"
           title="Built in Tunisia, for schools everywhere"
-          subtitle="EduScola brings admissions, academics, and administration together in one place — so your team spends less time on paperwork and more time on students."
+          subtitle="EduScola brings admissions, academics, and administration together in one place, so your team spends less time on paperwork and more time on students."
         />
         {/* The mission in one sentence — the line to remember if a visitor reads
             nothing else here. Same wording as the /a-propos page, deliberately. */}
@@ -1301,7 +1301,7 @@ function CTA() {
         <div className="relative">
           <h2 className="text-3xl font-semibold tracking-tight">Launch your institution on EduScola</h2>
           <p className="mx-auto mt-3 max-w-xl text-white/80">
-            Create your tenant, brand it as your own and start managing students — in a single afternoon, with your
+            Create your tenant, brand it as your own and start managing students, in a single afternoon, with your
             data fully isolated from every other institution on the platform.
           </p>
           <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
@@ -1387,9 +1387,9 @@ function InAction() {
                   whole text node, so a template literal carrying the running
                   time would be untranslatable as a single string. */}
               {video ? (
-                <>Guided walkthrough of the platform — {video.length}</>
+                <>Guided walkthrough of the platform: {video.length}</>
               ) : (
-                'The recorded walkthrough is being produced. Until it is published, the interface tour below is made of screenshots taken from the running application, and a demonstration is given live by a person — no slideware.'
+                'The recorded walkthrough is being produced. Until it is published, the interface tour below is made of screenshots taken from the running application, and a demonstration is given live by a person, no slideware.'
               )}
             </p>
             <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
@@ -1503,7 +1503,7 @@ const SECURITY = [
   {
     icon: ListChecks,
     title: 'Traceability',
-    body: 'Significant operations are recorded so they can be reviewed afterwards — who changed what, and when.',
+    body: 'Significant operations are recorded so they can be reviewed afterwards: who changed what, and when.',
   },
   {
     icon: HardDrive,
@@ -1701,10 +1701,10 @@ function MarketingFooter() {
               <main>, so the auto-translator never reaches it — keep it in the
               surrounding language (English) rather than mixing. */}
           <p className="mt-3 text-sm font-medium text-surface-700">
-            EduScola — Educational ERP for higher education and vocational training
+            EduScola: Educational ERP for higher education and vocational training
           </p>
           <p className="mt-2 text-sm text-surface-500">
-            One secure, isolated space per institution: your own data, your own branding, your own subdomain — for
+            One secure, isolated space per institution: your own data, your own branding, your own subdomain, for
             universities, faculties, schools and training centers.
           </p>
         </div>

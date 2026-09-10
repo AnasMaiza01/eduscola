@@ -68,7 +68,7 @@ export function MarketingPage({
 /** The demonstration call §7 requires at the foot of each page. */
 export function ClosingCta({
   title = 'See it against your own institution',
-  body = 'A demonstration is prepared around the modules you actually need — tell us about your establishment and we will build the session on that.',
+  body = 'A demonstration is prepared around the modules you actually need: tell us about your establishment and we will build the session on that.',
 }: {
   title?: string;
   body?: string;

@@ -86,14 +86,14 @@ export const MARKETING_OFFERS: MarketingOffer[] = [
     name: 'Essential',
     audience: 'Small structures',
     positioning:
-      'The registry and the money basics — students, teachers, the curriculum and what each student has paid, properly kept.',
+      'The registry and the money basics: students, teachers, the curriculum and what each student has paid, properly kept.',
     limits: { students: 200, teachers: 20, classes: 50 },
     capabilities: [
       { label: 'Student registry with the full record', requires: ['students'] },
       { label: 'Teacher registry', requires: ['teachers'] },
       { label: 'Classes and cohorts', requires: ['classes'] },
       { label: 'Programmes and filières', requires: ['programs'] },
-      { label: 'Units and modules — the study plan', requires: ['modules'] },
+      { label: 'Units and modules: the study plan', requires: ['modules'] },
       { label: 'Courses', requires: ['courses'] },
       { label: 'Student fees, receipts and invoices', requires: ['student-payments'] },
     ],

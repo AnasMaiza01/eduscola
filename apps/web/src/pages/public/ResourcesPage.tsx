@@ -101,7 +101,7 @@ export function ResourcesPage() {
     <MarketingPage
       eyebrow="Resources"
       title="Guides, articles and case studies"
-      intro="Material on ISO 21001, the competency approach and the digital transformation of educational institutions — classified by theme, language, format and date."
+      intro="Material on ISO 21001, the competency approach and the digital transformation of educational institutions, classified by theme, language, format and date."
       seoTitle="Resources"
       seoDescription="Articles, guides, white papers, case studies and videos from Neivos on ISO 21001, competency-based approaches and the digital transformation of education."
       url="/ressources"
@@ -139,7 +139,7 @@ export function ResourcesPage() {
             }
             body={
               posts && posts.length > 0
-                ? 'Widen the selection above — there are resources published under other themes and formats.'
+                ? 'Widen the selection above: there are resources published under other themes and formats.'
                 : 'Guides, white papers, case studies and videos are published here as they are produced, rather than listed in advance. In the meantime, the pages on the solution, the modules and migration answer most of what these documents will cover, and a demonstration answers the rest.'
             }
           />

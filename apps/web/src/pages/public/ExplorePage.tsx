@@ -78,7 +78,7 @@ export function ExplorePage() {
               <figure className="overflow-hidden rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
                 <Screenshot module={current} />
                 <figcaption className="border-t border-surface-200 px-4 py-3 text-xs text-surface-500 dark:border-surface-800 dark:text-surface-400">
-                  {current.title} — captured in the running application.
+                  {current.title}: captured in the running application.
                 </figcaption>
               </figure>
               <p className="mt-4 text-sm text-surface-600 dark:text-surface-300">{current.summary}</p>
@@ -130,7 +130,7 @@ export function ExplorePage() {
             </span>
             <div>
               <p className="text-sm text-surface-600 dark:text-surface-300">
-                The module catalogue lists what each one covers, who uses it, what it changes for the institution — and
+                The module catalogue lists what each one covers, who uses it, what it changes for the institution, and
                 says plainly which modules are still on the roadmap.
               </p>
               <Link

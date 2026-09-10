@@ -112,8 +112,8 @@ export const REQUIRED_LEGAL_FIELDS: { key: string; envVar: string; label: string
   { key: 'address', envVar: 'VITE_LEGAL_ADDRESS', label: 'Siège social', value: LEGAL.address },
   { key: 'phone', envVar: 'VITE_LEGAL_PHONE', label: 'Téléphone', value: LEGAL.phone },
   { key: 'publicationDirector', envVar: 'VITE_LEGAL_PUBLICATION_DIRECTOR', label: 'Directeur de la publication', value: LEGAL.publicationDirector },
-  { key: 'hostName', envVar: 'VITE_LEGAL_HOST_NAME', label: 'Hébergeur — dénomination', value: LEGAL.host.name },
-  { key: 'hostAddress', envVar: 'VITE_LEGAL_HOST_ADDRESS', label: 'Hébergeur — adresse', value: LEGAL.host.address },
+  { key: 'hostName', envVar: 'VITE_LEGAL_HOST_NAME', label: 'Hébergeur : dénomination', value: LEGAL.host.name },
+  { key: 'hostAddress', envVar: 'VITE_LEGAL_HOST_ADDRESS', label: 'Hébergeur : adresse', value: LEGAL.host.address },
 ];
 
 /** The §11 fields still missing. Empty means the legal notice is complete. */

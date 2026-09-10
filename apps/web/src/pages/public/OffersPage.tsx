@@ -42,7 +42,7 @@ export function OffersPage() {
       title="Offers and commercial model"
       intro="Three offers sized by the shape of the institution rather than by a feature count, and four things that make up the cost of a deployment. Pricing is established with you and communicated on quote."
       seoTitle="Offers and commercial model"
-      seoDescription="The three EduScola offers — Essential, Professional and Institutional — and the four components of a deployment: implementation, SaaS subscription, support and specific developments."
+      seoDescription="The three EduScola offers (Essential, Professional and Institutional) and the four components of a deployment: implementation, SaaS subscription, support and specific developments."
       url="/offres"
     >
       <Section
@@ -145,7 +145,7 @@ export function OffersPage() {
           <p className="text-sm text-surface-600 dark:text-surface-300">
             A quote depends on the number of students, the number of sites, the modules retained, the state of the data
             to migrate and the level of support required. Those five things vary enough between institutions that a
-            single published price would be wrong for almost everyone — high for a small centre, low for a multi-site
+            single published price would be wrong for almost everyone: high for a small centre, low for a multi-site
             group, and misleading for both.
           </p>
           <p className="mt-3 text-sm text-surface-600 dark:text-surface-300">

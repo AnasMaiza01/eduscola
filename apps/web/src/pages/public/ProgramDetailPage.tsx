@@ -81,7 +81,7 @@ export function ProgramDetailPage() {
             <div className="mt-10 flex flex-wrap gap-3 rounded-2xl border border-surface-200 bg-surface-50 p-6 dark:border-surface-800 dark:bg-surface-900/40">
               <div className="flex-1">
                 <h3 className="text-lg font-semibold">Ready to join {program.name}?</h3>
-                <p className="mt-1 text-sm text-surface-500">Start your application today — it only takes a few minutes.</p>
+                <p className="mt-1 text-sm text-surface-500">Start your application today, it only takes a few minutes.</p>
               </div>
               <Link to={`/apply?program=${encodeURIComponent(program.code)}`} className="btn-primary self-center">
                 Apply Now <ArrowRight size={16} className="ml-1.5" />

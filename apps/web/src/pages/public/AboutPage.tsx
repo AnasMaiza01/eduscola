@@ -30,14 +30,14 @@ export function AboutPage() {
       title="About Neivos"
       intro="EduScola is a solution developed and operated by Neivos, a French technology company specialising in digital solutions for education and institutional management."
       seoTitle="About Neivos"
-      seoDescription="Neivos is the company that publishes, operates and is responsible for EduScola — a technology company specialising in digital solutions for education and institutional management."
+      seoDescription="Neivos is the company that publishes, operates and is responsible for EduScola: a technology company specialising in digital solutions for education and institutional management."
       url="/a-propos"
     >
       {/* The §7 mandatory distinction, first and unmissable. */}
       <div className="mb-12 rounded-2xl border border-brand-200 bg-brand-50/60 p-6 dark:border-brand-500/30 dark:bg-brand-500/5">
         <h2 className="text-lg font-bold tracking-tight">EduScola is the product. Neivos is the company behind it.</h2>
         <p className="mt-2 text-sm text-surface-600 dark:text-surface-300">
-          Neivos is a French company that publishes EduScola, operates it, and is responsible for its exploitation —
+          Neivos is a French company that publishes EduScola, operates it, and is responsible for its exploitation:
           the contracts, the hosting, the security of the data it holds and the support institutions receive. When you
           subscribe to EduScola, your counterparty is Neivos.
         </p>
@@ -45,7 +45,7 @@ export function AboutPage() {
 
       <Section
         title="Mission and vision"
-        lead="Educational institutions are asked to account for more every year — results, attendance, competencies, quality, employability — using tools designed for none of it."
+        lead="Educational institutions are asked to account for more every year (results, attendance, competencies, quality, employability) using tools designed for none of it."
       >
         {/* The mission in one sentence, stated before the three cards break it
             down. Same wording as the homepage's About section. */}
@@ -56,12 +56,12 @@ export function AboutPage() {
           <InfoCard
             icon={<Compass size={18} />}
             title="Mission"
-            body="Give educational institutions a single system in which the academic, administrative, financial and quality realities of the establishment are the same record — so that reporting is a consequence of running the institution rather than a separate exercise."
+            body="Give educational institutions a single system in which the academic, administrative, financial and quality realities of the establishment are the same record, so that reporting is a consequence of running the institution rather than a separate exercise."
           />
           <InfoCard
             icon={<Building2 size={18} />}
             title="Vision"
-            body="An educational ERP built for how institutions in this region actually operate — multi-site, multi-programme, with juries, deliberation, competency frameworks and accreditation obligations — rather than a foreign product adapted afterwards."
+            body="An educational ERP built for how institutions in this region actually operate (multi-site, multi-programme, with juries, deliberation, competency frameworks and accreditation obligations) rather than a foreign product adapted afterwards."
           />
           <InfoCard
             icon={<ShieldCheck size={18} />}
@@ -84,7 +84,7 @@ export function AboutPage() {
       >
         <NotYetAvailable
           title="Team profiles are not published here yet"
-          body="Names, roles and biographies will be published once Neivos supplies them and the individuals concerned have agreed to appear. Inventing plausible profiles — the same fault as an invented testimonial — is not an option, so the section waits."
+          body="Names, roles and biographies will be published once Neivos supplies them and the individuals concerned have agreed to appear. Inventing plausible profiles (the same fault as an invented testimonial) is not an option, so the section waits."
         />
       </Section>
 

@@ -21,7 +21,7 @@ import { MarketingPage, Section, CardGrid, InfoCard, Step } from '../../componen
  */
 
 const SOURCES: { icon: typeof FileSpreadsheet; label: string; note: string }[] = [
-  { icon: FileSpreadsheet, label: 'Excel and CSV files', note: 'The most common starting point — one file per service, each with its own conventions.' },
+  { icon: FileSpreadsheet, label: 'Excel and CSV files', note: 'The most common starting point: one file per service, each with its own conventions.' },
   { icon: Database, label: 'Legacy databases', note: 'Direct extraction from an existing schema, mapped onto the target model.' },
   { icon: Server, label: 'Existing ERP systems', note: 'Export-led migration where the incumbent system permits it.' },
   { icon: GraduationCap, label: 'Learning management systems', note: 'Users, courses and enrolments from an existing LMS.' },
@@ -46,9 +46,9 @@ export function MigrationPage() {
     <MarketingPage
       eyebrow="Migration and integration"
       title="Your existing data should not block your transformation"
-      intro="Years of student history are the reason most institutions postpone changing systems. The migration is therefore treated as a project with its own stages, its own validation and its own reversibility — not as a data load performed the weekend before go-live."
+      intro="Years of student history are the reason most institutions postpone changing systems. The migration is therefore treated as a project with its own stages, its own validation and its own reversibility, not as a data load performed the weekend before go-live."
       seoTitle="Migration and integration"
-      seoDescription="How EduScola migrates existing student, academic and financial data — a six-stage journey from diagnosis to support, with a clear separation between available and planned integrations."
+      seoDescription="How EduScola migrates existing student, academic and financial data: a six-stage journey from diagnosis to support, with a clear separation between available and planned integrations."
       url="/migration"
     >
       <Section
@@ -57,11 +57,11 @@ export function MigrationPage() {
       >
         <div className="grid gap-6 sm:grid-cols-2">
           <Step n={1} title="Diagnosis" body="Audit of the existing data, applications and constraints: what exists, where it lives, what quality it is in, and what must be preserved for legal or accreditation reasons." />
-          <Step n={2} title="Preparation" body="Cleaning, normalisation and the rules that govern the transfer — how duplicates are resolved, how incomplete records are treated, what is deliberately not migrated." />
+          <Step n={2} title="Preparation" body="Cleaning, normalisation and the rules that govern the transfer: how duplicates are resolved, how incomplete records are treated, what is deliberately not migrated." />
           <Step n={3} title="Pilot migration" body="Import into a test environment, so the result can be examined before any decision is irreversible." />
           <Step n={4} title="Validation" body="Checks and formal acceptance by the institution. Counts, spot checks against the source, and confirmation by the services that own each dataset." />
           <Step n={5} title="Switch-over" body="Progressive move into production, service by service or cohort by cohort rather than all at once." />
-          <Step n={6} title="Support" body="Training, support and stabilisation through the first full cycle — the period in which the questions that matter actually arise." />
+          <Step n={6} title="Support" body="Training, support and stabilisation through the first full cycle: the period in which the questions that matter actually arise." />
         </div>
       </Section>
 
@@ -93,7 +93,7 @@ export function MigrationPage() {
         </div>
 
         <h3 className="mb-3 mt-8 flex items-center gap-2 text-sm font-semibold text-surface-500 dark:text-surface-400">
-          <CircleDashed size={16} /> On the roadmap — not available today
+          <CircleDashed size={16} /> On the roadmap, not available today
         </h3>
         <div className="grid gap-3 sm:grid-cols-2">
           {planned.map((i) => (

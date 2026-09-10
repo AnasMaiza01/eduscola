@@ -31,7 +31,7 @@ export function PrivacyPolicyPage() {
     <MarketingLayout>
       <Seo
         title="Politique de confidentialité"
-        description="Politique de confidentialité EduScola — finalités, données collectées, destinataires, durées de conservation et exercice de vos droits."
+        description="Politique de confidentialité EduScola : finalités, données collectées, destinataires, durées de conservation et exercice de vos droits."
         url="/confidentialite"
       />
       <div className="mx-auto max-w-3xl px-4 py-16" data-no-translate lang="fr">
@@ -46,19 +46,19 @@ export function PrivacyPolicyPage() {
           <p>Les données recueillies sur ce site sont traitées pour les finalités suivantes, et pour elles seules&nbsp;:</p>
           <ul className="mt-3 list-disc space-y-1.5 pl-5">
             <li>
-              <strong>Répondre à une demande</strong> — traiter les messages envoyés via le formulaire de contact et les
+              <strong>Répondre à une demande&nbsp;:</strong> traiter les messages envoyés via le formulaire de contact et les
               demandes de démonstration, puis assurer le suivi commercial correspondant.
             </li>
             <li>
-              <strong>Créer et gérer un compte</strong> — permettre à un établissement de créer son espace, authentifier
+              <strong>Créer et gérer un compte&nbsp;:</strong> permettre à un établissement de créer son espace, authentifier
               ses utilisateurs et administrer leurs droits d'accès.
             </li>
             <li>
-              <strong>Fournir le service</strong> — exploiter les fonctionnalités souscrites par l'établissement client,
+              <strong>Fournir le service&nbsp;:</strong> exploiter les fonctionnalités souscrites par l'établissement client,
               dont il reste responsable de traitement pour les données de ses propres élèves, parents et personnels.
             </li>
             <li>
-              <strong>Assurer la sécurité</strong> — journaliser les accès et les actions sensibles afin de détecter les
+              <strong>Assurer la sécurité&nbsp;:</strong> journaliser les accès et les actions sensibles afin de détecter les
               usages abusifs et de respecter nos obligations de traçabilité.
             </li>
           </ul>
@@ -70,8 +70,8 @@ export function PrivacyPolicyPage() {
 
         <Section title="2. Données collectées">
           <p>
-            <strong>Formulaires de contact et de démonstration&nbsp;:</strong> nom, adresse électronique, et — lorsque
-            vous les renseignez — téléphone, établissement, fonction, pays, ainsi que les éléments de qualification de
+            <strong>Formulaires de contact et de démonstration&nbsp;:</strong> nom, adresse électronique, et, lorsque
+            vous les renseignez, téléphone, établissement, fonction, pays, ainsi que les éléments de qualification de
             votre projet (nombre d'étudiants, nombre de sites, système actuel, modules recherchés, besoin de migration,
             échéance) et le message libre. Seuls le nom et l'adresse électronique sont obligatoires.
           </p>
@@ -174,16 +174,16 @@ export function PrivacyPolicyPage() {
           </p>
           <ul className="mt-3 list-disc space-y-1.5 pl-5">
             <li>
-              <code>{COOKIE_CONSENT_KEY}</code> — mémorise votre choix concernant le présent bandeau&nbsp;;
+              <code>{COOKIE_CONSENT_KEY}</code>&nbsp;: mémorise votre choix concernant le présent bandeau&nbsp;;
             </li>
             <li>
-              <code>eduscola.lang</code> — mémorise la langue d'affichage&nbsp;;
+              <code>eduscola.lang</code>&nbsp;: mémorise la langue d'affichage&nbsp;;
             </li>
             <li>
               un jeton de session, uniquement après connexion à un espace, pour vous maintenir authentifié&nbsp;;
             </li>
             <li>
-              <code>eduscola.utm</code> — conservé le temps de votre visite uniquement (stockage de session), pour
+              <code>eduscola.utm</code>&nbsp;: conservé le temps de votre visite uniquement (stockage de session), pour
               rattacher une demande à la campagne dont elle provient.
             </li>
           </ul>

@@ -28,7 +28,7 @@ function absoluteUrl(url?: string): string | undefined {
 }
 
 export function Seo({ title, description, image, url, type = 'website', noindex }: SeoProps) {
-  const fullTitle = title.includes(SITE_NAME) ? title : `${title} — ${SITE_NAME}`;
+  const fullTitle = title.includes(SITE_NAME) ? title : `${title} | ${SITE_NAME}`;
   const canonical = absoluteUrl(url);
   return (
     <Helmet>

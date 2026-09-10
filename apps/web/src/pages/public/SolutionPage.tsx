@@ -28,14 +28,14 @@ export function SolutionPage() {
     <MarketingPage
       eyebrow="The solution"
       title="One system for the whole institution"
-      intro="EduScola brings academic, administrative, pedagogical, financial and quality management into a single platform — so that the same fact is recorded once and read everywhere it matters."
+      intro="EduScola brings academic, administrative, pedagogical, financial and quality management into a single platform, so that the same fact is recorded once and read everywhere it matters."
       seoTitle="The EduScola solution"
       seoDescription="How EduScola unifies academic, administrative, pedagogical, financial and quality management for higher education and vocational training institutions."
       url="/solution"
     >
       <Section
         title="Who it is for"
-        lead="EduScola is built for institutions that award qualifications and must account for how they do it — not for a single classroom, and not for a corporate training catalogue."
+        lead="EduScola is built for institutions that award qualifications and must account for how they do it, not for a single classroom, and not for a corporate training catalogue."
       >
         <CardGrid>
           <InfoCard
@@ -86,7 +86,7 @@ export function SolutionPage() {
         <FunctionalDiagram />
         <p className="mt-6 text-sm text-surface-500 dark:text-surface-400">
           Concretely: enrolling a student in a class makes them appear on the teacher’s attendance register, in the
-          grade book, on the examination seating plan, in the fee schedule and in the deliberation for that class —
+          grade book, on the examination seating plan, in the fee schedule and in the deliberation for that class,
           without a single re-entry, and without any module holding a second copy of the roll.
         </p>
       </Section>
@@ -101,7 +101,7 @@ export function SolutionPage() {
           <InfoCard
             icon={<Layers size={18} />}
             title="Isolated per institution"
-            body="Every establishment has its own database schema. Two institutions on the platform cannot see each other's data by any route — the separation is structural, not a filter on a query."
+            body="Every establishment has its own database schema. Two institutions on the platform cannot see each other's data by any route: the separation is structural, not a filter on a query."
           />
           <InfoCard
             icon={<ShieldCheck size={18} />}
@@ -185,7 +185,7 @@ function FunctionalDiagram() {
         </div>
       </div>
       <figcaption className="mt-3 text-center text-xs text-surface-400">
-        Functional schema — every actor reads from and writes to the same institutional record.
+        Functional schema: every actor reads from and writes to the same institutional record.
       </figcaption>
     </figure>
   );

@@ -37,7 +37,7 @@ export function ModulesMarketingPage() {
         {roadmapCount > 0 && (
           <>
             {roadmapCount === 1 ? 'One further module is' : `${roadmapCount} further modules are`} announced on the
-            roadmap and marked as such below — nothing on this page is presented as available before it is.
+            roadmap and marked as such below: nothing on this page is presented as available before it is.
           </>
         )}
       </p>
@@ -139,7 +139,7 @@ function ModuleVisual({ module: m }: { module: MarketingModule }) {
           <ImageOff size={22} className="mx-auto text-surface-300 dark:text-surface-600" />
           <p className="mt-2 text-xs text-surface-400">
             {m.status === 'roadmap'
-              ? 'No screenshot — this module is not in production yet.'
+              ? 'No screenshot: this module is not in production yet.'
               : 'Screenshot to come for this module.'}
           </p>
         </div>
@@ -156,7 +156,7 @@ function ModuleVisual({ module: m }: { module: MarketingModule }) {
       <source type="image/webp" srcSet={`/screenshots/${base}.webp`} />
       <img
         src={`/screenshots/${m.screenshot}`}
-        alt={`${m.title} — screenshot of the EduScola interface`}
+        alt={`${m.title}: screenshot of the EduScola interface`}
         loading="lazy"
         decoding="async"
         width={1440}

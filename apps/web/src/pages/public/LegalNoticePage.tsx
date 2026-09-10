@@ -32,7 +32,7 @@ export function LegalNoticePage() {
     <MarketingLayout>
       <Seo
         title="Mentions légales"
-        description="Mentions légales du site EduScola — éditeur, hébergeur, propriété intellectuelle et responsabilité."
+        description="Mentions légales du site EduScola : éditeur, hébergeur, propriété intellectuelle et responsabilité."
         url="/mentions-legales"
       />
       <div className="mx-auto max-w-3xl px-4 py-16" data-no-translate lang="fr">
@@ -83,8 +83,8 @@ export function LegalNoticePage() {
 
         <Section title="3. Propriété intellectuelle">
           <p>
-            L'ensemble des éléments composant le site EduScola — structure, textes, interfaces, code source, marques,
-            logos et éléments graphiques — est la propriété de {LEGAL.companyName} ou fait l'objet d'une autorisation
+            L'ensemble des éléments composant le site EduScola (structure, textes, interfaces, code source, marques,
+            logos et éléments graphiques) est la propriété de {LEGAL.companyName} ou fait l'objet d'une autorisation
             d'utilisation. Toute reproduction, représentation, adaptation ou exploitation, totale ou partielle, par
             quelque procédé que ce soit et sur quelque support que ce soit, est interdite sans autorisation écrite
             préalable de l'éditeur.

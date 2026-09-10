@@ -61,8 +61,8 @@ export const FR: Catalogue = {
   'Partners & references': 'Partenaires et références',
   'Migration & integration': 'Migration et intégration',
   'Intelligence, quality & competencies': 'Intelligence, qualité et compétences',
-  'Educational ERP for higher education and vocational training — academic, administrative, financial and decision-making management in one place.':
-    'ERP éducatif pour l’enseignement supérieur et la formation professionnelle — gestion académique, administrative, financière et décisionnelle en un seul endroit.',
+  'Educational ERP for higher education and vocational training: academic, administrative, financial and decision-making management in one place.':
+    'ERP éducatif pour l’enseignement supérieur et la formation professionnelle : gestion académique, administrative, financière et décisionnelle en un seul endroit.',
   'All rights reserved.': 'Tous droits réservés.',
   Menu: 'Menu',
   'by Neivos': 'par Neivos',
@@ -108,8 +108,8 @@ export const FR: Catalogue = {
 
   'Your existing data should not become an obstacle to your digital transformation':
     'Vos anciennes données ne doivent pas devenir un obstacle à votre transformation numérique',
-  'Migration is treated as a project with its own stages and its own acceptance — not as a data load performed the weekend before go-live. The previous system stays available until your teams have validated the result.':
-    'La migration est traitée comme un projet, avec ses étapes et sa recette — et non comme un chargement de données effectué le week-end précédant la mise en production. L’ancien système reste disponible jusqu’à la validation par vos équipes.',
+  'Migration is treated as a project with its own stages and its own acceptance, not as a data load performed the weekend before go-live. The previous system stays available until your teams have validated the result.':
+    'La migration est traitée comme un projet, avec ses étapes et sa recette, et non comme un chargement de données effectué le week-end précédant la mise en production. L’ancien système reste disponible jusqu’à la validation par vos équipes.',
   'See the migration journey': 'Voir le parcours de migration',
   'Analysis of the existing data': 'Analyse des données existantes',
   'Preparation and cleaning': 'Préparation et nettoyage',
@@ -129,7 +129,7 @@ export const FR: Catalogue = {
   // ── page: Solution ────────────────────────────────────────────────────────
   'The solution': 'La solution',
   'One system for the whole institution': 'Un seul système pour tout l’établissement',
-  'EduScola brings academic, administrative, pedagogical, financial and quality management into a single platform — so that the same fact is recorded once and read everywhere it matters.':
+  'EduScola brings academic, administrative, pedagogical, financial and quality management into a single platform, so that the same fact is recorded once and read everywhere it matters.':
     'EduScola réunit la gestion académique, administrative, pédagogique, financière et qualité dans une seule plateforme : une information est saisie une fois et lue partout où elle compte.',
   'Who it is for': 'À qui s’adresse EduScola',
   'What it resolves': 'Quels problèmes sont résolus',
@@ -145,8 +145,8 @@ export const FR: Catalogue = {
   'Questions the platform answers directly': 'Les questions auxquelles la plateforme répond directement',
   'And what that changes': 'Ce que cela change',
   'See what each module does': 'Découvrir chaque module',
-  'Functional schema — every actor reads from and writes to the same institutional record.':
-    'Schéma fonctionnel — chaque acteur lit et écrit dans le même dossier institutionnel.',
+  'Functional schema: every actor reads from and writes to the same institutional record.':
+    'Schéma fonctionnel : chaque acteur lit et écrit dans le même dossier institutionnel.',
   'Shared record': 'Dossier partagé',
   Students: 'Étudiants',
   Teachers: 'Enseignants',
@@ -164,8 +164,8 @@ export const FR: Catalogue = {
   'See this module in a demonstration': 'Voir ce module en démonstration',
   'On the roadmap': 'Dans la feuille de route',
   'Screenshot to come for this module.': 'Capture d’écran à venir pour ce module.',
-  'No screenshot — this module is not in production yet.':
-    'Aucune capture d’écran — ce module n’est pas encore en production.',
+  'No screenshot: this module is not in production yet.':
+    'Aucune capture d’écran : ce module n’est pas encore en production.',
   Dashboard: 'Tableau de bord',
   Analytics: 'Analytique',
   'Student records': 'Scolarité et dossiers étudiants',
@@ -208,7 +208,7 @@ export const FR: Catalogue = {
   'Switch-over': 'Bascule',
   Support: 'Accompagnement',
   'Available today': 'Disponible aujourd’hui',
-  'On the roadmap — not available today': 'Dans la feuille de route — non disponible aujourd’hui',
+  'On the roadmap, not available today': 'Dans la feuille de route, non disponible aujourd’hui',
   'Excel and CSV files': 'Fichiers Excel et CSV',
   'Legacy databases': 'Anciennes bases de données',
   'Existing ERP systems': 'ERP existants',
@@ -257,7 +257,7 @@ export const FR: Catalogue = {
   '8 predefined sign-in and dashboard themes': '8 thèmes prédéfinis pour la connexion et le tableau de bord',
 
   // offer positioning
-  'The registry and the money basics — students, teachers, the curriculum and what each student has paid, properly kept.':
+  'The registry and the money basics: students, teachers, the curriculum and what each student has paid, properly kept.':
     'Le registre et l’essentiel financier : étudiants, enseignants, le cursus et ce que chaque étudiant a réglé, tenus correctement.',
   'Everything an institution needs to assess: marks, examinations, attendance and the records that come out of them.':
     'Tout ce qu’il faut pour évaluer : notes, examens, assiduité et les dossiers qui en découlent.',
@@ -269,7 +269,7 @@ export const FR: Catalogue = {
   'Teacher registry': 'Registre des enseignants',
   'Classes and cohorts': 'Classes et promotions',
   'Programmes and filières': 'Programmes et filières',
-  'Units and modules — the study plan': 'Unités et modules — le plan d’études',
+  'Units and modules: the study plan': 'Unités et modules : le plan d’études',
   Courses: 'Cours',
   'Student fees, receipts and invoices': 'Frais de scolarité, reçus et factures',
 
@@ -414,23 +414,23 @@ export const FR: Catalogue = {
 
   // ── closing call to action, shared by every content page ─────────────────
   'See it against your own institution': 'Voyez-le sur votre propre établissement',
-  'A demonstration is prepared around the modules you actually need — tell us about your establishment and we will build the session on that.':
+  'A demonstration is prepared around the modules you actually need: tell us about your establishment and we will build the session on that.':
     'La démonstration est préparée autour des modules dont vous avez réellement besoin : parlez-nous de votre établissement et nous construirons la séance sur cette base.',
 
-  'An educational ERP is bought by management, configured by IT, and lived in by everyone else. Each of these publics has a different first question — these are the answers.': 'Un ERP éducatif est acheté par la direction, configuré par l\'informatique, et utilisé au quotidien par tous les autres. Chacun de ces publics a une question différente — voici les réponses.',
+  'An educational ERP is bought by management, configured by IT, and lived in by everyone else. Each of these publics has a different first question: these are the answers.': 'Un ERP éducatif est acheté par la direction, configuré par l\'informatique, et utilisé au quotidien par tous les autres. Chacun de ces publics a une question différente : voici les réponses.',
   'An offer for every size of institution': 'Une offre pour chaque taille d\'établissement',
   'Built in Tunisia, for schools everywhere': 'Conçu en Tunisie, pour les écoles du monde entier',
   'Designed for scale & isolation': 'Conçu pour l\'échelle et l\'isolation',
-  'Designed for universities, faculties, schools and training centers — each fully independent.': 'Conçu pour les universités, facultés, écoles et centres de formation — chacun totalement indépendant.',
-  'EduScola brings admissions, academics, and administration together in one place — so your team spends less time on paperwork and more time on students.': 'EduScola réunit les admissions, les études et l\'administration en un seul endroit — pour que votre équipe passe moins de temps sur la paperasse et plus de temps avec les étudiants.',
+  'Designed for universities, faculties, schools and training centers, each fully independent.': 'Conçu pour les universités, facultés, écoles et centres de formation, chacun totalement indépendant.',
+  'EduScola brings admissions, academics, and administration together in one place, so your team spends less time on paperwork and more time on students.': 'EduScola réunit les admissions, les études et l\'administration en un seul endroit, pour que votre équipe passe moins de temps sur la paperasse et plus de temps avec les étudiants.',
   'Engineered in Tunisia': 'Conçu en Tunisie',
   'Everything your institution runs on': 'Tout ce dont votre établissement a besoin',
   'Find the academic track that fits your goals.': 'Trouvez la filière qui correspond à vos objectifs.',
-  'Fourteen integrated modules in production, from admissions to accreditation — each institution with its own structure and data. Module availability depends on the chosen offer.': 'Quatorze modules intégrés en production, des admissions à l\'accréditation — chaque établissement avec sa propre structure et ses données. La disponibilité des modules dépend de l\'offre choisie.',
+  'Fourteen integrated modules in production, from admissions to accreditation, each institution with its own structure and data. Module availability depends on the chosen offer.': 'Quatorze modules intégrés en production, des admissions à l\'accréditation, chaque établissement avec sa propre structure et ses données. La disponibilité des modules dépend de l\'offre choisie.',
   'From sign-up to a live tenant in minutes': 'De l\'inscription à un locataire actif en quelques minutes',
   'Launch your institution on EduScola': 'Lancer votre établissement sur EduScola',
-  'One platform serving many institutions — each in its own fully isolated space, never sharing data.': 'Une plateforme au service de nombreux établissements — chacun dans son espace totalement isolé, sans jamais partager de données.',
-  'Self-service onboarding — no deployment, no infrastructure, no waiting on IT.': 'Inscription en libre-service — pas de déploiement, pas d\'infrastructure, pas d\'attente informatique.',
+  'One platform serving many institutions, each in its own fully isolated space, never sharing data.': 'Une plateforme au service de nombreux établissements, chacun dans son espace totalement isolé, sans jamais partager de données.',
+  'Self-service onboarding: no deployment, no infrastructure, no waiting on IT.': 'Inscription en libre-service : pas de déploiement, pas d\'infrastructure, pas d\'attente informatique.',
   'Three levels of coverage, from a single structure to a multi-site group. Pricing is established with you and communicated on quote.': 'Trois niveaux de couverture, d\'une structure unique à un groupe multisite. La tarification est établie avec vous et communiquée sur devis.',
   'What each role gets out of it': 'Ce que chaque rôle en retire',
   'Most popular': 'Le plus populaire',
@@ -439,14 +439,14 @@ export const FR: Catalogue = {
   // ── homepage, "Powered by the Neivos ecosystem" section ──────────────────
   'Powered by the Neivos ecosystem': 'Propulsé par l’écosystème Neivos',
   'Engineered on Neivos Groupe\'s enterprise foundation': 'Conçu sur les fondations d’entreprise de Neivos Groupe',
-  'EduScola is Neivos Groupe\'s flagship product — the same infrastructure discipline, AI practice and architecture the group brings to every enterprise engagement.':
-    'EduScola est le produit phare de Neivos Groupe — la même rigueur d’infrastructure, la même expertise en intelligence artificielle et la même architecture que le groupe applique à chacun de ses engagements.',
+  'EduScola is Neivos Groupe\'s flagship product, the same infrastructure discipline, AI practice and architecture the group brings to every enterprise engagement.':
+    'EduScola est le produit phare de Neivos Groupe, la même rigueur d’infrastructure, la même expertise en intelligence artificielle et la même architecture que le groupe applique à chacun de ses engagements.',
   'Enterprise infrastructure': 'Infrastructure d’entreprise',
   'Every institution runs in its own isolated database, behind the same security hardening and high-availability practices Neivos Groupe builds for its enterprise clients.':
     'Chaque établissement fonctionne dans sa propre base de données isolée, derrière le même durcissement de sécurité et les mêmes pratiques de haute disponibilité que Neivos Groupe met en œuvre pour ses clients grands comptes.',
   'AI intelligence': 'Intelligence artificielle',
-  'The built-in AI assistant and educational-intelligence modules come out of Neivos Groupe\'s own AI practice — the same one behind its wider portfolio of AI and digital solutions.':
-    'L’assistant IA intégré et les modules d’intelligence pédagogique sont issus de l’expertise IA de Neivos Groupe — celle-là même qui porte son portefeuille plus large de solutions IA et digitales.',
+  'The built-in AI assistant and educational-intelligence modules come out of Neivos Groupe\'s own AI practice, the same one behind its wider portfolio of AI and digital solutions.':
+    'L’assistant IA intégré et les modules d’intelligence pédagogique sont issus de l’expertise IA de Neivos Groupe, celle-là même qui porte son portefeuille plus large de solutions IA et digitales.',
   'Scalable architecture': 'Architecture évolutive',
   'A gateway-and-core services architecture, connected over an internal message bus, lets EduScola grow from a single training center to a multi-campus institution without a rewrite.':
     'Une architecture en services gateway et core, reliés par un bus de messages interne, permet à EduScola de grandir d’un centre de formation unique jusqu’à un établissement multi-campus, sans réécriture.',
@@ -457,9 +457,9 @@ export const FR: Catalogue = {
   'Discover EduScola in action': 'Découvrez EduScola en action',
   'One platform to centralise the academic, administrative and financial management of your institution.':
     'Une plateforme complète pour centraliser la gestion académique, administrative et financière de votre établissement.',
-  'Guided walkthrough of the platform —': 'Visite guidée de la plateforme —',
-  'The recorded walkthrough is being produced. Until it is published, the interface tour below is made of screenshots taken from the running application, and a demonstration is given live by a person — no slideware.':
-    'La démonstration enregistrée est en cours de production. En attendant sa publication, la visite de l’interface ci-dessous est composée de captures prises dans l’application en fonctionnement, et la démonstration est présentée en direct par une personne — sans diaporama.',
+  'Guided walkthrough of the platform:': 'Visite guidée de la plateforme :',
+  'The recorded walkthrough is being produced. Until it is published, the interface tour below is made of screenshots taken from the running application, and a demonstration is given live by a person, no slideware.':
+    'La démonstration enregistrée est en cours de production. En attendant sa publication, la visite de l’interface ci-dessous est composée de captures prises dans l’application en fonctionnement, et la démonstration est présentée en direct par une personne, sans diaporama.',
   'The EduScola dashboard, captured in the running application':
     'Le tableau de bord EduScola, capturé dans l’application en fonctionnement',
   'Explore the platform': 'Explorer la plateforme',
@@ -506,8 +506,8 @@ export const FR: Catalogue = {
   'Personal information is handled with protection mechanisms appropriate to its sensitivity, including encryption of the most sensitive fields.':
     'Les informations personnelles sont traitées avec des mécanismes de protection adaptés à leur sensibilité, dont le chiffrement des champs les plus sensibles.',
   Traceability: 'Traçabilité',
-  'Significant operations are recorded so they can be reviewed afterwards — who changed what, and when.':
-    'Les opérations importantes sont enregistrées afin de pouvoir être contrôlées ensuite — qui a modifié quoi, et quand.',
+  'Significant operations are recorded so they can be reviewed afterwards: who changed what, and when.':
+    'Les opérations importantes sont enregistrées afin de pouvoir être contrôlées ensuite : qui a modifié quoi, et quand.',
   Backups: 'Sauvegardes',
   'A backup strategy with regular rotation protects against data loss, and restoration is part of the operating procedure.':
     'Une stratégie de sauvegarde avec rotation régulière protège contre les pertes de données, et la restauration fait partie de la procédure d’exploitation.',
@@ -560,14 +560,14 @@ export const FR: Catalogue = {
   'Choose a module': 'Choisissez un module',
   'Pick a module on the left to see the screen it opens on and what can be done from it.':
     'Sélectionnez un module à gauche pour voir l’écran sur lequel il s’ouvre et ce qu’on peut y faire.',
-  '— captured in the running application.': '— capturé dans l’application en fonctionnement.',
+  ': captured in the running application.': ': capturé dans l’application en fonctionnement.',
   'See this module in detail': 'Voir ce module en détail',
   'Want to try it with your own data?': 'Envie de l’essayer avec vos propres données ?',
   'A demonstration is given live by a person, on the modules that concern your establishment. There is no public test account: an anonymous login published on the open web would be a permanent unauthenticated account on the production platform.':
     'La démonstration est présentée en direct par une personne, sur les modules qui concernent votre établissement. Il n’existe pas de compte de test public : un identifiant anonyme publié en ligne constituerait un accès permanent non authentifié à la plateforme de production.',
   'Every module, in writing': 'Tous les modules, en détail',
-  'The module catalogue lists what each one covers, who uses it, what it changes for the institution — and says plainly which modules are still on the roadmap.':
-    'Le catalogue des modules indique ce que chacun couvre, qui l’utilise, ce qu’il change pour l’établissement — et précise clairement lesquels sont encore dans la feuille de route.',
+  'The module catalogue lists what each one covers, who uses it, what it changes for the institution, and says plainly which modules are still on the roadmap.':
+    'Le catalogue des modules indique ce que chacun couvre, qui l’utilise, ce qu’il change pour l’établissement, et précise clairement lesquels sont encore dans la feuille de route.',
   'Open the module catalogue': 'Ouvrir le catalogue des modules',
 
   // ── page: demonstration request (the «Fonction» field, §6) ───────────────

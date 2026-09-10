@@ -20,7 +20,7 @@ export function PublicFooter() {
         <div className="sm:col-span-2 md:col-span-1">
           <Logo className="h-8 w-auto" to="/" />
           <p className="mt-3 max-w-xs text-sm text-surface-500">
-            Educational ERP for higher education and vocational training — academic, administrative, financial and
+            Educational ERP for higher education and vocational training: academic, administrative, financial and
             decision-making management in one place.
           </p>
         </div>

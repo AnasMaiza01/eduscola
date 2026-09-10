@@ -46,7 +46,7 @@ export function PartnersPage() {
     <MarketingPage
       eyebrow="Partners and references"
       title="Who we work with"
-      intro="Proof matters more than claims. This page lists the institutions and partners who have agreed to be named — and nothing else."
+      intro="Proof matters more than claims. This page lists the institutions and partners who have agreed to be named, and nothing else."
       seoTitle="Partners and references"
       seoDescription="Institutions, academic and technology partners, research laboratories and quality experts working with Neivos around EduScola."
       url="/partenaires"
@@ -86,7 +86,7 @@ export function PartnersPage() {
 
       <Section
         title="References"
-        lead="Each reference below carries the institution's name, its type, the nature of the collaboration and — where the institution has validated one — a quotation in its own words."
+        lead="Each reference below carries the institution's name, its type, the nature of the collaboration and, where the institution has validated one, a quotation in its own words."
       >
         {REFERENCES.length === 0 ? (
           <NotYetAvailable

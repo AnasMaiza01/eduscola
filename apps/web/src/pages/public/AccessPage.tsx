@@ -110,7 +110,7 @@ export function AccessPage() {
           </div>
           {error && <p className="mt-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
           <p className="mt-3 text-xs text-surface-400">
-            The code is the first part of the address your institution gave you — for example{' '}
+            The code is the first part of the address your institution gave you, for example{' '}
             <span className="font-medium">my-institution</span> in <span className="font-medium">my-institution.…</span>
           </p>
         </form>
@@ -125,7 +125,7 @@ export function AccessPage() {
           <p className="font-medium">Don't know your institution's code?</p>
           <p className="mt-1 text-surface-500 dark:text-surface-400">
             It is in the invitation email your institution sent you. If you cannot find it, ask your institution's
-            administrator — for security reasons we cannot look it up for you.
+            administrator, for security reasons we cannot look it up for you.
           </p>
           <p className="mt-4 text-surface-500 dark:text-surface-400">
             Setting up a new institution instead?{' '}

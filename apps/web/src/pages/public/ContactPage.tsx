@@ -11,7 +11,7 @@ import { ContactSection } from '../../components/ContactSection';
 export function ContactPage() {
   return (
     <MarketingLayout>
-      <Seo title="Contact" description="Get in touch — we'd love to hear from you." url="/contact" />
+      <Seo title="Contact" description="Get in touch, we'd love to hear from you." url="/contact" />
       <div className="py-16">
         <ContactSection heading="h1" />
       </div>

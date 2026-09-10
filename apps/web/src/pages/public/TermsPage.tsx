@@ -40,7 +40,7 @@ export function TermsPage() {
     <MarketingLayout>
       <Seo
         title="Conditions générales"
-        description="Conditions générales d'utilisation et de vente d'EduScola — objet, accès au service, obligations des parties, données, responsabilité et durée."
+        description="Conditions générales d'utilisation et de vente d'EduScola : objet, accès au service, obligations des parties, données, responsabilité et durée."
         url="/conditions-generales"
       />
       <div className="mx-auto max-w-3xl px-4 py-16" data-no-translate lang="fr">
@@ -156,7 +156,7 @@ export function TermsPage() {
 
         <Section title="8. Tarifs, commande et facturation">
           <p>
-            Les tarifs sont établis sur devis, en fonction de la taille de l'établissement et du périmètre retenu — voir
+            Les tarifs sont établis sur devis, en fonction de la taille de l'établissement et du périmètre retenu, voir
             la page{' '}
             <Link to="/offres" className="text-brand-600 underline hover:text-brand-700">
               Offres

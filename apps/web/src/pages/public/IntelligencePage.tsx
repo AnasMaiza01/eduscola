@@ -25,7 +25,7 @@ export function IntelligencePage() {
       title="Educational intelligence, quality and competencies"
       intro="Three capabilities that separate an educational ERP from a school administration tool: a competency approach that is actually operated, a quality system aligned with ISO 21001, and analysis over the institution's own data."
       seoTitle="Educational intelligence, quality and competencies"
-      seoDescription="Competency frameworks, ISO 21001 quality management and educational intelligence in EduScola — with AI results positioned as decision support subject to validation."
+      seoDescription="Competency frameworks, ISO 21001 quality management and educational intelligence in EduScola, with AI results positioned as decision support subject to validation."
       url="/intelligence-qualite-competences"
     >
       <Section
@@ -45,7 +45,7 @@ export function IntelligencePage() {
           <InfoCard
             icon={<Target size={18} />}
             title="Why it matters at accreditation"
-            body="An assessor does not ask whether you have a framework — they ask for evidence that a named student attained a named competency through a named teaching unit. That chain is the thing most institutions cannot produce, and it is what this module records as a by-product of normal assessment."
+            body="An assessor does not ask whether you have a framework: they ask for evidence that a named student attained a named competency through a named teaching unit. That chain is the thing most institutions cannot produce, and it is what this module records as a by-product of normal assessment."
           />
         </div>
       </Section>
@@ -75,7 +75,7 @@ export function IntelligencePage() {
 
       <Section
         title="Educational intelligence"
-        lead="Analysis runs over the institution's own records — its marks, its attendance, its cohorts — rather than over a general model of what students elsewhere do."
+        lead="Analysis runs over the institution's own records (its marks, its attendance, its cohorts) rather than over a general model of what students elsewhere do."
       >
         <CardGrid cols={3}>
           <InfoCard
@@ -91,7 +91,7 @@ export function IntelligencePage() {
           <InfoCard
             icon={<Brain size={18} />}
             title="Recommended actions"
-            body="Suggested interventions and an assistant that answers questions about the institution's own data, as support for a decision — never as the decision."
+            body="Suggested interventions and an assistant that answers questions about the institution's own data, as support for a decision, never as the decision."
           />
         </CardGrid>
 
@@ -102,8 +102,8 @@ export function IntelligencePage() {
           <div>
             <p className="font-semibold">Results are an aid to analysis, not a decision</p>
             <p className="mt-1">
-              Everything produced by the educational-intelligence module — analyses, risk detection and recommendations
-              — constitutes decision support and remains subject to validation by the responsible staff of the
+              Everything produced by the educational-intelligence module (analyses, risk detection and recommendations)
+              constitutes decision support and remains subject to validation by the responsible staff of the
               institution. No academic, disciplinary or administrative decision is taken automatically, and no
               recommendation is applied without a human acting on it.
             </p>

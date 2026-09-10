@@ -31,7 +31,7 @@ export function CookiePolicyPage() {
     <MarketingLayout>
       <Seo
         title="Politique de cookies"
-        description="Politique de cookies EduScola — quels témoins et quels stockages locaux sont utilisés, à quelles fins, et comment modifier votre choix."
+        description="Politique de cookies EduScola : quels témoins et quels stockages locaux sont utilisés, à quelles fins, et comment modifier votre choix."
         url="/politique-cookies"
       />
       <div className="mx-auto max-w-3xl px-4 py-16" data-no-translate lang="fr">
@@ -56,15 +56,15 @@ export function CookiePolicyPage() {
           <p>Ces éléments sont conservés par votre navigateur, et non transmis à des tiers&nbsp;:</p>
           <ul className="mt-3 list-disc space-y-1.5 pl-5">
             <li>
-              <code>{COOKIE_CONSENT_KEY}</code> — mémorise votre choix concernant le bandeau. Conservé jusqu'à ce que
+              <code>{COOKIE_CONSENT_KEY}</code> : mémorise votre choix concernant le bandeau. Conservé jusqu'à ce que
               vous le modifiiez ou effaciez les données du site. Nécessaire&nbsp;: sans lui, la question vous serait
               reposée à chaque page.
             </li>
             <li>
-              <code>eduscola.lang</code> et <code>eduscola.site.lang</code> — mémorisent la langue d'affichage choisie.
+              <code>eduscola.lang</code> et <code>eduscola.site.lang</code> : mémorisent la langue d'affichage choisie.
             </li>
             <li>
-              <code>eduscola.utm</code> — conservé uniquement le temps de votre visite (stockage de session), pour
+              <code>eduscola.utm</code> : conservé uniquement le temps de votre visite (stockage de session), pour
               rattacher une demande que vous choisissez d'envoyer à la campagne dont elle provient. Effacé à la
               fermeture de l'onglet.
             </li>
@@ -109,8 +109,8 @@ export function CookiePolicyPage() {
 
         <Section title="5. Pour aller plus loin">
           <p>
-            Le traitement des données à caractère personnel — finalités, destinataires, durées de conservation et
-            exercice de vos droits — est décrit dans la{' '}
+            Le traitement des données à caractère personnel (finalités, destinataires, durées de conservation et
+            exercice de vos droits) est décrit dans la{' '}
             <Link to="/confidentialite" className="text-brand-600 underline hover:text-brand-700">
               politique de confidentialité
             </Link>

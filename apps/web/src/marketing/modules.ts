@@ -46,7 +46,7 @@ export const MARKETING_MODULES: MarketingModule[] = [
     key: 'dashboard',
     title: 'Dashboard',
     summary:
-      'The state of the institution on one screen, the moment you sign in — enrolment, staffing, class load and outstanding fees, each drawn live from the module that owns it.',
+      'The state of the institution on one screen, the moment you sign in: enrolment, staffing, class load and outstanding fees, each drawn live from the module that owns it.',
     users: ['Executive management', 'Academic management', 'Registrar'],
     features: [
       'Live enrolment, teaching-staff and class counts',
@@ -149,7 +149,7 @@ export const MARKETING_MODULES: MarketingModule[] = [
     key: 'assessment',
     title: 'Assessment and deliberation',
     summary:
-      'Marks, examinations, attendance, transcripts and full jury deliberation — from the first continuous-assessment mark to the signed procès-verbal.',
+      'Marks, examinations, attendance, transcripts and full jury deliberation: from the first continuous-assessment mark to the signed procès-verbal.',
     users: ['Teachers', 'Academic management', 'Jury members', 'Registrar'],
     features: [
       'Marks by category: continuous assessment, examination, resit, project',
@@ -230,7 +230,7 @@ export const MARKETING_MODULES: MarketingModule[] = [
     key: 'documents',
     title: 'Documents',
     summary:
-      'A catalogue of issuable documents with a request workflow — requested, prepared, delivered or refused — and parent e-signature where it is required.',
+      'A catalogue of issuable documents with a request workflow (requested, prepared, delivered or refused) and parent e-signature where it is required.',
     users: ['Registrar', 'Students', 'Parents', 'Administration'],
     features: [
       'Document type catalogue managed by the institution',
@@ -255,7 +255,7 @@ export const MARKETING_MODULES: MarketingModule[] = [
     key: 'e-learning',
     title: 'Course materials',
     summary:
-      'Documents attached to a course by the teacher who owns it, and downloadable by exactly the students enrolled in it — no parallel accounts to create, no second platform to keep in step.',
+      'Documents attached to a course by the teacher who owns it, and downloadable by exactly the students enrolled in it, no parallel accounts to create, no second platform to keep in step.',
     users: ['Teachers', 'Students', 'Academic management'],
     features: [
       'Files attached to a course, with a title and description',
@@ -336,7 +336,7 @@ export const MARKETING_MODULES: MarketingModule[] = [
     key: 'internships',
     title: 'Internships and company relations',
     summary:
-      'Internship placements with supervisors, reports, evaluation and validation — the bridge between the programme and the employer.',
+      'Internship placements with supervisors, reports, evaluation and validation: the bridge between the programme and the employer.',
     users: ['Internship coordinators', 'Teachers', 'Students', 'Partner companies'],
     features: [
       'Placement records with host company and supervisor',
@@ -356,7 +356,7 @@ export const MARKETING_MODULES: MarketingModule[] = [
     key: 'administration',
     title: 'Administration',
     summary:
-      'Users, roles, permissions, branding, subscription and audit — the controls that make the institution’s space its own.',
+      'Users, roles, permissions, branding, subscription and audit: the controls that make the institution’s space its own.',
     users: ['Administrators', 'IT'],
     features: [
       'Users and role assignment',
@@ -377,7 +377,7 @@ export const MARKETING_MODULES: MarketingModule[] = [
     key: 'alumni',
     title: 'Alumni and employability',
     summary:
-      'Graduate tracking, employment outcomes and alumni relations. Announced on the roadmap and not available today — it is listed here so that interest in it can be recorded, not because it can be demonstrated.',
+      'Graduate tracking, employment outcomes and alumni relations. Announced on the roadmap and not available today: it is listed here so that interest in it can be recorded, not because it can be demonstrated.',
     users: ['Executive management', 'Career services', 'Alumni relations'],
     features: [
       'Graduate directory and cohort follow-up',
