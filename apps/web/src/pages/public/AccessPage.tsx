@@ -124,7 +124,7 @@ export function AccessPage() {
             </p>
           )}
           <p className="mt-3 text-xs text-surface-400">
-            The code is the first part of the address your institution gave you, for example{' '}
+            It's the first part of your institution's address, for example{' '}
             <span className="font-medium">my-institution</span> in{' '}
             <span className="font-medium">my-institution.eduscola.net</span>.
           </p>
