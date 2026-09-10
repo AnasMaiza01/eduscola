@@ -8,6 +8,7 @@ import {
 import { apiGetModule, apiDeleteModule, apiOpenDocumentPdf, Module, Course, courseTeacherNames
 } from '../api';
 import { useI18n } from '../i18n';
+import { semesterLabel } from '../utils/studyYear';
 import { useSubscription } from '../subscription';
 import { ModuleModal } from '../components/ModuleModal';
 import { apiListPrograms, Program } from '../api';
@@ -22,7 +23,7 @@ import { apiListPrograms, Program } from '../api';
 export function ModuleDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const mayWrite = useSubscription().canWrite('modules');
 
   const [module, setModule] = useState<Module | null>(null);
@@ -120,7 +121,7 @@ export function ModuleDetailPage() {
                 {module.code}
               </span>
               <span className="rounded bg-surface-100 px-1.5 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300">
-                S{module.semester}
+                {semesterLabel(module.studyYear, module.semester, lang)}
               </span>
               {module.unit && (
                 <span className="rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">

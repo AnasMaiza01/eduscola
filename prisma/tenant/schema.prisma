@@ -803,6 +803,8 @@ model ModulesModule {
   /// difference — expected, not a defect.
   code                     String
   semester                 Int
+  /// Année d'études (1 = 1ère année); `semester` is 1|2 within it (modules 0006)
+  study_year               Int?
   credits                  Decimal   @default(0) @db.Decimal
   /// Free-text teaching unit (UE) this module belongs to within its semester
   /// (null = unassigned → the Academics page's "Uncategorized" section).

@@ -2440,6 +2440,9 @@ export interface Module {
   programName: string | null;
   name: string;
   code: string;
+  /** Année d'études, 1-based (1ère année = 1). */
+  studyYear: number;
+  /** Semester WITHIN the study year: 1 | 2 (feedback #381 — never "S5"). */
   semester: number;
   credits: number;
   /** Teaching unit (UE) this module belongs to within its semester; null = unassigned. */
@@ -2461,6 +2464,7 @@ export interface ModuleInput {
   programId: string;
   name: string;
   code: string;
+  studyYear?: number;
   semester: number;
   credits?: number;
   unit?: string | null;
@@ -2480,11 +2484,12 @@ async function moduleError(res: Response, fallback: string): Promise<never> {
   throw new Error(body.message ?? fallback);
 }
 
-/** GET /modules?search=&programId=&semester= — modules (program name + course count resolved server-side). */
-export async function apiListModules(filters?: { search?: string; programId?: string; semester?: number; academicYearId?: string }): Promise<Module[]> {
+/** GET /modules?search=&programId=&studyYear=&semester= — modules (program name + course count resolved server-side). */
+export async function apiListModules(filters?: { search?: string; programId?: string; studyYear?: number; semester?: number; academicYearId?: string }): Promise<Module[]> {
   const qs = new URLSearchParams();
   if (filters?.search) qs.set('search', filters.search);
   if (filters?.programId) qs.set('programId', filters.programId);
+  if (filters?.studyYear !== undefined) qs.set('studyYear', String(filters.studyYear));
   if (filters?.semester !== undefined) qs.set('semester', String(filters.semester));
   if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
   const suffix = qs.toString() ? `?${qs}` : '';
@@ -2510,6 +2515,7 @@ export interface CurriculumModule {
   credits: number;
   coefficient: number | null;
   regime: string | null;
+  studyYear: number;
   semester: number;
   unit: string | null;
   academicYearId: string | null;
@@ -2523,6 +2529,9 @@ export interface CurriculumUnit {
 }
 
 export interface CurriculumSemester {
+  /** Année d'études, 1-based; ordered by (studyYear, semester). */
+  studyYear: number;
+  /** Semester within the study year: 1 | 2. */
   semester: number;
   credits: number;
   units: CurriculumUnit[];

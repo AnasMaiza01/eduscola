@@ -194,11 +194,19 @@ async function write(method, url, body) { const o = await api(method, url, body)
         unitsByProgram.get(k).add(`${semester}|${norm(unit)}`);
       }
 
+      // A module's position is (année d'études, semestre 1|2) — modules 0006,
+      // feedback #381. The workbook carries a cumulative semester (1…6) plus
+      // the Niveau; the year comes from the Niveau when it parses, else from
+      // the cumulative number.
+      const niveau = Number(String(clean(r[C.niveau]) ?? '').match(/^(\d)/)?.[1]);
+      const studyYear = Number.isInteger(niveau) && niveau > 0 ? niveau : Math.floor((semester - 1) / 2) + 1;
+      const semInYear = ((semester - 1) % 2) + 1;
       const body = {
         programId: String(hit.program.id),
         name,
         code,
-        semester,
+        studyYear,
+        semester: semInYear,
         credits: num(r[C.ects]) ?? 0,
         ...(unit ? { unit } : {}),
         ...(num(r[C.coef]) != null ? { coefficient: num(r[C.coef]) } : {}),
@@ -214,13 +222,13 @@ async function write(method, url, body) { const o = await api(method, url, body)
         } else {
           // Only patch when the workbook actually disagrees — keeps a re-run at
           // zero writes instead of churning updated_at across 367 rows.
-          const differs = prev.name !== name || prev.semester !== semester || (prev.unit ?? null) !== (unit ?? null)
+          const differs = prev.name !== name || prev.semester !== semInYear || (prev.studyYear ?? 1) !== studyYear || (prev.unit ?? null) !== (unit ?? null)
             || Number(prev.credits ?? 0) !== Number(body.credits)
             || (body.coefficient !== undefined && Number(prev.coefficient ?? 0) !== Number(body.coefficient));
           if (!differs) { skipped++; continue; }
           if (APPLY) {
             await write('PATCH', `/modules/${prev.id}`, {
-              name, semester, credits: body.credits, unit: unit ?? null,
+              name, studyYear, semester: semInYear, credits: body.credits, unit: unit ?? null,
               ...(body.coefficient !== undefined ? { coefficient: body.coefficient } : {}),
               ...(body.regime ? { regime: body.regime } : {}),
             });

@@ -30,6 +30,7 @@ import { Overlay, Modal, ConfirmModal } from '../components/ui/Modal';
 import { EntityPicker } from '../components/EntityPicker';
 import { PageTabs } from '../components/ui/Tabs';
 import { CourseFilesTab } from '../components/CourseFilesTab';
+import { semesterLabel, semesterKey } from '../utils/studyYear';
 
 type Tab = 'modules' | 'absences' | 'affectation' | 'planning' | 'calendar' | 'exams' | 'complaints';
 
@@ -114,7 +115,7 @@ const COURSE_PAGE_SIZE = 25;
  * flat list of that size is what feedback #422 was about.
  */
 function ModulesMatieresTab() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const navigate = useNavigate();
   const { academicYearId } = useAcademicYear();
   const [courses, setCourses] = useState<Course[] | null>(null);
@@ -163,14 +164,20 @@ function ModulesMatieresTab() {
     for (const m of kept) byProgram.set(m.programId, [...(byProgram.get(m.programId) ?? []), m]);
     return [...byProgram.entries()]
       .map(([pid, list]) => {
-        const bySemester = new Map<number, Module[]>();
-        for (const m of list) bySemester.set(m.semester, [...(bySemester.get(m.semester) ?? []), m]);
+        // (année d'études, semestre 1|2) — feedback #381: never "Semestre 5".
+        const bySemester = new Map<string, { studyYear: number; semester: number; modules: Module[] }>();
+        for (const m of list) {
+          const key = semesterKey(m.studyYear, m.semester);
+          const entry = bySemester.get(key) ?? { studyYear: m.studyYear, semester: m.semester, modules: [] };
+          entry.modules.push(m);
+          bySemester.set(key, entry);
+        }
         return {
           programId: pid,
           programName: list[0].programName ?? programs.find((p) => p.id === pid)?.name ?? pid,
-          semesters: [...bySemester.entries()]
-            .sort((a, b) => a[0] - b[0])
-            .map(([semester, mods]) => ({ semester, modules: mods.sort((a, b) => a.code.localeCompare(b.code)) })),
+          semesters: [...bySemester.values()]
+            .sort((a, b) => a.studyYear - b.studyYear || a.semester - b.semester)
+            .map((e) => ({ ...e, modules: e.modules.sort((a, b) => a.code.localeCompare(b.code)) })),
         };
       })
       .sort((a, b) => a.programName.localeCompare(b.programName));
@@ -260,9 +267,9 @@ function ModulesMatieresTab() {
             <section key={g.programId} className="space-y-3">
               {!programId && <h3 className="text-sm font-semibold text-surface-700 dark:text-surface-200">{g.programName}</h3>}
               {g.semesters.map((s) => (
-                <div key={s.semester} className="card overflow-hidden p-0">
+                <div key={semesterKey(s.studyYear, s.semester)} className="card overflow-hidden p-0">
                   <header className="flex items-center justify-between bg-surface-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-surface-500 dark:bg-surface-800/60">
-                    <span>{t('Semester')} {s.semester}</span>
+                    <span>{semesterLabel(s.studyYear, s.semester, lang)}</span>
                     <span>{s.modules.length} {t(s.modules.length === 1 ? 'module' : 'modules')} · {s.modules.reduce((n, m) => n + (m.credits ?? 0), 0)} ECTS</span>
                   </header>
                   <ul className="divide-y divide-surface-100 dark:divide-surface-800">

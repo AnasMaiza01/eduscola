@@ -13,6 +13,7 @@ import { useI18n } from '../i18n';
 import { ProgramModal } from '../components/ProgramModal';
 import { ModuleModal } from '../components/ModuleModal';
 import { CourseModal, CourseDeleteConfirm } from '../components/CourseModal';
+import { semesterLabel, semesterKey } from '../utils/studyYear';
 import { Overlay } from '../components/ui/Modal';
 
 /**
@@ -27,7 +28,7 @@ import { Overlay } from '../components/ui/Modal';
  * legacy routes (/programs, /modules, /courses) keep working for bookmarks.
  */
 export function AcademicsPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { canWrite } = useSubscription();
   const { academicYearId, years, selected: selectedYear, select: selectYear } = useAcademicYear();
   const canWritePrograms = canWrite('programs');
@@ -61,7 +62,7 @@ export function AcademicsPage() {
   // Search across the selected program's modules and courses.
   const [query, setQuery] = useState('');
   // Breadcrumb focus: the semester/unit the user last opened.
-  const [crumbSemester, setCrumbSemester] = useState<number | null>(null);
+  const [crumbSemester, setCrumbSemester] = useState<{ studyYear: number; semester: number } | null>(null);
   const [crumbUnit, setCrumbUnit] = useState<string | null>(null);
 
   // Semesters/units default OPEN, so these track what the user has explicitly
@@ -69,7 +70,7 @@ export function AcademicsPage() {
   // other section's state. (An earlier "empty set = everything open" version
   // broke exactly that: the moment ANY section was toggled, every untouched
   // sibling collapsed as a side effect, since "empty" stopped being true.)
-  const [collapsedSemesters, setCollapsedSemesters] = useState<Set<number>>(new Set());
+  const [collapsedSemesters, setCollapsedSemesters] = useState<Set<string>>(new Set());
   const [collapsedUnits, setCollapsedUnits] = useState<Set<string>>(new Set());
   // Modules in the BROWSE view default CLOSED, so this tracks the opposite:
   // what the user has explicitly EXPANDED (presence = open).
@@ -80,7 +81,7 @@ export function AcademicsPage() {
   const [collapsedSearchModules, setCollapsedSearchModules] = useState<Set<string>>(new Set());
 
   const [programModal, setProgramModal] = useState<{ program: Program | null } | null>(null);
-  const [moduleModal, setModuleModal] = useState<{ module: Module | null; defaults?: { programId?: string; semester?: number; unit?: string } } | null>(null);
+  const [moduleModal, setModuleModal] = useState<{ module: Module | null; defaults?: { programId?: string; studyYear?: number; semester?: number; unit?: string } } | null>(null);
   const [courseModal, setCourseModal] = useState<{ course: Course | null; defaults?: { programId?: string; moduleId?: string } } | null>(null);
   const [deleting, setDeleting] = useState<{ kind: 'program' | 'module' | 'course'; item: Program | Module | Course } | null>(null);
   // "Add Unit" action: an inline name field appears, then the module form opens pre-filled.
@@ -197,36 +198,41 @@ export function AcademicsPage() {
 
   const selectedProgram = programs.find((p) => p.id === selectedId) ?? null;
   const programModules = useMemo(() => modules.filter((m) => m.programId === selectedId), [modules, selectedId]);
-  // A programme runs TWO semesters per academic year, numbered cumulatively over
-  // its whole duration (1ère année → S1/S2, 2ème → S3/S4, …), so a 3-year filière
-  // has semesters 1..6 and semester 7 does not exist. That is how every iTeam
-  // study plan is authored (`data/Plan d'Etude *.xlsx` carries Niveau + Semestre).
+  // A programme runs TWO semesters per année d'études (1ère année → S1/S2,
+  // 2ème → S1/S2 again), so its positions are (year, semester) with year in
+  // 1..durationYears — feedback #381: there is no "Semestre 5". That is also
+  // how the iTeam workbooks are authored (Niveau + Semestre).
   const semesterCap = selectedProgram ? selectedProgram.durationYears * 2 : 0;
-  // "Add Semester" action: the first semester of the programme that has no module
-  // yet — NOT the highest present plus one. Specialities routinely start midway
-  // (a 2ème-année parcours holds only S4/S5), so "max + 1" both skipped the real
-  // gaps and ran off the end of the programme.
+  // "Add Semester" action: the first (year, semester) of the programme that has
+  // no module yet — NOT the highest present plus one. Specialities routinely
+  // start midway (a 2ème-année parcours holds only its own years), so "max + 1"
+  // both skipped the real gaps and ran off the end of the programme.
   const nextSemester = useMemo(() => {
-    const present = new Set(programModules.map((m) => m.semester));
-    for (let s = 1; s <= semesterCap; s += 1) if (!present.has(s)) return s;
+    const present = new Set(programModules.map((m) => semesterKey(m.studyYear, m.semester)));
+    const years = selectedProgram?.durationYears ?? 0;
+    for (let y = 1; y <= years; y += 1) {
+      for (let s = 1; s <= 2; s += 1) if (!present.has(semesterKey(y, s))) return { studyYear: y, semester: s };
+    }
     return null; // every semester of the programme already exists
-  }, [programModules, semesterCap]);
+  }, [programModules, selectedProgram]);
 
   const semesters = useMemo(() => {
-    // Every module is grouped by semester FIRST (the desired study-plan shape),
-    // then by unit (UE). A module without a unit goes to a per-semester
+    // Every module is grouped by (year, semester) FIRST (the desired study-plan
+    // shape), then by unit (UE). A module without a unit goes to a per-semester
     // "Uncategorized" subgroup so the semester structure is never lost.
-    const bySem = new Map<number, Map<string, Module[]>>();
+    const bySem = new Map<string, { studyYear: number; semester: number; byUnit: Map<string, Module[]> }>();
     for (const m of programModules) {
-      if (!bySem.has(m.semester)) bySem.set(m.semester, new Map());
-      const byUnit = bySem.get(m.semester)!;
+      const key = semesterKey(m.studyYear, m.semester);
+      if (!bySem.has(key)) bySem.set(key, { studyYear: m.studyYear, semester: m.semester, byUnit: new Map() });
+      const byUnit = bySem.get(key)!.byUnit;
       const unitKey = m.unit ?? '';
       if (!byUnit.has(unitKey)) byUnit.set(unitKey, []);
       byUnit.get(unitKey)!.push(m);
     }
-    return [...bySem.entries()]
-      .sort((a, b) => a[0] - b[0])
-      .map(([semester, byUnit]) => ({
+    return [...bySem.values()]
+      .sort((a, b) => a.studyYear - b.studyYear || a.semester - b.semester)
+      .map(({ studyYear, semester, byUnit }) => ({
+        studyYear,
         semester,
         units: [...byUnit.entries()]
           .sort((a, b) => {
@@ -256,7 +262,7 @@ export function AcademicsPage() {
   /** Overview figures for the selected program's study plan. */
   const programStats = useMemo(() => {
     const moduleCount = programModules.length;
-    const semesterCount = new Set(programModules.map((m) => m.semester)).size;
+    const semesterCount = new Set(programModules.map((m) => semesterKey(m.studyYear, m.semester))).size;
     const courseCount = programModules.reduce((n, m) => n + (coursesByModule.get(m.id)?.length ?? 0), 0);
     const totalEcts = programModules.reduce((sum, m) => sum + moduleEcts(m), 0);
     const totalHoursSum = programModules.reduce((sum, m) => sum + totalHours(m), 0);
@@ -306,7 +312,7 @@ export function AcademicsPage() {
         // A name match is a whole-module hit; a course hit is a partial one.
         courses: matches.namedModules.has(m.id) ? coursesByModule.get(m.id) ?? [] : matches.courseMatches.get(m.id) ?? [],
       }))
-      .sort((a, b) => a.module.semester - b.module.semester || a.module.code.localeCompare(b.module.code));
+      .sort((a, b) => a.module.studyYear - b.module.studyYear || a.module.semester - b.module.semester || a.module.code.localeCompare(b.module.code));
   }, [searching, matches, programModules, coursesByModule]);
 
   // Scoped roles (Student/Parent) cannot read programs/modules — show their own
@@ -348,10 +354,10 @@ export function AcademicsPage() {
     }
   }
 
-  function openModule(semester: number | undefined, unit: string | null) {
-    setCrumbSemester(semester ?? null);
+  function openModule(position: { studyYear: number; semester: number } | undefined, unit: string | null) {
+    setCrumbSemester(position ?? null);
     setCrumbUnit(unit);
-    setModuleModal({ module: null, defaults: { programId: selectedId ?? undefined, semester, unit: unit ?? undefined } });
+    setModuleModal({ module: null, defaults: { programId: selectedId ?? undefined, studyYear: position?.studyYear, semester: position?.semester, unit: unit ?? undefined } });
   }
 
   function confirmAddUnit() {
@@ -366,8 +372,8 @@ export function AcademicsPage() {
     setCourseModal({ course, defaults: { programId: selectedId ?? undefined, moduleId: module.id } });
   }
 
-  const setCrumb = (semester: number | null, unit: string | null) => {
-    setCrumbSemester(semester);
+  const setCrumb = (position: { studyYear: number; semester: number } | null, unit: string | null) => {
+    setCrumbSemester(position);
     setCrumbUnit(unit);
   };
 
@@ -507,7 +513,7 @@ export function AcademicsPage() {
                       </span>
                     ) : (
                       <button className="btn-secondary" onClick={() => openModule(nextSemester, null)} title={t('Create the next semester and its first module')}>
-                        <Plus size={14} className="mr-1.5" /> {t('Add Semester')} {nextSemester}
+                        <Plus size={14} className="mr-1.5" /> {t('Add Semester')} · {semesterLabel(nextSemester.studyYear, nextSemester.semester, lang)}
                       </button>
                     )}
                     <button className="btn-secondary" onClick={() => setUnitPrompt(true)} title={t('Create a teaching unit (UE) and its first module')}>
@@ -640,22 +646,24 @@ export function AcademicsPage() {
             </div>
           ) : (
             <div className="space-y-4">
-              {semesters.map(({ semester, units }) => {
-                const open = !collapsedSemesters.has(semester);
+              {semesters.map(({ studyYear, semester, units }) => {
+                const key = semesterKey(studyYear, semester);
+                const position = { studyYear, semester };
+                const open = !collapsedSemesters.has(key);
                 return (
-                  <section key={semester} className="card p-0 overflow-hidden">
+                  <section key={key} className="card p-0 overflow-hidden">
                     <header
                       className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 select-none hover:bg-surface-50 dark:hover:bg-surface-800/40"
                       onClick={() => {
-                        toggle(setCollapsedSemesters)(semester);
+                        toggle(setCollapsedSemesters)(key);
                         // Clicking a header always focuses the breadcrumb on that
                         // level — collapse/expand stays orthogonal.
-                        setCrumb(semester, null);
+                        setCrumb(position, null);
                       }}
                     >
                       <h3 className="flex items-center gap-2 text-base font-bold">
                         <ChevronDown size={16} className={`text-surface-400 transition-transform ${open ? '' : '-rotate-90'}`} />
-                        {t('Semester')} {semester}
+                        {semesterLabel(studyYear, semester, lang)}
                       </h3>
                       <div className="flex items-center gap-2 text-xs text-surface-500">
                         {canWriteModules && (
@@ -663,7 +671,7 @@ export function AcademicsPage() {
                             className="btn-secondary !py-1.5 !text-xs"
                             onClick={(e) => {
                               e.stopPropagation();
-                              openModule(semester, null);
+                              openModule(position, null);
                             }}
                           >
                             <Plus size={13} className="mr-1" /> {t('Add Module')}
@@ -688,7 +696,7 @@ export function AcademicsPage() {
                                 onClick={() => {
                                   toggle(setCollapsedUnits)(unit);
                                   // Always focus the breadcrumb on the unit.
-                                  setCrumb(semester, unit);
+                                  setCrumb(position, unit);
                                 }}
                               >
                                 <h4 className="flex items-center gap-2 text-sm font-semibold">
@@ -709,7 +717,7 @@ export function AcademicsPage() {
                                     className="btn-secondary !py-1 !text-xs"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      openModule(semester, unit);
+                                      openModule(position, unit);
                                     }}
                                   >
                                     <Plus size={12} className="mr-1" /> {t('Add Module')}
@@ -770,6 +778,7 @@ export function AcademicsPage() {
           academicYearId={academicYearId}
           defaultProgramId={moduleModal.defaults?.programId}
           defaultUnit={moduleModal.defaults?.unit}
+          defaultStudyYear={moduleModal.defaults?.studyYear != null ? String(moduleModal.defaults.studyYear) : undefined}
           defaultSemester={moduleModal.defaults?.semester != null ? String(moduleModal.defaults.semester) : undefined}
           onClose={() => setModuleModal(null)}
           onSaved={async () => {
@@ -825,14 +834,14 @@ function Breadcrumbs({
   onUnit,
 }: {
   program: Program | null;
-  crumbSemester: number | null;
+  crumbSemester: { studyYear: number; semester: number } | null;
   crumbUnit: string | null;
   onHome: () => void;
   onProgram: () => void;
-  onSemester: (s: number) => void;
+  onSemester: (s: { studyYear: number; semester: number }) => void;
   onUnit: (u: string) => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const crumb = (label: React.ReactNode, onClick: () => void, active: boolean) => (
     <button
       onClick={onClick}
@@ -857,7 +866,7 @@ function Breadcrumbs({
       {program && crumbSemester != null && (
         <>
           <ChevronRight size={14} className="text-surface-400" />
-          {crumb(`${t('Semester')} ${crumbSemester}`, () => onSemester(crumbSemester), crumbUnit === null)}
+          {crumb(semesterLabel(crumbSemester.studyYear, crumbSemester.semester, lang), () => onSemester(crumbSemester), crumbUnit === null)}
         </>
       )}
       {program && crumbUnit != null && (

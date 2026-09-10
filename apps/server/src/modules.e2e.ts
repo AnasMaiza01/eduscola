@@ -192,20 +192,29 @@ async function main(): Promise<void> {
   // Give acme's modules some UE structure so the grouping is exercised.
   await send('POST', '/modules', acme, { programId: acmeProg.id, name: 'Algebra', code: 'UE-ALG', semester: 1, unit: 'Sciences Fondamentales', credits: 4, heuresCours: 20, heuresTd: 10 });
   await send('POST', '/modules', acme, { programId: acmeProg.id, name: 'Analysis', code: 'UE-ANA', semester: 1, unit: 'Sciences Fondamentales', credits: 3, heuresCours: 15, heuresTp: 5 });
-  await send('POST', '/modules', acme, { programId: acmeProg.id, name: 'Databases', code: 'UE-BDD', semester: 3, unit: 'Informatique', credits: 5 });
+  await send('POST', '/modules', acme, { programId: acmeProg.id, name: 'Databases', code: 'UE-BDD', studyYear: 2, semester: 1, unit: 'Informatique', credits: 5 });
   const cur = (await send('GET', `/academics/${acmeProg.id}`, acme)).body;
   check('GET /academics/:programId → 2xx + program identity', cur.program?.name === 'Bachelor CS' && cur.program?.code === 'BCS');
   const sems = (cur.semesters ?? []) as any[];
-  check('semesters sorted ascending, one per semester present', Array.isArray(sems) && sems.length >= 3 && sems.every((s, i, a) => i === 0 || a[i - 1].semester < s.semester));
-  const s1 = sems.find((s: any) => s.semester === 1);
+  check('semesters sorted by (studyYear, semester), one per position present', Array.isArray(sems) && sems.length >= 3 && sems.every((s, i, a) => i === 0 || a[i - 1].studyYear < s.studyYear || (a[i - 1].studyYear === s.studyYear && a[i - 1].semester < s.semester)));
+  const s1 = sems.find((s: any) => s.studyYear === 1 && s.semester === 1);
   const fund = s1?.units?.find((u: any) => u.name === 'Sciences Fondamentales');
   check('same-unit modules share one unit with summed credits', fund?.modules?.length === 2 && fund.credits === 7);
   check('module hours = CM + TD + TP', fund?.modules?.find((m: any) => m.code === 'UE-ALG')?.hours === 30 && fund?.modules?.find((m: any) => m.code === 'UE-ANA')?.hours === 20);
   const uncat = s1?.units?.find((u: any) => u.name === 'Uncategorized');
   check('unit-less modules land in the per-semester Uncategorized unit, kept last', !!uncat && uncat.modules.length >= 2 && s1.units[s1.units.length - 1].name === 'Uncategorized');
   check('semester credits = sum of its modules', s1.credits === 7);
-  const s3 = sems.find((s: any) => s.semester === 3);
+  const s3 = sems.find((s: any) => s.studyYear === 2 && s.semester === 1);
   check('a different unit groups independently in its semester', s3?.units?.length === 1 && s3?.units?.[0]?.name === 'Informatique' && s3.units[0].credits === 5);
+  // Feedback #381: a module's position is (année d'études, semestre 1|2).
+  banner('6c. studyYear + semester 1|2');
+  check('studyYear defaults to 1', mod.studyYear === 1 && ue.studyYear === 1);
+  check('semester 3 is refused (only 1 or 2 within a study year)', (await send('POST', '/modules', acme, { programId: acmeProg.id, name: 'Bad', code: 'UE-BAD', semester: 3 })).status === 400);
+  const y2 = (await send('GET', '/modules?studyYear=2', acme)).body.modules as any[];
+  check('studyYear filter returns only that year', y2.length >= 1 && y2.every((m) => m.studyYear === 2 && m.code === 'UE-BDD' || m.studyYear === 2));
+  const moved = await send('PATCH', `/modules/${ue.id}`, acme, { studyYear: 3, semester: 2 });
+  check('update moves a module to another (year, semester)', moved.ok && moved.body.module.studyYear === 3 && moved.body.module.semester === 2);
+  await send('PATCH', `/modules/${ue.id}`, acme, { studyYear: 1, semester: 1 });
   check('getCurriculum for an unknown program → 404', (await send('GET', '/academics/99999999', acme)).status === 404);
   check("getCurriculum for another tenant's program → 404 (isolation)", (await send('GET', `/academics/${globexProg.id}`, acme)).status === 404);
   check('getCurriculum without token → 401', (await send('GET', `/academics/${acmeProg.id}`)).status === 401);

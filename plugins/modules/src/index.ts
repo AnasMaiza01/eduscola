@@ -32,6 +32,7 @@ interface ModuleRow {
   program_id: string;
   name: string;
   code: string;
+  study_year: number | null;
   semester: number;
   credits: number;
   unit: string | null;
@@ -48,7 +49,7 @@ interface ModuleRow {
 }
 
 const COLUMNS =
-  'id, program_id, name, code, semester::int AS semester, credits::float8 AS credits, unit, description, coefficient::float8 AS coefficient, heures_cours::float8 AS heures_cours, heures_td::float8 AS heures_td, heures_tp::float8 AS heures_tp, regime, prerequisites, academic_year_id::text AS academic_year_id, created_at, updated_at';
+  'id, program_id, name, code, study_year::int AS study_year, semester::int AS semester, credits::float8 AS credits, unit, description, coefficient::float8 AS coefficient, heures_cours::float8 AS heures_cours, heures_td::float8 AS heures_td, heures_tp::float8 AS heures_tp, regime, prerequisites, academic_year_id::text AS academic_year_id, created_at, updated_at';
 
 /** '1,2,3' → ['1','2','3']; empty/null → []. */
 function parsePrerequisites(value: string | null): string[] {
@@ -92,6 +93,7 @@ async function toResponse(ctx: PluginExecutionContext, row: ModuleRow): Promise<
     programName,
     name: row.name,
     code: row.code,
+    studyYear: row.study_year ?? 1,
     semester: row.semester,
     credits: row.credits,
     unit: row.unit,
@@ -122,6 +124,7 @@ async function toResponses(ctx: PluginExecutionContext, rows: ModuleRow[]): Prom
       programName: names.get(row.program_id) ?? null,
       name: row.name,
       code: row.code,
+      studyYear: row.study_year ?? 1,
       semester: row.semester,
       credits: row.credits,
       unit: row.unit,
@@ -249,6 +252,25 @@ const modules: PluginModule = {
           DROP INDEX IF EXISTS modules__module_code_active_key;
           ALTER TABLE modules__module ADD CONSTRAINT modules__module_code_key UNIQUE (code);`,
       },
+      {
+        // Feedback #381: a module's position is (année d'études, semestre 1|2),
+        // not a semester counted across the whole programme (S1…S6). The old
+        // number folds into the pair losslessly (S5 → 3ème année, semestre 1)
+        // — EXCEPT for rows the iteam parity import already stored per-year,
+        // which carry level '1A'/'2A' + semester 1|2: for those the year comes
+        // from `level`, or the "2A / semestre 2" rows would land in 1ère année.
+        // Only rows still without a study_year are touched, so a second run
+        // and a tenant provisioned after this are no-ops.
+        id: '0006_module_study_year',
+        up: `
+          ALTER TABLE modules__module ADD COLUMN IF NOT EXISTS study_year INTEGER;
+          UPDATE modules__module
+             SET study_year = CASE WHEN level ~ '^[0-9]' THEN substring(level from '^([0-9]+)')::int
+                                   ELSE ((semester - 1) / 2) + 1 END,
+                 semester   = ((semester - 1) % 2) + 1
+           WHERE study_year IS NULL AND semester >= 1;`,
+        down: `ALTER TABLE modules__module DROP COLUMN IF EXISTS study_year;`,
+      },
     ],
   },
 
@@ -268,7 +290,7 @@ const modules: PluginModule = {
 
     reg.onRequest('create', 1, async (payload, ctx) => {
       const parsed = CreateModuleSchema.safeParse(payload);
-      if (!parsed.success) throw new Error('programId, name, code and semester are required');
+      if (!parsed.success) throw new Error('programId, name, code and semester (1 or 2) are required');
       const m = parsed.data;
       // Validate the referenced program exists (over the bus) BEFORE opening the tx.
       await assertProgramExists(ctx, m.programId);
@@ -276,8 +298,8 @@ const modules: PluginModule = {
       const id = await ctx.tx(async (t) => {
         if (await codeTaken(t, m.code.trim())) throw new Error(`a module with code "${m.code}" already exists`);
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO modules__module (program_id, name, code, semester, credits, unit, description, coefficient, heures_cours, heures_td, heures_tp, regime, prerequisites, academic_year_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+          `INSERT INTO modules__module (program_id, name, code, semester, credits, unit, description, coefficient, heures_cours, heures_td, heures_tp, regime, prerequisites, academic_year_id, study_year)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
           [
             m.programId,
             m.name.trim(),
@@ -293,6 +315,7 @@ const modules: PluginModule = {
             m.regime ?? null,
             m.prerequisites?.length ? m.prerequisites.join(',') : null,
             academicYearId,
+            m.studyYear ?? 1,
           ],
         );
         t.emit('modules.module.created', 1, { id: rows[0].id, code: m.code, programId: m.programId });
@@ -315,6 +338,10 @@ const modules: PluginModule = {
         params.push(f.programId);
         clauses.push(`program_id = $${params.length}`);
       }
+      if (f.studyYear !== undefined) {
+        params.push(f.studyYear);
+        clauses.push(`study_year = $${params.length}`);
+      }
       if (f.semester !== undefined) {
         params.push(f.semester);
         clauses.push(`semester = $${params.length}`);
@@ -329,7 +356,7 @@ const modules: PluginModule = {
       }
       clauses.push('deleted_at IS NULL');
       const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-      let sql = `SELECT ${COLUMNS} FROM modules__module ${where} ORDER BY semester ASC, id DESC`;
+      let sql = `SELECT ${COLUMNS} FROM modules__module ${where} ORDER BY study_year ASC, semester ASC, id DESC`;
       if (f.limit !== undefined) { params.push(f.limit); sql += ` LIMIT $${params.length}`; }
       if (f.offset !== undefined) { params.push(f.offset); sql += ` OFFSET $${params.length}`; }
       const rows = await ctx.db.query<ModuleRow>(sql, params);
@@ -340,7 +367,7 @@ const modules: PluginModule = {
       const parsed = GetModulesByProgramSchema.safeParse(payload);
       if (!parsed.success) throw new Error('programId is required');
       const rows = await ctx.db.query<ModuleRow>(
-        `SELECT ${COLUMNS} FROM modules__module WHERE program_id = $1 AND deleted_at IS NULL ORDER BY semester ASC, id DESC`,
+        `SELECT ${COLUMNS} FROM modules__module WHERE program_id = $1 AND deleted_at IS NULL ORDER BY study_year ASC, semester ASC, id DESC`,
         [parsed.data.programId],
       );
       return { modules: await toResponses(ctx, rows) };
@@ -357,6 +384,7 @@ const modules: PluginModule = {
         credits: row.credits,
         coefficient: row.coefficient,
         regime: row.regime,
+        studyYear: row.study_year ?? 1,
         semester: row.semester,
         unit: row.unit,
         academicYearId: row.academic_year_id ?? null,
@@ -366,14 +394,17 @@ const modules: PluginModule = {
     // Group rows into Semester → Unit → Module. Units sort alphabetically; a
     // unit-less module lands in the 'Uncategorized' unit, which is kept last.
     const groupCurriculum = (rows: ModuleRow[]): CurriculumSemester[] => {
-      const bySemester = new Map<number, ModuleRow[]>();
+      // Keyed by (study year, semester) — the position feedback #381 asked for.
+      const bySemester = new Map<string, { studyYear: number; semester: number; rows: ModuleRow[] }>();
       for (const row of rows) {
-        const list = bySemester.get(row.semester) ?? [];
-        list.push(row);
-        bySemester.set(row.semester, list);
+        const studyYear = row.study_year ?? 1;
+        const key = `${studyYear}|${row.semester}`;
+        const entry = bySemester.get(key) ?? { studyYear, semester: row.semester, rows: [] };
+        entry.rows.push(row);
+        bySemester.set(key, entry);
       }
       const semesters: CurriculumSemester[] = [];
-      for (const [semester, srows] of [...bySemester.entries()].sort((a, b) => a[0] - b[0])) {
+      for (const { studyYear, semester, rows: srows } of [...bySemester.values()].sort((a, b) => a.studyYear - b.studyYear || a.semester - b.semester)) {
         const byUnit = new Map<string, CurriculumUnit>();
         const uncategorized: CurriculumModule[] = [];
         for (const row of srows) {
@@ -399,6 +430,7 @@ const modules: PluginModule = {
           });
         }
         semesters.push({
+          studyYear,
           semester,
           credits: srows.reduce((s, r) => s + r.credits, 0),
           units,
@@ -414,7 +446,7 @@ const modules: PluginModule = {
       if (!parsed.success) throw new Error('programId is required');
       await assertProgramExists(ctx, parsed.data.programId);
       const rows = await ctx.db.query<ModuleRow>(
-        `SELECT ${COLUMNS} FROM modules__module WHERE program_id = $1 AND deleted_at IS NULL ORDER BY semester ASC, name ASC`,
+        `SELECT ${COLUMNS} FROM modules__module WHERE program_id = $1 AND deleted_at IS NULL ORDER BY study_year ASC, semester ASC, name ASC`,
         [parsed.data.programId],
       );
       const programRes = await ctx.request('programs', 'getById', 1, { id: parsed.data.programId });
@@ -462,6 +494,7 @@ const modules: PluginModule = {
                   heures_tp   = CASE WHEN $17::boolean THEN $18 ELSE heures_tp END,
                   regime      = CASE WHEN $19::boolean THEN $20 ELSE regime END,
                   prerequisites = CASE WHEN $21::boolean THEN $22 ELSE prerequisites END,
+                  study_year  = COALESCE($23, study_year),
                   updated_at  = now()
             WHERE id = $1 AND deleted_at IS NULL
           RETURNING id`,
@@ -488,6 +521,7 @@ const modules: PluginModule = {
             m.regime ?? null,
             m.prerequisites !== undefined,
             m.prerequisites?.length ? m.prerequisites.join(',') : null,
+            m.studyYear ?? null,
           ],
         );
         if (!rows[0]) throw new Error('module not found');

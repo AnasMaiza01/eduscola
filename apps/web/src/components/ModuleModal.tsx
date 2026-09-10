@@ -2,6 +2,8 @@ import { useState, FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
 import { apiCreateModule, apiUpdateModule, Module, ModuleInput, Program } from '../api';
 import { Modal } from './ui/Modal';
+import { useI18n } from '../i18n';
+import { studyYearLabel } from '../utils/studyYear';
 
 /**
  * Create/edit modal for a Module (Unité d'Enseignement), shared by the list
@@ -15,6 +17,7 @@ export function ModuleModal({
   academicYearId,
   defaultProgramId,
   defaultUnit,
+  defaultStudyYear,
   defaultSemester,
   onClose,
   onSaved,
@@ -24,6 +27,7 @@ export function ModuleModal({
   academicYearId?: string;
   defaultProgramId?: string;
   defaultUnit?: string;
+  defaultStudyYear?: string;
   defaultSemester?: string;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
@@ -31,6 +35,8 @@ export function ModuleModal({
   const [programId, setProgramId] = useState(module?.programId ?? defaultProgramId ?? programs[0]?.id ?? '');
   const [name, setName] = useState(module?.name ?? '');
   const [code, setCode] = useState(module?.code ?? '');
+  const { lang } = useI18n();
+  const [studyYear, setStudyYear] = useState(String(module?.studyYear ?? defaultStudyYear ?? 1));
   const [semester, setSemester] = useState(String(module?.semester ?? defaultSemester ?? 1));
   const [unit, setUnit] = useState(module?.unit ?? defaultUnit ?? '');
   const [credits, setCredits] = useState(String(module?.credits ?? 0));
@@ -43,10 +49,11 @@ export function ModuleModal({
   const [description, setDescription] = useState(module?.description ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Two semesters per academic year, numbered cumulatively across the programme
-  // — a 3-year filière has semesters 1..6, never a 7th. Derived from the
-  // currently-picked programme so it follows the dropdown.
-  const semesterMax = (programs.find((p) => p.id === programId)?.durationYears ?? 0) * 2 || undefined;
+  // A module sits in an année d'études and one of its TWO semesters (feedback
+  // #381: "there is no semester 5 or 6"). The year range follows the picked
+  // programme's duration; a programme with no duration gets a free number.
+  const yearMax = programs.find((p) => p.id === programId)?.durationYears || undefined;
+  const yearOptions = yearMax ? Array.from({ length: yearMax }, (_, i) => i + 1) : null;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -61,7 +68,8 @@ export function ModuleModal({
         programId,
         name: name.trim(),
         code: code.trim(),
-        semester: Number(semester) || 1,
+        studyYear: Number(studyYear) || 1,
+        semester: Number(semester) === 2 ? 2 : 1,
         unit: unit.trim() || null,
         credits: Number(credits) || 0,
         description: description.trim() || null,
@@ -121,17 +129,24 @@ export function ModuleModal({
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Semester {semesterMax ? <span className="text-surface-400">(1–{semesterMax})</span> : null}
+            Year of study {yearMax ? <span className="text-surface-400">(1–{yearMax})</span> : null}
           </label>
-          <input
-            className="field"
-            type="number"
-            min={1}
-            max={semesterMax}
-            value={semester}
-            onChange={(e) => setSemester(e.target.value)}
-            required
-          />
+          {yearOptions ? (
+            <select className="field" value={studyYear} onChange={(e) => setStudyYear(e.target.value)} required>
+              {yearOptions.map((y) => (
+                <option key={y} value={y}>{studyYearLabel(y, lang)}</option>
+              ))}
+            </select>
+          ) : (
+            <input className="field" type="number" min={1} value={studyYear} onChange={(e) => setStudyYear(e.target.value)} required />
+          )}
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Semester</label>
+          <select className="field" value={semester} onChange={(e) => setSemester(e.target.value)} required>
+            <option value="1">Semester 1</option>
+            <option value="2">Semester 2</option>
+          </select>
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">

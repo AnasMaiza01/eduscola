@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { apiGetProgram, apiDeleteProgram, Program, Module } from '../api';
 import { useI18n } from '../i18n';
+import { semesterLabel } from '../utils/studyYear';
 import { useSubscription } from '../subscription';
 import { ProgramModal } from '../components/ProgramModal';
 
@@ -22,7 +23,7 @@ import { ProgramModal } from '../components/ProgramModal';
 export function ProgramDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const mayWrite = useSubscription().canWrite('programs');
 
   const [program, setProgram] = useState<Program | null>(null);
@@ -196,7 +197,7 @@ export function ProgramDetailPage() {
                   >
                     <td className="px-4 py-3 font-mono text-xs text-surface-500">{m.code}</td>
                     <td className="px-4 py-3 font-medium">{m.name}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{m.semester}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{semesterLabel(m.studyYear, m.semester, lang)}</td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{m.credits}</td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{m.courseCount}</td>
                   </tr>

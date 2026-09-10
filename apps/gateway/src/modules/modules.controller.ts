@@ -57,6 +57,7 @@ export class ModulesController {
   async list(
     @Query('search') search?: string,
     @Query('programId') programId?: string,
+    @Query('studyYear') studyYear?: string,
     @Query('semester') semester?: string,
     @Query('academicYearId') academicYearId?: string,
     @Query('limit') limit?: string,
@@ -65,6 +66,7 @@ export class ModulesController {
     const res = await this.call('list', {
       ...(search ? { search } : {}),
       ...(programId ? { programId } : {}),
+      ...(studyYear !== undefined ? { studyYear: Number(studyYear) } : {}),
       ...(semester !== undefined ? { semester: Number(semester) } : {}),
       ...(academicYearId ? { academicYearId } : {}),
       ...(limit !== undefined ? { limit: Number(limit) } : {}),
@@ -121,6 +123,7 @@ export class ModulesController {
       programId?: string;
       name?: string;
       code?: string;
+      studyYear?: number;
       semester?: number;
       credits?: number;
       unit?: string;

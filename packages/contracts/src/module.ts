@@ -11,6 +11,12 @@ import { blankToUndefined } from './zod-optional-id';
  * rendered as a string) and its existence is validated over the bus at write
  * time (modules → programs.getById). `programName` and `courseCount` are resolved
  * at read time over the bus. `code` is unique per tenant.
+ *
+ * A module sits in a STUDY YEAR (`studyYear`: 1 = 1ère année) and in one of
+ * that year's TWO semesters (`semester`: 1 | 2). Semesters used to be numbered
+ * cumulatively across the programme (S1…S6) — feedback #381: "there is no
+ * semester 5 or 6, always 2 semesters for every filière" — so the pair is
+ * now the position, and the migration split the old number into it.
  */
 
 export const CreateModuleSchema = blankToUndefined(
@@ -18,7 +24,10 @@ export const CreateModuleSchema = blankToUndefined(
   programId: z.string().min(1),
   name: z.string().min(1),
   code: z.string().min(1),
-  semester: z.number().int().positive(),
+  /** Année d'études, 1-based (1ère année = 1). Defaults to 1. */
+  studyYear: z.number().int().positive().optional(),
+  /** Semester WITHIN the study year: 1 or 2. */
+  semester: z.number().int().min(1).max(2),
   credits: z.number().nonnegative().default(0),
   /** The teaching unit (UE) this module belongs to within its semester, e.g. "Sciences Fondamentales I". */
   unit: z.string().min(1).nullish(),
@@ -40,7 +49,8 @@ export const UpdateModuleSchema = z
     programId: z.string().min(1).optional(),
     name: z.string().min(1).optional(),
     code: z.string().min(1).optional(),
-    semester: z.number().int().positive().optional(),
+    studyYear: z.number().int().positive().optional(),
+    semester: z.number().int().min(1).max(2).optional(),
     credits: z.number().nonnegative().optional(),
     /** The teaching unit (UE) this module belongs to within its semester; null clears it. */
     unit: z.string().min(1).nullable().optional(),
@@ -61,7 +71,8 @@ export type UpdateModuleDto = z.infer<typeof UpdateModuleSchema>;
 export const GetModulesSchema = z.object({
   search: z.string().min(1).optional(),
   programId: z.string().min(1).optional(),
-  semester: z.number().int().positive().optional(),
+  studyYear: z.number().int().positive().optional(),
+  semester: z.number().int().min(1).max(2).optional(),
   academicYearId: z.string().min(1).optional(),
   limit: z.number().int().positive().max(500).optional(),
   offset: z.number().int().nonnegative().optional(),
@@ -81,6 +92,9 @@ export interface ModuleResponse {
   programName: string | null;
   name: string;
   code: string;
+  /** Année d'études, 1-based. */
+  studyYear: number;
+  /** Semester within the study year: 1 | 2. */
   semester: number;
   credits: number;
   /** The teaching unit (UE) this module belongs to within its semester (null = unassigned). */
@@ -119,6 +133,7 @@ export interface CurriculumModule {
   credits: number;
   coefficient: number | null;
   regime: string | null;
+  studyYear: number;
   semester: number;
   /** The teaching unit (UE) label; null when unassigned. */
   unit: string | null;
@@ -136,7 +151,9 @@ export interface CurriculumUnit {
 
 /** One semester of the study plan. */
 export interface CurriculumSemester {
-  /** 1-based semester number. */
+  /** Année d'études, 1-based; the array is ordered by (studyYear, semester). */
+  studyYear: number;
+  /** Semester within the study year: 1 | 2. */
   semester: number;
   /** Total credits across the semester's modules. */
   credits: number;

@@ -455,8 +455,12 @@ async function authenticate() {
     for (const w of wanted) {
       const { row } = w;
       const code = codeOf(w);
+      // The site numbers semesters across the programme (S1…S6); the tenant
+      // stores (année d'études, semestre 1|2) — modules 0006, feedback #381.
+      const studyYear = Math.floor((row.semester - 1) / 2) + 1;
+      const semInYear = ((row.semester - 1) % 2) + 1;
       const body = {
-        programId: String(w.program.id), name: row.name, code, semester: row.semester,
+        programId: String(w.program.id), name: row.name, code, studyYear, semester: semInYear,
         credits: row.ects ?? 0,
         ...(row.unit ? { unit: row.unit } : {}),
         ...(row.coef != null ? { coefficient: row.coef } : {}),
@@ -476,6 +480,7 @@ async function authenticate() {
         const patch = {};
         if (prev.name !== body.name) { patch.name = body.name; renames.push(`${code}: "${prev.name}" → "${body.name}"`); }
         if (prev.semester !== body.semester) patch.semester = body.semester;
+        if ((prev.studyYear ?? 1) !== body.studyYear) patch.studyYear = body.studyYear;
         if (Number(prev.credits ?? 0) !== Number(body.credits)) patch.credits = body.credits;
         if ((prev.unit ?? null) !== (body.unit ?? null)) patch.unit = body.unit ?? null;
         for (const k of ['coefficient', 'heuresCours', 'heuresTp']) {
@@ -515,7 +520,7 @@ async function authenticate() {
         name: row.name, code, credits: row.ects ?? 0,
         programId: String(w.program.id),
         ...(mod ? { moduleId: String(mod.id) } : {}),
-        semester: `S${row.semester}`, level: LEVEL,
+        semester: `S${((row.semester - 1) % 2) + 1}`, level: LEVEL,
         ...(row.lecture != null ? { heuresCours: row.lecture } : {}),
         ...(row.workshop != null ? { heuresTp: row.workshop } : {}),
         ...(row.project != null ? { heuresProjet: row.project } : {}),

@@ -125,7 +125,9 @@ export function ModulesPage() {
         </select>
         <select className="field max-w-[10rem]" value={semesterFilter} onChange={(e) => setSemesterFilter(e.target.value)}>
           <option value="">All semesters</option>
-          {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => (
+          {/* Two semesters per année d'études (feedback #381) — the year is a
+              property of the module row, not of this filter. */}
+          {[1, 2].map((s) => (
             <option key={s} value={s}>
               Semester {s}
             </option>
@@ -186,7 +188,7 @@ export function ModulesPage() {
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
                       {m.programName ?? <span className="text-surface-400">—</span>}
                     </td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">S{m.semester}</td>
+                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">Y{m.studyYear} · S{m.semester}</td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{m.coefficient ?? '—'}</td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
                       {m.regime ? (
