@@ -1525,16 +1525,28 @@ function ExamsTabContent() {
 
 /* ======================== 7. Réclamations ======================== */
 
+/** Rows per page — this table had no cap at all (feedback: "infinite scrolling"), unlike every other list on this page. */
+const COMPLAINTS_PAGE_SIZE = 20;
+
 function ComplaintsTab() {
   const { t } = useI18n();
   const [status, setStatus] = useState<ComplaintStatus | ''>('open');
   const [complaints, setComplaints] = useState<Complaint[] | null>(null);
   const [responding, setResponding] = useState<Complaint | null>(null);
+  const [page, setPage] = useState(1);
 
   async function reload() {
     try { setComplaints(await apiListComplaints({ status: status || undefined })); } catch { setComplaints([]); }
   }
   useEffect(() => { reload(); }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setPage(1); }, [status]);
+
+  const total = complaints?.length ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / COMPLAINTS_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = (complaints ?? []).slice((safePage - 1) * COMPLAINTS_PAGE_SIZE, safePage * COMPLAINTS_PAGE_SIZE);
+  const rangeStart = total === 0 ? 0 : (safePage - 1) * COMPLAINTS_PAGE_SIZE + 1;
+  const rangeEnd = Math.min(safePage * COMPLAINTS_PAGE_SIZE, total);
 
   return (
     <div className="space-y-4">
@@ -1559,9 +1571,9 @@ function ComplaintsTab() {
             <tbody>
               {complaints === null ? (
                 <tr><td colSpan={5} className="px-4 py-8 text-center text-surface-400"><Loader2 size={18} className="mx-auto animate-spin" /></td></tr>
-              ) : complaints.length === 0 ? (
+              ) : total === 0 ? (
                 <tr><td colSpan={5} className="px-4 py-8 text-center text-surface-400">{t('No complaints.')}</td></tr>
-              ) : complaints.map((c) => (
+              ) : pageRows.map((c) => (
                 <tr key={c.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                   <td className="px-4 py-3 font-medium">{c.studentName ?? c.studentId}</td>
                   <td className="px-4 py-3 capitalize text-surface-600 dark:text-surface-300">{c.type}</td>
@@ -1573,6 +1585,28 @@ function ComplaintsTab() {
             </tbody>
           </table>
         </div>
+        {total > COMPLAINTS_PAGE_SIZE && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-100 px-4 py-2.5 text-sm dark:border-surface-800">
+            <span className="text-surface-500">{rangeStart}–{rangeEnd} {t('of')} {total}</span>
+            <div className="flex items-center gap-2">
+              <button
+                className="rounded-lg border border-surface-200 px-3 py-1 disabled:opacity-40 dark:border-surface-700"
+                onClick={() => setPage((pg) => Math.max(1, pg - 1))}
+                disabled={safePage <= 1}
+              >
+                {t('Previous')}
+              </button>
+              <span className="text-surface-500">{t('Page')} {safePage} {t('of')} {totalPages}</span>
+              <button
+                className="rounded-lg border border-surface-200 px-3 py-1 disabled:opacity-40 dark:border-surface-700"
+                onClick={() => setPage((pg) => Math.min(totalPages, pg + 1))}
+                disabled={safePage >= totalPages}
+              >
+                {t('Next')}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
       {responding && <RespondComplaintModal complaint={responding} onClose={() => setResponding(null)} onSaved={async () => { setResponding(null); await reload(); }} />}
     </div>
