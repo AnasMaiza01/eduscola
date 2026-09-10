@@ -29,7 +29,7 @@ import { Overlay } from '../components/ui/Modal';
 export function AcademicsPage() {
   const { t } = useI18n();
   const { canWrite } = useSubscription();
-  const { academicYearId } = useAcademicYear();
+  const { academicYearId, years, selected: selectedYear, select: selectYear } = useAcademicYear();
   const canWritePrograms = canWrite('programs');
   const canWriteModules = canWrite('modules');
   const canWriteCourses = canWrite('courses');
@@ -39,6 +39,16 @@ export function AcademicsPage() {
   const [programs, setPrograms] = useState<Program[]>([]);
   const [programsError, setProgramsError] = useState<string | null>(null);
   const [modules, setModules] = useState<Module[]>([]);
+  /*
+   * Where this programme's modules live when the selected year has none
+   * (feedback #380: "why I don't see module or subjects here?" — the header
+   * was on 2026/2027 and every module in the tenant is scoped to 2025/2026,
+   * so a programme WITH a full study plan showed the same empty state as one
+   * that has never had a module). Filled by a second, year-UNSCOPED fetch
+   * only when the scoped one comes back empty, so the common path costs
+   * nothing extra.
+   */
+  const [modulesElsewhere, setModulesElsewhere] = useState<Array<{ yearId: string | null; count: number }>>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -133,6 +143,15 @@ export function AcademicsPage() {
       const result = await apiListModules({ programId: selectedId, academicYearId });
       if (requestId !== modulesRequestId.current) return; // superseded by a newer request
       setModules(result);
+      let elsewhere: Array<{ yearId: string | null; count: number }> = [];
+      if (result.length === 0 && academicYearId) {
+        const all = await apiListModules({ programId: selectedId });
+        if (requestId !== modulesRequestId.current) return;
+        const counts = new Map<string | null, number>();
+        for (const m of all) counts.set(m.academicYearId ?? null, (counts.get(m.academicYearId ?? null) ?? 0) + 1);
+        elsewhere = [...counts.entries()].map(([yearId, count]) => ({ yearId, count }));
+      }
+      setModulesElsewhere(elsewhere);
     } catch (e) {
       if (requestId !== modulesRequestId.current) return;
       setModules([]);
@@ -585,7 +604,39 @@ export function AcademicsPage() {
           ) : programModules.length === 0 ? (
             <div className="card flex flex-col items-center gap-2 py-12 text-center">
               <Boxes size={26} className="text-surface-400" />
-              <p className="text-sm text-surface-500">{t('No modules yet for this program.')}</p>
+              {modulesElsewhere.length > 0 && selectedYear ? (
+                <>
+                  {/* The year filter is what is hiding them — say so, and offer
+                      the switch, instead of the same wording a programme with
+                      no study plan at all gets. */}
+                  <p className="text-sm text-surface-500">
+                    {t('This program has no modules for')} <span className="font-medium text-surface-700 dark:text-surface-200">{selectedYear.name}</span>.
+                  </p>
+                  <p className="text-sm text-surface-500">{t('They exist for other years — switch the header year to see them:')}</p>
+                  <div className="mt-1 flex flex-wrap justify-center gap-2">
+                    {modulesElsewhere.map(({ yearId, count }) => {
+                      const year = yearId ? years.find((y) => String(y.id) === String(yearId)) ?? null : null;
+                      const label = year ? year.name : yearId ? `#${yearId}` : t('No year');
+                      return year ? (
+                        <button
+                          key={label}
+                          type="button"
+                          onClick={() => selectYear(String(year.id))}
+                          className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-100 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300 dark:hover:bg-brand-500/20"
+                        >
+                          {label} · {count} {t(count === 1 ? 'module' : 'modules')}
+                        </button>
+                      ) : (
+                        <span key={label} className="rounded-lg border border-surface-200 px-3 py-1.5 text-sm text-surface-500 dark:border-surface-700">
+                          {label} · {count} {t(count === 1 ? 'module' : 'modules')}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <p className="text-sm text-surface-500">{t('No modules yet for this program.')}</p>
+              )}
             </div>
           ) : (
             <div className="space-y-4">
