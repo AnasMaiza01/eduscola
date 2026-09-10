@@ -85,7 +85,8 @@ export function MarketingLocaleProvider({ children }: { children: ReactNode }) {
    *    marketing catalogue key got rewritten by the wrong translator. The
    *    dashboard has its OWN translator (`startAutoTranslate`, AppShell).
    */
-  const isDashboard = useLocation().pathname.startsWith('/dashboard');
+  const { pathname } = useLocation();
+  const isDashboard = pathname.startsWith('/dashboard');
 
   const setLocale = useCallback((l: MarketingLocale) => {
     setLocaleState(l);
@@ -99,6 +100,13 @@ export function MarketingLocaleProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (isDashboard) return;
     applyDocumentLocale(locale);
+    // `startCatalogueTranslate` applies to the CURRENT dom synchronously before
+    // returning, so re-running it per navigation (not just per locale change) is
+    // what makes a route change land already-translated instead of visibly
+    // flashing English for the ~60ms the MutationObserver inside it debounces
+    // by. React Router swaps the page under `rootRef` without remounting this
+    // provider, so `pathname` has to be a dependency here or a navigation would
+    // only ever get caught by that debounced observer.
     const stop = startCatalogueTranslate(rootRef.current, locale);
     // Measure AFTER the pass, so coverage reflects the page as rendered rather
     // than a build-time guess.
@@ -107,7 +115,7 @@ export function MarketingLocaleProvider({ children }: { children: ReactNode }) {
       clearTimeout(t);
       stop();
     };
-  }, [locale, isDashboard]);
+  }, [locale, isDashboard, pathname]);
 
   const available = useMemo(() => {
     const list: MarketingLocale[] = ['fr', 'en'];

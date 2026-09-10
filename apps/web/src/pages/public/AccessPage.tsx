@@ -26,9 +26,15 @@ import { tenantSlugFromCode } from '../../api';
  * "no such institution". A public endpoint that confirms which codes are real is
  * an enumeration oracle over the platform's customer list.
  */
+// The "not found" case carries the code the visitor typed, which cannot go
+// through the static translation catalogue (it's not a fixed string) — so the
+// error is rendered from static, catalogue-covered fragments around it rather
+// than one pre-built sentence (see the render below).
+type AccessError = { kind: 'invalid' } | { kind: 'not-found'; code: string };
+
 export function AccessPage() {
   const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<AccessError | null>(null);
   const [busy, setBusy] = useState(false);
 
   // Same shape the gateway enforces (TENANT_CODE_RE) — mirrored, since the web
@@ -39,7 +45,7 @@ export function AccessPage() {
     e.preventDefault();
     const c = normalise(code);
     if (c.length < 2) {
-      setError('Enter the code of your institution (at least 2 characters).');
+      setError({ kind: 'invalid' });
       return;
     }
     setBusy(true);
@@ -48,7 +54,7 @@ export function AccessPage() {
       const res = await fetch(`${BASE}/tenants/branding`, { headers: { 'X-Tenant-Code': c } });
       if (!res.ok) {
         setBusy(false);
-        setError(`No institution found with the code "${c}". Check the code and try again.`);
+        setError({ kind: 'not-found', code: c });
         return;
       }
     } catch {
@@ -108,7 +114,15 @@ export function AccessPage() {
               {!busy && <ArrowRight size={16} className="ml-1.5" />}
             </button>
           </div>
-          {error && <p className="mt-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
+          {error && (
+            <p className="mt-2 text-sm text-red-600 dark:text-red-400">
+              {error.kind === 'invalid' ? (
+                'Enter the code of your institution (at least 2 characters).'
+              ) : (
+                <>No institution found with the code "{error.code}". Check the code and try again.</>
+              )}
+            </p>
+          )}
           <p className="mt-3 text-xs text-surface-400">
             The code is the first part of the address your institution gave you, for example{' '}
             <span className="font-medium">my-institution</span> in <span className="font-medium">my-institution.…</span>
@@ -130,7 +144,7 @@ export function AccessPage() {
           <p className="mt-4 text-surface-500 dark:text-surface-400">
             Setting up a new institution instead?{' '}
             <Link to="/register" className="text-brand-600 underline hover:text-brand-700">
-              Create your organisation
+              Create your organization
             </Link>
             .
           </p>

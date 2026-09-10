@@ -408,9 +408,26 @@ export const FR: Catalogue = {
   'Access your space': 'Accéder à mon établissement',
   'Institution code': 'Code de l’établissement',
   Continue: 'Continuer',
+  'Checking…': 'Vérification…',
   Staff: 'Personnel administratif',
   'Teachers & parents': 'Enseignants et parents',
   "Don't know your institution's code?": 'Vous ne connaissez pas le code de votre établissement ?',
+  'Each institution has its own address and its own sign-in page. Enter the code of your institution and we will take you there.':
+    'Chaque établissement dispose de sa propre adresse et de sa propre page de connexion. Indiquez le code de votre établissement et nous vous y conduirons.',
+  'Enter the code of your institution (at least 2 characters).':
+    'Indiquez le code de votre établissement (2 caractères minimum).',
+  'No institution found with the code "': 'Aucun établissement trouvé avec le code "',
+  '". Check the code and try again.': '". Vérifiez le code et réessayez.',
+  'The code is the first part of the address your institution gave you, for example':
+    'Le code est la première partie de l’adresse fournie par votre établissement, par exemple',
+  in: 'dans',
+  'Timetable, grades, attendance, documents and payments.': 'Emploi du temps, notes, présence, documents et paiements.',
+  'Classes, marks, attendance, internships and messages.': 'Classes, notes, présence, stages et messages.',
+  'The full administrative, academic and financial back office.':
+    'L’ensemble du back-office administratif, pédagogique et financier.',
+  "It is in the invitation email your institution sent you. If you cannot find it, ask your institution's administrator, for security reasons we cannot look it up for you.":
+    'Il figure dans l’e-mail d’invitation envoyé par votre établissement. Si vous ne le trouvez pas, demandez-le à l’administrateur de votre établissement : pour des raisons de sécurité, nous ne pouvons pas le retrouver pour vous.',
+  'Setting up a new institution instead?': 'Vous mettez en place un nouvel établissement ?',
 
   // ── closing call to action, shared by every content page ─────────────────
   'See it against your own institution': 'Voyez-le sur votre propre établissement',
