@@ -44,7 +44,8 @@ const PAGE_SIZE = 5;
  * dropdowns) + a roster modal (enroll/unenroll with a student dropdown) + delete
  * confirmation. Course/teacher/student names are resolved server-side over the bus.
  */
-export function ClassesPage() {
+/** `embedded` drops the page heading + outer width when rendered as Scolarité's "Classes" tab (same contract as TeacherPaymentsPage inside Finances). */
+export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
   // Role-aware heading: "Courses" for staff, "My Courses" for a teacher or
   // student, "My Children's Courses" for a parent — one route, one page.
   const moduleTitle = useModuleLabel('classes');
@@ -117,12 +118,17 @@ export function ClassesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className={embedded ? 'space-y-6' : 'mx-auto max-w-4xl space-y-6'}>
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
-          <p className="mt-1 text-surface-500">{t('Course offerings with a teacher and a student roster.')}</p>
-        </div>
+        {embedded ? (
+          // Scolarité already carries the h1; a second one would read as two pages.
+          <p className="text-surface-500">{t('Course offerings with a teacher and a student roster.')}</p>
+        ) : (
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
+            <p className="mt-1 text-surface-500">{t('Course offerings with a teacher and a student roster.')}</p>
+          </div>
+        )}
         {mayWrite && (
           <button className="btn-primary" onClick={() => setEditing({ item: null })}>
             <Plus size={16} className="mr-1.5" /> {t('Add Class')}

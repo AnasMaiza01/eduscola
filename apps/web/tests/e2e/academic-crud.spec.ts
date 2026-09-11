@@ -152,7 +152,10 @@ test.describe('academic CRUD', () => {
     await roster.getByRole('tab', { name: 'Students' }).click();
     await expect(roster.getByText('No students enrolled yet.')).toBeVisible();
 
-    await selectByText(roster.locator('select'), student.name);
+    // The roster picker is StudentPicker (a searchable combobox), not a
+    // `<select>` — same idiom as payments.spec.ts: type, then click the option.
+    await fieldByLabel(roster, 'Add a student').fill(student.name);
+    await roster.getByRole('option', { name: student.name }).first().click();
     await roster.getByRole('button', { name: 'Enroll' }).click();
 
     await expect(roster.getByText(student.name)).toBeVisible();

@@ -156,7 +156,7 @@ export function AppShell() {
    * Messages/Profile/Settings have no student dimension at all, so the pills
    * would be a control that changes nothing.
    */
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const CHILD_SCOPED_PATHS = ['/dashboard/grades', '/dashboard/attendance', '/dashboard/exams', '/dashboard/payments', '/dashboard/documents', '/dashboard/competencies'];
   const showChildSelector = CHILD_SCOPED_PATHS.some((p) => pathname.startsWith(p));
 
@@ -205,6 +205,17 @@ export function AppShell() {
      * These claim them back without re-adding a duplicate nav row.
      */
     match?: string[];
+    /**
+     * For an UMBRELLA page whose sections live in a `?<tabParam>=` query
+     * parameter (Scolarité, Finances, Planning…): the breadcrumb appends the
+     * active tab as a third segment — "Académique / Scolarité / Classes" —
+     * instead of stopping at the page, which reads as if every tab were the
+     * same screen. `tabs` maps the param's values to labels; a value not in
+     * the map (the default tab, an unknown one) adds nothing. Generic on
+     * purpose: any entry may declare it, nothing here knows about Scolarité.
+     */
+    tabParam?: string;
+    tabs?: Record<string, string>;
   }
   interface NavGroup {
     id: string;
@@ -244,9 +255,17 @@ export function AppShell() {
           },
           {
             to: '/dashboard/scolarite', icon: GraduationCap, label: 'Scolarité', show: isStaffAdmin && hasFeature('students'),
-            // Scolarité absorbed the standalone Students/Teachers/Parents
+            // Scolarité absorbed the standalone Students/Teachers/Parents/Classes
             // lists, so it owns their detail routes' highlight too.
-            match: ['/dashboard/students', '/dashboard/teachers', '/dashboard/parents'],
+            match: ['/dashboard/students', '/dashboard/teachers', '/dashboard/parents', '/dashboard/classes'],
+            // Same keys as ScolaritePage's TABS — the crumb only names the
+            // tab, the page still decides what it renders.
+            tabParam: 'tab',
+            tabs: {
+              students: 'Étudiants', classes: 'Classes', 'pre-enrollments': 'Pré-inscriptions',
+              're-enrollments': 'Réinscriptions', teachers: 'Enseignants', parents: 'Parents',
+              documents: 'Documents administratifs', requests: 'Demandes',
+            },
           },
           // "Profil de l'enfant" — Parent only; read-only, built on the already-
           // scoped GET /students a Parent can already reach (see MyChildPage.tsx).
@@ -278,7 +297,10 @@ export function AppShell() {
             show: hasFeature('internships'),
             raw: isStaffAdmin,
           },
-          { to: '/dashboard/classes', icon: CalendarDays, label: mLabel('classes'), show: mShow('classes') },
+          // Staff manage classes from Scolarité → Classes (the route redirects
+          // them there, see MergedIntoScolarite); Teacher/Student/Parent keep
+          // this entry — it is their only "My Classes" surface.
+          { to: '/dashboard/classes', icon: CalendarDays, label: mLabel('classes'), show: mShow('classes') && !isStaffAdmin },
           { to: '/dashboard/grades', icon: ClipboardList, label: mLabel('grades'), show: mShow('grades') },
           // Unified control panel over the grading lifecycle (formulas, ranking,
           // PV workflow, retakes, publication, certificates). Admin/Manager get
@@ -472,14 +494,19 @@ export function AppShell() {
     };
     // Longest match wins, so a detail route under a nested item resolves to
     // that item rather than to its shorter ancestor.
-    let best: { group: string | null; item: string; len: number } | null = null;
+    let best: { group: string | null; item: string; tab: string | null; len: number } | null = null;
+    const query = new URLSearchParams(search);
     for (const section of sections) {
       const items = 'group' in section ? section.group.items : section.flat;
       const groupLabel = 'group' in section ? t(section.group.label) : null;
       for (const it of items) {
         if (!hit(it)) continue;
         const len = it.to.length;
-        if (!best || len > best.len) best = { group: groupLabel, item: it.raw ? it.label : t(it.label), len };
+        if (!best || len > best.len) {
+          const tabKey = it.tabParam ? query.get(it.tabParam) : null;
+          const tabLabel = tabKey && it.tabs?.[tabKey] ? t(it.tabs[tabKey]) : null;
+          best = { group: groupLabel, item: it.raw ? it.label : t(it.label), tab: tabLabel, len };
+        }
       }
     }
     return best;
@@ -498,9 +525,10 @@ export function AppShell() {
     if (!activeCrumb) return;
     const previous = document.title;
     const tenant = branding?.name;
-    document.title = tenant ? `${activeCrumb.item} — ${tenant}` : `${activeCrumb.item} — EduScola`;
+    const page = activeCrumb.tab ? `${activeCrumb.tab} · ${activeCrumb.item}` : activeCrumb.item;
+    document.title = tenant ? `${page} — ${tenant}` : `${page} — EduScola`;
     return () => { document.title = previous; };
-  }, [activeCrumb?.item, branding?.name]);
+  }, [activeCrumb?.item, activeCrumb?.tab, branding?.name]);
 
   /**
    * The ONE nav entry that owns the current path — longest match wins, the
@@ -835,7 +863,13 @@ export function AppShell() {
             <p className="mx-auto mb-4 flex max-w-6xl items-center gap-1.5 text-sm text-surface-500">
               <span>{activeCrumb.group}</span>
               <ChevronRight size={14} className="text-surface-300 dark:text-surface-600" />
-              <span className="font-medium text-surface-700 dark:text-surface-300">{activeCrumb.item}</span>
+              <span className={activeCrumb.tab ? '' : 'font-medium text-surface-700 dark:text-surface-300'}>{activeCrumb.item}</span>
+              {activeCrumb.tab && (
+                <>
+                  <ChevronRight size={14} className="text-surface-300 dark:text-surface-600" />
+                  <span className="font-medium text-surface-700 dark:text-surface-300">{activeCrumb.tab}</span>
+                </>
+              )}
             </p>
           )}
           {/*

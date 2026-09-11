@@ -206,7 +206,7 @@ function QuickActions() {
     { label: 'Students', icon: <Users size={18} />, to: '/dashboard/students' },
     { label: 'Teachers', icon: <BookOpen size={18} />, to: '/dashboard/scolarite?tab=teachers' },
     { label: 'Academics', icon: <BookMarked size={18} />, to: '/dashboard/academics' },
-    { label: 'Classes', icon: <CalendarDays size={18} />, to: '/dashboard/classes' },
+    { label: 'Classes', icon: <CalendarDays size={18} />, to: '/dashboard/scolarite?tab=classes' },
     { label: 'Grades', icon: <ClipboardList size={18} />, to: '/dashboard/grades', show: hasFeature('grades') },
     { label: 'Planning', icon: <CalendarClock size={18} />, to: '/dashboard/planning', show: hasFeature('timetabling') },
     { label: 'Documents', icon: <FileSignature size={18} />, to: '/dashboard/documents' },
@@ -634,7 +634,7 @@ function AdminDashboard() {
         */}
         <StatTile icon={<Users size={22} />} label={t('Students')} value={stats?.enrolments.total ?? '—'} loading={!stats} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/students')} />
         <StatTile icon={<BookOpen size={22} />} label={t('Teachers')} value={usage?.teacherCount ?? '—'} loading={!usage} tone="bg-accent-50 text-accent-600 dark:bg-accent-500/10" onClick={() => navigate('/dashboard/scolarite?tab=teachers')} />
-        <StatTile icon={<CalendarDays size={22} />} label={t('Classes')} value={usage?.classCount ?? '—'} loading={!usage} tone="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10" onClick={() => navigate('/dashboard/classes')} />
+        <StatTile icon={<CalendarDays size={22} />} label={t('Classes')} value={usage?.classCount ?? '—'} loading={!usage} tone="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10" onClick={() => navigate('/dashboard/scolarite?tab=classes')} />
         <StatTile icon={<TrendingUp size={22} />} label={t('Success rate')} value={stats ? `${Math.round(stats.successRate.rate * 100)}%` : '—'} loading={!stats} tone="bg-violet-50 text-violet-600 dark:bg-violet-500/10" onClick={() => navigate('/dashboard/grades')} />
         <StatTile icon={<Mail size={22} />} label={t('Unread messages')} value={unread ?? '—'} loading={unread === null} tone="bg-amber-50 text-amber-600 dark:bg-amber-500/10" onClick={() => navigate('/dashboard/messages')} />
       </div>

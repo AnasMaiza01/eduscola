@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Users, GraduationCap, UserPlus, ClipboardList, CalendarClock, FileText, Inbox, Heart,
+  Users, GraduationCap, UserPlus, ClipboardList, CalendarClock, CalendarDays, FileText, Inbox, Heart,
   Search, X, Loader2, CheckCircle2, XCircle, Download, Trash2, Printer,
   ChevronRight, ChevronLeft, RefreshCw, Briefcase, KeyRound, Pencil, AlertTriangle,
 } from 'lucide-react';
@@ -28,12 +28,18 @@ import { SetPasswordModal } from '../components/SetPasswordModal';
 import { ParentsPage } from './ParentsPage';
 import { Overlay } from '../components/ui/Modal';
 import { PageTabs } from '../components/ui/Tabs';
+import { ClassesPage } from './ClassesPage';
 
-type Tab = 'overview' | 'students' | 'pre-enrollments' | 're-enrollments' | 'teachers' | 'parents' | 'documents' | 'requests';
+type Tab = 'overview' | 'students' | 'classes' | 'pre-enrollments' | 're-enrollments' | 'teachers' | 'parents' | 'documents' | 'requests';
 
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'overview', label: 'Tableau de bord', icon: <ClipboardList size={16} /> },
   { key: 'students', label: 'Étudiants', icon: <Users size={16} /> },
+  // The Classes module, as a tab: a class is a grouping of students, so it
+  // belongs to the lifecycle this page manages. The standalone route stays
+  // for Teacher/Student/Parent ("My Classes"), who cannot enter Scolarité —
+  // see MergedIntoScolarite in App.tsx.
+  { key: 'classes', label: 'Classes', icon: <CalendarDays size={16} /> },
   { key: 'pre-enrollments', label: 'Pré-inscriptions', icon: <UserPlus size={16} /> },
   { key: 're-enrollments', label: 'Réinscriptions', icon: <RefreshCw size={16} /> },
   { key: 'teachers', label: 'Enseignants', icon: <GraduationCap size={16} /> },
@@ -84,7 +90,11 @@ export function ScolaritePage() {
   // Parents is the one tab with its own tier feature ('parent-portal', unlike
   // the rest of this page which only needs 'students') — hide it rather than
   // show a tab whose API calls would 403 for a tenant/role without it.
-  const visibleTabs = TABS.filter((tb) => tb.key !== 'parents' || hasFeature('parent-portal'));
+  // Classes mirrors the route's own ModuleGuard (feature 'classes'); writes
+  // inside it stay gated by canWrite('classes') exactly as on the module.
+  const visibleTabs = TABS.filter(
+    (tb) => (tb.key !== 'parents' || hasFeature('parent-portal')) && (tb.key !== 'classes' || hasFeature('classes')),
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -101,6 +111,7 @@ export function ScolaritePage() {
       >
         {tab === 'overview' && <OverviewTab onNavigate={setTab} />}
         {tab === 'students' && <StudentsTab />}
+        {tab === 'classes' && <ClassesPage embedded />}
         {tab === 'pre-enrollments' && <PreEnrollmentsTab />}
         {tab === 're-enrollments' && <ReEnrollmentTab />}
         {tab === 'teachers' && <TeachersTab />}

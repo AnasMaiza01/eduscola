@@ -156,6 +156,18 @@ function MergedIntoFinances({ tab, children }: { tab: string; children: ReactNod
 }
 
 /**
+ * Same rule for a route Scolarité absorbed: staff land in the tab, everyone
+ * else keeps the standalone page. /dashboard/classes is the ONLY classes
+ * surface a Teacher/Student/Parent has ("My Classes" — see ROLE_MODULES), and
+ * Scolarité is StaffOnly, so redirecting them would be a dead end.
+ */
+function MergedIntoScolarite({ tab, children }: { tab: string; children: ReactNode }) {
+  const { user } = useAuth();
+  const staff = user?.role === 'Admin' || user?.role === 'Manager';
+  return staff ? <Navigate to={`/dashboard/scolarite?tab=${tab}`} replace /> : <>{children}</>;
+}
+
+/**
  * Route gate for Evaluations: Admin, Manager, and Teacher (permanent or
  * vacataire) — a teacher may evaluate their own students in their own
  * classes. EvaluationsPage itself only renders the teacher-safe tabs
@@ -348,7 +360,10 @@ export default function App() {
                     only their enrolled ones; the assignment control is gated on
                     canWrite('courses') in the page. */}
                 <Route path="courses/:id" element={<ModuleGuard module="courses"><CourseDetailPage /></ModuleGuard>} />
-                <Route path="classes" element={<ModuleGuard module="classes"><ClassesPage /></ModuleGuard>} />
+                {/* Staff: the Classes tab of Scolarité. Teacher/Student/Parent: the
+                    standalone "My Classes" page, unchanged. classes/:id and the
+                    class-course page below stay real routes for everyone. */}
+                <Route path="classes" element={<MergedIntoScolarite tab="classes"><ModuleGuard module="classes"><ClassesPage /></ModuleGuard></MergedIntoScolarite>} />
                 <Route path="classes/:id" element={<ModuleGuard module="classes"><ClassDetailPage /></ModuleGuard>} />
                 {/* One of a class's subjects, in the context of that class —
                     scoped to (class, course), so it needs both ids and can't

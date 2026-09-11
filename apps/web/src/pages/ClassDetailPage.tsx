@@ -4,6 +4,7 @@ import { ArrowLeft, BookOpen, CalendarDays, Info, Loader2, Pencil, Trash2, Users
 import { apiGetClass, apiDeleteClass, ClassItem } from '../api';
 import { useI18n } from '../i18n';
 import { useSubscription } from '../subscription';
+import { useAuth } from '../auth';
 import { useAcademicYear } from '../academic-year';
 import { ClassModal, ClassTeachersSection, ClassStudentsSection, ConfirmDelete } from './ClassesPage';
 
@@ -28,6 +29,10 @@ export function ClassDetailPage() {
   const navigate = useNavigate();
   const { t } = useI18n();
   const mayWrite = useSubscription().canWrite('classes');
+  // Where "back" goes: staff manage classes from Scolarité's Classes tab,
+  // everyone else from the standalone "My Classes" route.
+  const { user } = useAuth();
+  const classesHome = user?.role === 'Admin' || user?.role === 'Manager' ? '/dashboard/scolarite?tab=classes' : '/dashboard/classes';
   const { academicYearId } = useAcademicYear();
 
   const [tab, setTab] = useState<Tab>('infos');
@@ -70,7 +75,7 @@ export function ClassDetailPage() {
     setError(null);
     try {
       await apiDeleteClass(klass.id);
-      navigate('/dashboard/classes');
+      navigate(classesHome);
     } catch (e) {
       setError((e as Error).message);
       setConfirmingDelete(false);
@@ -87,7 +92,7 @@ export function ClassDetailPage() {
   if (error && !klass) {
     return (
       <div className="mx-auto max-w-3xl space-y-4">
-        <button onClick={() => navigate('/dashboard/classes')} className="text-sm font-medium text-surface-500 hover:text-surface-800">
+        <button onClick={() => navigate(classesHome)} className="text-sm font-medium text-surface-500 hover:text-surface-800">
           ← {t('Back to classes')}
         </button>
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
@@ -105,7 +110,7 @@ export function ClassDetailPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <button
-        onClick={() => navigate('/dashboard/classes')}
+        onClick={() => navigate(classesHome)}
         className="inline-flex items-center gap-1.5 text-sm font-medium text-surface-500 hover:text-surface-800 dark:hover:text-surface-200"
       >
         <ArrowLeft size={15} /> {t('Back to classes')}
