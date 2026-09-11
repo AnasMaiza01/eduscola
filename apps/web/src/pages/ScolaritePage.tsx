@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Users, GraduationCap, UserPlus, ClipboardList, CalendarClock, CalendarDays, FileText, Inbox, Heart,
-  Search, X, Loader2, CheckCircle2, XCircle, Download, Trash2, Printer,
+  Search, X, Loader2, CheckCircle2, Download, Trash2, Printer,
   ChevronRight, ChevronLeft, RefreshCw, Briefcase, KeyRound, Pencil, AlertTriangle,
 } from 'lucide-react';
 import {
@@ -12,7 +12,7 @@ import {
   apiListTeachers, apiCreateTeacher, apiUpdateTeacher, apiDeleteTeacher, apiExportTeachers,
   Teacher, TeacherDetail, TeacherListQuery, apiUpdateClass, apiUpdateCourse, apiListCourses, Course,
   apiTeacherHoursSummary,
-  apiListStudentRequests, apiUpdateStudentRequest, StudentRequest, StudentRequestStatus,
+  apiListStudentRequests, StudentRequest,
   apiOpenDocumentPdf, apiDownloadDocumentPdf, DocumentPdfKind, AdditionalPdfKind,
   apiListExams, Exam, apiListPayments, Payment,
 } from '../api';
@@ -29,6 +29,7 @@ import { ParentsPage } from './ParentsPage';
 import { Overlay } from '../components/ui/Modal';
 import { PageTabs } from '../components/ui/Tabs';
 import { ClassesPage } from './ClassesPage';
+import { StudentRequestsPage } from './StudentRequestsPage';
 
 type Tab = 'overview' | 'students' | 'classes' | 'pre-enrollments' | 're-enrollments' | 'teachers' | 'parents' | 'documents' | 'requests';
 
@@ -117,7 +118,11 @@ export function ScolaritePage() {
         {tab === 'teachers' && <TeachersTab />}
         {tab === 'parents' && <ParentsPage />}
         {tab === 'documents' && <DocumentsAdminTab />}
-        {tab === 'requests' && <RequestsTab />}
+        {/* The SAME component as the former /dashboard/students/requests page
+            (now redirected here for staff): its type filter, written answers
+            and pagination — the tab used to be a lighter re-implementation
+            over the same two API calls, and lacked all three. */}
+        {tab === 'requests' && <StudentRequestsPage embedded />}
       </PageTabs>
     </div>
   );
@@ -1407,78 +1412,3 @@ function DocumentsAdminTab() {
 
 /** ============================== Demandes ============================== */
 
-function RequestsTab() {
-  const { t } = useI18n();
-  const toast = useToast();
-  const [status, setStatus] = useState<StudentRequestStatus | ''>('pending');
-  const [requests, setRequests] = useState<StudentRequest[] | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-
-  async function reload() {
-    try { setRequests(await apiListStudentRequests({ status: status || undefined })); } catch { setRequests([]); }
-  }
-  useEffect(() => { reload(); }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function act(id: string, next: StudentRequestStatus) {
-    setBusyId(id);
-    try {
-      await apiUpdateStudentRequest(id, { status: next });
-      toast(t(next === 'approved' ? 'Approved' : 'Rejected'), 'success');
-      await reload();
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  return (
-    <div className="space-y-4">
-      <select className="field w-auto" value={status} onChange={(e) => setStatus(e.target.value as StudentRequestStatus | '')}>
-        <option value="">{t('All statuses')}</option>
-        <option value="pending">{t('Pending')}</option>
-        <option value="approved">{t('Approved')}</option>
-        <option value="rejected">{t('Rejected')}</option>
-      </select>
-      <div className="card overflow-hidden p-0">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                <th className="px-4 py-3 font-medium">{t('Student')}</th>
-                <th className="px-4 py-3 font-medium">{t('Type')}</th>
-                <th className="px-4 py-3 font-medium">{t('Message')}</th>
-                <th className="px-4 py-3 font-medium">{t('Status')}</th>
-                <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {requests === null ? (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-surface-400"><Loader2 size={18} className="mx-auto animate-spin" /></td></tr>
-              ) : requests.length === 0 ? (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-surface-400">{t('No requests.')}</td></tr>
-              ) : requests.map((r) => (
-                <tr key={r.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                  <td className="px-4 py-3 font-medium">{r.studentName ?? r.studentId}</td>
-                  <td className="px-4 py-3 capitalize text-surface-600 dark:text-surface-300">{r.type}</td>
-                  <td className="max-w-xs truncate px-4 py-3 text-surface-600 dark:text-surface-300">{r.message ?? '—'}</td>
-                  <td className="px-4 py-3"><span className="rounded-md bg-surface-100 px-2 py-0.5 text-xs font-medium capitalize dark:bg-surface-800">{r.status}</span></td>
-                  <td className="px-4 py-3 text-right">
-                    {r.status === 'pending' ? (
-                      <div className="flex justify-end gap-1.5">
-                        <button onClick={() => act(r.id, 'approved')} disabled={busyId === r.id} className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10" title={t('Approve')}><CheckCircle2 size={16} /></button>
-                        <button onClick={() => act(r.id, 'rejected')} disabled={busyId === r.id} className="rounded-lg p-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10" title={t('Reject')}><XCircle size={16} /></button>
-                      </div>
-                    ) : (
-                      <span className="text-xs text-surface-400">{r.approvedBy ?? '—'}</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
-}

@@ -338,8 +338,10 @@ export default function App() {
                 <Route index element={<DashboardPage />} />
                 <Route path="students" element={<ModuleGuard module="students"><StudentsPage /></ModuleGuard>} />
                 {/* The requests queue is Admin/Manager only (GET /students/requests
-                    is role-gated on the gateway). */}
-                <Route path="students/requests" element={<StaffOnly><StudentRequestsPage /></StaffOnly>} />
+                    is role-gated on the gateway). It lives in Scolarité → Demandes
+                    now; this route only keeps old links working (staff are sent
+                    to the tab, anyone else still gets StaffOnly's bounce). */}
+                <Route path="students/requests" element={<MergedIntoScolarite tab="requests"><StaffOnly><StudentRequestsPage /></StaffOnly></MergedIntoScolarite>} />
                 {/* Full record incl. ID documents, address, parent contacts and
                     fees — staff only, mirroring GET /students/:id. */}
                 <Route path="students/:id" element={<StaffOnly><StudentDetailPage /></StaffOnly>} />

@@ -23,7 +23,8 @@ const STATUS_STYLES: Record<StudentRequestStatus, string> = {
 
 const PAGE_SIZE = 20;
 
-export function StudentRequestsPage() {
+/** `embedded` drops the page heading + outer width when rendered as Scolarité's "Demandes" tab (same contract as ClassesPage / TeacherPaymentsPage). */
+export function StudentRequestsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { user } = useAuth();
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
   const navigate = useNavigate();
@@ -76,14 +77,21 @@ export function StudentRequestsPage() {
   const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className={embedded ? '' : 'mx-auto max-w-6xl'}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">Student requests</h1>
-          <p className="mt-0.5 text-sm text-surface-500">
+        {embedded ? (
+          // Scolarité already carries the h1; a second one would read as two pages.
+          <p className="text-sm text-surface-500">
             Leave, document, change and other requests submitted by students — approve or reject with a written answer.
           </p>
-        </div>
+        ) : (
+          <div>
+            <h1 className="text-xl font-bold tracking-tight">Student requests</h1>
+            <p className="mt-0.5 text-sm text-surface-500">
+              Leave, document, change and other requests submitted by students — approve or reject with a written answer.
+            </p>
+          </div>
+        )}
         <button
           onClick={() => {
             setPage(1);
