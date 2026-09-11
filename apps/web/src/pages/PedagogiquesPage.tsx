@@ -725,9 +725,11 @@ function TeacherAbsences() {
 
 /* ======================== 3. Affectation ======================== */
 
-// Only Enseignants → Matières lives here. "Élèves → Classes" moved to
-// Scolarité (feedback #440: putting a student in a class is enrolment work,
-// not pedagogy) — see components/StudentClassAssignment.tsx.
+// Only Enseignants → Matières lives here. "Élèves → Classes" left this page
+// with feedback #440 (putting a student in a class is enrolment work, not
+// pedagogy) and no longer has a page of its own at all: a student's class is
+// changed from their own record ("Changer de classe") or from the class
+// roster, the two doors that now share one membership write path.
 function AffectationTab() {
   return <TeacherAssignment />;
 }

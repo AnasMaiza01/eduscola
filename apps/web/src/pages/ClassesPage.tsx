@@ -34,6 +34,7 @@ import { useAcademicYear } from '../academic-year';
 import { Modal, Overlay } from '../components/ui/Modal';
 import { PageTabs } from '../components/ui/Tabs';
 import { StudentAvatar } from '../components/StudentAvatar';
+import { StudentPicker } from '../components/StudentPicker';
 import { useStudentPhotos } from '../hooks/useStudentPhotos';
 
 const PAGE_SIZE = 5;
@@ -906,15 +907,22 @@ export function ClassStudentsSection({
         {roster.length}/{klass.capacity} {t('enrolled')}
       </p>
 
-      <div className="flex gap-2">
-        <select className="field" value={pick} onChange={(e) => setPick(e.target.value)}>
-          <option value="">{t('Add a student…')}</option>
-          {available.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
+      {/*
+        A searchable combobox, not a `<select>` of every student in the school:
+        iteam_university has ~2 000, where scrolling an option list to find one
+        name is the antipattern StudentPicker was built to remove (it already
+        replaced the same pair on the Record-payment modal).
+      */}
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <StudentPicker
+            students={available}
+            value={pick}
+            onChange={setPick}
+            label={t('Add a student')}
+            placeholder={t('Type a name, e-mail or code…')}
+          />
+        </div>
         <button className="btn-primary shrink-0" onClick={enroll} disabled={!pick || busy}>
           <UserPlus size={16} className="mr-1.5" /> {t('Enroll')}
         </button>

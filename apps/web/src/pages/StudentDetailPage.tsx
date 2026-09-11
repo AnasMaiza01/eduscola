@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft, Loader2, Pencil, Save, X, Trash2, AlertTriangle, Repeat, Download, Plus,
+  ArrowLeft, Loader2, Pencil, Save, X, Trash2, AlertTriangle, Repeat, Download, Plus, ArrowRightLeft,
 } from 'lucide-react';
 import {
   apiGetStudent, apiUpdateStudent, apiDeleteStudent, apiListPrograms, apiListCohorts,
@@ -18,6 +18,7 @@ import {
   apiListDocumentRequests, apiListDocumentTypes, apiRequestDocument, apiUpdateDocumentRequestStatus,
   apiGradesByStudent, weightedAverage, Grade,
   apiListAcademicYears, apiReenrollStudent,
+  apiListClasses, apiAssignStudentsBatch, ClassItem,
   apiGetStudentPhoto, apiSetStudentPhoto, apiDeleteStudentPhoto,
 } from '../api';
 import { useSubscription } from '../subscription';
@@ -208,6 +209,13 @@ export function StudentDetailPage() {
   const mayEditPhoto = user?.role === 'Admin';
 
   // Re-enrol modal
+  // "Changer de classe" — the student-centric door onto class membership.
+  // It used to be a whole tab of its own under Scolarité; the action belongs
+  // on the record it changes, next to Re-enrol.
+  const [showClassMove, setShowClassMove] = useState(false);
+  const [classOptions, setClassOptions] = useState<ClassItem[]>([]);
+  const [classTarget, setClassTarget] = useState('');
+  const [movingClass, setMovingClass] = useState(false);
   const [showEnroll, setShowEnroll] = useState(false);
   const [academicYears, setAcademicYears] = useState<Array<{ id: string; name: string }>>([]);
   const [enrollYear, setEnrollYear] = useState('');
@@ -301,6 +309,31 @@ export function StudentDetailPage() {
   }
 
   /** Re-enrol: copies the personal record into another year; navigate to the copy. */
+  /**
+   * Change the student's class.
+   *
+   * Goes through `POST /students/assign-batch`, which routes to the single
+   * membership write path (`applyMembership`): it writes the class roster AND
+   * this record together, and REPORTS the class's own rules — a full class
+   * comes back as an error here instead of being swallowed by the best-effort
+   * mirror that the plain field-edit path uses.
+   */
+  async function onMoveClass() {
+    if (!student || !classTarget) return;
+    setMovingClass(true);
+    setError(null);
+    try {
+      const res = await apiAssignStudentsBatch({ studentIds: [String(student.id)], classId: classTarget });
+      if (res.succeeded === 0) throw new Error(res.results[0]?.error ?? 'Assignment failed');
+      setShowClassMove(false);
+      setStudent(await apiGetStudent(String(student.id)));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setMovingClass(false);
+    }
+  }
+
   async function onReenroll() {
     if (!student || !enrollYear) return;
     setEnrolling(true);
@@ -455,6 +488,22 @@ export function StudentDetailPage() {
               <Repeat size={15} className="mr-1.5" /> Re-enrol
             </button>
           )}
+          {isStaff && mayWrite && !editing && (
+            <button
+              className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
+              onClick={() => {
+                setClassTarget(student.class_id ? String(student.class_id) : '');
+                setShowClassMove(true);
+                // `GET /classes` answers with real classes or, on a cohort
+                // tenant, the cohorts — whichever store membership actually
+                // uses here, so the list is always the assignable one.
+                apiListClasses().then(setClassOptions).catch(() => setClassOptions([]));
+              }}
+              title="Assign this student to a class"
+            >
+              <ArrowRightLeft size={15} className="mr-1.5" /> Changer de classe
+            </button>
+          )}
           {mayWrite && !editing && (
             <button className="btn-primary" onClick={startEdit}>
               <Pencil size={15} className="mr-1.5" /> Edit student
@@ -502,6 +551,56 @@ export function StudentDetailPage() {
               >
                 {deleting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Trash2 size={16} className="mr-1.5" />}
                 {deleting ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        modalHost(),
+      )}
+
+      {showClassMove && createPortal(
+        <div
+          className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowClassMove(false);
+          }}
+        >
+          <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+            <h2 className="flex items-center gap-2 text-lg font-semibold">
+              <ArrowRightLeft size={18} className="text-brand-600" /> Changer de classe
+            </h2>
+            <p className="text-sm text-surface-600 dark:text-surface-300">
+              Classe actuelle :{' '}
+              <span className="font-medium text-surface-800 dark:text-surface-100">
+                {student.class_id ? cohortName(String(student.class_id)) || `#${student.class_id}` : 'aucune'}
+              </span>
+            </p>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+                Nouvelle classe
+              </label>
+              <select className="field" value={classTarget} onChange={(e) => setClassTarget(e.target.value)} required>
+                <option value="">Sélectionner une classe…</option>
+                {classOptions.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
+                onClick={() => setShowClassMove(false)}
+                disabled={movingClass}
+              >
+                Annuler
+              </button>
+              <button
+                className="inline-flex items-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+                onClick={onMoveClass}
+                disabled={movingClass || !classTarget || classTarget === String(student.class_id ?? '')}
+              >
+                {movingClass ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <ArrowRightLeft size={16} className="mr-1.5" />}
+                {movingClass ? 'Affectation…' : 'Affecter'}
               </button>
             </div>
           </div>

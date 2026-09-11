@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Users, GraduationCap, UserPlus, ClipboardList, CalendarClock, FileText, Inbox, Heart,
   Search, X, Loader2, CheckCircle2, XCircle, Download, Trash2, Printer,
-  ChevronRight, ChevronLeft, RefreshCw, Briefcase, KeyRound, Pencil, AlertTriangle, ArrowRightLeft,
+  ChevronRight, ChevronLeft, RefreshCw, Briefcase, KeyRound, Pencil, AlertTriangle,
 } from 'lucide-react';
 import {
   apiListStudents, Student, StudentDetail, STUDENT_STATUSES, STUDENT_STATUS_LABELS, StudentStatus,
@@ -28,18 +28,14 @@ import { SetPasswordModal } from '../components/SetPasswordModal';
 import { ParentsPage } from './ParentsPage';
 import { Overlay } from '../components/ui/Modal';
 import { PageTabs } from '../components/ui/Tabs';
-import { StudentClassAssignment } from '../components/StudentClassAssignment';
 
-type Tab = 'overview' | 'students' | 'pre-enrollments' | 're-enrollments' | 'assignment' | 'teachers' | 'parents' | 'documents' | 'requests';
+type Tab = 'overview' | 'students' | 'pre-enrollments' | 're-enrollments' | 'teachers' | 'parents' | 'documents' | 'requests';
 
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'overview', label: 'Tableau de bord', icon: <ClipboardList size={16} /> },
   { key: 'students', label: 'Étudiants', icon: <Users size={16} /> },
   { key: 'pre-enrollments', label: 'Pré-inscriptions', icon: <UserPlus size={16} /> },
   { key: 're-enrollments', label: 'Réinscriptions', icon: <RefreshCw size={16} /> },
-  // Élèves → Classes, moved here from Pédagogiques (feedback #440): putting a
-  // student in a class is enrolment work, so it sits with the registry.
-  { key: 'assignment', label: 'Affectation aux classes', icon: <ArrowRightLeft size={16} /> },
   { key: 'teachers', label: 'Enseignants', icon: <GraduationCap size={16} /> },
   { key: 'parents', label: 'Parents', icon: <Heart size={16} /> },
   { key: 'documents', label: 'Documents administratifs', icon: <FileText size={16} /> },
@@ -63,9 +59,17 @@ function StatusBadge({ status }: { status?: StudentStatus | string | null }) {
 
 export function ScolaritePage() {
   const { t } = useI18n();
-  const { hasFeature, canWrite } = useSubscription();
+  const { hasFeature } = useSubscription();
   const [searchParams, setSearchParams] = useSearchParams();
-  const requestedTab = searchParams.get('tab') as Tab | null;
+  const rawTab = searchParams.get('tab');
+  /*
+   * `?tab=assignment` was the "Affectation aux classes" tab. Class membership
+   * is now changed from the student's own record ("Changer de classe") or from
+   * the class roster, so an old link lands on the student list — the place you
+   * pick the student whose class you came here to change — rather than on a
+   * generic overview that explains nothing.
+   */
+  const requestedTab = (rawTab === 'assignment' ? 'students' : rawTab) as Tab | null;
   const [tab, setTabState] = useState<Tab>(requestedTab && TABS.some((tb) => tb.key === requestedTab) ? requestedTab : 'overview');
 
   // Kept in the URL (?tab=teachers) so old bookmarks/links to the standalone
@@ -80,11 +84,7 @@ export function ScolaritePage() {
   // Parents is the one tab with its own tier feature ('parent-portal', unlike
   // the rest of this page which only needs 'students') — hide it rather than
   // show a tab whose API calls would 403 for a tenant/role without it.
-  // The class-assignment tab is a bulk WRITE on students; a read-only role
-  // would only get a button that 403s, so it is hidden rather than shown.
-  const visibleTabs = TABS.filter(
-    (tb) => (tb.key !== 'parents' || hasFeature('parent-portal')) && (tb.key !== 'assignment' || canWrite('students')),
-  );
+  const visibleTabs = TABS.filter((tb) => tb.key !== 'parents' || hasFeature('parent-portal'));
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -103,7 +103,6 @@ export function ScolaritePage() {
         {tab === 'students' && <StudentsTab />}
         {tab === 'pre-enrollments' && <PreEnrollmentsTab />}
         {tab === 're-enrollments' && <ReEnrollmentTab />}
-        {tab === 'assignment' && <StudentClassAssignment />}
         {tab === 'teachers' && <TeachersTab />}
         {tab === 'parents' && <ParentsPage />}
         {tab === 'documents' && <DocumentsAdminTab />}
