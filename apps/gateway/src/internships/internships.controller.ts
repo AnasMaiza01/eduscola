@@ -23,7 +23,7 @@ import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { ScopeService } from '../scope/scope.service';
 import { CoreClient } from '../core-client.service';
-import { PdfService } from '../documents/pdf.service';
+import { PdfService, logoDataUriFor } from '../documents/pdf.service';
 
 /**
  * Internships administration — CRUD + report submission + evaluation. Thin
@@ -327,7 +327,7 @@ export class InternshipsController {
 
     const ctx = this.context.get();
     const tenant = await this.core.getTenantBranding(ctx.tenantId).catch(() => null);
-    const header = { schoolName: (tenant as any)?.name ?? ctx.tenantId, logoDataUri: (tenant as any)?.logo_url ?? null };
+    const header = { schoolName: (tenant as any)?.name ?? ctx.tenantId, logoDataUri: logoDataUriFor(tenant as any) };
 
     const buffer = await this.pdf.internshipDocument(header, kind as any, {
       studentName: internship.studentName ?? '…',

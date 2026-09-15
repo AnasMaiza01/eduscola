@@ -373,17 +373,19 @@ export class ControlPlaneRepo {
       primaryColor?: string | null;
       secondaryColor?: string | null;
       loginBackground?: string | null;
+      showLogoOnDocuments?: boolean;
     },
   ): Promise<TenantRow> {
     const rows = await this.db.controlQuery<TenantRow>(
       // The colours are NOT NULL, so a `null` in the patch means "restore the
       // default palette" rather than "store NULL" — COALESCE does that.
       `UPDATE tenants
-          SET logo_url         = CASE WHEN $2::boolean THEN $3 ELSE logo_url END,
-              favicon_url      = CASE WHEN $4::boolean THEN $5 ELSE favicon_url END,
-              primary_color    = CASE WHEN $6::boolean THEN COALESCE($7, '#4F46E5') ELSE primary_color END,
-              secondary_color  = CASE WHEN $8::boolean THEN COALESCE($9, '#06B6D4') ELSE secondary_color END,
-              login_background = CASE WHEN $10::boolean THEN $11 ELSE login_background END
+          SET logo_url                = CASE WHEN $2::boolean THEN $3 ELSE logo_url END,
+              favicon_url             = CASE WHEN $4::boolean THEN $5 ELSE favicon_url END,
+              primary_color           = CASE WHEN $6::boolean THEN COALESCE($7, '#4F46E5') ELSE primary_color END,
+              secondary_color         = CASE WHEN $8::boolean THEN COALESCE($9, '#06B6D4') ELSE secondary_color END,
+              login_background        = CASE WHEN $10::boolean THEN $11 ELSE login_background END,
+              show_logo_on_documents  = CASE WHEN $12::boolean THEN $13 ELSE show_logo_on_documents END
         WHERE id = $1
       RETURNING *`,
       [
@@ -398,6 +400,8 @@ export class ControlPlaneRepo {
         patch.secondaryColor ?? null,
         patch.loginBackground !== undefined,
         patch.loginBackground ?? null,
+        patch.showLogoOnDocuments !== undefined,
+        patch.showLogoOnDocuments ?? true,
       ],
     );
     if (!rows[0]) throw new Error('school not found');

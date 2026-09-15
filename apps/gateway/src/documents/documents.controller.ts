@@ -24,7 +24,7 @@ import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { ScopeService } from '../scope/scope.service';
 import { CoreClient } from '../core-client.service';
-import { PdfService } from './pdf.service';
+import { PdfService, logoDataUriFor } from './pdf.service';
 import { TemplateRenderer } from './template-renderer.service';
 
 /**
@@ -214,7 +214,12 @@ export class DocumentsController {
    * cash payment has no bank reference, and reporting that as a defect on
    * every receipt would bury the real mapping bugs in noise.
    */
-  private async tryTemplateOverride(pdfKind: string, data: Record<string, string>, outcome?: TemplateOutcome): Promise<Buffer | null> {
+  private async tryTemplateOverride(
+    pdfKind: string,
+    data: Record<string, string>,
+    logoDataUri: string | null | undefined,
+    outcome?: TemplateOutcome,
+  ): Promise<Buffer | null> {
     let type: any = null;
     try {
       ({ type } = await this.call('documents', 'getTypeByPdfKind', { pdfKind }));
@@ -234,7 +239,9 @@ export class DocumentsController {
     try {
       const buf = Buffer.from(type.templateDataBase64, 'base64');
       const rendered =
-        type.fileType === 'docx' ? await this.renderer.renderDocxTemplate(buf, data) : await this.renderer.renderPdfFormTemplate(buf, data);
+        type.fileType === 'docx'
+          ? await this.renderer.renderDocxTemplate(buf, data, logoDataUri)
+          : await this.renderer.renderPdfFormTemplate(buf, data, logoDataUri);
       if (outcome) outcome.source = 'template';
       return rendered;
     } catch (err) {
@@ -759,7 +766,7 @@ export class DocumentsController {
       throw new ForbiddenException('Upgrade your subscription to access this feature');
     }
     const tenant = await this.core.getTenantBranding(ctx.tenantId).catch(() => null);
-    const header = { schoolName: (tenant as any)?.name ?? ctx.tenantId, logoDataUri: (tenant as any)?.logo_url ?? null };
+    const header = { schoolName: (tenant as any)?.name ?? ctx.tenantId, logoDataUri: logoDataUriFor(tenant) };
 
     // EVERY pdf kind renders one student's record (certificate, transcript,
     // receipt, attendance). Authorise BEFORE rendering: this endpoint used to
@@ -794,7 +801,7 @@ export class DocumentsController {
       case 'enrollment-certificate': {
         const s = await findStudent();
         buffer =
-          (await this.tryTemplateOverride('enrollment-certificate', await this.identityTokens(await this.fullStudent(String(s.id), async () => s), header), outcome)) ??
+          (await this.tryTemplateOverride('enrollment-certificate', await this.identityTokens(await this.fullStudent(String(s.id), async () => s), header), header.logoDataUri, outcome)) ??
           (await this.pdf.enrollmentCertificate(header, s));
         filename = `certificat-scolarite-${s.id}.pdf`;
         break;
@@ -839,7 +846,7 @@ export class DocumentsController {
         this.scope.assertNoTeacherMoney(pdfScope);
         this.scope.assertStudent(pdfScope, payment.studentId ?? payment.student_id);
         buffer =
-          (await this.tryTemplateOverride('payment-receipt', await this.paymentTokens(payment, header), outcome)) ??
+          (await this.tryTemplateOverride('payment-receipt', await this.paymentTokens(payment, header), header.logoDataUri, outcome)) ??
           (await this.pdf.paymentReceipt(header, payment, payment.studentName ?? null));
         filename = `recu-paiement-${payment.id}.pdf`;
         break;
@@ -865,7 +872,7 @@ export class DocumentsController {
         }
         const tokens = await this.identityTokens(s, header);
         buffer =
-          (await this.tryTemplateOverride('payment-certificate', tokens, outcome)) ??
+          (await this.tryTemplateOverride('payment-certificate', tokens, header.logoDataUri, outcome)) ??
           (await this.pdf.paymentCertificate(
             header,
             {
@@ -903,7 +910,7 @@ export class DocumentsController {
         this.scope.assertNoTeacherMoney(pdfScope);
         this.scope.assertStudent(pdfScope, payment.studentId ?? payment.student_id);
         buffer =
-          (await this.tryTemplateOverride('invoice', await this.paymentTokens(payment, header), outcome)) ??
+          (await this.tryTemplateOverride('invoice', await this.paymentTokens(payment, header), header.logoDataUri, outcome)) ??
           (await this.pdf.paymentInvoice(header, payment, payment.studentName ?? null));
         filename = `facture-${payment.invoiceNumber ?? payment.id}.pdf`;
         break;
@@ -938,7 +945,7 @@ export class DocumentsController {
           teacherName = ((teachers as any[]) ?? []).find((t) => String(t.id) === String(payment.teacherId))?.name ?? null;
         }
         buffer =
-          (await this.tryTemplateOverride('teacher-payslip', this.payslipTokens(payment, teacherName, header), outcome)) ??
+          (await this.tryTemplateOverride('teacher-payslip', this.payslipTokens(payment, teacherName, header), header.logoDataUri, outcome)) ??
           (await this.pdf.teacherPaymentInvoice(header, payment, teacherName));
         filename = `fiche-paie-${payment.invoiceNumber ?? payment.id}.pdf`;
         break;
@@ -958,7 +965,7 @@ export class DocumentsController {
             sessionCount: String(list.length),
             presentCount: String(present),
             attendanceRate: list.length ? `${Math.round((present / list.length) * 100)}%` : '',
-          }, outcome)) ?? (await this.pdf.attendanceReport(header, s.name, list));
+          }, header.logoDataUri, outcome)) ?? (await this.pdf.attendanceReport(header, s.name, list));
         filename = `releve-assiduite-${s.id}.pdf`;
         break;
       }

@@ -205,9 +205,16 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async renderDocxTemplate(buf: Buffer, data: Record<string, string>): Promise<Buffer> {
+  async renderDocxTemplate(buf: Buffer, data: Record<string, string>, logoDataUri?: string | null): Promise<Buffer> {
     // 1. Merge the data INTO the Word file (layout untouched).
-    const filledDocx = fillDocx(buf, data);
+    let filledDocx = fillDocx(buf, data);
+    // 1b. The Admin's "show logo on documents" toggle (default true — see
+    // pdf.service.ts's logoDataUriFor) applies HERE, at render time, so it
+    // governs a school's own uploaded template exactly like the built-in
+    // layout, whether or not that template already carries a picture of its
+    // own. Best-effort: a malformed logo must never fail an otherwise-good
+    // render (embedLogoInDocx never throws).
+    if (logoDataUri) filledDocx = embedLogoInDocx(filledDocx, logoDataUri);
 
     const dir = join(this.tmpRoot, randomUUID());
     try {
@@ -302,7 +309,7 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async renderPdfFormTemplate(buf: Buffer, data: Record<string, string>): Promise<Buffer> {
+  async renderPdfFormTemplate(buf: Buffer, data: Record<string, string>, logoDataUri?: string | null): Promise<Buffer> {
     const doc = await PDFDocument.load(buf);
     const form = doc.getForm();
     const fields = form.getFields();
@@ -319,6 +326,10 @@ export class TemplateRenderer implements OnModuleInit, OnModuleDestroy {
       }
     }
     form.flatten();
+    // Same toggle as the .docx path, drawn top-left on the first page. pdf-lib
+    // reads its own image dimensions, so unlike the .docx path (which has no
+    // library to lean on) no manual PNG/JPEG header parsing is needed here.
+    if (logoDataUri) await drawLogoOnPdf(doc, logoDataUri);
     return Buffer.from(await doc.save());
   }
 
@@ -662,4 +673,133 @@ function dedupePlaceholders(html: string): string[] {
   const matches = html.match(/\{\{\s*([^}]+?)\s*\}\}/g) ?? [];
   const names = matches.map((m) => m.replace(/^\{\{\s*/, '').replace(/\s*\}\}$/, ''));
   return [...new Set(names)];
+}
+
+// ------------------------------------------------------ logo embedding ----
+
+/** Max letterhead width on the page — big enough to read, never dominates the document. */
+const LOGO_MAX_WIDTH_EMU = 4 * 360000; // 4 cm (360000 EMU/cm)
+const LOGO_MAX_WIDTH_PT = 110; // ~4 cm at 72pt/in — matches pdf.service.ts's builtin-layout sizing
+
+function pngDimensions(buf: Buffer): { width: number; height: number } | null {
+  if (buf.length < 24 || buf.readUInt32BE(0) !== 0x89504e47) return null;
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
+/** Scans JPEG markers for the first SOFn segment (baseline/progressive) to read its dimensions. */
+function jpegDimensions(buf: Buffer): { width: number; height: number } | null {
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+  let offset = 2;
+  while (offset + 9 < buf.length) {
+    if (buf[offset] !== 0xff) return null;
+    const marker = buf[offset + 1];
+    if (marker === 0xd8 || marker === 0xd9) {
+      offset += 2;
+      continue;
+    }
+    const len = buf.readUInt16BE(offset + 2);
+    const isSof = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+    if (isSof) return { height: buf.readUInt16BE(offset + 5), width: buf.readUInt16BE(offset + 7) };
+    offset += 2 + len;
+  }
+  return null;
+}
+
+/** Parses `data:image/(png|jpeg);base64,...` into raw bytes + dimensions, or null if unrecognised. */
+function decodeLogoDataUri(dataUri: string): { bytes: Buffer; ext: 'png' | 'jpg'; mime: string; width: number; height: number } | null {
+  const match = /^data:image\/(png|jpe?g);base64,([a-zA-Z0-9+/=]+)$/i.exec(dataUri.trim());
+  if (!match) return null;
+  const isPng = /png/i.test(match[1]);
+  const bytes = Buffer.from(match[2], 'base64');
+  const dims = isPng ? pngDimensions(bytes) : jpegDimensions(bytes);
+  if (!dims || !dims.width || !dims.height) return null;
+  return { bytes, ext: isPng ? 'png' : 'jpg', mime: isPng ? 'image/png' : 'image/jpeg', ...dims };
+}
+
+/** Next unused numeric rId in a `.rels` XML, so the inserted relationship can't collide. */
+function nextRelId(relsXml: string): string {
+  const used = [...relsXml.matchAll(/Id="rId(\d+)"/g)].map((m) => Number(m[1]));
+  return `rId${(used.length ? Math.max(...used) : 0) + 1}`;
+}
+
+/**
+ * Embeds `logoDataUri` as an inline picture in a new first paragraph of a
+ * FILLED .docx buffer (post docxtemplater) — wiring the media part,
+ * relationship and content-type a Word drawing needs by hand, the same shape
+ * every real Word document uses (docxtemplater itself has no image support).
+ * Runs at RENDER TIME rather than being baked into the stored template, which
+ * is what lets the Admin's toggle govern it and keeps it independent of
+ * whatever the school's own template file does or doesn't already contain.
+ * Never throws — a malformed logo or an unexpectedly-shaped template must
+ * never turn a cosmetic enrichment into a failed document.
+ */
+function embedLogoInDocx(zipBuf: Buffer, logoDataUri: string): Buffer {
+  const logo = decodeLogoDataUri(logoDataUri);
+  if (!logo) return zipBuf;
+  try {
+    const zip = new PizZip(zipBuf);
+    const documentEntry = zip.file('word/document.xml');
+    const relsEntry = zip.file('word/_rels/document.xml.rels');
+    const typesEntry = zip.file('[Content_Types].xml');
+    if (!documentEntry || !relsEntry || !typesEntry) return zipBuf;
+
+    const widthEmu = LOGO_MAX_WIDTH_EMU;
+    const heightEmu = Math.round(widthEmu * (logo.height / logo.width));
+
+    const relsXml = relsEntry.asText();
+    const relId = nextRelId(relsXml);
+    const mediaName = `logo-embed.${logo.ext}`;
+    zip.file(
+      'word/_rels/document.xml.rels',
+      relsXml.replace(
+        '</Relationships>',
+        `<Relationship Id="${relId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${mediaName}"/></Relationships>`,
+      ),
+    );
+
+    const typesXml = typesEntry.asText();
+    if (!new RegExp(`Extension="${logo.ext}"`).test(typesXml)) {
+      zip.file('[Content_Types].xml', typesXml.replace('</Types>', `<Default Extension="${logo.ext}" ContentType="${logo.mime}"/></Types>`));
+    }
+
+    zip.file(`word/media/${mediaName}`, logo.bytes);
+
+    const drawing =
+      `<w:p><w:pPr><w:spacing w:after="120"/></w:pPr><w:r><w:drawing>` +
+      `<wp:inline distT="0" distB="0" distL="0" distR="0">` +
+      `<wp:extent cx="${widthEmu}" cy="${heightEmu}"/>` +
+      `<wp:effectExtent l="0" t="0" r="0" b="0"/>` +
+      `<wp:docPr id="9000" name="Logo"/>` +
+      `<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
+      `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+      `<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+      `<pic:nvPicPr><pic:cNvPr id="9000" name="${mediaName}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+      `<pic:blipFill><a:blip r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+      `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${widthEmu}" cy="${heightEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+      `</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+
+    const documentXml = documentEntry.asText().replace('<w:body>', `<w:body>${drawing}`);
+    zip.file('word/document.xml', documentXml);
+
+    return zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;
+  } catch {
+    return zipBuf;
+  }
+}
+
+/** Draws the logo top-left on a PDF's first page — the .pdf-template counterpart of embedLogoInDocx. */
+async function drawLogoOnPdf(doc: PDFDocument, logoDataUri: string): Promise<void> {
+  const logo = decodeLogoDataUri(logoDataUri);
+  const page = doc.getPages()[0];
+  if (!logo || !page) return;
+  try {
+    const image = logo.ext === 'png' ? await doc.embedPng(logo.bytes) : await doc.embedJpg(logo.bytes);
+    const width = LOGO_MAX_WIDTH_PT;
+    const height = width * (logo.height / logo.width);
+    const { height: pageHeight } = page.getSize();
+    const margin = 36; // pt — matches pdf.service.ts's page margin
+    page.drawImage(image, { x: margin, y: pageHeight - margin - height, width, height });
+  } catch {
+    // A malformed logo must never fail an otherwise-good PDF-form render.
+  }
 }

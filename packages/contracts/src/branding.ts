@@ -62,6 +62,8 @@ export interface BrandingResponse {
   theme: string;
   /** Whether the effective theme is a DARK one → the SPA toggles the `dark` class. */
   dark: boolean;
+  /** Whether generated documents (PDFKit layout + a school's own template) carry the logo. Default true. */
+  showLogoOnDocuments: boolean;
 }
 
 /**
@@ -114,6 +116,8 @@ export const UpdateBrandingSchema = z
     primaryColor: hexColor('primary colour').nullable().optional(),
     secondaryColor: hexColor('secondary colour').nullable().optional(),
     loginBackground: imageDataUri(MAX_LOGIN_BACKGROUND_DATA_URI, 'login background').nullable().optional(),
+    /** Whether generated documents carry the logo. Not nullable — a plain on/off toggle, not an asset to clear. */
+    showLogoOnDocuments: z.boolean().optional(),
   })
   .refine(
     (v) =>
@@ -121,7 +125,8 @@ export const UpdateBrandingSchema = z
       v.faviconUrl !== undefined ||
       v.primaryColor !== undefined ||
       v.secondaryColor !== undefined ||
-      v.loginBackground !== undefined,
+      v.loginBackground !== undefined ||
+      v.showLogoOnDocuments !== undefined,
     { message: 'at least one branding field is required' },
   );
 export type UpdateBrandingDto = z.infer<typeof UpdateBrandingSchema>;

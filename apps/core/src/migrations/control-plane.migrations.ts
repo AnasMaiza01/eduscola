@@ -1131,4 +1131,18 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
        WHERE name = 'Student' AND is_default = true AND permissions IS NOT NULL
          AND NOT (permissions->'view' ? 'course-materials');`,
   },
+  {
+    /**
+     * Whether a tenant's generated documents (both the built-in PDFKit layout
+     * and, at render time, a school's own uploaded .docx/.pdf template) carry
+     * the tenant's logo. Additive, NOT NULL DEFAULT true: a tenant with a logo
+     * already uploaded starts showing it everywhere documents are generated,
+     * which is the actual bug this column exists to let an Admin undo — a
+     * school whose own template already has a baked-in letterhead, or one
+     * that simply doesn't want a logo on official paperwork, turns it off
+     * from Branding without touching the logo asset itself.
+     */
+    id: '0047_document_logo_toggle',
+    up: `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS show_logo_on_documents BOOLEAN NOT NULL DEFAULT true;`,
+  },
 ];

@@ -37,17 +37,13 @@
  * is mammoth → HTML → Chromium, a semantic conversion that already drops
  * run-level layout.
  *
- * LOGO
- *
- * None of the four originals carries a letterhead image — they are plain typed
- * forms, not scans of headed paper (verified: no `word/media/` entry in any of
- * them). If `templates/logo.png` is present (the tenant's own logo, exported
- * from `tenants.logo_url` — a data: URI, never committed, same ungit-tracked
- * spot as the real .docx files), it is embedded as an inline picture in a new
- * first paragraph of every generated document, so the school's own letterhead
- * — not a PDFKit synthesis — is what appears top-left on every attestation.
- * Absent the file, tokenizing proceeds exactly as before; this is enrichment,
- * not a requirement, so a tenant with no logo yet still gets fillable templates.
+ * LOGO — NOT handled here, on purpose. It used to be baked into the generated
+ * .docx by this script, but that made it impossible to turn off per tenant: an
+ * image embedded in the stored file bytes renders unconditionally. The tenant
+ * logo is now injected at RENDER TIME instead (TemplateRenderer.renderDocxTemplate,
+ * gated by the Admin's `tenants.show_logo_on_documents` toggle — see
+ * pdf.service.ts's `logoDataUriFor`), the same mechanism whether the school's
+ * own template already has a letterhead baked in or not.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -63,68 +59,7 @@ const JSZip = createRequire(import.meta.url)('jszip');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(ROOT, 'templates');
 const OUT = path.join(SRC, 'generated');
-const LOGO = path.join(SRC, 'logo.png');
 const WRITE = process.argv.includes('--write');
-
-/** Max letterhead width on the page — big enough to read, never dominates the form. */
-const LOGO_MAX_WIDTH_EMU = 4 * 360000; // 4 cm (360000 EMU/cm)
-
-/** Width/height of a PNG from its IHDR chunk — no image library needed. */
-function pngDimensions(buf) {
-  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
-}
-
-/** Next unused numeric rId in a `.rels` XML, so the inserted relationship can't collide. */
-function nextRelId(relsXml) {
-  const used = [...relsXml.matchAll(/Id="rId(\d+)"/g)].map((m) => Number(m[1]));
-  return `rId${(used.length ? Math.max(...used) : 0) + 1}`;
-}
-
-/**
- * Embeds `templates/logo.png` as an inline picture in a new first paragraph of
- * `word/document.xml`, wiring the media part + relationship + content type a
- * Word drawing needs. Mutates `zip` and returns the updated document.xml.
- */
-async function embedLogo(zip, documentXml, logoBuf) {
-  const { width, height } = pngDimensions(logoBuf);
-  const widthEmu = LOGO_MAX_WIDTH_EMU;
-  const heightEmu = Math.round(widthEmu * (height / width));
-
-  const relsPath = 'word/_rels/document.xml.rels';
-  const relsXml = await zip.file(relsPath).async('string');
-  const relId = nextRelId(relsXml);
-  zip.file(
-    relsPath,
-    relsXml.replace(
-      '</Relationships>',
-      `<Relationship Id="${relId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo.png"/></Relationships>`,
-    ),
-  );
-
-  const typesPath = '[Content_Types].xml';
-  const typesXml = await zip.file(typesPath).async('string');
-  if (!/Extension="png"/.test(typesXml)) {
-    zip.file(typesPath, typesXml.replace('</Types>', '<Default Extension="png" ContentType="image/png"/></Types>'));
-  }
-
-  zip.file('word/media/logo.png', logoBuf);
-
-  const drawing =
-    `<w:p><w:pPr><w:spacing w:after="120"/></w:pPr><w:r><w:drawing>` +
-    `<wp:inline distT="0" distB="0" distL="0" distR="0">` +
-    `<wp:extent cx="${widthEmu}" cy="${heightEmu}"/>` +
-    `<wp:effectExtent l="0" t="0" r="0" b="0"/>` +
-    `<wp:docPr id="9000" name="Logo"/>` +
-    `<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
-    `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
-    `<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
-    `<pic:nvPicPr><pic:cNvPr id="9000" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr>` +
-    `<pic:blipFill><a:blip r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
-    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${widthEmu}" cy="${heightEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
-    `</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
-
-  return documentXml.replace('<w:body>', `<w:body>${drawing}`);
-}
 
 /**
  * A hand-typed blank: a bracketed gap (`[………]`, `[…Niveau+Filière…]`,
@@ -231,9 +166,6 @@ console.log(`  ${SRC} → ${OUT}\n`);
 
 if (WRITE) fs.mkdirSync(OUT, { recursive: true });
 
-const logoBuf = fs.existsSync(LOGO) ? fs.readFileSync(LOGO) : null;
-console.log(logoBuf ? `  letterhead: ${path.relative(ROOT, LOGO)} (${Math.round(logoBuf.length / 1024)} KB)\n` : '  letterhead: templates/logo.png not found — tokenizing without one\n');
-
 for (const spec of FILES) {
   const abs = path.join(SRC, spec.file);
   if (!fs.existsSync(abs)) {
@@ -267,15 +199,14 @@ for (const spec of FILES) {
   if (leftover.length) console.log(`      blanks left unfilled (expected for hand-signed lines): ${leftover.join(' | ')}`);
 
   if (WRITE && !missed.length) {
-    const finalXml = logoBuf ? await embedLogo(zip, xml, logoBuf) : xml;
-    zip.file('word/document.xml', finalXml);
+    zip.file('word/document.xml', xml);
     const dest = path.join(OUT, spec.file);
     // DEFLATE + no date entropy, so re-running on an unchanged input produces a
     // byte-identical file and the import script's "same file already attached"
     // check stays meaningful.
     const bytes = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 } });
     fs.writeFileSync(dest, bytes);
-    console.log(`      → ${path.relative(ROOT, dest)} (${Math.round(bytes.length / 1024)} KB)${logoBuf ? ' [+ logo]' : ''}`);
+    console.log(`      → ${path.relative(ROOT, dest)} (${Math.round(bytes.length / 1024)} KB)`);
   }
 }
 

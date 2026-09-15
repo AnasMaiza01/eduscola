@@ -18,6 +18,20 @@ export interface PdfSchoolHeader {
   logoDataUri?: string | null;
 }
 
+/**
+ * The logo to put on a generated document, respecting the Admin's toggle
+ * (`tenants.show_logo_on_documents`, default true — see branding.controller.ts
+ * and packages/contracts/src/branding.ts). Shared by every call site that
+ * builds a `PdfSchoolHeader` (documents/internships/scheduling controllers)
+ * and by the template render path (documents.controller.ts's tryTemplateOverride),
+ * so the toggle governs the builtin PDFKit layout and a school's own uploaded
+ * template identically — one setting, every generated document.
+ */
+export function logoDataUriFor(tenant: { logo_url?: string | null; show_logo_on_documents?: boolean } | null | undefined): string | null {
+  if (!tenant || tenant.show_logo_on_documents === false) return null;
+  return tenant.logo_url ?? null;
+}
+
 const LOGO_MAX_WIDTH = 110; // pt (~3.9cm) — readable without dominating the header
 const LOGO_MAX_HEIGHT = 48; // pt (~1.7cm)
 const LOGO_GAP = 10; // pt of breathing room before the centered title block

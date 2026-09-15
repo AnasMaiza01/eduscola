@@ -167,6 +167,8 @@ export interface TenantRecord {
   login_background?: string | null;
   /** Selected predefined theme id (0030); null = default / own colours. */
   theme?: string | null;
+  /** Whether generated documents carry the logo (0047). NOT NULL in the DB, DEFAULT true; optional here for a pre-migration row. */
+  show_logo_on_documents?: boolean;
   /** Tier — needed to CLAMP the selected theme to what the tenant may use. */
   subscription_tier?: string | null;
   /** Super Admin backoffice (0022): tenant suspension kill-switch. */
@@ -744,6 +746,7 @@ export class CoreClient {
       primaryColor?: string | null;
       secondaryColor?: string | null;
       loginBackground?: string | null;
+      showLogoOnDocuments?: boolean;
     },
   ): Promise<TenantRecord> {
     return (await this.callTenant('updateTenantBranding', tenantId, patch)).tenant as TenantRecord;

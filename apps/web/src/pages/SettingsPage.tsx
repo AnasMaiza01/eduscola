@@ -40,6 +40,7 @@ export function SettingsPage() {
   const [background, setBackground] = useState<Staged>(undefined);
   const [primary, setPrimary] = useState<string | undefined>(undefined);
   const [secondary, setSecondary] = useState<string | undefined>(undefined);
+  const [showOnDocuments, setShowOnDocuments] = useState<boolean | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -54,12 +55,14 @@ export function SettingsPage() {
   const currentBackground = background !== undefined ? background : branding?.loginBackground ?? null;
   const currentPrimary = primary ?? branding?.primaryColor ?? DEFAULT_PRIMARY_COLOR;
   const currentSecondary = secondary ?? branding?.secondaryColor ?? DEFAULT_SECONDARY_COLOR;
+  const currentShowOnDocuments = showOnDocuments !== undefined ? showOnDocuments : branding?.showLogoOnDocuments ?? true;
   const dirty =
     logo !== undefined ||
     favicon !== undefined ||
     background !== undefined ||
     primary !== undefined ||
-    secondary !== undefined;
+    secondary !== undefined ||
+    showOnDocuments !== undefined;
 
   async function onPick(
     e: ChangeEvent<HTMLInputElement>,
@@ -94,6 +97,7 @@ export function SettingsPage() {
     setBackground(undefined);
     setPrimary(undefined);
     setSecondary(undefined);
+    setShowOnDocuments(undefined);
     setError(null);
     setSaved(false);
   }
@@ -118,12 +122,14 @@ export function SettingsPage() {
         loginBackground?: string | null;
         primaryColor?: string | null;
         secondaryColor?: string | null;
+        showLogoOnDocuments?: boolean;
       } = {};
       if (logo !== undefined) patch.logoUrl = logo;
       if (favicon !== undefined) patch.faviconUrl = favicon;
       if (background !== undefined) patch.loginBackground = background;
       if (primary !== undefined) patch.primaryColor = primary;
       if (secondary !== undefined) patch.secondaryColor = secondary;
+      if (showOnDocuments !== undefined) patch.showLogoOnDocuments = showOnDocuments;
       const updated = await apiUpdateBranding(patch);
       setBranding(updated); // updates sidebar logo, tab favicon and palette immediately
       setLogo(undefined);
@@ -131,6 +137,7 @@ export function SettingsPage() {
       setBackground(undefined);
       setPrimary(undefined);
       setSecondary(undefined);
+      setShowOnDocuments(undefined);
       setSaved(true);
       toast('Branding saved');
     } catch (err) {
@@ -193,6 +200,23 @@ export function SettingsPage() {
             )}
           </div>
         </div>
+        {currentLogo && (
+          <label className="flex items-start gap-2.5 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={currentShowOnDocuments}
+              onChange={(e) => setShowOnDocuments(e.target.checked)}
+            />
+            <span>
+              <span className="font-medium">Show logo on generated documents</span>
+              <span className="block text-surface-500">
+                Include this logo on attestations, receipts and other generated PDFs. Turn this off if your
+                own uploaded document templates already have a letterhead.
+              </span>
+            </span>
+          </label>
+        )}
       </section>
 
       {/* Brand colours */}

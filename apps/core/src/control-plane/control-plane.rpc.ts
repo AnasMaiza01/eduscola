@@ -567,6 +567,7 @@ export class ControlPlaneRpc implements OnModuleInit {
             p.secondaryColor !== undefined ? (p.secondaryColor === null ? null : String(p.secondaryColor)) : undefined,
           loginBackground:
             p.loginBackground !== undefined ? (p.loginBackground === null ? null : String(p.loginBackground)) : undefined,
+          showLogoOnDocuments: p.showLogoOnDocuments !== undefined ? Boolean(p.showLogoOnDocuments) : undefined,
         }),
       })),
     );

@@ -5040,6 +5040,8 @@ export interface Branding {
   theme: string;
   /** Whether the effective theme is dark → the app toggles the `dark` class. */
   dark: boolean;
+  /** Whether generated documents (attestations, receipts, …) carry the logo. Default true. */
+  showLogoOnDocuments: boolean;
 }
 
 /** Mirrors the contract defaults (the web app deliberately does not import
@@ -5098,6 +5100,7 @@ export async function apiUpdateBranding(patch: {
   primaryColor?: string | null;
   secondaryColor?: string | null;
   loginBackground?: string | null;
+  showLogoOnDocuments?: boolean;
 }): Promise<Branding> {
   const res = await fetch(`${BASE}/branding`, {
     method: 'PUT',

@@ -59,6 +59,9 @@ export class BrandingController {
       loginBackground: t.login_background ?? null,
       theme: resolved.theme,
       dark: resolved.dark,
+      // NOT NULL DEFAULT true in the DB; falls back to true here only for a row
+      // read before migration 0047 ran (a stubbed record in a test, e.g.).
+      showLogoOnDocuments: t.show_logo_on_documents ?? true,
     };
   }
 
