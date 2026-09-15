@@ -8,7 +8,7 @@ import type { Readable, Writable } from 'node:stream';
 import * as mammoth from 'mammoth';
 import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFDict, PDFStream } from 'pdf-lib';
 
 /**
  * LibreOffice (`soffice`) candidates, best first — the faithful DOCX→PDF
@@ -730,6 +730,13 @@ function nextRelId(relsXml: string): string {
  * Runs at RENDER TIME rather than being baked into the stored template, which
  * is what lets the Admin's toggle govern it and keeps it independent of
  * whatever the school's own template file does or doesn't already contain.
+ *
+ * SKIPS when the template already has at least one picture under
+ * `word/media/` (feedback #382): the toggle means "make sure the document
+ * has a logo", not "add a second one" — a school whose own uploaded template
+ * already carries a letterhead must not get it doubled up. Only an EMPTY
+ * template gets one injected.
+ *
  * Never throws — a malformed logo or an unexpectedly-shaped template must
  * never turn a cosmetic enrichment into a failed document.
  */
@@ -738,6 +745,7 @@ function embedLogoInDocx(zipBuf: Buffer, logoDataUri: string): Buffer {
   if (!logo) return zipBuf;
   try {
     const zip = new PizZip(zipBuf);
+    if (zip.file(/^word\/media\//).length > 0) return zipBuf;
     const documentEntry = zip.file('word/document.xml');
     const relsEntry = zip.file('word/_rels/document.xml.rels');
     const typesEntry = zip.file('[Content_Types].xml');
@@ -787,11 +795,32 @@ function embedLogoInDocx(zipBuf: Buffer, logoDataUri: string): Buffer {
   }
 }
 
-/** Draws the logo top-left on a PDF's first page — the .pdf-template counterpart of embedLogoInDocx. */
+/** Whether any page already embeds an Image XObject — same "don't double up" rule as embedLogoInDocx's word/media/ check. */
+function pdfHasEmbeddedImage(doc: PDFDocument): boolean {
+  try {
+    for (const page of doc.getPages()) {
+      const xObjects = page.node.Resources()?.lookupMaybe(PDFName.of('XObject'), PDFDict);
+      if (!xObjects) continue;
+      for (const ref of xObjects.values()) {
+        const resolved = ref instanceof PDFStream ? ref : doc.context.lookup(ref as any);
+        if (resolved instanceof PDFStream && resolved.dict.lookup(PDFName.of('Subtype')) === PDFName.of('Image')) return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Draws the logo top-left on a PDF's first page — the .pdf-template
+ * counterpart of embedLogoInDocx, including the same "skip when the template
+ * already has a picture" rule (feedback #382).
+ */
 async function drawLogoOnPdf(doc: PDFDocument, logoDataUri: string): Promise<void> {
   const logo = decodeLogoDataUri(logoDataUri);
   const page = doc.getPages()[0];
-  if (!logo || !page) return;
+  if (!logo || !page || pdfHasEmbeddedImage(doc)) return;
   try {
     const image = logo.ext === 'png' ? await doc.embedPng(logo.bytes) : await doc.embedJpg(logo.bytes);
     const width = LOGO_MAX_WIDTH_PT;
