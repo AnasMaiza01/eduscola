@@ -224,16 +224,12 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
 
       <div className="card flex flex-wrap items-end gap-4">
         {showStudentFilter && (
-          <div className="min-w-[200px] flex-1">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Student</label>
-            <select className="field" value={filterStudent} onChange={(e) => setFilterStudent(e.target.value)}>
-              <option value="">All students</option>
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+          <div className="min-w-[220px] flex-1">
+            {/* A plain <select> listing every student is unusable on
+                iteam_university (~2 050 students) — same reasoning as the
+                Record-payment modal's StudentPicker below, just for the
+                filter instead of a form field. Empty value = "All students". */}
+            <StudentPicker students={students} value={filterStudent} onChange={setFilterStudent} placeholder="All students" />
           </div>
         )}
         <div className="min-w-[160px]">
