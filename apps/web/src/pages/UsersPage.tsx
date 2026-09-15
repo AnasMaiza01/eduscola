@@ -351,8 +351,8 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
             to the tab rail the content column is narrow enough that the two
             buttons used to be squeezed into their own leftover sliver and
             stack awkwardly. Full-width, they wrap left-to-right like any
-            normal toolbar. */}
-        <div className="flex flex-wrap items-center gap-2">
+            normal toolbar, right-aligned. */}
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {teamsConfigured && (
             <button className="btn-secondary whitespace-nowrap" onClick={onSyncAll} disabled={syncing}>
               {syncing ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <RefreshCw size={16} className="mr-1.5" />}
