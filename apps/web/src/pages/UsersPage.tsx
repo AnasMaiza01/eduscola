@@ -331,15 +331,15 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
 
   return (
     <div className={embedded ? 'space-y-6' : 'mx-auto max-w-5xl space-y-6'}>
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         {embedded ? (
           // UsersRolesPage already carries the h1; a second one would read as two pages.
-          <p className="text-surface-500">
+          <p className="min-w-0 flex-1 text-surface-500">
             Create and manage every account — admins, managers, teachers, students and parents — assign roles, and (when
             configured) provision Microsoft Teams.
           </p>
         ) : (
-          <div>
+          <div className="min-w-0 flex-1">
             <h1 className="text-2xl font-bold tracking-tight">Users</h1>
             <p className="mt-1 text-surface-500">
               Create and manage every account — admins, managers, teachers, students and parents — assign roles, and (when
@@ -347,17 +347,17 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
             </p>
           </div>
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {teamsConfigured && (
-            <button className="btn-secondary" onClick={onSyncAll} disabled={syncing}>
+            <button className="btn-secondary whitespace-nowrap" onClick={onSyncAll} disabled={syncing}>
               {syncing ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <RefreshCw size={16} className="mr-1.5" />}
               Sync All Users to Teams
             </button>
           )}
-          <button className="btn-secondary" onClick={openAdd} disabled={loading || roles.length === 0}>
+          <button className="btn-secondary whitespace-nowrap" onClick={openAdd} disabled={loading || roles.length === 0}>
             <Link2 size={16} className="mr-1.5" /> Add an existing account
           </button>
-          <button className="btn-primary" onClick={openCreate} disabled={loading || roles.length === 0}>
+          <button className="btn-primary whitespace-nowrap" onClick={openCreate} disabled={loading || roles.length === 0}>
             <UserPlus size={16} className="mr-1.5" /> New User
           </button>
         </div>
