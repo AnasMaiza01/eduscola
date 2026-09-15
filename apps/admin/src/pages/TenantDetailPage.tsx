@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { api, TenantResponse, TenantUsageResponse } from '../api';
-import { ErrorNote, PageHeader, Spinner, StatusBadge, TierBadge, fmtDate } from '../ui';
+import { ErrorNote, Spinner, StatusBadge, TenantLogo, TierBadge, fmtDate } from '../ui';
 import { TenantUsersCard } from '../components/TenantUsersCard';
 
 export function TenantDetailPage() {
@@ -42,15 +42,16 @@ export function TenantDetailPage() {
       <Link to="/tenants" className="mb-4 inline-flex items-center gap-1 text-sm text-surface-500 hover:text-surface-800">
         <ArrowLeft size={16} /> Back to clients
       </Link>
-      <PageHeader
-        title={tenant.name}
-        actions={
-          <div className="flex items-center gap-2">
-            <TierBadge tier={tenant.subscriptionTier} />
-            <StatusBadge suspended={tenant.isSuspended} status={tenant.status} daysRemaining={tenant.daysRemaining} />
-          </div>
-        }
-      />
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <TenantLogo logoUrl={tenant.logoUrl} name={tenant.name} size={12} />
+          <h1 className="text-2xl font-bold text-surface-900">{tenant.name}</h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <TierBadge tier={tenant.subscriptionTier} />
+          <StatusBadge suspended={tenant.isSuspended} status={tenant.status} daysRemaining={tenant.daysRemaining} />
+        </div>
+      </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="card">

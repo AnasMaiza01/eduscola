@@ -95,6 +95,7 @@ function toTenantResponse(row: TenantRow, userCount: number): TenantResponse {
     userCount,
     createdAt: iso(row.created_at) ?? new Date(0).toISOString(),
     updatedAt: latestOf(row.subscription_updated_at, row.suspended_at, row.deleted_at),
+    logoUrl: row.logo_url,
   };
 }
 function toUserResponse(row: UserRow & { tenant_name: string | null }): UserResponse {

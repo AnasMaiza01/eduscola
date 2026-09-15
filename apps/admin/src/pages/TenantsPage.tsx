@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { api, ListTenantsResult, SUBSCRIPTION_TIERS, TenantResponse } from '../api';
-import { ErrorNote, Modal, PageHeader, Spinner, StatusBadge, TierBadge, fmtDate } from '../ui';
+import { ErrorNote, Modal, PageHeader, Spinner, StatusBadge, TenantLogo, TierBadge, fmtDate } from '../ui';
 import { CreateTenantModal } from '../components/CreateTenantModal';
 
 const PAGE = 20;
@@ -100,7 +100,8 @@ export function TenantsPage() {
                 <tr key={t.id} className="hover:bg-surface-50">
                   <td className="px-4 py-3 font-mono text-xs text-surface-700">{t.code}</td>
                   <td className="px-4 py-3">
-                    <Link to={`/tenants/${t.id}`} className="font-medium text-brand-700 hover:underline">
+                    <Link to={`/tenants/${t.id}`} className="flex items-center gap-2.5 font-medium text-brand-700 hover:underline">
+                      <TenantLogo logoUrl={t.logoUrl} name={t.name} />
                       {t.name}
                     </Link>
                   </td>

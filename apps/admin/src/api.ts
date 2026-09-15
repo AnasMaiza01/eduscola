@@ -41,6 +41,8 @@ export interface TenantResponse {
   userCount: number;
   createdAt: string;
   updatedAt: string | null;
+  /** White-label logo (data: URI), or null until the tenant's Admin uploads one. */
+  logoUrl: string | null;
 }
 /** DELETE /admin/tenants/:id — the undo-window timestamps (spec shape). */
 export interface DeleteTenantResult {

@@ -143,6 +143,32 @@ export function ErrorNote({ message }: { message: string }) {
   return <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{message}</div>;
 }
 
+/**
+ * A tenant's white-label logo (a `data:` URI — see `TenantResponse.logoUrl`),
+ * on a white chip so a mark with a transparent or dark background stays
+ * legible against the surrounding page — same reasoning as the tenant app's
+ * own sidebar (apps/web/src/shell/AppShell.tsx). Falls back to a generic
+ * building icon for a tenant that hasn't uploaded one yet.
+ */
+export function TenantLogo({ logoUrl, name, size = 8 }: { logoUrl: string | null; name: string; size?: number }) {
+  const px = size * 4; // Tailwind's h-8/w-8 spacing scale
+  return logoUrl ? (
+    <span
+      className="grid shrink-0 place-items-center overflow-hidden rounded-lg border border-surface-200 bg-white"
+      style={{ height: px, width: px }}
+    >
+      <img src={logoUrl} alt={name} className="h-full w-full object-contain p-0.5" draggable={false} />
+    </span>
+  ) : (
+    <span
+      className="grid shrink-0 place-items-center rounded-lg bg-surface-100 text-surface-400"
+      style={{ height: px, width: px }}
+    >
+      <Building2 size={Math.round(px * 0.55)} />
+    </span>
+  );
+}
+
 export function TierBadge({ tier }: { tier: string }) {
   const map: Record<string, string> = {
     starter: 'bg-surface-100 text-surface-600',
