@@ -331,15 +331,15 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
 
   return (
     <div className={embedded ? 'space-y-6' : 'mx-auto max-w-5xl space-y-6'}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="space-y-3">
         {embedded ? (
           // UsersRolesPage already carries the h1; a second one would read as two pages.
-          <p className="min-w-0 flex-1 text-surface-500">
+          <p className="text-surface-500">
             Create and manage every account — admins, managers, teachers, students and parents — assign roles, and (when
             configured) provision Microsoft Teams.
           </p>
         ) : (
-          <div className="min-w-0 flex-1">
+          <div>
             <h1 className="text-2xl font-bold tracking-tight">Users</h1>
             <p className="mt-1 text-surface-500">
               Create and manage every account — admins, managers, teachers, students and parents — assign roles, and (when
@@ -347,6 +347,11 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
             </p>
           </div>
         )}
+        {/* A dedicated row rather than sharing a line with the description: next
+            to the tab rail the content column is narrow enough that the two
+            buttons used to be squeezed into their own leftover sliver and
+            stack awkwardly. Full-width, they wrap left-to-right like any
+            normal toolbar. */}
         <div className="flex flex-wrap items-center gap-2">
           {teamsConfigured && (
             <button className="btn-secondary whitespace-nowrap" onClick={onSyncAll} disabled={syncing}>
