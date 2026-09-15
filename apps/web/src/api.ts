@@ -4819,9 +4819,10 @@ export interface Analytics {
   finance: { totalCollected: number; totalDue: number; overdueCount: number };
 }
 
-/** GET /analytics — platform roll-up (Enterprise/AI feature). */
-export async function apiGetAnalytics(): Promise<Analytics> {
-  const res = await fetch(`${BASE}/analytics`, { headers: authHeader() });
+/** GET /analytics — roll-up for one academic year (the active one when omitted). Enterprise/AI feature. */
+export async function apiGetAnalytics(academicYearId?: string): Promise<Analytics> {
+  const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
+  const res = await fetch(`${BASE}/analytics${qs}`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
     throw new Error('Failed to load analytics');
@@ -4829,9 +4830,10 @@ export async function apiGetAnalytics(): Promise<Analytics> {
   return (await res.json()) as Analytics;
 }
 
-/** GET /analytics/export?format=csv — download the report as CSV. */
-export async function apiExportAnalyticsCsv(): Promise<void> {
-  const res = await fetch(`${BASE}/analytics/export?format=csv`, { headers: authHeader() });
+/** GET /analytics/export?format=csv — download the report for the same year as CSV. */
+export async function apiExportAnalyticsCsv(academicYearId?: string): Promise<void> {
+  const year = academicYearId ? `&academicYearId=${encodeURIComponent(academicYearId)}` : '';
+  const res = await fetch(`${BASE}/analytics/export?format=csv${year}`, { headers: authHeader() });
   if (!res.ok) {
     handleUnauthorized(res);
     throw new Error('Export failed');

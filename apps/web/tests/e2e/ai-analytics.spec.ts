@@ -8,19 +8,21 @@ import { test, expect } from '../fixtures/auth';
  * Analytics + search hit the real backend — they are plain bus aggregations.
  */
 test.describe('analytics, search + AI', () => {
-  test('the analytics dashboard renders its charts', async ({ adminPage }) => {
+  test('the dashboard carries the analytics charts (the Analytics page is retired)', async ({ adminPage }) => {
+    // The old URL still lands somewhere useful for bookmarks.
     await adminPage.goto('/dashboard/analytics');
-    await expect(adminPage.getByRole('heading', { name: 'Analytics', level: 1 })).toBeVisible();
-    await expect(adminPage.getByText('Loading analytics…')).toHaveCount(0);
+    await expect(adminPage).toHaveURL(/\/dashboard$/);
 
-    // Summary tiles fed by the seeded data.
-    await expect(adminPage.locator('main').getByText('Students', { exact: true }).first()).toBeVisible();
-    await expect(adminPage.getByRole('heading', { name: 'Payments over time' })).toBeVisible();
-    await expect(adminPage.getByRole('heading', { name: 'New students over time' })).toBeVisible();
+    // The fixture tenant is enterprise, so the `ai`-gated section renders.
+    const section = adminPage.getByRole('region', { name: /Insights/ });
+    await expect(section).toBeVisible();
+    await expect(section.getByText(/Grade distribution/)).toBeVisible();
+    await expect(section.getByText(/Attendance/)).toBeVisible();
+    await expect(section.getByText('New students over time')).toBeVisible();
+    await expect(section.getByRole('button', { name: 'Export CSV' })).toBeVisible();
 
-    // recharts renders real inline SVG once data arrives.
-    await expect(adminPage.locator('.recharts-surface').first()).toBeVisible();
-    await expect(adminPage.getByRole('button', { name: 'Export CSV' })).toBeVisible();
+    // No sidebar entry points at the removed page any more.
+    await expect(adminPage.locator('aside a[href="/dashboard/analytics"]')).toHaveCount(0);
   });
 
   test('global search returns results from the seeded data', async ({ adminPage, seedData }) => {

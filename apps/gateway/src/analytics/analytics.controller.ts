@@ -19,7 +19,8 @@ export class AnalyticsController {
     private readonly context: RequestContextService,
   ) {}
 
-  private async fetch(): Promise<AnalyticsResponse> {
+  /** `academicYearId` absent → the plugin resolves the active year (see getAnalytics). */
+  private async fetch(academicYearId?: string): Promise<AnalyticsResponse> {
     const ctx = this.context.get();
     const res = await this.bus.request({
       targetPlugin: 'analytics',
@@ -28,22 +29,22 @@ export class AnalyticsController {
       tenantId: ctx.tenantId,
       source: 'gateway',
       correlationId: ctx.correlationId,
-      payload: {},
+      payload: academicYearId ? { academicYearId } : {},
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'analytics failed');
     return (res.payload as { analytics: AnalyticsResponse }).analytics;
   }
 
   @Get()
-  async get() {
-    return this.fetch(); // AnalyticsResponse
+  async get(@Query('academicYearId') academicYearId?: string) {
+    return this.fetch(academicYearId); // AnalyticsResponse
   }
 
   @Get('export')
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="analytics.csv"')
-  async export(@Query('format') _format?: string): Promise<string> {
-    const a = await this.fetch();
+  async export(@Query('format') _format?: string, @Query('academicYearId') academicYearId?: string): Promise<string> {
+    const a = await this.fetch(academicYearId);
     const rows: (string | number)[][] = [
       ['Section', 'Metric', 'Value'],
       ['Summary', 'Total students', a.summary.totalStudents],

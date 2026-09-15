@@ -5,6 +5,22 @@ what shipped and why), this file documents what's next and the reasoning
 behind the chosen approach — so a future session doesn't have to re-run the
 same investigation before starting.
 
+## Follow-ups from retiring the Analytics page (2026-09-15)
+
+The standalone `/dashboard/analytics` page was removed; its grade distribution,
+attendance-by-class and new-students charts (plus CSV export) now live in the
+Admin dashboard's "Analyses" section, year-scoped and still `ai`-gated. Two
+things were deliberately left for separate tasks:
+
+- **Marketing screenshot still targets the deleted page.** `scripts/capture-screenshots.mjs`
+  captures `['analytics', '/dashboard/analytics']`, and `apps/web/src/marketing/modules.ts`
+  shows `analytics.png` for the analytics module on `/modules`. The existing
+  image file is untouched (so `e2e:pages` keeps passing), but the next capture
+  run would photograph the redirect target (the whole dashboard). Point the
+  capture at the dashboard's Analyses section and refresh the module copy.
+- **Insights group is down to two items** (ISO 21001, Competencies). Candidate
+  for one page with two tabs — not started.
+
 ## Classes/cohort unification (paused — investigated 2026-09-02)
 
 **Goal**: make `classes__cohort` the single source of truth for class groups,

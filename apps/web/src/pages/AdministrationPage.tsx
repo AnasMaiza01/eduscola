@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Database, Users as UsersIcon, Archive, HardDrive, FileSpreadsheet, Loader2,
-  CheckCircle2, XCircle, RotateCcw, ServerCrash, ShieldAlert, HardDriveDownload,
+  CheckCircle2, XCircle, RotateCcw, ServerCrash, ShieldAlert, HardDriveDownload, ShieldCheck,
 } from 'lucide-react';
 import { UsersPage } from './UsersPage';
 import { RolesPage } from './RolesPage';
@@ -34,7 +35,12 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
 ];
 
 export function AdministrationPage() {
-  const [tab, setTab] = useState<Tab>('database');
+  // In the URL (?tab=users) so the retired /dashboard/users and /dashboard/roles
+  // routes can redirect straight to the right tab, and refresh keeps it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requested = searchParams.get('tab') as Tab | null;
+  const tab: Tab = requested && TABS.some((tb) => tb.key === requested) ? requested : 'database';
+  const setTab = (next: Tab) => setSearchParams(next === 'database' ? {} : { tab: next }, { replace: true });
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
@@ -157,26 +163,27 @@ function DatabaseTab() {
 
 /* ============================ 2. Utilisateurs & Rôles ============================ */
 
+const USER_VIEWS: Array<{ key: 'users' | 'roles'; label: string; icon: React.ReactNode }> = [
+  { key: 'users', label: 'Utilisateurs', icon: <UsersIcon size={16} /> },
+  { key: 'roles', label: 'Rôles', icon: <ShieldCheck size={16} /> },
+];
+
+/**
+ * Users and Roles are one Administration concern, not a module of their own:
+ * there is no separate page or sidebar entry for them. A nested PageTabs (it
+ * falls back to a horizontal row inside the Administration rail) whose choice
+ * lives in ?view=roles, so /dashboard/roles can redirect straight here. Both
+ * pages render `embedded`: this page already carries the h1 and the width.
+ */
 function UsersRolesTab() {
-  const [sub, setSub] = useState<'users' | 'roles'>('users');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view = searchParams.get('view') === 'roles' ? 'roles' : 'users';
+  const setView = (next: 'users' | 'roles') =>
+    setSearchParams(next === 'roles' ? { tab: 'users', view: 'roles' } : { tab: 'users' }, { replace: true });
   return (
-    <div className="space-y-4">
-      <div className="flex gap-1 rounded-lg bg-surface-100 p-1 dark:bg-surface-800 w-fit">
-        {(['users', 'roles'] as const).map((s) => (
-          <button
-            key={s}
-            onClick={() => setSub(s)}
-            className={
-              'rounded-md px-3 py-1.5 text-sm font-medium transition ' +
-              (sub === s ? 'bg-white text-surface-900 shadow-sm dark:bg-surface-700 dark:text-white' : 'text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')
-            }
-          >
-            {s === 'users' ? 'Users' : 'Roles'}
-          </button>
-        ))}
-      </div>
-      {sub === 'users' ? <UsersPage /> : <RolesPage />}
-    </div>
+    <PageTabs label="Utilisateurs & Rôles" value={view} onChange={setView} tabs={USER_VIEWS}>
+      {view === 'users' ? <UsersPage embedded /> : <RolesPage embedded />}
+    </PageTabs>
   );
 }
 

@@ -431,7 +431,6 @@ export function AppShell() {
         label: 'Insights',
         icon: BarChart3,
         items: [
-          { to: '/dashboard/analytics', icon: BarChart3, label: 'Analytics', show: hasFeature('ai') },
           { to: '/dashboard/iso', icon: BadgeCheck, label: mLabel('iso'), show: mShow('iso') },
           { to: '/dashboard/competencies', icon: Target, label: mLabel('competencies'), show: mShow('competencies') },
         ],
@@ -443,25 +442,22 @@ export function AppShell() {
         label: 'Administration',
         icon: Settings,
         items: [
-          // Unified umbrella (DB status, users/roles, archive, backup status,
-          // migration) — embeds Users/Roles/Import below rather than replacing
-          // them, same pattern as Planning/Finances.
-          { to: '/dashboard/administration', icon: Database, label: 'Administration', show: isAdmin },
+          // Unified umbrella (DB status, users & roles, archive, backup status,
+          // migration). Users & Roles are one of its tabs, deliberately with NO
+          // sidebar entry of their own: /dashboard/users and /dashboard/roles
+          // redirect here (App.tsx), and `match` keeps this entry highlighted
+          // through that hop.
+          {
+            to: '/dashboard/administration', icon: Database, label: 'Administration', show: isAdmin,
+            match: ['/dashboard/users', '/dashboard/roles'],
+            // Same keys as AdministrationPage's TABS ('database' is the default, so absent).
+            tabParam: 'tab',
+            tabs: { users: 'Utilisateurs & Rôles', archive: 'Archivage', backups: 'Sauvegardes', migration: 'Migration' },
+          },
           // No feature key on Import/Audit — Admin only (system administration
           // is outside Manager's finance/HR remit).
           { to: '/dashboard/import', icon: FileUp, label: 'Data Import', show: isAdmin },
           { to: '/dashboard/audit', icon: ScrollText, label: 'Audit & Errors', show: isAdmin },
-          // Merged with Roles (feedback: two access-control concerns split
-          // across two sidebar entries). /dashboard/roles now just redirects
-          // here with ?tab=roles (App.tsx) — `match` keeps this entry
-          // highlighted through that brief hop, same as Scolarité's own
-          // redirected sub-routes.
-          {
-            to: '/dashboard/users', icon: Users, label: 'Utilisateurs & Rôles', show: isAdmin,
-            match: ['/dashboard/roles'],
-            tabParam: 'tab',
-            tabs: { roles: 'Rôles' },
-          },
           { to: '/dashboard/subscription', icon: CreditCard, label: 'Subscription', show: isAdmin },
           { to: '/dashboard/settings', icon: Settings, label: 'Settings', show: isAdmin },
         ],

@@ -7,9 +7,9 @@ import {
   BookMarked, FileSignature, Wallet, CalendarRange, ChevronLeft, ChevronRight,
   GraduationCap, CalendarCheck, Heart, FileSpreadsheet, Briefcase,
   TrendingUp, Globe2, Send, X, Loader2, CheckCircle2, Clock, CalendarOff,
-  CreditCard, Banknote, UserPlus,
+  CreditCard, Banknote, UserPlus, BarChart3, Download, Award,
 } from 'lucide-react';
-import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, BarChart, Bar, XAxis, YAxis } from 'recharts';
+import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts';
 import {
   apiAuthMe, apiUnreadCount, AuthMeResponse,
   apiTeacherClasses, apiTeacherStudents, apiStudentClasses, apiStudentGrades, apiStudentAttendance,
@@ -20,6 +20,7 @@ import {
   apiGetDashboardStats, apiGetDashboardUpcomingEvents, DashboardStats, DashboardUpcomingEvent,
   apiListExams, apiListClasses, apiSendConvocation, Exam, ClassItem, ConvocationTarget, SendConvocationResult,
   apiPaymentSummary, apiExpenseSummary, apiCashBalance, apiListStudents, apiInternshipStats,
+  apiGetAnalytics, apiExportAnalyticsCsv, Analytics,
 } from '../api';
 import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
@@ -370,6 +371,163 @@ function EnrolmentsByProgram({ data, loading }: { data: Array<{ programId: strin
   );
 }
 
+// ---------------------------------------------------------------------------
+// Analyses — the three charts that came over from the retired Analytics page.
+// Enterprise-only (`ai`), so the CALLER renders this only behind
+// hasFeature('ai'): mounting it is what fires GET /analytics, and on any other
+// tier that request would 403 on every dashboard load.
+// ---------------------------------------------------------------------------
+
+const GRADE_COLORS: Record<string, string> = { A: '#10b981', B: '#84cc16', C: '#f59e0b', D: '#f97316', F: '#ef4444' };
+
+function ChartCard({ icon, title, className = '', children }: { icon: React.ReactNode; title: string; className?: string; children: React.ReactNode }) {
+  return (
+    <div className={`card ${className}`}>
+      <p className="mb-3 flex items-center gap-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">
+        {icon} {title}
+      </p>
+      {/* The body is data (axis ticks, class names, grade letters), not prose:
+          left to the runtime machine translator, the SVG tick "2025-08" came
+          out as "Dim Aug". Titles above still go through t(). */}
+      <div data-no-translate>{children}</div>
+    </div>
+  );
+}
+
+/** '2025-08' → 'août 25' / 'Aug 25', in the UI language. */
+function monthTick(month: string, lang: string): string {
+  const [y, m] = month.split('-').map(Number);
+  if (!y || !m) return month;
+  return new Date(y, m - 1, 1).toLocaleDateString(localeFor(lang), { month: 'short', year: '2-digit' });
+}
+
+function ChartPlaceholder({ loading }: { loading: boolean }) {
+  const { t } = useI18n();
+  return loading ? (
+    <div className="grid h-[200px] place-items-center"><Loader2 size={20} className="animate-spin text-surface-400" /></div>
+  ) : (
+    <div className="grid h-[200px] place-items-center text-sm text-surface-400">{t('No data yet')}</div>
+  );
+}
+
+function AnalyticsSection() {
+  const { t, lang } = useI18n();
+  const toast = useToast();
+  const { academicYearId, selected, loaded } = useAcademicYear();
+  const [data, setData] = useState<Analytics | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    // Wait for the year list: fetching before it loads would compute the whole
+    // report twice (once for "active year", once for the selected one).
+    if (!loaded) return;
+    let cancelled = false;
+    setData(null);
+    setFailed(false);
+    // `cancelled` keeps a slow response for the previous year from overwriting the new one.
+    apiGetAnalytics(academicYearId)
+      .then((d) => { if (!cancelled) setData(d); })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [academicYearId, loaded]);
+
+  async function exportCsv() {
+    setExporting(true);
+    try {
+      await apiExportAnalyticsCsv(academicYearId);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const loading = !data && !failed;
+  const pie = data ? (Object.keys(data.grades.distribution) as Array<keyof Analytics['grades']['distribution']>).map((k) => ({ name: k, value: data.grades.distribution[k] })) : [];
+  const totalGrades = pie.reduce((s, p) => s + p.value, 0);
+  const byClass = data ? data.attendance.byClass.slice(0, 8) : [];
+  const newStudents = data?.trends.studentsOverTime ?? [];
+
+  return (
+    <section className="space-y-3" aria-labelledby="dashboard-analyses">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Same key as the sidebar group ("Insights" → "Analyses" in French), so one term names both. */}
+        <h2 id="dashboard-analyses" className="flex items-center gap-1.5 text-sm font-semibold text-surface-700 dark:text-surface-300">
+          <BarChart3 size={16} /> {t('Insights')}{selected ? ` · ${selected.name}` : ''}
+        </h2>
+        <button className="btn-secondary px-3 py-1.5 text-xs" onClick={exportCsv} disabled={exporting || !data}>
+          {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} {t('Export CSV')}
+        </button>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <ChartCard
+          icon={<Award size={16} />}
+          title={`${t('Grade distribution')}${data && data.grades.averageGrade ? ` · ${t('avg')} ${data.grades.averageGrade}` : ''}`}
+        >
+          {!data || totalGrades === 0 ? <ChartPlaceholder loading={loading} /> : (
+            <div className="flex items-center gap-3">
+              <ResponsiveContainer width="55%" height={200}>
+                <PieChart>
+                  <Pie data={pie} dataKey="value" nameKey="name" innerRadius={42} outerRadius={75} paddingAngle={2}>
+                    {pie.map((p) => (<Cell key={p.name} fill={GRADE_COLORS[p.name]} />))}
+                  </Pie>
+                  <Tooltip />
+                </PieChart>
+              </ResponsiveContainer>
+              <ul className="flex-1 space-y-1.5 text-sm">
+                {pie.map((p) => (
+                  <li key={p.name} className="flex items-center gap-2">
+                    <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: GRADE_COLORS[p.name] }} />
+                    <span className="font-medium">{p.name}</span>
+                    <span className="ml-auto whitespace-nowrap text-surface-500">{p.value} ({Math.round((p.value / totalGrades) * 100)}%)</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </ChartCard>
+
+        <ChartCard
+          icon={<CalendarCheck size={16} />}
+          title={`${t('Attendance')}${data && byClass.length ? ` · ${Math.round(data.attendance.overallRate * 100)}% ${t('overall')}` : ''}`}
+        >
+          {!data || byClass.length === 0 ? <ChartPlaceholder loading={loading} /> : (
+            <div className="space-y-2.5 py-1">
+              {byClass.map((c) => (
+                <div key={c.className}>
+                  <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
+                    <span className="truncate text-surface-600 dark:text-surface-300" title={c.className}>{c.className}</span>
+                    <span className="shrink-0 text-surface-500">{Math.round(c.rate * 100)}%</span>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-surface-100 dark:bg-surface-800">
+                    <div className={`h-full rounded-full ${c.rate >= 0.85 ? 'bg-emerald-500' : c.rate >= 0.6 ? 'bg-amber-500' : 'bg-red-500'}`} style={{ width: `${Math.round(c.rate * 100)}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </ChartCard>
+
+        <ChartCard icon={<UserPlus size={16} />} title={t('New students over time')} className="md:col-span-2 xl:col-span-1">
+          {!data || newStudents.length === 0 ? <ChartPlaceholder loading={loading} /> : (
+            <ResponsiveContainer width="100%" height={200}>
+              <BarChart data={newStudents} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" strokeOpacity={0.4} />
+                <XAxis dataKey="month" tick={{ fontSize: 11 }} stroke="#94a3b8" tickFormatter={(m: string) => monthTick(m, lang)} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} stroke="#94a3b8" />
+                <Tooltip labelFormatter={(m) => monthTick(String(m), lang)} />
+                <Bar dataKey="count" fill="#06b6d4" radius={[4, 4, 0, 0]} name={t('Students')} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </ChartCard>
+      </div>
+    </section>
+  );
+}
+
 const CONVOCATION_TARGET_LABELS: Record<ConvocationTarget, string> = {
   'all-students': 'All students',
   class: 'A specific class',
@@ -587,7 +745,7 @@ function ExamConvocations() {
 function AdminDashboard() {
   const { user } = useAuth();
   const { t } = useI18n();
-  const { usage } = useSubscription();
+  const { usage, hasFeature, subscription } = useSubscription();
   const { academicYearId } = useAcademicYear();
   const navigate = useNavigate();
   const [identity, setIdentity] = useState<AuthMeResponse | null>(null);
@@ -646,6 +804,13 @@ function AdminDashboard() {
           <EnrolmentsByProgram data={stats?.enrolments.byProgram ?? null} loading={!stats} />
         </div>
       </div>
+
+      {/* Enterprise only — gates the request as well as the render (see
+          AnalyticsSection). `subscription` must be LOADED, not just
+          hasFeature(): hasFeature() is optimistic (true) until the plan
+          arrives, which let a Starter dashboard mount this, fire a 403'ing
+          GET /analytics, then unmount it. */}
+      {subscription && hasFeature('ai') && <AnalyticsSection />}
 
       <ExamConvocations />
 

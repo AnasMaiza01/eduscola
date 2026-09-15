@@ -83,7 +83,6 @@ const PedagogiquesPage = lazy(() => import('./pages/PedagogiquesPage').then((m) 
 const DashboardProgramDetailPage = lazy(() => import('./pages/ProgramDetailPage').then((m) => ({ default: m.ProgramDetailPage })));
 const ModulesPage = lazy(() => import('./pages/ModulesPage').then((m) => ({ default: m.ModulesPage })));
 const ModuleDetailPage = lazy(() => import('./pages/ModuleDetailPage').then((m) => ({ default: m.ModuleDetailPage })));
-const UsersRolesPage = lazy(() => import('./pages/UsersRolesPage').then((m) => ({ default: m.UsersRolesPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
 const UserProfilePage = lazy(() => import('./pages/UserProfilePage').then((m) => ({ default: m.UserProfilePage })));
 const PaymentsPage = lazy(() => import('./pages/PaymentsPage').then((m) => ({ default: m.PaymentsPage })));
@@ -98,7 +97,6 @@ const PlanningPage = lazy(() => import('./pages/PlanningPage').then((m) => ({ de
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const SubscriptionPage = lazy(() => import('./pages/SubscriptionPage').then((m) => ({ default: m.SubscriptionPage })));
 const ParentDetailPage = lazy(() => import('./pages/ParentDetailPage').then((m) => ({ default: m.ParentDetailPage })));
-const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
 const IsoPage = lazy(() => import('./pages/IsoPage').then((m) => ({ default: m.IsoPage })));
 const CompetenciesPage = lazy(() => import('./pages/CompetenciesPage').then((m) => ({ default: m.CompetenciesPage })));
 const BlogAdminPage = lazy(() => import('./pages/BlogAdminPage').then((m) => ({ default: m.BlogAdminPage })));
@@ -452,15 +450,14 @@ export default function App() {
                 <Route path="blog" element={<AdminOnly><FeatureGate feature="blog" title="Blog"><BlogAdminPage /></FeatureGate></AdminOnly>} />
                 <Route path="contact" element={<AdminOnly><FeatureGate feature="contact" title="Contact"><ContactInboxPage /></FeatureGate></AdminOnly>} />
                 <Route path="feedback" element={<AdminOnly><FeedbackAdminPage /></AdminOnly>} />
-                {/* Merged into Users (UsersRolesPage's "Rôles" tab) — both were
-                    Admin-only access-control concerns with no other audience,
-                    unlike the dual-audience merges above (Classes, Student
-                    Requests), so a plain redirect is enough: no non-staff role
-                    ever reached either page. */}
-                <Route path="roles" element={<Navigate to="/dashboard/users?tab=roles" replace />} />
-                <Route path="users" element={<AdminOnly><UsersRolesPage /></AdminOnly>} />
+                {/* Users and Roles are a tab of Administration, not a module of
+                    their own. Both were Admin-only with no other audience, so a
+                    plain redirect is enough (Administration is AdminOnly, which
+                    still bounces anyone else). Kept for bookmarks and links. */}
+                <Route path="users" element={<Navigate to="/dashboard/administration?tab=users" replace />} />
+                <Route path="roles" element={<Navigate to="/dashboard/administration?tab=users&view=roles" replace />} />
                 <Route path="profile" element={<ProfilePage />} />
-                {/* Every /dashboard/users row links here — one detail view for any
+                {/* Every Administration → Utilisateurs row links here — one detail view for any
                     account regardless of role, since Admin/Manager had none and
                     Teacher/Student/Parent each had their own separate route.
                     Admin-only, mirroring UsersController's guard. */}
@@ -513,7 +510,11 @@ export default function App() {
                     backup/restore, no migration run/rollback UI. */}
                 <Route path="administration" element={<AdminOnly><AdministrationPage /></AdminOnly>} />
                 <Route path="settings" element={<AdminOnly><SettingsPage /></AdminOnly>} />
-                <Route path="analytics" element={<FeatureGate feature="ai" title="Analytics"><AnalyticsPage /></FeatureGate>} />
+                {/* The Analytics page is gone: its grade distribution, attendance by
+                    class and new-students charts (plus CSV export) now sit on the
+                    Admin dashboard, year-scoped and still `ai`-gated. Redirect, not
+                    404, for bookmarks. */}
+                <Route path="analytics" element={<Navigate to="/dashboard" replace />} />
                 <Route path="iso" element={<AdminOnly><FeatureGate feature="iso" title="ISO 21001"><IsoPage /></FeatureGate></AdminOnly>} />
                 {/* Competencies is a shared module: a teacher assesses, a student and
                     parent look. It moved off AdminOnly + @Feature('iso') onto the

@@ -92,6 +92,8 @@ export const FR: Record<string, string> = {
   'ISO 21001': 'ISO 21001',
   Competencies: 'Compétences',
   // Dashboard page
+  avg: 'moy.',
+  overall: 'global',
   'Good morning': 'Bonjour',
   'Good afternoon': 'Bon après-midi',
   'Good evening': 'Bonsoir',

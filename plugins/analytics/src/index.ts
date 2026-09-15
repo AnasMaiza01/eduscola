@@ -30,13 +30,39 @@ async function listFrom(
   return [];
 }
 
+/** The tenant's active academic year id, or null (no years, or scheduling unavailable). */
+async function activeYearId(ctx: PluginExecutionContext): Promise<string | null> {
+  try {
+    const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
+    const year = res.ok ? (res.payload as { year?: { id?: unknown } | null }).year : null;
+    return year?.id != null ? String(year.id) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 'YYYY-MM' for a date the bus may hand over as a string OR a Date. A Date must
+ * not go through String(): that yields "Tue Jan 14 2025 …", whose first seven
+ * characters are "Tue Jan" — which bucketed students by weekday+month.
+ */
+function monthKey(d: unknown): string | null {
+  if (d instanceof Date) {
+    if (Number.isNaN(d.getTime())) return null;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+  const s = String(d);
+  return /^\d{4}-\d{2}/.test(s) ? s.slice(0, 7) : null;
+}
+
 /** Bucket rows into { month: 'YYYY-MM', ... } sorted ascending. */
-function byMonth<T>(rows: T[], dateOf: (r: T) => string | null | undefined, reduce: (acc: number, r: T) => number): Array<{ month: string; count: number }> {
+function byMonth<T>(rows: T[], dateOf: (r: T) => unknown, reduce: (acc: number, r: T) => number): Array<{ month: string; count: number }> {
   const m = new Map<string, number>();
   for (const r of rows) {
     const d = dateOf(r);
     if (!d) continue;
-    const month = String(d).slice(0, 7);
+    const month = monthKey(d);
+    if (!month) continue;
     m.set(month, reduce(m.get(month) ?? 0, r));
   }
   return [...m.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, count]) => ({ month, count }));
@@ -61,17 +87,25 @@ const analytics: PluginModule = {
   },
 
   register(reg: PluginRegistration): void {
-    reg.onRequest('getAnalytics', 1, async (_payload, ctx) => {
+    reg.onRequest('getAnalytics', 1, async (payload, ctx) => {
       const today = new Date().toISOString().slice(0, 10);
 
+      // Year-scoped like the rest of the Dashboard. No year given → the ACTIVE
+      // year, not all-time (the report used to ignore the header selector);
+      // all-time only when the tenant has no active year at all. Teachers are
+      // not per-year, so they stay unfiltered.
+      const requested = (payload as { academicYearId?: unknown } | undefined)?.academicYearId;
+      const academicYearId = requested != null && String(requested).trim() ? String(requested).trim() : await activeYearId(ctx);
+      const yearFilter = academicYearId ? { academicYearId } : {};
+
       const [students, teachers, courses, classes, payments, sessions, grades] = await Promise.all([
-        listFrom(ctx, 'students', 'list', 'students'),
+        listFrom(ctx, 'students', 'list', 'students', yearFilter),
         listFrom(ctx, 'teachers', 'list', 'teachers'),
-        listFrom(ctx, 'courses', 'list', 'courses'),
-        listFrom(ctx, 'classes', 'list', 'classes'),
-        listFrom(ctx, 'payments', 'list', 'payments'),
-        listFrom(ctx, 'attendance', 'listSessions', 'sessions'),
-        listFrom(ctx, 'grades', 'list', 'grades'),
+        listFrom(ctx, 'courses', 'list', 'courses', yearFilter),
+        listFrom(ctx, 'classes', 'list', 'classes', yearFilter),
+        listFrom(ctx, 'payments', 'list', 'payments', yearFilter),
+        listFrom(ctx, 'attendance', 'listSessions', 'sessions', yearFilter),
+        listFrom(ctx, 'grades', 'list', 'grades', yearFilter),
       ]);
 
       // --- finance ---

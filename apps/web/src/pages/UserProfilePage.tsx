@@ -109,7 +109,7 @@ export function UserProfilePage() {
     try {
       await apiRemoveUserFromSchool(user.id);
       toast(`${user.email} no longer has access to this school.`, 'success');
-      navigate('/dashboard/users');
+      navigate('/dashboard/administration?tab=users');
     } catch (e) {
       toast((e as Error).message, 'error');
       setRemoving(false);
@@ -290,7 +290,7 @@ export function UserProfilePage() {
 
 function BackLink() {
   return (
-    <Link to="/dashboard/users" className="inline-flex items-center gap-1.5 text-sm font-medium text-surface-500 hover:text-surface-700 dark:hover:text-surface-300">
+    <Link to="/dashboard/administration?tab=users" className="inline-flex items-center gap-1.5 text-sm font-medium text-surface-500 hover:text-surface-700 dark:hover:text-surface-300">
       <ArrowLeft size={15} /> Back to Users
     </Link>
   );

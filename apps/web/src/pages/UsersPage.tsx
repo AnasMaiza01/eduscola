@@ -1,7 +1,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, UserPlus, X, Wand2, Link2, UserMinus, ShieldOff, ShieldCheck, KeyRound, Eye, EyeOff, UserCog } from 'lucide-react';
+import { Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, UserPlus, X, Wand2, Link2, UserMinus, ShieldOff, ShieldCheck, KeyRound, Eye, EyeOff, UserCog } from 'lucide-react';
 import {
   apiListUsers, apiListRoles, apiCreateUser, apiAddExistingUser, apiRemoveUserFromSchool,
   apiRetryTeamsProvisioning, apiSyncAllTeams, apiSuspendUser, apiUnsuspendUser, apiAdminResetPassword, apiAssignUserRole, Role, UserAccount,
@@ -22,7 +22,7 @@ import { SelectField } from '../components/ui/Field';
 /** Rows per page. The full list is fetched; only a slice is rendered (mirrors ParentsPage). */
 const PAGE_SIZE = 25;
 
-/** `embedded` drops the page heading + outer width when rendered as the "Utilisateurs" tab of UsersRolesPage (same contract as ClassesPage / StudentRequestsPage). */
+/** `embedded` drops the page heading + outer width when rendered inside Administration → Utilisateurs & Rôles ("Utilisateurs") (same contract as ClassesPage / StudentRequestsPage). */
 export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [teamsConfigured, setTeamsConfigured] = useState(false);
@@ -258,17 +258,15 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
   /**
    * Email-activation status for Admin accounts. Admins must verify their email
    * before they can sign in (when ADMIN_EMAIL_VERIFICATION_ENFORCED is on), so
-   * surface whether each admin has activated: "Active" once verified, "Pending
-   * Activation" until they click the emailed link.
+   * flag the admins who have NOT yet clicked the emailed link. Only the
+   * exception is shown: an "Active" badge under Admins alone read as if every
+   * other user were inactive.
    */
   function activationBadge(u: UserAccount) {
-    return u.emailVerified ? (
-      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-        <CheckCircle2 size={11} /> Active
-      </span>
-    ) : (
+    if (u.emailVerified) return null;
+    return (
       <span
-        className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
+        className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
         title="This admin has not verified their email yet and cannot sign in until they do."
       >
         <Clock3 size={11} /> Pending Activation
@@ -276,28 +274,19 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
     );
   }
 
+  /** Only rendered when Teams is configured — otherwise the column is hidden and the banner says why. */
   function teamsBadge(u: UserAccount) {
-    if (!teamsConfigured) {
-      return (
-        <span
-          className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-500 dark:bg-surface-800 dark:text-surface-400"
-          title="Microsoft Teams provisioning is not configured for this platform"
-        >
-          <CloudOff size={11} /> Not configured
-        </span>
-      );
-    }
     switch (u.teamsStatus) {
       case 'active':
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
             <CheckCircle2 size={11} /> Active
           </span>
         );
       case 'failed':
         return (
           <span
-            className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-500/10 dark:text-red-300"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-500/10 dark:text-red-300"
             title={u.teamsError ?? undefined}
           >
             <XCircle size={11} /> Failed
@@ -305,7 +294,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
             <Clock3 size={11} /> Pending
           </span>
         );
@@ -333,7 +322,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
     <div className={embedded ? 'space-y-6' : 'mx-auto max-w-5xl space-y-6'}>
       <div className="space-y-3">
         {embedded ? (
-          // UsersRolesPage already carries the h1; a second one would read as two pages.
+          // AdministrationPage already carries the h1; a second one would read as two pages.
           <p className="text-surface-500">
             Create and manage every account — admins, managers, teachers, students and parents — assign roles, and (when
             configured) provision Microsoft Teams.
@@ -379,6 +368,9 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
       )}
 
+      {/* A failed load shows the error alone — the empty card below used to
+          add "No users yet." underneath it, which reads as a real answer. */}
+      {!(error && !loading && users.length === 0) && (
       <div className="card p-0 overflow-hidden">
         {!loading && users.length > 0 && (
           <div className="border-b border-surface-200 p-3 dark:border-surface-800">
@@ -402,27 +394,29 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            {/* min-w: below it the table scrolls sideways instead of squeezing
+                every cell until labels break mid-word. */}
+            <table className="w-full min-w-[640px] text-sm">
               <thead>
-                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                <tr className="whitespace-nowrap border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
                   <th className="px-4 py-3 font-medium">User</th>
                   <th className="px-4 py-3 font-medium">Role</th>
-                  <th className="px-4 py-3 font-medium">Teams Account</th>
+                  {teamsConfigured && <th className="px-4 py-3 font-medium">Teams Account</th>}
                   <th className="px-4 py-3 font-medium text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {pageItems.map((u) => (
-                  <tr key={u.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                  <tr key={u.id} className="border-b border-surface-100 transition-colors last:border-0 hover:bg-surface-50 dark:border-surface-800/60 dark:hover:bg-surface-800/40">
                     <td className="px-4 py-3">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <Link to={`/dashboard/profile/${u.id}`} className="font-medium hover:underline">{u.fullName ?? u.email}</Link>
                         {/* Their account lives at another school — say so, because
                             "Remove" here un-enrols rather than deletes, and their
                             name and password are not this school's to edit. */}
                         {u.isGuest && (
                           <span
-                            className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300"
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300"
                             title="This account belongs to another school and was added here"
                           >
                             <Link2 size={11} /> Added account
@@ -430,7 +424,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                         )}
                         {u.isSuspended && (
                           <span
-                            className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-500/10 dark:text-red-300"
                             title={u.suspendedReason ?? undefined}
                           >
                             <ShieldOff size={11} /> Suspended
@@ -441,8 +435,8 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                     </td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
                       <div className="flex flex-col items-start gap-1">
-                        <div className="flex items-center gap-1.5">
-                          <span>{u.role ?? <span className="text-surface-400">—</span>}</span>
+                        <div className="flex items-center gap-1">
+                          <span className="whitespace-nowrap">{u.role ?? <span className="text-surface-400">—</span>}</span>
                           {/* The role a member holds is per-school (Phase 28
                               memberships), so this is safe for guests too: it
                               changes what they may do HERE and nowhere else. */}
@@ -459,9 +453,9 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                         {u.role === 'Admin' && activationBadge(u)}
                       </div>
                     </td>
-                    <td className="px-4 py-3">{teamsBadge(u)}</td>
+                    {teamsConfigured && <td className="px-4 py-3">{teamsBadge(u)}</td>}
                     <td className="px-4 py-3">
-                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <div className="flex flex-wrap items-center justify-end gap-1 [&>*]:whitespace-nowrap">
                         {teamsConfigured && u.teamsStatus === 'active' && (
                           <a
                             className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
@@ -573,6 +567,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           </div>
         )}
       </div>
+      )}
 
       {changingRole && (
         <Modal

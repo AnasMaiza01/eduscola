@@ -12,10 +12,12 @@ test.describe('admin users + Teams provisioning', () => {
     // These tests heal users (retry/sync), so restore the one-of-each fixture
     // first — no test may depend on another's leftovers.
     await resetTeamsFixtureStates();
+    // Users & Roles is a tab of Administration; the old /dashboard/users URL
+    // redirects there, with "Utilisateurs" selected by default.
     await adminPage.goto('/dashboard/users');
-    // Users and Roles are now one page (two tabs); "Utilisateurs" is the
-    // default tab, so the Users table below is still what's on screen.
-    await expect(adminPage.getByRole('heading', { name: 'Utilisateurs & Rôles', level: 1 })).toBeVisible();
+    await expect(adminPage).toHaveURL(/\/dashboard\/administration\?tab=users$/);
+    await expect(adminPage.getByRole('heading', { name: 'Administration', level: 1 })).toBeVisible();
+    await expect(adminPage.getByRole('tab', { name: 'Utilisateurs', exact: true, selected: true })).toBeVisible();
   });
 
   // Exact-match the email text node, then take its ancestor row. A plain

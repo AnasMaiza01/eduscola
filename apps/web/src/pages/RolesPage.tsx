@@ -11,7 +11,7 @@ import { Overlay } from '../components/ui/Modal';
  * Manager / Teacher / Parent / Student) are badged and cannot be deleted
  * (enforced server-side; the delete button is hidden for them).
  */
-/** `embedded` drops the page heading + outer width when rendered as the "Rôles" tab of UsersRolesPage (same contract as ClassesPage / StudentRequestsPage). */
+/** `embedded` drops the page heading + outer width when rendered inside Administration → Utilisateurs & Rôles ("Rôles") (same contract as ClassesPage / StudentRequestsPage). */
 export function RolesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [roles, setRoles] = useState<Role[]>([]);
   const [search, setSearch] = useState('');
@@ -56,7 +56,7 @@ export function RolesPage({ embedded = false }: { embedded?: boolean } = {}) {
     <div className={embedded ? 'space-y-6' : 'mx-auto max-w-4xl space-y-6'}>
       <div className="flex items-center justify-between">
         {embedded ? (
-          // UsersRolesPage already carries the h1; a second one would read as two pages.
+          // AdministrationPage already carries the h1; a second one would read as two pages.
           <p className="text-surface-500">Control who can do what. Manage roles for your school.</p>
         ) : (
           <div>
@@ -83,6 +83,8 @@ export function RolesPage({ embedded = false }: { embedded?: boolean } = {}) {
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
       )}
 
+      {/* A failed load shows the error alone, not "No roles yet." beneath it. */}
+      {!(error && !loading && roles.length === 0) && (
       <div className="card p-0 overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
@@ -97,7 +99,7 @@ export function RolesPage({ embedded = false }: { embedded?: boolean } = {}) {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                <tr className="whitespace-nowrap border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
                   <th className="px-4 py-3 font-medium">Name</th>
                   <th className="px-4 py-3 font-medium">Description</th>
                   <th className="px-4 py-3 font-medium">Users</th>
@@ -106,9 +108,9 @@ export function RolesPage({ embedded = false }: { embedded?: boolean } = {}) {
               </thead>
               <tbody>
                 {roles.map((r) => (
-                  <tr key={r.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                  <tr key={r.id} className="border-b border-surface-100 transition-colors last:border-0 hover:bg-surface-50 dark:border-surface-800/60 dark:hover:bg-surface-800/40">
                     <td className="px-4 py-3">
-                      <span className="inline-flex items-center gap-2 font-medium">
+                      <span className="inline-flex flex-wrap items-center gap-2 font-medium [&>span]:whitespace-nowrap">
                         {r.name}
                         {r.isDefault && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
@@ -159,6 +161,7 @@ export function RolesPage({ embedded = false }: { embedded?: boolean } = {}) {
           </div>
         )}
       </div>
+      )}
 
       {editing && (
         <RoleModal

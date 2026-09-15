@@ -86,6 +86,21 @@ async function main(): Promise<void> {
   check('attendance overall rate 50%', Math.round(a.attendance.overallRate * 100) === 50 && a.attendance.byClass.length === 1);
   check('finance: collected 500, due 300, overdue 1', a.finance.totalCollected === 500 && a.finance.totalDue === 300 && a.finance.overdueCount === 1);
   check('trends present (students + payments over time)', Array.isArray(a.trends.studentsOverTime) && Array.isArray(a.trends.paymentsOverTime));
+  // created_at arrives as a Date over the bus; String(Date).slice(0,7) used to
+  // bucket by "Tue Jan" (weekday + month) instead of "2026-01".
+  check('trend months are YYYY-MM', a.trends.studentsOverTime.length > 0 && [...a.trends.studentsOverTime, ...a.trends.paymentsOverTime].every((x: { month: string }) => /^\d{4}-\d{2}$/.test(x.month)));
+
+  banner('1b. Year scoping (?academicYearId=)');
+  // A year no row belongs to: year-scoped counts drop to zero, while teachers
+  // (not per-year) stay — proof the filter is applied, not that the call failed.
+  // Classes are NOT asserted: classes.list deliberately counts a class with no
+  // academic_year_id under EVERY year (plugins/classes, list op), and this
+  // tenant has no active year, so its one class carries none.
+  const y = (await send('GET', '/analytics?academicYearId=999999999', acme)).body;
+  check('unknown year → year-scoped counts are 0', y.summary.totalStudents === 0 && y.grades.distribution.A === 0 && y.grades.distribution.F === 0 && y.attendance.byClass.length === 0 && y.trends.studentsOverTime.length === 0);
+  check('unknown year → teachers unfiltered (still 2)', y.summary.totalTeachers === 2);
+  const ycsv = await send('GET', '/analytics/export?format=csv&academicYearId=999999999', acme);
+  check('export honours the year too', typeof ycsv.body === 'string' && ycsv.body.includes('"Summary","Total students","0"'));
 
   banner('2. CSV export');
   const csv = await send('GET', '/analytics/export?format=csv', acme);
