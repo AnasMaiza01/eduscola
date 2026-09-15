@@ -1,4 +1,5 @@
 import { useEffect, useState, FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
 import { Archive, Inbox, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye } from 'lucide-react';
@@ -481,6 +482,13 @@ function TypesTab() {
         merge fields (e.g. <code className="rounded bg-white/60 px-1 font-mono dark:bg-black/20">{'{{studentName}}'}</code>). A file with
         “no fillable fields” below is kept for reference only — that document kind keeps using the app’s built-in layout.
       </div>
+      {mayManage && (
+        <p className="text-xs text-surface-400">
+          Whether the organization logo appears on generated PDFs is controlled from{' '}
+          <Link to="/dashboard/settings" className="font-medium text-brand-600 hover:underline dark:text-brand-300">Settings</Link>
+          {' '}(“Show logo on generated documents”, under the logo uploader).
+        </p>
+      )}
       {mayManage && (
         <div className="flex justify-end">
           <button onClick={() => setCreating(true)} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
