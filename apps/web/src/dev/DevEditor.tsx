@@ -375,12 +375,17 @@ export default function DevEditor() {
     <div data-dev-editor data-no-translate>
       {picking && <ElementPicker onPick={onPick} onCancel={onCancelPick} />}
 
+      {/* z-[71], one above MistralChat's z-[70]: both sit bottom-left and stack
+          cleanly closed, but this panel's open height covers where Mistral's
+          launcher sits. Without this, same-z elements paint in DOM order —
+          Mistral mounts after this component in App.tsx, so it would float
+          over an open Dev Editor panel instead of being covered by it. */}
       {!open && !picking && (
         <button
           type="button"
           onClick={() => setOpen(true)}
           title={running ? 'Dev Editor is working — click to view progress' : 'Dev Editor — describe a change on this page'}
-          className="fixed bottom-6 left-6 z-[70] grid h-12 w-12 place-items-center rounded-full bg-fuchsia-600 text-white shadow-elevated transition hover:bg-fuchsia-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-500/50"
+          className="fixed bottom-6 left-6 z-[71] grid h-12 w-12 place-items-center rounded-full bg-fuchsia-600 text-white shadow-elevated transition hover:bg-fuchsia-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-500/50"
         >
           {/* A ping ring, not just the spin icon: closing the panel while a
               job runs must read as "still going, minimized", not as "idle" —
@@ -391,7 +396,7 @@ export default function DevEditor() {
       )}
 
       {open && !picking && (
-        <div className="fixed bottom-6 left-6 z-[70] flex max-h-[min(40rem,calc(100vh-3rem))] w-[94vw] max-w-md flex-col overflow-hidden rounded-2xl border border-surface-200 bg-white text-surface-900 shadow-elevated dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100">
+        <div className="fixed bottom-6 left-6 z-[71] flex max-h-[min(40rem,calc(100vh-3rem))] w-[94vw] max-w-md flex-col overflow-hidden rounded-2xl border border-surface-200 bg-white text-surface-900 shadow-elevated dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100">
           <div className="flex items-center gap-2 border-b border-surface-200 px-4 py-2.5 dark:border-surface-800">
             <Wand2 size={16} className="text-fuchsia-600" />
             <span className="text-sm font-semibold">Dev Editor</span>
