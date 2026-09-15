@@ -29,7 +29,11 @@ test.describe('roles', () => {
 
   test('editing the Teacher role permission matrix live-updates the Teacher nav', async ({ adminPage, teacherPage }) => {
     await adminPage.goto('/dashboard/roles');
-    await expect(adminPage.getByRole('heading', { name: 'Roles', level: 1 })).toBeVisible();
+    // Users and Roles are now one page (two tabs) — /dashboard/roles redirects
+    // to /dashboard/users?tab=roles. "Add Role" only exists on the Rôles tab's
+    // own content, so it doubles as proof we landed on that tab, not just the
+    // (shared) page.
+    await expect(adminPage.getByRole('button', { name: 'Add Role' })).toBeVisible();
 
     const row = adminPage.locator('tr', { hasText: 'Teacher' });
     await expect(row).toBeVisible();

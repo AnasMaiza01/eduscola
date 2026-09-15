@@ -451,8 +451,17 @@ export function AppShell() {
           // is outside Manager's finance/HR remit).
           { to: '/dashboard/import', icon: FileUp, label: 'Data Import', show: isAdmin },
           { to: '/dashboard/audit', icon: ScrollText, label: 'Audit & Errors', show: isAdmin },
-          { to: '/dashboard/users', icon: Users, label: 'Users', show: isAdmin },
-          { to: '/dashboard/roles', icon: ShieldCheck, label: 'Roles', show: isAdmin },
+          // Merged with Roles (feedback: two access-control concerns split
+          // across two sidebar entries). /dashboard/roles now just redirects
+          // here with ?tab=roles (App.tsx) — `match` keeps this entry
+          // highlighted through that brief hop, same as Scolarité's own
+          // redirected sub-routes.
+          {
+            to: '/dashboard/users', icon: Users, label: 'Utilisateurs & Rôles', show: isAdmin,
+            match: ['/dashboard/roles'],
+            tabParam: 'tab',
+            tabs: { roles: 'Rôles' },
+          },
           { to: '/dashboard/subscription', icon: CreditCard, label: 'Subscription', show: isAdmin },
           { to: '/dashboard/settings', icon: Settings, label: 'Settings', show: isAdmin },
         ],

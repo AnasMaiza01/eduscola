@@ -13,7 +13,9 @@ test.describe('admin users + Teams provisioning', () => {
     // first — no test may depend on another's leftovers.
     await resetTeamsFixtureStates();
     await adminPage.goto('/dashboard/users');
-    await expect(adminPage.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible();
+    // Users and Roles are now one page (two tabs); "Utilisateurs" is the
+    // default tab, so the Users table below is still what's on screen.
+    await expect(adminPage.getByRole('heading', { name: 'Utilisateurs & Rôles', level: 1 })).toBeVisible();
   });
 
   // Exact-match the email text node, then take its ancestor row. A plain

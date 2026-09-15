@@ -22,7 +22,8 @@ import { SelectField } from '../components/ui/Field';
 /** Rows per page. The full list is fetched; only a slice is rendered (mirrors ParentsPage). */
 const PAGE_SIZE = 25;
 
-export function UsersPage() {
+/** `embedded` drops the page heading + outer width when rendered as the "Utilisateurs" tab of UsersRolesPage (same contract as ClassesPage / StudentRequestsPage). */
+export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [teamsConfigured, setTeamsConfigured] = useState(false);
   const [search, setSearch] = useState('');
@@ -329,15 +330,23 @@ export function UsersPage() {
   const rangeEnd = Math.min(safePage * PAGE_SIZE, visible.length);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className={embedded ? 'space-y-6' : 'mx-auto max-w-5xl space-y-6'}>
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Users</h1>
-          <p className="mt-1 text-surface-500">
+        {embedded ? (
+          // UsersRolesPage already carries the h1; a second one would read as two pages.
+          <p className="text-surface-500">
             Create and manage every account — admins, managers, teachers, students and parents — assign roles, and (when
             configured) provision Microsoft Teams.
           </p>
-        </div>
+        ) : (
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Users</h1>
+            <p className="mt-1 text-surface-500">
+              Create and manage every account — admins, managers, teachers, students and parents — assign roles, and (when
+              configured) provision Microsoft Teams.
+            </p>
+          </div>
+        )}
         <div className="flex items-center gap-2">
           {teamsConfigured && (
             <button className="btn-secondary" onClick={onSyncAll} disabled={syncing}>

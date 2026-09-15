@@ -83,8 +83,7 @@ const PedagogiquesPage = lazy(() => import('./pages/PedagogiquesPage').then((m) 
 const DashboardProgramDetailPage = lazy(() => import('./pages/ProgramDetailPage').then((m) => ({ default: m.ProgramDetailPage })));
 const ModulesPage = lazy(() => import('./pages/ModulesPage').then((m) => ({ default: m.ModulesPage })));
 const ModuleDetailPage = lazy(() => import('./pages/ModuleDetailPage').then((m) => ({ default: m.ModuleDetailPage })));
-const RolesPage = lazy(() => import('./pages/RolesPage').then((m) => ({ default: m.RolesPage })));
-const UsersPage = lazy(() => import('./pages/UsersPage').then((m) => ({ default: m.UsersPage })));
+const UsersRolesPage = lazy(() => import('./pages/UsersRolesPage').then((m) => ({ default: m.UsersRolesPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
 const UserProfilePage = lazy(() => import('./pages/UserProfilePage').then((m) => ({ default: m.UserProfilePage })));
 const PaymentsPage = lazy(() => import('./pages/PaymentsPage').then((m) => ({ default: m.PaymentsPage })));
@@ -453,8 +452,13 @@ export default function App() {
                 <Route path="blog" element={<AdminOnly><FeatureGate feature="blog" title="Blog"><BlogAdminPage /></FeatureGate></AdminOnly>} />
                 <Route path="contact" element={<AdminOnly><FeatureGate feature="contact" title="Contact"><ContactInboxPage /></FeatureGate></AdminOnly>} />
                 <Route path="feedback" element={<AdminOnly><FeedbackAdminPage /></AdminOnly>} />
-                <Route path="roles" element={<AdminOnly><RolesPage /></AdminOnly>} />
-                <Route path="users" element={<AdminOnly><UsersPage /></AdminOnly>} />
+                {/* Merged into Users (UsersRolesPage's "Rôles" tab) — both were
+                    Admin-only access-control concerns with no other audience,
+                    unlike the dual-audience merges above (Classes, Student
+                    Requests), so a plain redirect is enough: no non-staff role
+                    ever reached either page. */}
+                <Route path="roles" element={<Navigate to="/dashboard/users?tab=roles" replace />} />
+                <Route path="users" element={<AdminOnly><UsersRolesPage /></AdminOnly>} />
                 <Route path="profile" element={<ProfilePage />} />
                 {/* Every /dashboard/users row links here — one detail view for any
                     account regardless of role, since Admin/Manager had none and

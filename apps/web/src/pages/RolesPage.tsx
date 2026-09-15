@@ -11,7 +11,8 @@ import { Overlay } from '../components/ui/Modal';
  * Manager / Teacher / Parent / Student) are badged and cannot be deleted
  * (enforced server-side; the delete button is hidden for them).
  */
-export function RolesPage() {
+/** `embedded` drops the page heading + outer width when rendered as the "Rôles" tab of UsersRolesPage (same contract as ClassesPage / StudentRequestsPage). */
+export function RolesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [roles, setRoles] = useState<Role[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -52,12 +53,17 @@ export function RolesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className={embedded ? 'space-y-6' : 'mx-auto max-w-4xl space-y-6'}>
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Roles</h1>
-          <p className="mt-1 text-surface-500">Control who can do what. Manage roles for your school.</p>
-        </div>
+        {embedded ? (
+          // UsersRolesPage already carries the h1; a second one would read as two pages.
+          <p className="text-surface-500">Control who can do what. Manage roles for your school.</p>
+        ) : (
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Roles</h1>
+            <p className="mt-1 text-surface-500">Control who can do what. Manage roles for your school.</p>
+          </div>
+        )}
         <button className="btn-primary" onClick={() => setEditing({ role: null })}>
           <Plus size={16} className="mr-1.5" /> Add Role
         </button>
