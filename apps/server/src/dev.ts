@@ -172,7 +172,7 @@ async function bootstrap(): Promise<void> {
   setInterval(() => void provisioning.purgeExpiredTenants().catch(() => undefined), 24 * 60 * 60 * 1000);
 
   const port = Number(process.env.GATEWAY_PORT ?? 3000);
-  await app.listen(port);
+  await app.listen(port, process.env.GATEWAY_HOST ?? "127.0.0.1");
   // eslint-disable-next-line no-console
   console.log(`\n✅ eduscola2 combined dev server on http://localhost:${port} (gateway + core, in-process)`);
   // eslint-disable-next-line no-console

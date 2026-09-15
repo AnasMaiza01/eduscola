@@ -488,10 +488,3 @@ the panel cannot ship silently.
 `eduscola-backoffice-local` vhost binds `127.0.0.1:8081` only —
 `ssh -L 8081:127.0.0.1:8081 root@<server>`, then http://localhost:8081.
 
-A second script, `deploy.sh`, used to stand up a self-contained Docker Compose
-stack (postgres + nats + caddy, auto-HTTPS) on a fresh VPS. It was removed: this
-host runs pm2 behind the pre-existing nginx and has no Docker daemon, so that
-path was never exercised. `docker-compose.prod.yml` and `deploy/Caddyfile.prod`
-are still in the tree as a starting point if a containerised host is ever wanted,
-but there is no orchestrator for them any more.
-

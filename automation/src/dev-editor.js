@@ -59,7 +59,13 @@ const JOBS_DIR = join(WORK_DIR, 'jobs');
 const MAX_PROMPT = 8000;
 const MAX_SCREENSHOT_BYTES = 6 * 1024 * 1024;
 
-for (const d of [WORK_DIR, JOBS_DIR]) if (!existsSync(d)) mkdirSync(d, { recursive: true });
+/** Re-checked before every write, not just at startup: `.ai-fixer/` is a
+ * gitignored artifacts folder a cleanup pass can legitimately wipe out from
+ * under this long-running process, and the next job write must not ENOENT. */
+function ensureWorkDirs() {
+  for (const d of [WORK_DIR, JOBS_DIR]) if (!existsSync(d)) mkdirSync(d, { recursive: true });
+}
+ensureWorkDirs();
 
 // AUTH_SECRET: env first, then the repo's .env — the same lookup every script
 // in scripts/ and the watcher use, so the service verifies exactly the tokens
@@ -131,6 +137,7 @@ let running = null; // job id
 
 function persist(job) {
   const { proc, listeners, ...rest } = job; // eslint-disable-line no-unused-vars
+  ensureWorkDirs();
   writeFileSync(join(JOBS_DIR, `${job.id}.json`), JSON.stringify(rest, null, 2));
 }
 
@@ -196,6 +203,7 @@ function materializeScreenshot(job, dataUri) {
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > MAX_SCREENSHOT_BYTES) return null;
   const path = join(WORK_DIR, `${job.id}-screenshot.${m[1] === 'jpeg' ? 'jpg' : m[1]}`);
+  ensureWorkDirs();
   writeFileSync(path, buf);
   return path;
 }
@@ -408,6 +416,7 @@ function runAgent(job, prompt) {
       '--allowedTools', 'Read,Write,Edit,Bash,Glob,Grep',
     ];
     const promptFile = join(WORK_DIR, `${job.id}-prompt.txt`);
+    ensureWorkDirs();
     writeFileSync(promptFile, prompt);
     // Login shell so the CLI's PATH/auth are the same as an interactive session.
     const proc = spawn('bash', ['-l', '-c', `cd ${PROJECT_PATH} && ${CLAUDE_BIN} ${args.map((a) => `'${a}'`).join(' ')} < '${promptFile}'`], {

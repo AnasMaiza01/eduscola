@@ -7,7 +7,7 @@ import { sentryVitePlugin } from '@sentry/vite-plugin';
 // upload, no sourcemap emission.
 const sentryUpload = Boolean(process.env.SENTRY_AUTH_TOKEN);
 
-// Dev server for the shell. `host: true` makes it reachable from outside the box.
+// Dev server for the shell. Bound to loopback; reach it through an SSH tunnel (see Stage B report).
 export default defineConfig({
   // Port 5180 is ours (5173 is taken by the old eduscola app on this box).
   // strictPort: fail loudly instead of silently drifting to another port.
@@ -25,7 +25,7 @@ export default defineConfig({
   ],
   build: { sourcemap: sentryUpload },
   server: {
-    host: true,
+    host: '127.0.0.1', // loopback only; reach it through an SSH tunnel (ssh -L 5180:127.0.0.1:5180)
     port: 5180,
     strictPort: true,
     // The Dev Editor (automation/src/dev-editor.js) listens on loopback only;
