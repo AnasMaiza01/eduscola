@@ -461,7 +461,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                     </td>
                     <td className="px-4 py-3">{teamsBadge(u)}</td>
                     <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-1.5">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
                         {teamsConfigured && u.teamsStatus === 'active' && (
                           <a
                             className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
