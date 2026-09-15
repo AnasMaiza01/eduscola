@@ -14,10 +14,37 @@ import { InternshipDocumentKind } from '@eduscola/contracts';
 
 export interface PdfSchoolHeader {
   schoolName: string;
+  /** `tenants.logo_url` — a data: URI (never a file path or external URL, see branding.controller.ts), or null/absent for a tenant with no logo. */
+  logoDataUri?: string | null;
 }
+
+const LOGO_MAX_WIDTH = 110; // pt (~3.9cm) — readable without dominating the header
+const LOGO_MAX_HEIGHT = 48; // pt (~1.7cm)
+const LOGO_GAP = 10; // pt of breathing room before the centered title block
 
 @Injectable()
 export class PdfService {
+  /**
+   * Draws the tenant logo top-left, if `logoDataUri` is a well-formed data:
+   * URI. Never throws: a missing or malformed logo must not break document
+   * generation (an official attestation with no letterhead beats a 500).
+   * Returns the y-coordinate the rest of the header should resume from, or
+   * `null` if nothing was drawn (leaves the caller's default layout as-is).
+   */
+  private drawLogo(doc: PDFKit.PDFDocument, dataUri?: string | null): number | null {
+    if (!dataUri) return null;
+    const match = /^data:image\/(?:png|jpe?g);base64,([a-zA-Z0-9+/=]+)$/.exec(dataUri);
+    if (!match) return null;
+    try {
+      const bytes = Buffer.from(match[1], 'base64');
+      const top = doc.page.margins.top;
+      doc.image(bytes, doc.page.margins.left, top, { fit: [LOGO_MAX_WIDTH, LOGO_MAX_HEIGHT] });
+      return top + LOGO_MAX_HEIGHT + LOGO_GAP;
+    } catch {
+      return null;
+    }
+  }
+
   private start(header: PdfSchoolHeader, title: string): { doc: PDFKit.PDFDocument; done: Promise<Buffer> } {
     const doc = new PDFDocument({ size: 'A4', margin: 56 });
     const chunks: Buffer[] = [];
@@ -27,6 +54,8 @@ export class PdfService {
       doc.on('error', reject);
     });
 
+    const resumeY = this.drawLogo(doc, header.logoDataUri);
+    if (resumeY !== null) doc.y = resumeY;
     doc.fontSize(18).font('Helvetica-Bold').text(header.schoolName, { align: 'center' });
     doc.moveDown(1.2);
     doc.fillColor('#000000').fontSize(15).font('Helvetica-Bold').text(title, { align: 'center', underline: true });

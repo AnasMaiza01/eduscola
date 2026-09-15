@@ -759,7 +759,7 @@ export class DocumentsController {
       throw new ForbiddenException('Upgrade your subscription to access this feature');
     }
     const tenant = await this.core.getTenantBranding(ctx.tenantId).catch(() => null);
-    const header = { schoolName: (tenant as any)?.name ?? ctx.tenantId };
+    const header = { schoolName: (tenant as any)?.name ?? ctx.tenantId, logoDataUri: (tenant as any)?.logo_url ?? null };
 
     // EVERY pdf kind renders one student's record (certificate, transcript,
     // receipt, attendance). Authorise BEFORE rendering: this endpoint used to

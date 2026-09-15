@@ -114,6 +114,15 @@ async function api(method, url, body, attempt = 0) {
 
 const norm = (s) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 
+/** Raw bytes of the file already attached to a type — `null` if it has none. */
+async function currentTemplateBytes(typeId) {
+  const res = await fetch(`${GATEWAY}/documents/types/${typeId}/template`, {
+    headers: { 'X-Tenant-Code': TENANT, Authorization: `Bearer ${TOKEN}` },
+  });
+  if (!res.ok) return null;
+  return Buffer.from(await res.arrayBuffer());
+}
+
 /**
  * The `{{token}}` names in a .docx, read the same way the gateway reads them at
  * upload time. Used for the idempotency check below, NOT to decide anything at
@@ -179,9 +188,14 @@ async function tokensIn(buf, ext) {
         // Filename alone is NOT enough to call this unchanged: the tokenized
         // copy is uploaded under the original's name, so a type still holding
         // the pre-tokenizer blank matches by name while differing in exactly
-        // the way that matters. Compare the token list too.
+        // the way that matters. Compare the token list too — but the token
+        // list ALSO isn't enough: re-tokenizing to embed a letterhead image
+        // (or any other content-only change) touches no token, so a type
+        // whose filename+tokens already match is byte-compared against what's
+        // actually stored before it's called unchanged.
         const storedTokens = [...(type.placeholders ?? [])].sort();
-        const sameContent = type.templateFilename === tpl.file && String(storedTokens) === String([...tokens].sort());
+        const tokensMatch = type.templateFilename === tpl.file && String(storedTokens) === String([...tokens].sort());
+        const sameContent = tokensMatch && Buffer.compare(buf, (await currentTemplateBytes(type.id)) ?? Buffer.alloc(0)) === 0;
         if (sameContent) {
           // Nothing left to do. Re-uploading would churn template_uploaded_at
           // on every run for no change.
