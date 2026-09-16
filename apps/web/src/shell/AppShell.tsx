@@ -598,59 +598,50 @@ export function AppShell() {
     <div className="flex h-full flex-col">
       {/*
         Top bar — full-width, ABOVE the sidebar/content row rather than beside
-        the sidebar. Its far-left segment is exactly the sidebar's own width
-        (`w-64 lg:w-60`, the same values `<aside>` uses below), so the logo
-        sits directly above the nav rather than floating in a corner — but it
-        is ONE colour with the rest of the header (plain `bg-white`/
-        `dark:bg-surface-900`, not the tenant's dark `bg-chrome`). A colour
-        SPLIT header — tenant-dark on the left, white on the right, joined by
-        a hard vertical seam — read as two unrelated bars glued together, not
-        one toolbar; the dark rail belongs to the SIDEBAR (where "branded
-        chrome" is an established, expected pattern — VS Code, Slack, Notion
-        all do it) and the header stays a normal, neutral toolbar the way
-        virtually every dashboard's top bar does, tenant-coloured or not.
+        the sidebar. It is ONE colour with the rest of the header (plain
+        `bg-white`/`dark:bg-surface-900`, not the tenant's dark `bg-chrome`):
+        the dark rail belongs to the SIDEBAR (where "branded chrome" is an
+        established, expected pattern — VS Code, Slack, Notion all do it) and
+        the header stays a normal, neutral toolbar the way virtually every
+        dashboard's top bar does, tenant-coloured or not.
+
+        The tenant's logo sits at the true LEFT EDGE of this single row, not
+        in a column sized to the sidebar's own width above the nav rail — that
+        made it read as belonging to the sidebar/navbar rather than to the
+        header (dev-editor request, 2026-09-16). It is never duplicated in the
+        nav rail itself (see the sidebar's own comment near the mobile
+        drawer's close button).
       */}
-      <header className="flex h-16 shrink-0 items-stretch border-b border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
-        {/*
-          Fixed to the sidebar's OWN width only at `lg:`, where `<aside>` is
-          the real static column this has to align above — below `lg` the
-          sidebar is a fixed overlay drawer with no layout footprint, so
-          there is no column to match, and forcing 256px there just starved
-          the rest of the bar (measured: 390px viewport, ~134px left for the
-          hamburger, École chip and every icon — overflow, not alignment).
-          Natural width there, sized to the logo/name alone.
-        */}
-        <div className="flex shrink-0 items-center border-r border-surface-200 px-4 dark:border-surface-800 lg:w-60">
-          {branding?.logoUrl ? (
-            /*
-             * The org's uploaded logo (Admin → Settings), on a soft neutral
-             * card — ALWAYS light, deliberately with no `dark:` variant. The
-             * logo asset itself doesn't adapt to dark mode (it's a fixed
-             * image), and every real upload here is a dark/coloured mark
-             * drawn for a light background (a school crest; iTeam's
-             * included) — a dark card in dark mode very nearly erased it
-             * (measured: the wordmark was unreadable). `surface-50`, not
-             * stark white, so it reads as a quiet "logo badge" rather than a
-             * colour-clashing box against the header's own white.
-             */
-            <span className="flex min-w-0 items-center rounded-xl bg-surface-50 px-2.5 py-1.5 ring-1 ring-surface-200/70">
-              <img
-                src={branding.logoUrl}
-                alt={branding.name}
-                className="h-7 w-auto max-w-[10rem] object-contain object-left"
-                draggable={false}
-              />
-            </span>
-          ) : (
-            <div className="flex min-w-0 items-center gap-2">
-              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
-                <GraduationCap size={20} />
-              </div>
-              <span className="truncate text-lg font-bold tracking-tight text-surface-900 dark:text-surface-50">{branding?.name ?? 'eduscola'}</span>
+      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-surface-200 bg-white px-4 dark:border-surface-800 dark:bg-surface-900 sm:px-6">
+        {branding?.logoUrl ? (
+          /*
+           * The org's uploaded logo (Admin → Settings), on a soft neutral
+           * card — ALWAYS light, deliberately with no `dark:` variant. The
+           * logo asset itself doesn't adapt to dark mode (it's a fixed
+           * image), and every real upload here is a dark/coloured mark
+           * drawn for a light background (a school crest; iTeam's
+           * included) — a dark card in dark mode very nearly erased it
+           * (measured: the wordmark was unreadable). `surface-50`, not
+           * stark white, so it reads as a quiet "logo badge" rather than a
+           * colour-clashing box against the header's own white.
+           */
+          <span className="flex min-w-0 shrink-0 items-center rounded-xl bg-surface-50 px-2.5 py-1.5 ring-1 ring-surface-200/70">
+            <img
+              src={branding.logoUrl}
+              alt={branding.name}
+              className="h-7 w-auto max-w-[10rem] object-contain object-left"
+              draggable={false}
+            />
+          </span>
+        ) : (
+          <div className="flex min-w-0 shrink-0 items-center gap-2">
+            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
+              <GraduationCap size={20} />
             </div>
-          )}
-        </div>
-        <div className="flex min-w-0 flex-1 items-center justify-between gap-2 px-4 sm:px-6">
+            <span className="truncate text-lg font-bold tracking-tight text-surface-900 dark:text-surface-50">{branding?.name ?? 'eduscola'}</span>
+          </div>
+        )}
+        <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2 lg:shrink-0">
             {/* Hamburger — opens the nav drawer on mobile + tablet (below lg) */}
             <button
