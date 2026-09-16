@@ -777,16 +777,19 @@ function AdminDashboard() {
       <GreetingClock name={displayName} school={user?.school} />
 
       {/*
-        Flex-wrap, not a fixed 5-column grid: a rigid `lg:grid-cols-5` stretched
-        every tile to an equal fifth of the row regardless of its content, so a
-        short tile ("Classes" · "0") carried a wide dead strip on the right
-        while a long French label ("Taux de réussite", "Messages non lus") ran
-        out of room and got truncated in that SAME fifth. Tiles now size to
-        their own content (StatTile's `min-w-[11rem] flex-none`) and wrap —
-        removes the wasted space in the short tiles and the truncation in the
-        long ones at once.
+        auto-fit grid, not a fixed 5-column one and not plain flex-wrap: a
+        rigid `lg:grid-cols-5` stretched every tile to an equal fifth of the
+        row regardless of its content, so a short tile ("Classes" · "0")
+        carried a wide dead strip on the right while a long French label
+        ("Taux de réussite", "Messages non lus") ran out of room and got
+        truncated in that SAME fifth. Plain flex-wrap fixed the truncation
+        but left the opposite problem: at widths where only 4 of the 5 tiles
+        fit per row, the 5th wrapped alone at its `min-w-[11rem]` content
+        width with a large empty strip beside it. `auto-fit`/`minmax` sizes
+        each column to its row's content AND stretches whichever tiles land
+        on a shorter last row to fill it — no dead strip, no truncation.
       */}
-      <div className="flex flex-wrap gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
         {/*
           NOT `usage.studentCount` — that's the subscription/billing usage
           figure (live, ALL years, checked against the plan's max_students
