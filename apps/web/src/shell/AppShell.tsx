@@ -405,7 +405,10 @@ export function AppShell() {
           // carries no academic/system data, so a hard lockout felt
           // disproportionate to what was asked for; this is a UI-only call.
           to: '/dashboard/messages', icon: Mail, label: mLabel('messages'), show: role !== 'Manager',
-          badge: unreadMessages, badgeCls: 'bg-white text-surface-900',
+          // Was a plain white pill, sized to pop against the (formerly dark)
+          // rail — on a light one it nearly vanished. A solid brand-coloured
+          // pill contrasts against either.
+          badge: unreadMessages, badgeCls: 'bg-brand-600 text-white dark:bg-brand-500',
         },
         // Staff document catalogue + request queue; a Student requests documents
         // from the "My Documents" tab of their portal instead.
@@ -576,23 +579,25 @@ export function AppShell() {
   const navClass = (item?: NavItem) => ({ isActive }: { isActive: boolean }) => {
     const active = item ? item.to === activeNavTo : isActive;
     return (
-      'group/nav flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-400/50 ' +
+      'group/nav flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/50 ' +
       (active
-        // The rail is the tenant's own colour, DARK, in both modes — so the
-        // nav paints in light-on-dark and needs no `dark:` variants at all.
-        // A translucent white overlay rather than a solid pill: it tints with
-        // whatever hue the rail happens to be instead of punching a white hole
-        // in it. `ring-1 ring-white/10` + `shadow-sm` lift it off the rail a
-        // touch instead of reading as a flat colour swap.
-        ? 'bg-white/[0.12] text-white shadow-sm ring-1 ring-white/10'
-        : 'text-white/70 hover:bg-white/[0.06] hover:text-white')
+        // The rail is LIGHT now (explicit request: "don't make the navbar
+        // dark coloured"), so the active state is a brand-tinted pill —
+        // `dark:` variants ARE needed here, unlike the old dark-always rail,
+        // because the rail itself now follows light/dark mode like every
+        // other surface in the app.
+        ? 'bg-brand-50 text-brand-700 shadow-sm ring-1 ring-brand-100/80 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/20'
+        : 'text-surface-600 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-400 dark:hover:bg-surface-800 dark:hover:text-surface-100')
     );
   };
 
-  /** Active items get the tenant's SECOND brand colour on the icon — the rail
-   *  itself only ever shows the first (chromeTint), so this is the one place
-   *  the accent colour actually appears in the nav. */
-  const navIconClass = (active: boolean) => (active ? 'shrink-0 text-accent-300' : 'shrink-0 transition-colors duration-150 group-hover/nav:text-white');
+  /** Active items get the tenant's SECOND brand colour (accent) on the icon,
+   *  while the active pill itself (background/ring/text) uses the FIRST
+   *  (brand) — the one place in the nav both tenant colours show up together. */
+  const navIconClass = (active: boolean) =>
+    active
+      ? 'shrink-0 text-accent-600 dark:text-accent-300'
+      : 'shrink-0 text-surface-400 transition-colors duration-150 group-hover/nav:text-surface-700 dark:text-surface-500 dark:group-hover/nav:text-surface-200';
 
   return (
     <div className="flex h-full">
@@ -619,31 +624,20 @@ export function AppShell() {
         {...(!mobileNavOpen && !isDesktop ? { inert: '' as never, 'aria-hidden': true } : {})}
         className={
           /*
-           * Tinted from the TENANT's own colour, not a fixed hex: `--chrome` is
-           * their brand's HUE at a pinned lightness (chromeTint in theme.ts), and when they
-           * have only uploaded a logo those variables are already the logo's
-           * dominant colours (logoTheme.ts). So the rail is the school's
-           * colour with no new setting, and contrast cannot break whatever
-           * anyone uploads — a near-grey mark stays grey rather than inventing a hue. A greyscale
-           * logo simply degrades to a neutral grey rail.
-           *
-           * Dark mode keeps the tint as a WASH (`/40` over the near-black
-           * canvas): a solid `brand-950` is lighter than surface-950 for most
-           * hues, which would make the chrome advance instead of recede.
-           *
-           * The gradient is a second, separate background LAYER (`background-image`,
-           * painted under the border/content, over `bg-chrome`'s
-           * `background-color`) — a light sheen top, a touch of extra depth at
-           * the bottom, so the rail reads as a lit surface instead of a flat
-           * colour fill. `lg:shadow-*` adds the same "floating panel" depth
-           * the mobile drawer already got from `shadow-elevated`, so the
-           * static desktop column doesn't look flatter than its own overlay —
-           * and, being a direct child of the top-level row rather than of the
-           * row below the header, it now stretches the row's FULL height at
-           * `lg:static`, not just the height left over under the header.
+           * LIGHT, not the tenant's dark chrome tint (explicit request:
+           * "don't make the navbar dark coloured" — `bg-chrome`/`chromeTint`
+           * in theme.ts is a fixed DARK lightness by design, so it's the
+           * wrong tool here regardless of mode). Still carries the tenant's
+           * colour, just as a soft WASH over white — the same
+           * `from-brand-50/… via-white to-white` treatment the header
+           * already uses (see below), so the two read as one surface split
+           * only by the border between them, not two different ideas of
+           * "branded". Dark mode keeps the same idea at dark-mode lightness:
+           * a faint brand wash over the ordinary `surface-900` canvas every
+           * other panel in the app already uses, not a colour-inverted rail.
            */
-          'fixed left-0 top-16 bottom-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-white/10 bg-chrome bg-gradient-to-b from-white/[0.07] via-white/0 to-black/[0.08] p-4 transition-transform duration-200 dark:bg-chrome-dark ' +
-          'lg:static lg:inset-auto lg:z-auto lg:w-60 lg:translate-x-0 lg:shadow-[4px_0_24px_-8px_rgba(0,0,0,0.25)] ' +
+          'fixed left-0 top-16 bottom-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-surface-200 bg-gradient-to-b from-brand-50/70 via-white to-white p-4 transition-transform duration-200 dark:border-surface-800 dark:from-brand-500/10 dark:via-surface-900 dark:to-surface-900 ' +
+          'lg:static lg:inset-auto lg:z-auto lg:w-60 lg:translate-x-0 lg:shadow-[4px_0_24px_-8px_rgba(0,0,0,0.06)] ' +
           (mobileNavOpen ? 'translate-x-0 shadow-elevated' : '-translate-x-full')
         }
       >
@@ -654,7 +648,7 @@ export function AppShell() {
         <div className="mb-6 flex items-center justify-end lg:hidden">
           <button
             onClick={() => setMobileNavOpen(false)}
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-white/70 hover:bg-white/10 hover:text-white"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-400 dark:hover:bg-surface-800 dark:hover:text-surface-100"
             aria-label="Close menu"
           >
             <X size={18} />
@@ -702,12 +696,12 @@ export function AppShell() {
                   // here" cue even while collapsed — the same signal
                   // `navIconClass` gives an active leaf item, one level up.
                   className={
-                    'flex w-full items-center gap-2 rounded-xl px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide transition-colors duration-150 hover:bg-white/[0.06] hover:text-white ' +
-                    (hasActive ? 'text-white/80' : 'text-white/50')
+                    'flex w-full items-center gap-2 rounded-xl px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide transition-colors duration-150 hover:bg-surface-100 hover:text-surface-900 dark:hover:bg-surface-800 dark:hover:text-surface-100 ' +
+                    (hasActive ? 'text-surface-700 dark:text-surface-200' : 'text-surface-400 dark:text-surface-500')
                   }
                   aria-expanded={expanded}
                 >
-                  <group.icon size={14} className={hasActive ? 'shrink-0 text-accent-300' : 'shrink-0'} />
+                  <group.icon size={14} className={hasActive ? 'shrink-0 text-accent-600 dark:text-accent-300' : 'shrink-0'} />
                   <span className="flex-1 truncate text-left">{t(group.label)}</span>
                   {expanded ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />}
                 </button>
@@ -752,13 +746,12 @@ export function AppShell() {
         white ignored the tenant palette entirely (dev-editor request,
         2026-09-16: "the colour/theme should fit the logo"). It now carries a
         soft `brand`-tinted wash (`from-brand-50`, fading to the same
-        `surface` base the sidebar sits beside) instead of the sidebar's
-        strong, dark `bg-chrome` — a light tint reads as "this toolbar
-        belongs to this school" without the earlier dark-logo-legibility
-        problem (26b6628) or a hard seam against the page content below it.
-        The bottom border and icon-button hover states pick up the same
-        `brand` tint so the whole bar reads as one themed unit, not just its
-        left edge.
+        `surface` base the sidebar sits beside) — the SAME wash the sidebar
+        now carries too (neither is dark; see the sidebar's own comment),
+        so header and rail read as one light, themed surface split only by
+        the border between them. The bottom border and icon-button hover
+        states pick up the same `brand` tint so the whole bar reads as one
+        themed unit, not just its left edge.
 
         The tenant's logo sits at the true LEFT EDGE of this row (not in a
         column sized to the sidebar's own width) — it is never duplicated in
