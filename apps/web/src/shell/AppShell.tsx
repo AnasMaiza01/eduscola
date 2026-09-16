@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
+import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, AlertTriangle, ChevronRight } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
@@ -586,7 +586,14 @@ export function AppShell() {
         // `dark:` variants ARE needed here, unlike the old dark-always rail,
         // because the rail itself now follows light/dark mode like every
         // other surface in the app.
-        ? 'bg-brand-50 text-brand-700 shadow-sm ring-1 ring-brand-100/80 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/20'
+        //
+        // The inset shadow is a "current page" accent bar in the tenant's
+        // SECOND colour, hugging the pill's own rounded left edge (an inset
+        // shadow clips to border-radius, a plain `border-l` wouldn't) —
+        // layered with `shadow-sm`'s own value rather than stacked as two
+        // separate shadow utilities, since box-shadow isn't additive across
+        // classes (last one wins, it doesn't merge).
+        ? 'bg-brand-50 text-brand-700 ring-1 ring-brand-100/80 shadow-[inset_3px_0_0_0_rgb(var(--accent-500)),0_1px_2px_0_rgb(0_0_0/0.05)] dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/20 dark:shadow-[inset_3px_0_0_0_rgb(var(--accent-400)),0_1px_2px_0_rgb(0_0_0/0.05)]'
         : 'text-surface-600 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-400 dark:hover:bg-surface-800 dark:hover:text-surface-100')
     );
   };
@@ -743,7 +750,11 @@ export function AppShell() {
                 >
                   <group.icon size={14} className={hasActive ? 'shrink-0 text-accent-600 dark:text-accent-300' : 'shrink-0'} />
                   <span className="flex-1 truncate text-left">{t(group.label)}</span>
-                  {expanded ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />}
+                  {/* One icon that ROTATES rather than swapping between two —
+                      a snap-to-new-icon toggle reads as a state change, a
+                      quarter-turn reads as a motion, which is what opening a
+                      group actually is. */}
+                  <ChevronRight size={14} className={`shrink-0 transition-transform duration-200 ${expanded ? 'rotate-90' : ''}`} />
                 </button>
                 {expanded && (
                   <div className="mt-1 flex flex-col gap-1">
