@@ -576,17 +576,23 @@ export function AppShell() {
   const navClass = (item?: NavItem) => ({ isActive }: { isActive: boolean }) => {
     const active = item ? item.to === activeNavTo : isActive;
     return (
-      'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 ' +
+      'group/nav flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-400/50 ' +
       (active
         // The rail is the tenant's own colour, DARK, in both modes — so the
         // nav paints in light-on-dark and needs no `dark:` variants at all.
         // A translucent white overlay rather than a solid pill: it tints with
         // whatever hue the rail happens to be instead of punching a white hole
-        // in it.
-        ? 'bg-white/15 text-white'
-        : 'text-white/70 hover:bg-white/10 hover:text-white')
+        // in it. `ring-1 ring-white/10` + `shadow-sm` lift it off the rail a
+        // touch instead of reading as a flat colour swap.
+        ? 'bg-white/[0.12] text-white shadow-sm ring-1 ring-white/10'
+        : 'text-white/70 hover:bg-white/[0.06] hover:text-white')
     );
   };
+
+  /** Active items get the tenant's SECOND brand colour on the icon — the rail
+   *  itself only ever shows the first (chromeTint), so this is the one place
+   *  the accent colour actually appears in the nav. */
+  const navIconClass = (active: boolean) => (active ? 'shrink-0 text-accent-300' : 'shrink-0 transition-colors duration-150 group-hover/nav:text-white');
 
   return (
     <div className="flex h-full flex-col">
@@ -610,7 +616,8 @@ export function AppShell() {
           hamburger, École chip and every icon — overflow, not alignment).
           Natural width there, sized to the logo/name alone.
         */}
-        <div className="flex shrink-0 items-center border-r border-white/10 bg-chrome px-4 dark:bg-chrome-dark lg:w-60">
+        {/* Same gradient sheen as the rail below (see <aside>'s comment) — the header's own chrome column and the sidebar are meant to read as one continuous surface. */}
+        <div className="flex shrink-0 items-center border-r border-white/10 bg-chrome bg-gradient-to-b from-white/[0.07] to-transparent px-4 dark:bg-chrome-dark lg:w-60">
           {branding?.logoUrl ? (
             /*
              * The org's uploaded logo (Admin → Settings), on a WHITE CHIP.
@@ -767,9 +774,17 @@ export function AppShell() {
            * Dark mode keeps the tint as a WASH (`/40` over the near-black
            * canvas): a solid `brand-950` is lighter than surface-950 for most
            * hues, which would make the chrome advance instead of recede.
+           *
+           * The gradient is a second, separate background LAYER (`background-image`,
+           * painted under the border/content, over `bg-chrome`'s
+           * `background-color`) — a light sheen top, a touch of extra depth at
+           * the bottom, so the rail reads as a lit surface instead of a flat
+           * colour fill. `lg:shadow-*` adds the same "floating panel" depth
+           * the mobile drawer already got from `shadow-elevated`, so the
+           * static desktop column doesn't look flatter than its own overlay.
            */
-          'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-white/10 bg-chrome p-4 transition-transform duration-200 dark:bg-chrome-dark ' +
-          'lg:static lg:z-auto lg:w-60 lg:translate-x-0 ' +
+          'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-white/10 bg-chrome bg-gradient-to-b from-white/[0.07] via-white/0 to-black/[0.08] p-4 transition-transform duration-200 dark:bg-chrome-dark ' +
+          'lg:static lg:z-auto lg:w-60 lg:translate-x-0 lg:shadow-[4px_0_24px_-8px_rgba(0,0,0,0.25)] ' +
           (mobileNavOpen ? 'translate-x-0 shadow-elevated' : '-translate-x-full')
         }
       >
@@ -798,10 +813,10 @@ export function AppShell() {
               const items = section.flat.filter((item) => item.show !== false);
               if (!items.length) return null;
               return (
-                <div key={i} className="flex flex-col gap-0.5">
+                <div key={i} className="flex flex-col gap-1">
                   {items.map((item) => (
                     <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={navClass(item)}>
-                      <item.icon size={18} className="shrink-0" />
+                      <item.icon size={18} className={navIconClass(item.to === activeNavTo)} />
                       <span className="flex-1 truncate">{item.raw ? item.label : t(item.label)}</span>
                       {item.badge !== undefined && item.badge > 0 && (
                         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${item.badgeCls}`} title={`${item.badge}`}>
@@ -824,18 +839,25 @@ export function AppShell() {
               <div key={group.id}>
                 <button
                   onClick={() => toggleGroup(group.id)}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/50 hover:bg-white/10 hover:text-white"
+                  // The group containing the current page reads slightly
+                  // brighter (text + icon), a quiet "you are somewhere in
+                  // here" cue even while collapsed — the same signal
+                  // `navIconClass` gives an active leaf item, one level up.
+                  className={
+                    'flex w-full items-center gap-2 rounded-xl px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide transition-colors duration-150 hover:bg-white/[0.06] hover:text-white ' +
+                    (hasActive ? 'text-white/80' : 'text-white/50')
+                  }
                   aria-expanded={expanded}
                 >
-                  <group.icon size={14} className="shrink-0" />
+                  <group.icon size={14} className={hasActive ? 'shrink-0 text-accent-300' : 'shrink-0'} />
                   <span className="flex-1 truncate text-left">{t(group.label)}</span>
                   {expanded ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />}
                 </button>
                 {expanded && (
-                  <div className="mt-0.5 flex flex-col gap-0.5">
+                  <div className="mt-1 flex flex-col gap-1">
                     {items.map((item) => (
                       <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={navClass(item)}>
-                        <item.icon size={18} className="shrink-0" />
+                        <item.icon size={18} className={navIconClass(item.to === activeNavTo)} />
                         <span className="flex-1 truncate">{item.raw ? item.label : t(item.label)}</span>
                         {item.badge !== undefined && item.badge > 0 && (
                           <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${item.badgeCls}`} title={`${item.badge}`}>
