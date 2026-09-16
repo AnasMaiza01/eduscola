@@ -606,11 +606,12 @@ export function AppShell() {
         <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setMobileNavOpen(false)} aria-hidden="true" />
       )}
       {/* Sidebar — FULL HEIGHT, beside the header/content column rather than
-          below a full-width top bar: the header (and the tenant logo inside
-          it) must never sit spatially over the nav rail's own column
-          (dev-editor request, 2026-09-16 — reported twice against the
-          previous full-width-header layout). A static column on ≥lg, a
-          slide-in drawer below (mobile + tablet). */}
+          below a full-width top bar: the header must never sit spatially
+          over the nav rail's own column (dev-editor request, 2026-09-16 —
+          reported twice against the previous full-width-header layout). The
+          tenant's logo lives at the TOP of this rail (see below) — it spent
+          a while living in the header instead, moved back here on request.
+          A static column on ≥lg, a slide-in drawer below (mobile + tablet). */}
       <aside
         aria-label="Main navigation"
         /**
@@ -641,14 +642,53 @@ export function AppShell() {
           (mobileNavOpen ? 'translate-x-0 shadow-elevated' : '-translate-x-full')
         }
       >
-        {/* The logo lives in the header (see below), which now sits beside
-            this rail, never above it — showing it again here would still be a
-            duplicate. This row survives on mobile ONLY for the drawer's close
-            button; at lg+ it renders nothing and takes no space. */}
-        <div className="mb-6 flex items-center justify-end lg:hidden">
+        {/* Logo at the TOP of the sidebar (dev-editor request, 2026-09-16) —
+            it used to live in the header instead, beside this rail; moved
+            back here on request. Always shown (unlike the row it replaces,
+            which used to be mobile-only): at lg+ this is the top of the
+            static column, and on the mobile drawer it doubles as the
+            drawer's own header, logo left / close button right. */}
+        <div className="mb-6 flex items-center justify-between gap-2">
+          <NavLink to="/dashboard" end className="min-w-0 shrink-0 rounded-lg transition-opacity duration-150 hover:opacity-80" aria-label="Go to dashboard">
+            {branding?.logoUrl ? (
+              /*
+               * The org's uploaded logo (Admin → Settings), directly against
+               * the rail — no surrounding card/chip (design feedback: the
+               * badge container looked out of place; a container was tried
+               * and removed once already, see git history around
+               * 2026-09-16).
+               *
+               * `dark:drop-shadow` instead — a soft light HALO that follows
+               * the PNG's own alpha channel (i.e. hugs the ink, not a
+               * rectangle), so it reads as "lit from behind" rather than
+               * "boxed". Load-bearing, not decorative: the logo asset has no
+               * `dark:` variant of its own, the rail goes properly dark in
+               * dark mode (see this aside's own background comment), and
+               * every real upload here (a school crest) is dark ink on
+               * transparent — verified un-glowed, the wordmark was close to
+               * unreadable against a dark background (see AppShell.tsx
+               * history, commit 1b9f0a7). Skipped in light mode (`dark:`
+               * only) — the rail is light there and a dark mark already has
+               * all the contrast it needs.
+               */
+              <img
+                src={branding.logoUrl}
+                alt={branding.name}
+                className="h-9 w-auto max-w-[10rem] object-contain object-left dark:[filter:drop-shadow(0_0_1px_rgba(255,255,255,0.95))_drop-shadow(0_0_1px_rgba(255,255,255,0.95))_drop-shadow(0_0_4px_rgba(255,255,255,0.8))_drop-shadow(0_0_10px_rgba(255,255,255,0.55))]"
+                draggable={false}
+              />
+            ) : (
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
+                  <GraduationCap size={20} />
+                </div>
+                <span className="truncate text-lg font-bold tracking-tight text-surface-900 dark:text-surface-50">{branding?.name ?? 'eduscola'}</span>
+              </div>
+            )}
+          </NavLink>
           <button
             onClick={() => setMobileNavOpen(false)}
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-400 dark:hover:bg-surface-800 dark:hover:text-surface-100"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-400 dark:hover:bg-surface-800 dark:hover:text-surface-100 lg:hidden"
             aria-label="Close menu"
           >
             <X size={18} />
@@ -753,48 +793,13 @@ export function AppShell() {
         states pick up the same `brand` tint so the whole bar reads as one
         themed unit, not just its left edge.
 
-        The tenant's logo sits at the true LEFT EDGE of this row (not in a
-        column sized to the sidebar's own width) — it is never duplicated in
-        the nav rail itself (see the sidebar's own comment near the mobile
-        drawer's close button).
+        The tenant's logo lives at the TOP OF THE SIDEBAR now (dev-editor
+        request, 2026-09-16: "the tenant's logo in the top of the navbar"),
+        not here — see the sidebar's own comment near its mobile drawer's
+        close button. This bar starts directly with the École/year/language/
+        icon cluster below.
       */}
       <header className="flex h-16 shrink-0 items-center gap-3 border-b border-brand-100 bg-gradient-to-r from-brand-50/80 via-white to-white px-4 shadow-[0_1px_8px_-2px_rgba(0,0,0,0.08)] dark:border-brand-500/20 dark:from-brand-500/10 dark:via-surface-900 dark:to-surface-900 dark:shadow-none sm:px-6">
-        {/* Logo → dashboard home, like any app's top-left mark (dev-editor
-            request, 2026-09-16). No card/chip around it, same reasoning as
-            the comments below — the link is just the mark itself. */}
-        <NavLink to="/dashboard" end className="shrink-0 rounded-lg transition-opacity duration-150 hover:opacity-80" aria-label="Go to dashboard">
-        {branding?.logoUrl ? (
-          /*
-           * The org's uploaded logo (Admin → Settings), directly against the
-           * header — no surrounding card/chip (design feedback: the badge
-           * container looked out of place; a container was tried and removed
-           * once already, see git history around 2026-09-16).
-           *
-           * `dark:drop-shadow` instead — a soft light HALO that follows the
-           * PNG's own alpha channel (i.e. hugs the ink, not a rectangle), so
-           * it reads as "lit from behind" rather than "boxed". This is load-
-           * bearing, not decorative: the logo asset itself has no `dark:`
-           * variant, and every real upload here (a school crest) is dark ink
-           * on transparent — verified un-glowed, the wordmark was close to
-           * unreadable against a dark header (see AppShell.tsx history).
-           * Skipped in light mode (`dark:` only) since the header is light
-           * there and a dark mark already has all the contrast it needs.
-           */
-          <img
-            src={branding.logoUrl}
-            alt={branding.name}
-            className="h-9 w-auto max-w-[10rem] object-contain object-left dark:[filter:drop-shadow(0_0_1px_rgba(255,255,255,0.95))_drop-shadow(0_0_1px_rgba(255,255,255,0.95))_drop-shadow(0_0_4px_rgba(255,255,255,0.8))_drop-shadow(0_0_10px_rgba(255,255,255,0.55))]"
-            draggable={false}
-          />
-        ) : (
-          <div className="flex min-w-0 items-center gap-2">
-            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
-              <GraduationCap size={20} />
-            </div>
-            <span className="truncate text-lg font-bold tracking-tight text-surface-900 dark:text-surface-50">{branding?.name ?? 'eduscola'}</span>
-          </div>
-        )}
-        </NavLink>
         <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2 lg:shrink-0">
             {/* Hamburger — opens the nav drawer on mobile + tablet (below lg) */}
