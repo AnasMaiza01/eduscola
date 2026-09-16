@@ -394,13 +394,16 @@ export default function DevEditor() {
           type="button"
           onClick={() => setOpen(true)}
           title={running ? 'Dev Editor is working — click to view progress' : 'Dev Editor — describe a change on this page'}
-          className="fixed bottom-[10.5rem] right-6 z-[71] grid h-12 w-12 place-items-center rounded-full bg-fuchsia-600 text-white shadow-elevated transition hover:bg-fuchsia-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-500/50"
+          // h-14 w-14, matching FeedbackWidget/AiAssistant — all four floating
+          // buttons in this stack are now the same size (was h-12, the odd
+          // one out at two different sizes in the same corner).
+          className="fixed bottom-[10.5rem] right-6 z-[71] grid h-14 w-14 place-items-center rounded-full bg-fuchsia-600 text-white shadow-elevated transition hover:bg-fuchsia-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-500/50"
         >
           {/* A ping ring, not just the spin icon: closing the panel while a
               job runs must read as "still going, minimized", not as "idle" —
               a spinning icon alone is easy to mistake for a loading spinner. */}
           {running && <span className="absolute inset-0 -z-10 animate-ping rounded-full bg-fuchsia-500/60" aria-hidden />}
-          {running ? <Loader2 size={20} className="animate-spin" /> : <Wand2 size={20} />}
+          {running ? <Loader2 size={24} className="animate-spin" /> : <Wand2 size={24} />}
         </button>
       )}
 

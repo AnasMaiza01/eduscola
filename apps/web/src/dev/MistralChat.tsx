@@ -180,7 +180,9 @@ export default function MistralChat() {
           // above Dev Editor's, since this button already sits above the
           // wand's in z-order (z-[70] < DevEditor's z-[71]) and in their
           // shared left-side stack before this move.
-          className="fixed bottom-[15rem] right-6 z-[70] grid h-12 w-12 place-items-center rounded-full bg-black shadow-elevated ring-2 ring-[#FA520F]/60 transition hover:ring-[#FA520F] focus-visible:outline-none focus-visible:ring-4"
+          // h-14 w-14, matching FeedbackWidget/AiAssistant/DevEditor — all
+          // four floating buttons in this stack are the same size now.
+          className="fixed bottom-[15rem] right-6 z-[70] grid h-14 w-14 place-items-center rounded-full bg-black shadow-elevated ring-2 ring-[#FA520F]/60 transition hover:ring-[#FA520F] focus-visible:outline-none focus-visible:ring-4"
         >
           <MistralMark size={24} />
         </button>
