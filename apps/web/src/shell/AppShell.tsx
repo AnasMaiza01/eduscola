@@ -759,6 +759,10 @@ export function AppShell() {
         drawer's close button).
       */}
       <header className="flex h-16 shrink-0 items-center gap-3 border-b border-brand-100 bg-gradient-to-r from-brand-50/80 via-white to-white px-4 shadow-[0_1px_8px_-2px_rgba(0,0,0,0.08)] dark:border-brand-500/20 dark:from-brand-500/10 dark:via-surface-900 dark:to-surface-900 dark:shadow-none sm:px-6">
+        {/* Logo → dashboard home, like any app's top-left mark (dev-editor
+            request, 2026-09-16). No card/chip around it, same reasoning as
+            the comments below — the link is just the mark itself. */}
+        <NavLink to="/dashboard" end className="shrink-0 rounded-lg transition-opacity duration-150 hover:opacity-80" aria-label="Go to dashboard">
         {branding?.logoUrl ? (
           /*
            * The org's uploaded logo (Admin → Settings), directly against the
@@ -779,17 +783,18 @@ export function AppShell() {
           <img
             src={branding.logoUrl}
             alt={branding.name}
-            className="h-9 w-auto max-w-[10rem] shrink-0 object-contain object-left dark:[filter:drop-shadow(0_0_1px_rgba(255,255,255,0.95))_drop-shadow(0_0_1px_rgba(255,255,255,0.95))_drop-shadow(0_0_4px_rgba(255,255,255,0.8))_drop-shadow(0_0_10px_rgba(255,255,255,0.55))]"
+            className="h-9 w-auto max-w-[10rem] object-contain object-left dark:[filter:drop-shadow(0_0_1px_rgba(255,255,255,0.95))_drop-shadow(0_0_1px_rgba(255,255,255,0.95))_drop-shadow(0_0_4px_rgba(255,255,255,0.8))_drop-shadow(0_0_10px_rgba(255,255,255,0.55))]"
             draggable={false}
           />
         ) : (
-          <div className="flex min-w-0 shrink-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
               <GraduationCap size={20} />
             </div>
             <span className="truncate text-lg font-bold tracking-tight text-surface-900 dark:text-surface-50">{branding?.name ?? 'eduscola'}</span>
           </div>
         )}
+        </NavLink>
         <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2 lg:shrink-0">
             {/* Hamburger — opens the nav drawer on mobile + tablet (below lg) */}
