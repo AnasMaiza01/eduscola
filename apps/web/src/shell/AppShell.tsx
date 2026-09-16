@@ -757,7 +757,7 @@ export function AppShell() {
         the nav rail itself (see the sidebar's own comment near the mobile
         drawer's close button).
       */}
-      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-brand-100 bg-gradient-to-r from-brand-50/80 via-white to-white px-4 dark:border-brand-500/20 dark:from-brand-500/10 dark:via-surface-900 dark:to-surface-900 sm:px-6">
+      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-brand-100 bg-gradient-to-r from-brand-50/80 via-white to-white px-4 shadow-[0_1px_8px_-2px_rgba(0,0,0,0.08)] dark:border-brand-500/20 dark:from-brand-500/10 dark:via-surface-900 dark:to-surface-900 dark:shadow-none sm:px-6">
         {branding?.logoUrl ? (
           /*
            * The org's uploaded logo (Admin → Settings), rendered directly
@@ -787,7 +787,7 @@ export function AppShell() {
             {/* Hamburger — opens the nav drawer on mobile + tablet (below lg) */}
             <button
               onClick={() => setMobileNavOpen(true)}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-brand-50 dark:hover:bg-brand-500/10 lg:hidden"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 transition-colors duration-150 hover:bg-brand-50 dark:hover:bg-brand-500/10 lg:hidden"
               aria-label="Open menu"
             >
               <Menu size={20} />
@@ -817,6 +817,13 @@ export function AppShell() {
             {/* Below lg these live in the nav drawer instead. */}
             <div className="hidden lg:block"><AcademicYearSelector /></div>
             <div className="hidden lg:block"><LanguageSwitcher /></div>
+            {/* Groups the "what am I scoped to" controls (year, language) apart
+                from the action icons that follow — the two clusters were
+                previously packed edge-to-edge with nothing marking where one
+                ends and the other begins. Gated to the same `lg` breakpoint as
+                its two neighbours above, so it never appears orphaned next to
+                a hidden drawer-only control. */}
+            <div className="hidden h-6 w-px shrink-0 bg-brand-200/70 dark:bg-brand-500/20 lg:block" aria-hidden="true" />
             {hasFeature('ai') && <div className="hidden 2xl:block"><GlobalSearch /></div>}
             {/* In-app notifications bell (portal roles only) — distinct from the
                 internal-messages menu below, which every authenticated account has. */}
@@ -832,7 +839,7 @@ export function AppShell() {
             />
             <button
               onClick={toggleTheme}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-brand-50 dark:hover:bg-brand-500/10"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 transition-colors duration-150 hover:bg-brand-50 dark:hover:bg-brand-500/10"
               title="Toggle theme"
             >
               {dark ? <Sun size={18} /> : <Moon size={18} />}
@@ -844,7 +851,7 @@ export function AppShell() {
             <NavLink
               to="/dashboard/profile"
               title={me?.email ?? user?.userId ?? 'My profile'}
-              className="hidden min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-sm text-surface-600 hover:bg-brand-50 dark:text-surface-300 dark:hover:bg-brand-500/10 2xl:inline-flex"
+              className="hidden min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-sm text-surface-600 transition-colors duration-150 hover:bg-brand-50 dark:text-surface-300 dark:hover:bg-brand-500/10 2xl:inline-flex"
             >
               {(me?.role ?? user?.role) && (
                 <span className="shrink-0 rounded-md bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
@@ -856,20 +863,20 @@ export function AppShell() {
             <NavLink
               to="/dashboard/profile"
               title="My profile"
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-brand-50 dark:hover:bg-brand-500/10 2xl:hidden"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 transition-colors duration-150 hover:bg-brand-50 dark:hover:bg-brand-500/10 2xl:hidden"
             >
               <UserRound size={18} />
             </NavLink>
             <button
               onClick={() => setShowChangePw(true)}
-              className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-brand-50 dark:hover:bg-brand-500/10 2xl:grid"
+              className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 transition-colors duration-150 hover:bg-brand-50 dark:hover:bg-brand-500/10 2xl:grid"
               title="Change password"
             >
               <KeyRound size={18} />
             </button>
             <button
               onClick={() => setShowLogout(true)}
-              className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-surface-600 hover:bg-brand-50 dark:text-surface-300 dark:hover:bg-brand-500/10 sm:px-3"
+              className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-surface-600 transition-colors duration-150 hover:bg-brand-50 dark:text-surface-300 dark:hover:bg-brand-500/10 sm:px-3"
               title={t('Logout')}
             >
               <LogOut size={16} /> <span className="hidden sm:inline">{t('Logout')}</span>
