@@ -3,6 +3,7 @@ import html2canvas from 'html2canvas';
 import { Camera, History, Loader2, MousePointerClick, RotateCcw, Square, Wand2, X } from 'lucide-react';
 import { getToken } from '../api';
 import { useAuth } from '../auth';
+import { useFloatingWidgetCoordination } from '../floatingWidgets';
 import { describeElement, PickedElement } from './reactSource';
 
 /**
@@ -199,6 +200,9 @@ function EventLine({ ev }: { ev: Ev }) {
 export default function DevEditor() {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
+  // Closes us (and hides our launcher) the moment another floating widget
+  // opens, and vice versa — see floatingWidgets.ts.
+  const othersOpen = useFloatingWidgetCoordination('dev-editor', open, setOpen);
   const [tab, setTab] = useState<'compose' | 'history'>('compose');
   const [status, setStatus] = useState<Status | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -389,7 +393,7 @@ export default function DevEditor() {
           so an open Dev Editor panel paints over Mistral's launcher rather
           than the reverse (DOM order alone would do the opposite: Mistral
           mounts after this component in App.tsx). */}
-      {!open && !picking && (
+      {!open && !picking && !othersOpen && (
         <button
           type="button"
           onClick={() => setOpen(true)}

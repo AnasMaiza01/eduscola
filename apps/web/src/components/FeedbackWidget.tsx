@@ -2,6 +2,7 @@ import { useEffect, useState, FormEvent } from 'react';
 import { Bug, Camera, CheckCircle2, Crop, Image as ImageIcon, Loader2, MessageSquareWarning, Send, Wrench, X } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { apiSubmitFeedback, FeedbackType } from '../api';
+import { useFloatingWidgetCoordination } from '../floatingWidgets';
 import { ScreenshotAreaSelector } from './ScreenshotAreaSelector';
 
 /**
@@ -81,16 +82,9 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
   const [capturingShot, setCapturingShot] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [assistantOpen, setAssistantOpen] = useState(false); // is the AI assistant open?
-
-  // Announce our open state, and hide our launcher while the AI assistant is
-  // open, so the two floating buttons never overlap each other's panels.
-  useEffect(() => { window.dispatchEvent(new CustomEvent('feedback:toggle', { detail: { open } })); }, [open]);
-  useEffect(() => {
-    const h = (e: Event) => setAssistantOpen(Boolean((e as CustomEvent).detail?.open));
-    window.addEventListener('assistant:toggle', h);
-    return () => window.removeEventListener('assistant:toggle', h);
-  }, []);
+  // Closes us (and hides our launcher) the moment another floating widget
+  // opens, and vice versa — see floatingWidgets.ts.
+  const othersOpen = useFloatingWidgetCoordination('feedback', open, setOpen);
 
   useEffect(() => {
     if (!toast) return;
@@ -170,12 +164,12 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
         </div>
       )}
 
-      {!open && !assistantOpen && !selecting && (
+      {!open && !othersOpen && !selecting && (
         // Stacked ABOVE the AI-assistant button (which sits at bottom-6 right-6),
-        // and hidden entirely while the assistant panel is open, so the two
-        // floating buttons never overlap / hide each other. Where there is no
-        // assistant (any tier below Enterprise), drop into its place instead of
-        // hovering above an empty slot.
+        // and hidden entirely while another floating widget's panel is open, so
+        // they never overlap / hide each other. Where there is no assistant
+        // (any tier below Enterprise), drop into its place instead of hovering
+        // above an empty slot.
         <button onClick={() => setOpen(true)} title="Report a problem"
           className={
             'fixed right-6 z-[70] grid h-14 w-14 place-items-center rounded-full bg-accent-600 text-white shadow-elevated transition hover:bg-accent-700 ' +

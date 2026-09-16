@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { Loader2, Send, Trash2, X, FileCode2 } from 'lucide-react';
 import { getToken } from '../api';
 import { useAuth } from '../auth';
+import { useFloatingWidgetCoordination } from '../floatingWidgets';
 
 /**
  * DEV ONLY — the developer's Mistral Q&A panel ("what is this page for?", "what
@@ -126,6 +127,9 @@ export default function MistralChat() {
 
   useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight }); }, [msgs, busy]);
   useEffect(() => { if (open) input.current?.focus(); }, [open]);
+  // Closes us (and hides our launcher) the moment another floating widget
+  // opens, and vice versa — see floatingWidgets.ts.
+  const othersOpen = useFloatingWidgetCoordination('mistral', open, setOpen);
 
   if (!isAdmin || status === 'unknown' || status === 'hidden') return null;
 
@@ -169,7 +173,7 @@ export default function MistralChat() {
 
   return (
     <div data-dev-editor data-no-translate>
-      {!open && (
+      {!open && !othersOpen && (
         <button
           type="button"
           onClick={() => setOpen(true)}
