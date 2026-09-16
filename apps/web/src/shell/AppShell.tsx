@@ -738,20 +738,26 @@ export function AppShell() {
       <div className="flex min-h-0 flex-1 flex-col">
       {/*
         Top bar — full-width WITHIN this column, i.e. beside the sidebar
-        rather than above it (see the sidebar's own comment above). It is ONE
-        colour with the rest of the header (plain `bg-white`/
-        `dark:bg-surface-900`, not the tenant's dark `bg-chrome`): the dark
-        rail belongs to the SIDEBAR (where "branded chrome" is an
-        established, expected pattern — VS Code, Slack, Notion all do it) and
-        the header stays a normal, neutral toolbar the way virtually every
-        dashboard's top bar does, tenant-coloured or not.
+        rather than above it (see the sidebar's own comment above). It stays
+        ONE continuous surface, not a colour-split bar (that read as two
+        unrelated bars glued together — see 26b6628) — but a flat neutral
+        white ignored the tenant palette entirely (dev-editor request,
+        2026-09-16: "the colour/theme should fit the logo"). It now carries a
+        soft `brand`-tinted wash (`from-brand-50`, fading to the same
+        `surface` base the sidebar sits beside) instead of the sidebar's
+        strong, dark `bg-chrome` — a light tint reads as "this toolbar
+        belongs to this school" without the earlier dark-logo-legibility
+        problem (26b6628) or a hard seam against the page content below it.
+        The bottom border and icon-button hover states pick up the same
+        `brand` tint so the whole bar reads as one themed unit, not just its
+        left edge.
 
         The tenant's logo sits at the true LEFT EDGE of this row (not in a
         column sized to the sidebar's own width) — it is never duplicated in
         the nav rail itself (see the sidebar's own comment near the mobile
         drawer's close button).
       */}
-      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-surface-200 bg-white px-4 dark:border-surface-800 dark:bg-surface-900 sm:px-6">
+      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-brand-100 bg-gradient-to-r from-brand-50/80 via-white to-white px-4 dark:border-brand-500/20 dark:from-brand-500/10 dark:via-surface-900 dark:to-surface-900 sm:px-6">
         {branding?.logoUrl ? (
           /*
            * The org's uploaded logo (Admin → Settings), rendered directly
@@ -781,7 +787,7 @@ export function AppShell() {
             {/* Hamburger — opens the nav drawer on mobile + tablet (below lg) */}
             <button
               onClick={() => setMobileNavOpen(true)}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800 lg:hidden"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-brand-50 dark:hover:bg-brand-500/10 lg:hidden"
               aria-label="Open menu"
             >
               <Menu size={20} />
@@ -826,7 +832,7 @@ export function AppShell() {
             />
             <button
               onClick={toggleTheme}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-brand-50 dark:hover:bg-brand-500/10"
               title="Toggle theme"
             >
               {dark ? <Sun size={18} /> : <Moon size={18} />}
@@ -838,7 +844,7 @@ export function AppShell() {
             <NavLink
               to="/dashboard/profile"
               title={me?.email ?? user?.userId ?? 'My profile'}
-              className="hidden min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-sm text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800 2xl:inline-flex"
+              className="hidden min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-sm text-surface-600 hover:bg-brand-50 dark:text-surface-300 dark:hover:bg-brand-500/10 2xl:inline-flex"
             >
               {(me?.role ?? user?.role) && (
                 <span className="shrink-0 rounded-md bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
@@ -850,20 +856,20 @@ export function AppShell() {
             <NavLink
               to="/dashboard/profile"
               title="My profile"
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800 2xl:hidden"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-brand-50 dark:hover:bg-brand-500/10 2xl:hidden"
             >
               <UserRound size={18} />
             </NavLink>
             <button
               onClick={() => setShowChangePw(true)}
-              className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800 2xl:grid"
+              className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg text-surface-500 hover:bg-brand-50 dark:hover:bg-brand-500/10 2xl:grid"
               title="Change password"
             >
               <KeyRound size={18} />
             </button>
             <button
               onClick={() => setShowLogout(true)}
-              className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800 sm:px-3"
+              className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-surface-600 hover:bg-brand-50 dark:text-surface-300 dark:hover:bg-brand-500/10 sm:px-3"
               title={t('Logout')}
             >
               <LogOut size={16} /> <span className="hidden sm:inline">{t('Logout')}</span>
