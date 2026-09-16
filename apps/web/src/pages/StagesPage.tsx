@@ -673,6 +673,7 @@ function OffersSection() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<{ offer: Offer | null } | null>(null);
+  const [creatingCompanyFirst, setCreatingCompanyFirst] = useState(false);
 
   async function reload() {
     setLoading(true);
@@ -696,8 +697,13 @@ function OffersSection() {
   return (
     <div className="card p-0 overflow-hidden">
       <div className="flex items-center justify-between border-b border-surface-200 p-4 dark:border-surface-800">
-        <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">Internship offers</h3>
-        <button className="btn-primary" onClick={() => setEditing({ offer: null })} disabled={companies.length === 0} title={companies.length === 0 ? 'Add a company first' : undefined}>
+        <div>
+          <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">Internship offers</h3>
+          {companies.length === 0 && !loading && (
+            <p className="mt-0.5 text-xs text-surface-400">An offer belongs to a company, so creating your first offer will ask for one.</p>
+          )}
+        </div>
+        <button className="btn-primary" onClick={() => (companies.length === 0 ? setCreatingCompanyFirst(true) : setEditing({ offer: null }))}>
           <Plus size={16} className="mr-1.5" /> New offer
         </button>
       </div>
@@ -740,6 +746,17 @@ function OffersSection() {
       )}
       {editing && (
         <OfferModal offer={editing.offer} companies={companies} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />
+      )}
+      {creatingCompanyFirst && (
+        <CompanyModal
+          company={null}
+          onClose={() => setCreatingCompanyFirst(false)}
+          onSaved={async () => {
+            setCreatingCompanyFirst(false);
+            await reload();
+            setEditing({ offer: null });
+          }}
+        />
       )}
     </div>
   );
