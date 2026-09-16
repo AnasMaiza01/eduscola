@@ -597,14 +597,18 @@ export function AppShell() {
   return (
     <div className="flex h-full flex-col">
       {/*
-        Top bar — now full-width, ABOVE the sidebar/content row rather than
-        beside the sidebar. Its far-left segment is exactly the sidebar's own
-        width (`w-64 lg:w-60`, the same values `<aside>` uses below) and
-        carries the same `bg-chrome` + right divider, so it reads as the top
-        of the sidebar's column continuing upward — the logo sits directly
-        above the nav, not floating in a corner of a white bar. Everything
-        else in the header starts right where that column ends, which is
-        exactly where <main>'s content starts one row down.
+        Top bar — full-width, ABOVE the sidebar/content row rather than beside
+        the sidebar. Its far-left segment is exactly the sidebar's own width
+        (`w-64 lg:w-60`, the same values `<aside>` uses below), so the logo
+        sits directly above the nav rather than floating in a corner — but it
+        is ONE colour with the rest of the header (plain `bg-white`/
+        `dark:bg-surface-900`, not the tenant's dark `bg-chrome`). A colour
+        SPLIT header — tenant-dark on the left, white on the right, joined by
+        a hard vertical seam — read as two unrelated bars glued together, not
+        one toolbar; the dark rail belongs to the SIDEBAR (where "branded
+        chrome" is an established, expected pattern — VS Code, Slack, Notion
+        all do it) and the header stays a normal, neutral toolbar the way
+        virtually every dashboard's top bar does, tenant-coloured or not.
       */}
       <header className="flex h-16 shrink-0 items-stretch border-b border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
         {/*
@@ -616,19 +620,20 @@ export function AppShell() {
           hamburger, École chip and every icon — overflow, not alignment).
           Natural width there, sized to the logo/name alone.
         */}
-        {/* Same gradient sheen as the rail below (see <aside>'s comment) — the header's own chrome column and the sidebar are meant to read as one continuous surface. */}
-        <div className="flex shrink-0 items-center border-r border-white/10 bg-chrome bg-gradient-to-b from-white/[0.07] to-transparent px-4 dark:bg-chrome-dark lg:w-60">
+        <div className="flex shrink-0 items-center border-r border-surface-200 px-4 dark:border-surface-800 lg:w-60">
           {branding?.logoUrl ? (
             /*
-             * The org's uploaded logo (Admin → Settings), on a WHITE CHIP.
-             * The bar behind it is the tenant's own dark colour and these
-             * marks are drawn for letterheads — iTeam's is dark navy on
-             * transparent, i.e. exactly this background, so unpadded it
-             * would vanish. A chip is the one treatment that is safe for
-             * every upload (dark mark, light mark, transparent PNG) without
-             * inspecting the pixels and guessing.
+             * The org's uploaded logo (Admin → Settings), on a soft neutral
+             * card — ALWAYS light, deliberately with no `dark:` variant. The
+             * logo asset itself doesn't adapt to dark mode (it's a fixed
+             * image), and every real upload here is a dark/coloured mark
+             * drawn for a light background (a school crest; iTeam's
+             * included) — a dark card in dark mode very nearly erased it
+             * (measured: the wordmark was unreadable). `surface-50`, not
+             * stark white, so it reads as a quiet "logo badge" rather than a
+             * colour-clashing box against the header's own white.
              */
-            <span className="flex min-w-0 items-center rounded-lg bg-white px-2 py-1">
+            <span className="flex min-w-0 items-center rounded-xl bg-surface-50 px-2.5 py-1.5 ring-1 ring-surface-200/70">
               <img
                 src={branding.logoUrl}
                 alt={branding.name}
@@ -638,10 +643,10 @@ export function AppShell() {
             </span>
           ) : (
             <div className="flex min-w-0 items-center gap-2">
-              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/15 text-white">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
                 <GraduationCap size={20} />
               </div>
-              <span className="truncate text-lg font-bold tracking-tight text-white">{branding?.name ?? 'eduscola'}</span>
+              <span className="truncate text-lg font-bold tracking-tight text-surface-900 dark:text-surface-50">{branding?.name ?? 'eduscola'}</span>
             </div>
           )}
         </div>
