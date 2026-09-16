@@ -175,10 +175,12 @@ export default function MistralChat() {
           onClick={() => setOpen(true)}
           title="Mistral — assistant développeur (dev uniquement)"
           aria-label="Ouvrir Mistral"
-          // `left-6` alone sits on the static sidebar (`lg:w-60`) and covered
-          // the "Messagerie" nav item entirely; `lg:left-[16rem]` clears it,
-          // matching DevEditor.tsx's fix (same sidebar, same overlap).
-          className="fixed bottom-[5.5rem] left-6 z-[70] grid h-12 w-12 place-items-center rounded-full bg-black shadow-elevated ring-2 ring-[#FA520F]/60 transition hover:ring-[#FA520F] focus-visible:outline-none focus-visible:ring-4 lg:left-[16rem]"
+          // BOTTOM-RIGHT, in the same floating-widget stack DevEditor.tsx
+          // joins (see its own comment for the full reasoning) — one slot
+          // above Dev Editor's, since this button already sits above the
+          // wand's in z-order (z-[70] < DevEditor's z-[71]) and in their
+          // shared left-side stack before this move.
+          className="fixed bottom-[15rem] right-6 z-[70] grid h-12 w-12 place-items-center rounded-full bg-black shadow-elevated ring-2 ring-[#FA520F]/60 transition hover:ring-[#FA520F] focus-visible:outline-none focus-visible:ring-4"
         >
           <MistralMark size={24} />
         </button>
@@ -187,7 +189,7 @@ export default function MistralChat() {
       {open && (
         <section
           aria-label="Mistral"
-          className="fixed bottom-[5.5rem] left-6 z-[70] flex h-[min(40rem,calc(100vh-7rem))] w-[94vw] max-w-md flex-col overflow-hidden rounded-2xl border border-black/10 shadow-elevated lg:left-[16rem]"
+          className="fixed bottom-[15rem] right-6 z-[70] flex h-[min(40rem,calc(100vh-16.5rem))] w-[94vw] max-w-md flex-col overflow-hidden rounded-2xl border border-black/10 shadow-elevated"
           style={{ background: CREAM }}
         >
           <header className="flex items-center gap-2.5 bg-black px-4 py-3 text-white">

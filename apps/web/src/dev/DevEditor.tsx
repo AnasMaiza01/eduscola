@@ -375,21 +375,26 @@ export default function DevEditor() {
     <div data-dev-editor data-no-translate>
       {picking && <ElementPicker onPick={onPick} onCancel={onCancelPick} />}
 
-      {/* z-[71], one above MistralChat's z-[70]: both sit bottom-left and stack
-          cleanly closed, but this panel's open height covers where Mistral's
-          launcher sits. Without this, same-z elements paint in DOM order —
-          Mistral mounts after this component in App.tsx, so it would float
-          over an open Dev Editor panel instead of being covered by it.
-          `left-6` alone sits ON the static sidebar (`lg:w-60`) — it covered the
-          bottom nav items ("Messagerie") entirely. `lg:left-[16rem]` clears it
-          on desktop; below `lg:` the sidebar is an off-canvas drawer (not
-          docked on screen), so `left-6` there is already clear. */}
+      {/* BOTTOM-RIGHT, not bottom-left: left-side placement floated over
+          whatever the main content happened to be at that scroll position
+          (nothing pinned it to a landmark) and needed a sidebar-width dodge
+          (`lg:left-[16rem]`) that broke every time the sidebar's own width
+          or design changed — twice, already. The app already has an
+          established corner for floating utility widgets: FeedbackWidget
+          and AiAssistant both live bottom-right, stacking on `bottom-*`
+          offsets when both are present (see FeedbackWidget.tsx). This joins
+          that SAME stack, one slot above where those two top out
+          (`bottom-24` + a button's own height + a gap ≈ 9.5rem) — z-[71],
+          one above MistralChat's z-[70] (in the slot right below this one),
+          so an open Dev Editor panel paints over Mistral's launcher rather
+          than the reverse (DOM order alone would do the opposite: Mistral
+          mounts after this component in App.tsx). */}
       {!open && !picking && (
         <button
           type="button"
           onClick={() => setOpen(true)}
           title={running ? 'Dev Editor is working — click to view progress' : 'Dev Editor — describe a change on this page'}
-          className="fixed bottom-6 left-6 z-[71] grid h-12 w-12 place-items-center rounded-full bg-fuchsia-600 text-white shadow-elevated transition hover:bg-fuchsia-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-500/50 lg:left-[16rem]"
+          className="fixed bottom-[10.5rem] right-6 z-[71] grid h-12 w-12 place-items-center rounded-full bg-fuchsia-600 text-white shadow-elevated transition hover:bg-fuchsia-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-500/50"
         >
           {/* A ping ring, not just the spin icon: closing the panel while a
               job runs must read as "still going, minimized", not as "idle" —
@@ -400,7 +405,7 @@ export default function DevEditor() {
       )}
 
       {open && !picking && (
-        <div className="fixed bottom-6 left-6 z-[71] flex max-h-[min(40rem,calc(100vh-3rem))] w-[94vw] max-w-md flex-col overflow-hidden rounded-2xl border border-surface-200 bg-white text-surface-900 shadow-elevated dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100 lg:left-[16rem]">
+        <div className="fixed bottom-[10.5rem] right-6 z-[71] flex max-h-[min(40rem,calc(100vh-12rem))] w-[94vw] max-w-md flex-col overflow-hidden rounded-2xl border border-surface-200 bg-white text-surface-900 shadow-elevated dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100">
           <div className="flex items-center gap-2 border-b border-surface-200 px-4 py-2.5 dark:border-surface-800">
             <Wand2 size={16} className="text-fuchsia-600" />
             <span className="text-sm font-semibold">Dev Editor</span>
