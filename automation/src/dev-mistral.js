@@ -15,6 +15,12 @@ import { join } from 'path';
  * matching passages. The client never names a file, so this endpoint cannot be
  * turned into "read any file in the repo".
  *
+ * The navbar/sidebar/header (apps/web/src/shell/AppShell.tsx) is ALWAYS
+ * included too, on every page — it isn't resolved from the route because
+ * every route renders inside it, so "which page" doesn't apply. It's a fixed
+ * constant (SHELL_FILE), never client-supplied, so this doesn't reopen the
+ * "no arbitrary file read" door above.
+ *
  * What leaves the box: the question, the conversation so far, and the grounding
  * text (app source + docs) go to api.mistral.ai. No .env value is ever read into
  * a prompt — only MISTRAL_API_KEY is read, into the Authorization header.
@@ -29,6 +35,9 @@ const MAX_MESSAGE_CHARS = 8000;
 const PAGE_SOURCE_CHARS = 40_000;
 const TAB_SOURCE_CHARS = 25_000;
 const CLAUDE_EXCERPT_CHARS = 6_000;
+const SHELL_SOURCE_CHARS = 40_000;
+/** The navbar/header/sidebar shell every dashboard page renders inside — fixed, not client-supplied, so including it always is safe under the "no arbitrary file read" rule below. */
+const SHELL_FILE = 'apps/web/src/shell/AppShell.tsx';
 const MISTRAL_URL = process.env.DEV_MISTRAL_URL || 'https://api.mistral.ai/v1/chat/completions';
 const TIMEOUT_MS = 90_000;
 
@@ -193,7 +202,7 @@ export function createDevMistral(projectPath) {
   const buildSystemPrompt = (page, grounding) => {
     const parts = [
       `You are Mistral, embedded in the DEV stack of EduScola (a multi-tenant school-management ERP) and talking to the DEVELOPER of this codebase — not an end user.`,
-      `Answer whatever they ask: the product, the codebase, architecture, engineering. When they ask about "this page", "this module" or "this tab", use the GROUNDING below: it was resolved from the URL they are on.`,
+      `Answer whatever they ask: the product, the codebase, architecture, engineering. When they ask about "this page", "this module" or "this tab", use the GROUNDING below: it was resolved from the URL they are on. When they ask about the navbar, sidebar, header, or app shell — that's the SHELL SOURCE section below (apps/web/src/shell/AppShell.tsx), the same on every page.`,
       `For a "what is the purpose of this page/module" question, cover: who uses it (roles), what they accomplish there, the main sections/tabs and actions, and — briefly — which files implement it and how data flows (page → apps/web/src/api.ts → gateway controller → plugin). Cite file paths.`,
       `Rules: rely on the grounding and say plainly when it does not cover something; never invent files, routes, buttons or behaviour. Reply in the language of the question. Be concise: short paragraphs or bullets.`,
       '',
@@ -216,7 +225,9 @@ export function createDevMistral(projectPath) {
     }
     const tabSrc = grounding.tabFile && grounding.tabFile !== grounding.pageFile ? read(grounding.tabFile) : null;
     if (tabSrc) parts.push('', `=== TAB SOURCE: ${grounding.tabFile} ===`, clip(tabSrc, TAB_SOURCE_CHARS));
-    const files = [grounding.pageFile, grounding.tabFile, ...(grounding.wrapperFiles || []).map((w) => w.file)];
+    const shellSrc = read(SHELL_FILE);
+    if (shellSrc) parts.push('', `=== SHELL SOURCE (navbar/sidebar/header, wraps every dashboard page): ${SHELL_FILE} ===`, clip(shellSrc, SHELL_SOURCE_CHARS));
+    const files = [grounding.pageFile, grounding.tabFile, SHELL_FILE, ...(grounding.wrapperFiles || []).map((w) => w.file)];
     const nav = navigationExcerpt(files);
     if (nav) parts.push('', '=== NAVIGATION.md (repo map, excerpts) ===', nav);
     const claude = claudeExcerpt(files, grounding.route);
