@@ -112,7 +112,7 @@ export function InternshipsList() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Internships</h1>
-          <p className="text-sm text-surface-500">Student internships — companies, supervisors, reports and evaluations.</p>
+          <p className="text-sm text-surface-500">Student internships: companies, supervisors, reports and evaluations.</p>
         </div>
         <button
           onClick={() => setCreating(true)}
@@ -304,7 +304,7 @@ function ReportModal({ internship, onClose, onError, onSaved }: { internship: In
           <button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="text-sm text-surface-500">
-          {internship.studentName ?? internship.studentId} — {internship.company} · {internship.subject}
+          {internship.studentName ?? internship.studentId} · {internship.company} · {internship.subject}
         </p>
         {internship.reportFilename ? (
           <>
@@ -440,7 +440,7 @@ function DocumentsModal({ internship, onClose, onError }: { internship: Internsh
           <button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="text-sm text-surface-500">
-          {internship.studentName ?? internship.studentId} — {internship.company} · {internship.subject}
+          {internship.studentName ?? internship.studentId} · {internship.company} · {internship.subject}
         </p>
         <div className="flex flex-col gap-1.5 overflow-y-auto">
           <div className="text-xs font-semibold uppercase tracking-wide text-surface-400">Generate a form</div>
@@ -482,7 +482,7 @@ function DocumentsModal({ internship, onClose, onError }: { internship: Internsh
           {docs?.map((doc) => (
             <div key={doc.id} className="flex items-center justify-between gap-2 rounded-lg border border-surface-200 px-3 py-2 dark:border-surface-700">
               <div className="flex min-w-0 flex-col">
-                <span className="truncate text-sm font-medium" title={doc.filename}>{INTERNSHIP_DOCUMENT_LABELS[doc.kind]} — {doc.filename}</span>
+                <span className="truncate text-sm font-medium" title={doc.filename}>{INTERNSHIP_DOCUMENT_LABELS[doc.kind]}: {doc.filename}</span>
                 <span className="text-xs text-surface-500">
                   {doc.signedAt
                     ? <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><CheckCircle2 size={12} /> Signed by {doc.signedBy}</span>
@@ -693,7 +693,7 @@ function EvaluateModal({ internship, onClose, onSaved }: { internship: Internshi
     <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
       <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="flex w-full max-w-sm flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <h2 className="text-lg font-bold">Evaluate internship</h2>
-        <p className="text-sm text-surface-500">{internship.studentName ?? internship.studentId} — {internship.company}</p>
+        <p className="text-sm text-surface-500">{internship.studentName ?? internship.studentId} · {internship.company}</p>
         <label className="text-sm font-medium">
           Grade (/20)
           <input

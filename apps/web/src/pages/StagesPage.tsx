@@ -99,7 +99,7 @@ export function StagesPage() {
             language, not machine-translated to "Stages" when lang=fr (see
             the matching `raw: true` sidebar entry in AppShell.tsx). */}
         <h1 className="text-2xl font-bold tracking-tight" data-no-translate>Internships</h1>
-        <p className="mt-1 text-surface-500">Documents, encadrement, offres & candidatures — the internship lifecycle in one place.</p>
+        <p className="mt-1 text-surface-500">Documents, encadrement, offres & candidatures: the internship lifecycle in one place.</p>
       </div>
       <PageTabs label="Internships" value={tab} onChange={setTab} tabs={TABS}>
         {tab === 'internships' && <InternshipsList />}
@@ -146,7 +146,7 @@ function DocumentsTab() {
       {loading ? (
         <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
       ) : internships.length === 0 ? (
-        <div className="py-12 text-center text-sm text-surface-400">No internships yet — create one from the Internships page.</div>
+        <div className="py-12 text-center text-sm text-surface-400">No internships yet. Create one from the Internships page.</div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -265,7 +265,7 @@ function InternshipDocumentsModal({ internship, onClose, onChanged }: { internsh
           <h2 className="text-lg font-bold">Internship paperwork</h2>
           <button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label="Close"><X size={18} /></button>
         </div>
-        <p className="text-sm text-surface-500">{internship.studentName ?? internship.studentId} — {internship.company} · {internship.subject}</p>
+        <p className="text-sm text-surface-500">{internship.studentName ?? internship.studentId} · {internship.company} · {internship.subject}</p>
         <div className="flex flex-col gap-1.5 overflow-y-auto">
           <div className="text-xs font-semibold uppercase tracking-wide text-surface-400">Generate a form</div>
           {INTERNSHIP_DOCUMENT_KINDS.map((kind) => (
@@ -295,7 +295,7 @@ function InternshipDocumentsModal({ internship, onClose, onChanged }: { internsh
           {docs?.map((doc) => (
             <div key={doc.id} className="flex items-center justify-between gap-2 rounded-lg border border-surface-200 px-3 py-2 dark:border-surface-700">
               <div className="flex min-w-0 flex-col">
-                <span className="truncate text-sm font-medium" title={doc.filename}>{INTERNSHIP_DOCUMENT_LABELS[doc.kind]} — {doc.filename}</span>
+                <span className="truncate text-sm font-medium" title={doc.filename}>{INTERNSHIP_DOCUMENT_LABELS[doc.kind]}: {doc.filename}</span>
                 <span className="text-xs text-surface-500">
                   {doc.signedAt ? <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><CheckCircle2 size={12} /> Signed by {doc.signedBy}</span> : 'Awaiting signature'}
                 </span>
@@ -465,7 +465,7 @@ function SupervisorModal({ internship, teachers, onClose, onSaved }: { internshi
           <h2 className="text-lg font-semibold">Assign supervisors</h2>
           <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
-        <p className="text-xs text-surface-500">{internship.studentName ?? internship.studentId} — {internship.company}</p>
+        <p className="text-xs text-surface-500">{internship.studentName ?? internship.studentId} · {internship.company}</p>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Academic supervisor (teacher)</label>
           <select className="field" value={supervisorTeacherId} onChange={(e) => setSupervisorTeacherId(e.target.value)}>
@@ -923,7 +923,7 @@ function ApplicationsSection() {
         <AcceptApplicationModal
           application={accepting}
           onClose={() => setAccepting(null)}
-          onAccepted={async () => { setAccepting(null); toast('Application accepted — internship created', 'success'); await reload(); }}
+          onAccepted={async () => { setAccepting(null); toast('Application accepted, internship created', 'success'); await reload(); }}
         />
       )}
     </div>
@@ -955,7 +955,7 @@ function AcceptApplicationModal({ application, onClose, onAccepted }: { applicat
     <Overlay onClose={onClose}>
       <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <h2 className="text-lg font-semibold">Accept application</h2>
-        <p className="text-sm text-surface-500">{application.studentName ?? application.studentId} — {application.offerTitle}. Accepting creates an internship record for these dates.</p>
+        <p className="text-sm text-surface-500">{application.studentName ?? application.studentId} · {application.offerTitle}. Accepting creates an internship record for these dates.</p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Start date</label>
