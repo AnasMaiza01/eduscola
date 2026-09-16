@@ -754,24 +754,20 @@ export function AppShell() {
       <header className="flex h-16 shrink-0 items-center gap-3 border-b border-surface-200 bg-white px-4 dark:border-surface-800 dark:bg-surface-900 sm:px-6">
         {branding?.logoUrl ? (
           /*
-           * The org's uploaded logo (Admin → Settings), on a soft neutral
-           * card — ALWAYS light, deliberately with no `dark:` variant. The
-           * logo asset itself doesn't adapt to dark mode (it's a fixed
-           * image), and every real upload here is a dark/coloured mark
-           * drawn for a light background (a school crest; iTeam's
-           * included) — a dark card in dark mode very nearly erased it
-           * (measured: the wordmark was unreadable). `surface-50`, not
-           * stark white, so it reads as a quiet "logo badge" rather than a
-           * colour-clashing box against the header's own white.
+           * The org's uploaded logo (Admin → Settings), rendered directly
+           * against the header with no surrounding card — requested by
+           * design feedback that the badge container looked out of place.
+           * NOTE: the removed card used to be the only thing keeping a
+           * dark-mark logo (common: school crests) legible in dark mode,
+           * since the logo asset itself has no `dark:` variant — check a
+           * dark-crest tenant in dark mode by hand.
            */
-          <span className="flex min-w-0 shrink-0 items-center rounded-xl bg-surface-50 px-2.5 py-1.5 ring-1 ring-surface-200/70">
-            <img
-              src={branding.logoUrl}
-              alt={branding.name}
-              className="h-7 w-auto max-w-[10rem] object-contain object-left"
-              draggable={false}
-            />
-          </span>
+          <img
+            src={branding.logoUrl}
+            alt={branding.name}
+            className="h-9 w-auto max-w-[10rem] shrink-0 object-contain object-left"
+            draggable={false}
+          />
         ) : (
           <div className="flex min-w-0 shrink-0 items-center gap-2">
             <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
