@@ -83,7 +83,7 @@ function StatTile({ icon, label, value, tone, onClick, loading }: { icon: React.
     <button
       onClick={onClick}
       disabled={!onClick}
-      className="card flex items-center gap-4 text-left transition enabled:hover:-translate-y-0.5 enabled:hover:border-brand-300 enabled:hover:shadow-sm disabled:cursor-default dark:enabled:hover:border-brand-500/40"
+      className="card flex min-w-[11rem] flex-none items-center gap-4 text-left transition enabled:hover:-translate-y-0.5 enabled:hover:border-brand-300 enabled:hover:shadow-sm disabled:cursor-default dark:enabled:hover:border-brand-500/40"
     >
       <div className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg ${tone}`}>{icon}</div>
       <div className="min-w-0">
@@ -776,7 +776,17 @@ function AdminDashboard() {
     <div className="space-y-6">
       <GreetingClock name={displayName} school={user?.school} />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      {/*
+        Flex-wrap, not a fixed 5-column grid: a rigid `lg:grid-cols-5` stretched
+        every tile to an equal fifth of the row regardless of its content, so a
+        short tile ("Classes" · "0") carried a wide dead strip on the right
+        while a long French label ("Taux de réussite", "Messages non lus") ran
+        out of room and got truncated in that SAME fifth. Tiles now size to
+        their own content (StatTile's `min-w-[11rem] flex-none`) and wrap —
+        removes the wasted space in the short tiles and the truncation in the
+        long ones at once.
+      */}
+      <div className="flex flex-wrap gap-4">
         {/*
           NOT `usage.studentCount` — that's the subscription/billing usage
           figure (live, ALL years, checked against the plan's max_students
