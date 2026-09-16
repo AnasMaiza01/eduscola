@@ -779,8 +779,8 @@ export function AppShell() {
            * the mobile drawer already got from `shadow-elevated`, so the
            * static desktop column doesn't look flatter than its own overlay.
            */
-          'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-white/10 bg-chrome bg-gradient-to-b from-white/[0.07] via-white/0 to-black/[0.08] p-4 transition-transform duration-200 dark:bg-chrome-dark ' +
-          'lg:static lg:z-auto lg:w-60 lg:translate-x-0 lg:shadow-[4px_0_24px_-8px_rgba(0,0,0,0.25)] ' +
+          'fixed left-0 top-16 bottom-0 z-50 flex w-64 shrink-0 flex-col overflow-hidden border-r border-white/10 bg-chrome bg-gradient-to-b from-white/[0.07] via-white/0 to-black/[0.08] p-4 transition-transform duration-200 dark:bg-chrome-dark ' +
+          'lg:static lg:inset-auto lg:z-auto lg:w-60 lg:translate-x-0 lg:shadow-[4px_0_24px_-8px_rgba(0,0,0,0.25)] ' +
           (mobileNavOpen ? 'translate-x-0 shadow-elevated' : '-translate-x-full')
         }
       >
