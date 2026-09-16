@@ -734,8 +734,16 @@ export function AppShell() {
 
       {/* Header + main content, to the RIGHT of the sidebar at ≥lg (full width
           there since the sidebar is out-of-flow/`fixed` below `lg`, so this
-          column already spans the whole viewport on mobile). */}
-      <div className="flex min-h-0 flex-1 flex-col">
+          column already spans the whole viewport on mobile).
+          `min-w-0` is load-bearing, not decoration: a `flex-1` child's default
+          `min-width` is `auto`, i.e. "never shrink below my content's own
+          width" — without this the header's own row of controls (which is
+          WIDER than a phone screen) forced this whole column, and the row
+          it's in, past the viewport edge, and the page grew a horizontal
+          scrollbar on mobile (verified: 390px viewport, content cut off at
+          the right edge). Same class of bug the header's controls cluster
+          already warns about in its own comment below. */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {/*
         Top bar — full-width WITHIN this column, i.e. beside the sidebar
         rather than above it (see the sidebar's own comment above). It stays
@@ -760,18 +768,25 @@ export function AppShell() {
       <header className="flex h-16 shrink-0 items-center gap-3 border-b border-brand-100 bg-gradient-to-r from-brand-50/80 via-white to-white px-4 shadow-[0_1px_8px_-2px_rgba(0,0,0,0.08)] dark:border-brand-500/20 dark:from-brand-500/10 dark:via-surface-900 dark:to-surface-900 dark:shadow-none sm:px-6">
         {branding?.logoUrl ? (
           /*
-           * The org's uploaded logo (Admin → Settings), rendered directly
-           * against the header with no surrounding card — requested by
-           * design feedback that the badge container looked out of place.
-           * NOTE: the removed card used to be the only thing keeping a
-           * dark-mark logo (common: school crests) legible in dark mode,
-           * since the logo asset itself has no `dark:` variant — check a
-           * dark-crest tenant in dark mode by hand.
+           * The org's uploaded logo (Admin → Settings), directly against the
+           * header — no surrounding card/chip (design feedback: the badge
+           * container looked out of place; a container was tried and removed
+           * once already, see git history around 2026-09-16).
+           *
+           * `dark:drop-shadow` instead — a soft light HALO that follows the
+           * PNG's own alpha channel (i.e. hugs the ink, not a rectangle), so
+           * it reads as "lit from behind" rather than "boxed". This is load-
+           * bearing, not decorative: the logo asset itself has no `dark:`
+           * variant, and every real upload here (a school crest) is dark ink
+           * on transparent — verified un-glowed, the wordmark was close to
+           * unreadable against a dark header (see AppShell.tsx history).
+           * Skipped in light mode (`dark:` only) since the header is light
+           * there and a dark mark already has all the contrast it needs.
            */
           <img
             src={branding.logoUrl}
             alt={branding.name}
-            className="h-9 w-auto max-w-[10rem] shrink-0 object-contain object-left"
+            className="h-9 w-auto max-w-[10rem] shrink-0 object-contain object-left dark:[filter:drop-shadow(0_0_1px_rgba(255,255,255,0.95))_drop-shadow(0_0_1px_rgba(255,255,255,0.95))_drop-shadow(0_0_4px_rgba(255,255,255,0.8))_drop-shadow(0_0_10px_rgba(255,255,255,0.55))]"
             draggable={false}
           />
         ) : (
