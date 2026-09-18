@@ -31,7 +31,7 @@ import { useI18n } from '../i18n';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
-import { Modal, Overlay } from '../components/ui/Modal';
+import { ConfirmModal, Modal, Overlay } from '../components/ui/Modal';
 import { PageTabs } from '../components/ui/Tabs';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { StudentPicker } from '../components/StudentPicker';
@@ -859,6 +859,9 @@ export function ClassStudentsSection({
   const [pick, setPick] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Feedback #442: "Remove" used to un-enrol on the first click, one
+  // mis-aimed tap away from dropping a student off the roster.
+  const [removing, setRemoving] = useState<RosterStudent | null>(null);
 
   async function reloadRoster() {
     setError(null);
@@ -904,6 +907,7 @@ export function ClassStudentsSection({
       setError((e as Error).message);
     } finally {
       setBusy(false);
+      setRemoving(null);
     }
   }
 
@@ -952,7 +956,7 @@ export function ClassStudentsSection({
                 </span>
                 <button
                   className="rounded-lg px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:hover:bg-red-500/10"
-                  onClick={() => unenroll(s.id)}
+                  onClick={() => setRemoving(s)}
                   disabled={busy}
                 >
                   {t('Remove')}
@@ -962,6 +966,18 @@ export function ClassStudentsSection({
           </ul>
         )}
       </div>
+
+      {removing && (
+        <ConfirmModal
+          title={t('Remove this student from the class?')}
+          description={`${removing.name ?? `#${removing.id}`} ${t('will be removed from')} ${klass.name}. ${t('The student record itself is kept.')}`}
+          confirmLabel={t('Remove')}
+          cancelLabel={t('Cancel')}
+          busy={busy}
+          onConfirm={() => void unenroll(removing.id)}
+          onClose={() => setRemoving(null)}
+        />
+      )}
     </div>
   );
 }
