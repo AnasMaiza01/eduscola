@@ -929,6 +929,12 @@ export const FR: Record<string, string> = {
   'Hide files': 'Masquer les fichiers',
   'Every subject this class takes, and the teacher responsible for it — including its course materials.':
     'Chaque matière suivie par cette classe, et l’enseignant qui en est responsable — y compris ses supports de cours.',
+  // Class detail page is READ-ONLY (feedback #445) — the writes live elsewhere.
+  'View only': 'Lecture seule',
+  'Teacher assignments are managed in': 'Les affectations d’enseignants se gèrent dans',
+  'Pédagogiques → Affectation': 'Pédagogiques → Affectation',
+  'The class record and its roster are managed in': 'La fiche de la classe et sa composition se gèrent dans',
+  'Scolarité → Classes': 'Scolarité → Classes',
   // Class → Matières tab (feedback #443): subjects come from the programme.
   'The subjects, their semester and the grading formula come from the class programme; only the teacher is chosen here.':
     'Les matières, leur semestre et la formule de notation viennent de la filière de la classe ; seul l’enseignant se choisit ici.',

@@ -1,34 +1,46 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, BookOpen, CalendarDays, Info, Loader2, Pencil, Trash2, Users } from 'lucide-react';
-import { apiGetClass, apiDeleteClass, ClassItem } from '../api';
+import { ArrowLeft, BookOpen, CalendarDays, Eye, Info, Loader2, Users } from 'lucide-react';
+import { apiGetClass, ClassItem } from '../api';
 import { useI18n } from '../i18n';
 import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
 import { useAcademicYear } from '../academic-year';
-import { ClassModal, ClassTeachersSection, ClassStudentsSection, ConfirmDelete } from './ClassesPage';
+import { ClassTeachersSection, ClassStudentsSection } from './ClassesPage';
 
 type Tab = 'infos' | 'teachers' | 'students';
 
 /**
  * One class/cohort, on its own page: the full record (course, teacher, dates,
- * room, capacity/roster) plus — for whoever may write to it — the same
- * "Teachers"/"Students" management sections the list page's quick-manage
- * modal offered. Those two tabs stay HIDDEN for a read-only viewer rather
- * than opening onto a 403: `GET /classes/:id/students` and the
- * course-teacher endpoints are scoped with class AUTHORITY
- * (`assertClass`), the same requirement `mayWrite` already tracks — a
- * Student/Parent's STUDENT authority does not satisfy it.
+ * room, capacity/roster), the subjects it takes with their teacher, and its
+ * roster.
  *
- * `GET /classes/:id` itself is scoped with `assertClass` too, so a Teacher
- * only reaches classes they teach and a Student/Parent only those they are
- * enrolled in (see ScopeService); read-only visitors still see "Informations".
+ * **It is a READ-ONLY VIEW (feedback #445, "user here cannot modify a thing,
+ * he can only modify in pedagogiques module, but in this page he only
+ * view").** Every write this page used to offer was a SECOND door onto a
+ * surface that already owns it, and two editable copies of the same thing is
+ * how they drift apart:
+ *   - teacher of a subject → Pédagogiques → Affectation (the (matière,
+ *     enseignant, classe) table, with edit/remove per row — feedback #433/#435)
+ *   - the class record + its roster → Scolarité → Classes (row Pencil/Trash2
+ *     and "Gérer la classe", which is also one of the two documented
+ *     membership doors, the other being the student's own record)
+ * So nothing was lost here, only un-duplicated. Do not re-add an Edit/Delete
+ * button or a write control to this page.
+ *
+ * `canWrite('classes')` still gates the VISIBILITY of the two list tabs — not
+ * a write any more: they call endpoints scoped with class AUTHORITY
+ * (`assertClass`), which a Student/Parent's STUDENT authority does not
+ * satisfy, so it stays the proxy it already was rather than sending them into
+ * a 403. `GET /classes/:id` itself is scoped the same way, so a Teacher only
+ * reaches classes they teach; they still see "Informations".
  */
 export function ClassDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const { t } = useI18n();
-  const mayWrite = useSubscription().canWrite('classes');
+  // Read the docblock: a VISIBILITY proxy for class authority, not a write gate.
+  const maySeeLists = useSubscription().canWrite('classes');
   // Where "back" goes: staff manage classes from Scolarité's Classes tab,
   // everyone else from the standalone "My Classes" route.
   const { user } = useAuth();
@@ -39,9 +51,6 @@ export function ClassDetailPage() {
   const [klass, setKlass] = useState<ClassItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  const [editing, setEditing] = useState(false);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   function reload() {
     setLoading(true);
@@ -65,22 +74,10 @@ export function ClassDetailPage() {
 
   // A Teacher/Student/Parent whose scope no longer includes this class
   // (roster changed, term ended) falls out of the tabs they could no
-  // longer use anyway — snap back to "Informations" instead of a blank pane.
+  // longer read anyway — snap back to "Informations" instead of a blank pane.
   useEffect(() => {
-    if (!mayWrite && tab !== 'infos') setTab('infos');
-  }, [mayWrite, tab]);
-
-  async function onDelete() {
-    if (!klass) return;
-    setError(null);
-    try {
-      await apiDeleteClass(klass.id);
-      navigate(classesHome);
-    } catch (e) {
-      setError((e as Error).message);
-      setConfirmingDelete(false);
-    }
-  }
+    if (!maySeeLists && tab !== 'infos') setTab('infos');
+  }, [maySeeLists, tab]);
 
   if (loading) {
     return (
@@ -136,18 +133,10 @@ export function ClassDetailPage() {
             </p>
           </div>
         </div>
-        {mayWrite && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button className="btn-primary" onClick={() => setEditing(true)}>
-              <Pencil size={15} className="mr-1.5" /> {t('Edit')}
-            </button>
-            <button
-              className="inline-flex items-center rounded-lg border border-red-200 px-3 py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:hover:bg-red-500/10"
-              onClick={() => setConfirmingDelete(true)}
-            >
-              <Trash2 size={15} className="mr-1.5" /> {t('Delete')}
-            </button>
-          </div>
+        {maySeeLists && (
+          <span className="inline-flex items-center gap-1.5 rounded-lg bg-surface-100 px-2.5 py-1.5 text-xs font-medium text-surface-500 dark:bg-surface-800 dark:text-surface-400">
+            <Eye size={14} /> {t('View only')}
+          </span>
         )}
       </div>
 
@@ -156,7 +145,7 @@ export function ClassDetailPage() {
       )}
 
       <div className="flex flex-wrap gap-1 border-b border-surface-200 dark:border-surface-800">
-        {TABS.filter((tb) => mayWrite || tb.key === 'infos').map((tb) => (
+        {TABS.filter((tb) => maySeeLists || tb.key === 'infos').map((tb) => (
           <button
             key={tb.key}
             onClick={() => setTab(tb.key)}
@@ -208,26 +197,12 @@ export function ClassDetailPage() {
         </div>
       )}
 
-      {tab === 'teachers' && mayWrite && <ClassTeachersSection klass={klass} academicYearId={academicYearId} />}
-
-      {tab === 'students' && mayWrite && (
-        <ClassStudentsSection klass={klass} onChanged={reload} academicYearId={academicYearId} />
+      {tab === 'teachers' && maySeeLists && (
+        <ClassTeachersSection klass={klass} academicYearId={academicYearId} readOnly />
       )}
 
-      {editing && (
-        <ClassModal
-          item={klass}
-          onClose={() => setEditing(false)}
-          onSaved={async () => {
-            setEditing(false);
-            await reload();
-          }}
-          academicYearId={academicYearId}
-        />
-      )}
-
-      {confirmingDelete && (
-        <ConfirmDelete klass={klass} onCancel={() => setConfirmingDelete(false)} onConfirm={onDelete} />
+      {tab === 'students' && maySeeLists && (
+        <ClassStudentsSection klass={klass} onChanged={reload} academicYearId={academicYearId} readOnly />
       )}
     </div>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { CalendarDays, Plus, Loader2, Pencil, Trash2, Users, ChevronLeft, ChevronRight, X, UserPlus, BookOpen, Search } from 'lucide-react';
 import {
   apiListClasses,
@@ -664,7 +664,7 @@ function classStudyYear(level: string | null): number | null {
  *  - an existing assignment to a course OUTSIDE the programme list still shows,
  *    under its own heading, and can be removed. Files and grades hang off it.
  */
-export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassItem; academicYearId?: string }) {
+export function ClassTeachersSection({ klass, academicYearId, readOnly = false }: { klass: ClassItem; academicYearId?: string; readOnly?: boolean }) {
   const { t, lang } = useI18n();
   const navigate = useNavigate();
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[]>([]);
@@ -839,7 +839,7 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
           className="mt-3 flex flex-wrap items-center gap-1 border-t border-surface-100 pt-2.5 dark:border-surface-800"
           onClick={(e) => e.stopPropagation()}
         >
-          {editing ? (
+          {editing && !readOnly ? (
             <>
               <select
                 className="field min-w-0 flex-1 py-1.5 text-xs"
@@ -873,13 +873,15 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
               >
                 {t('Files')}
               </button>
-              <button
-                className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
-                onClick={() => { setEditingCourseId(id); setTeacherPick(assignment ? String(assignment.teacherId) : ''); }}
-              >
-                {assignment ? t('Change teacher') : t('Assign a teacher')}
-              </button>
-              {assignment && (
+              {!readOnly && (
+                <button
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
+                  onClick={() => { setEditingCourseId(id); setTeacherPick(assignment ? String(assignment.teacherId) : ''); }}
+                >
+                  {assignment ? t('Change teacher') : t('Assign a teacher')}
+                </button>
+              )}
+              {!readOnly && assignment && (
                 <button
                   className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10"
                   onClick={() => setRemoving(assignment)}
@@ -904,6 +906,16 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
         {t('Every subject this class takes, and the teacher responsible for it — including its course materials.')}
         {!manual && ` ${t('The subjects, their semester and the grading formula come from the class programme; only the teacher is chosen here.')}`}
       </p>
+
+      {/* Feedback #445: read-only here, so say where the change is actually made. */}
+      {readOnly && (
+        <p className="text-xs text-surface-500">
+          {t('Teacher assignments are managed in')}{' '}
+          <Link to="/dashboard/pedagogiques?tab=affectation" className="font-medium text-brand-700 hover:underline dark:text-brand-300">
+            {t('Pédagogiques → Affectation')}
+          </Link>.
+        </p>
+      )}
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
@@ -933,7 +945,7 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
             </section>
           ))}
 
-          {manual && (
+          {manual && !readOnly && (
             <>
               <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
                 {klass.program_id
@@ -990,6 +1002,7 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
           {manual && extras.length === 0 && (
             <p className="py-6 text-center text-sm text-surface-500">{t('No subjects assigned yet.')}</p>
           )}
+
         </>
       )}
 
@@ -1020,10 +1033,12 @@ export function ClassStudentsSection({
   klass,
   onChanged,
   academicYearId,
+  readOnly = false,
 }: {
   klass: ClassItem;
   onChanged: () => void | Promise<void>;
   academicYearId?: string;
+  readOnly?: boolean;
 }) {
   const { t } = useI18n();
   const [roster, setRoster] = useState<RosterStudent[]>([]);
@@ -1092,12 +1107,23 @@ export function ClassStudentsSection({
         {roster.length}/{klass.capacity} {t('enrolled')}
       </p>
 
+      {/* Feedback #445: read-only here — the roster is changed from its own surface. */}
+      {readOnly && (
+        <p className="text-xs text-surface-500">
+          {t('The class record and its roster are managed in')}{' '}
+          <Link to="/dashboard/scolarite?tab=classes" className="font-medium text-brand-700 hover:underline dark:text-brand-300">
+            {t('Scolarité → Classes')}
+          </Link>.
+        </p>
+      )}
+
       {/*
         A searchable combobox, not a `<select>` of every student in the school:
         iteam_university has ~2 000, where scrolling an option list to find one
         name is the antipattern StudentPicker was built to remove (it already
         replaced the same pair on the Record-payment modal).
       */}
+      {!readOnly && (
       <div className="flex items-end gap-2">
         <div className="min-w-0 flex-1">
           <StudentPicker
@@ -1112,6 +1138,7 @@ export function ClassStudentsSection({
           <UserPlus size={16} className="mr-1.5" /> {t('Enroll')}
         </button>
       </div>
+      )}
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
@@ -1129,13 +1156,15 @@ export function ClassStudentsSection({
                     {s.email && <span className="ml-2 text-surface-500">{s.email}</span>}
                   </span>
                 </span>
-                <button
-                  className="rounded-lg px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:hover:bg-red-500/10"
-                  onClick={() => setRemoving(s)}
-                  disabled={busy}
-                >
-                  {t('Remove')}
-                </button>
+                {!readOnly && (
+                  <button
+                    className="rounded-lg px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:hover:bg-red-500/10"
+                    onClick={() => setRemoving(s)}
+                    disabled={busy}
+                  >
+                    {t('Remove')}
+                  </button>
+                )}
               </li>
             ))}
           </ul>
