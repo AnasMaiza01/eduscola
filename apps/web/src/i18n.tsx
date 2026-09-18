@@ -929,9 +929,25 @@ export const FR: Record<string, string> = {
   'Hide files': 'Masquer les fichiers',
   'Every subject this class takes, and the teacher responsible for it — including its course materials.':
     'Chaque matière suivie par cette classe, et l’enseignant qui en est responsable — y compris ses supports de cours.',
-  'Subjects are those of the class programme.': 'Les matières proposées sont celles de la filière de la classe.',
-  'This class has no programme yet, so every subject is offered.':
-    'Cette classe n’a pas encore de filière : toutes les matières sont proposées.',
+  // Class → Matières tab (feedback #443): subjects come from the programme.
+  'The subjects, their semester and the grading formula come from the class programme; only the teacher is chosen here.':
+    'Les matières, leur semestre et la formule de notation viennent de la filière de la classe ; seul l’enseignant se choisit ici.',
+  'subjects have a teacher': 'matières ont un enseignant',
+  'Programme grading formula': 'Formule de notation de la filière',
+  'Not positioned in the study plan': 'Non positionnées dans le plan d’études',
+  'No teacher yet': 'Pas encore d’enseignant',
+  'Assign a teacher': 'Affecter un enseignant',
+  'Unassign': 'Retirer l’enseignant',
+  'Outside the programme': 'Hors filière',
+  'The programme of this class has no subjects for this level yet. Once they are added to its study plan they will appear here on their own; until then a subject can be added by hand.':
+    'La filière de cette classe n’a pas encore de matières pour ce niveau. Dès qu’elles seront ajoutées à son plan d’études, elles apparaîtront ici d’elles-mêmes ; en attendant, une matière peut être ajoutée à la main.',
+  'This class has no programme yet, so its subjects are added by hand.':
+    'Cette classe n’a pas encore de filière : ses matières s’ajoutent à la main.',
+  'Unassign this teacher?': 'Retirer cet enseignant ?',
+  'will no longer teach': 'n’enseignera plus',
+  'to this class. The subject stays on the class.': 'à cette classe. La matière reste au programme de la classe.',
+  'Remove this subject from the class?': 'Retirer cette matière de la classe ?',
+  'will be removed from the subjects of this class.': 'sera retirée des matières de cette classe.',
 };
 
 interface I18nContextValue {

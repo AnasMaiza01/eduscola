@@ -203,6 +203,13 @@ async function main(): Promise<void> {
   // Assigning the SAME course again reassigns the teacher rather than duplicating.
   const reassign = await send('POST', `/classes/${classId}/course-teachers`, acme, { courseId: course.id, teacherId: teacher2.id, semester: 'S2' });
   check('reassigning the same course upserts (same assignment id, new teacher)', reassign.ok && reassign.body.assignment.id === asn1.body.assignment.id && reassign.body.assignment.teacherName === 'Alan Turing');
+  // Feedback #443: the class page sends the teacher alone — an OMITTED field
+  // keeps what is stored, only an explicit value (null included) overwrites it.
+  check('reassign: omitted ccFormula is kept, sent semester is applied', reassign.body.assignment.ccFormula === 'Best 3 of 4 DS' && reassign.body.assignment.semester === 'S2');
+  const teacherOnly = await send('POST', `/classes/${classId}/course-teachers`, acme, { courseId: course.id, teacherId: teacher.id });
+  check('teacher-only reassign keeps ccFormula AND semester', teacherOnly.ok && teacherOnly.body.assignment.teacherName === 'Ada Lovelace' && teacherOnly.body.assignment.ccFormula === 'Best 3 of 4 DS' && teacherOnly.body.assignment.semester === 'S2');
+  const cleared = await send('POST', `/classes/${classId}/course-teachers`, acme, { courseId: course.id, teacherId: teacher2.id, ccFormula: null });
+  check('an explicit null still clears ccFormula', cleared.ok && cleared.body.assignment.ccFormula === null && cleared.body.assignment.semester === 'S2');
   const listAfterReassign = (await send('GET', `/classes/${classId}/course-teachers`, acme)).body.assignments as any[];
   check('upsert did not create a 3rd row', listAfterReassign.length === 2);
 

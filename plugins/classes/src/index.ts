@@ -1047,11 +1047,21 @@ const classes: PluginModule = {
           [classId, courseId],
         );
         if (existing[0]) {
+          /*
+           * An OMITTED ccFormula/semester keeps what is stored; only an explicit
+           * value (null included) overwrites it. The class page now sends the
+           * teacher alone — both other fields come from the programme (feedback
+           * #443) — and changing who teaches a subject must not blank a formula
+           * somebody recorded earlier.
+           */
           await t.query(
             `UPDATE classes__class_course_teacher
-                SET teacher_id = $2, cc_formula = $3, semester = $4, updated_at = now()
+                SET teacher_id = $2,
+                    cc_formula = CASE WHEN $5::boolean THEN $3 ELSE cc_formula END,
+                    semester   = CASE WHEN $6::boolean THEN $4 ELSE semester END,
+                    updated_at = now()
               WHERE id = $1`,
-            [existing[0].id, teacherId, ccFormula, semester],
+            [existing[0].id, teacherId, ccFormula, semester, p.ccFormula !== undefined, p.semester !== undefined],
           );
           t.emit('classes.course-teacher.assigned', 1, { id: existing[0].id, classId, courseId, teacherId });
           return existing[0].id;

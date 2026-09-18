@@ -18,6 +18,8 @@ import {
   apiListTeachers,
   apiListStudents,
   apiListPrograms,
+  apiListModules,
+  apiGetProgram,
   ClassItem,
   ClassInput,
   RosterStudent,
@@ -25,6 +27,7 @@ import {
   Teacher,
   Student,
   Program,
+  Module,
   CourseTeacherAssignment,
 } from '../api';
 import { useI18n } from '../i18n';
@@ -36,6 +39,7 @@ import { PageTabs } from '../components/ui/Tabs';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { StudentPicker } from '../components/StudentPicker';
 import { useStudentPhotos } from '../hooks/useStudentPhotos';
+import { semesterKey, semesterLabel } from '../utils/studyYear';
 
 const PAGE_SIZE = 5;
 
@@ -629,37 +633,59 @@ function ManageClassModal({
   );
 }
 
+/** The study year a class's free-text level names ('2ème année', '2A', 'L2', '2') — null when it names none. */
+function classStudyYear(level: string | null): number | null {
+  const m = /[1-9]/.exec(level ?? '');
+  return m ? Number(m[0]) : null;
+}
+
 /**
- * Teachers tab — see/assign/remove who teaches which course for this class.
- * Shared between ManageClassModal (the list page's quick-manage modal) and
- * ClassDetailPage (the class's own page).
+ * Subjects tab — the class's matières and who teaches each one. Shared between
+ * ManageClassModal (the list page's quick-manage modal) and ClassDetailPage.
+ *
+ * Feedback #443: the subjects are NOT picked here. A class follows a filière at
+ * a given year, so it takes that year's subjects of the study plan, and the
+ * semester and the CC rule are the programme's to state — typing them per class
+ * let a class drift away from its own programme. The only decision left on
+ * this tab is WHO teaches each subject to this class.
+ *
+ * "Programme subjects" = the courses hanging off the programme's modules at
+ * the class's study year (the module carries year + semester), plus courses
+ * tied to the programme directly with no module (nothing positions those, so
+ * they cannot be excluded by year). Derived on read, never copied into
+ * `classes__class_course_teacher`: a subject added to the study plan later
+ * appears on every class of the filière without a backfill. That table keeps
+ * its meaning — one row per (class, course) that HAS a teacher.
+ *
+ * Two fallbacks, both because refusing would strand real data:
+ *  - a class with no programme, or whose programme has no subjects yet (on
+ *    iteam_university most matières predate the study-plan import and hang off
+ *    no module), keeps a manual "add a subject" form — course + teacher only;
+ *  - an existing assignment to a course OUTSIDE the programme list still shows,
+ *    under its own heading, and can be removed. Files and grades hang off it.
  */
 export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassItem; academicYearId?: string }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const navigate = useNavigate();
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [modules, setModules] = useState<Module[]>([]);
+  const [program, setProgram] = useState<Program | null>(null);
+  // The one programme subject whose teacher is being chosen, and the choice.
+  const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
+  const [teacherPick, setTeacherPick] = useState('');
+  // Manual form (fallback mode only).
   const [courseId, setCourseId] = useState('');
   const [teacherId, setTeacherId] = useState('');
-  const [ccFormula, setCcFormula] = useState('');
-  const [semester, setSemester] = useState('');
+  const [removing, setRemoving] = useState<CourseTeacherAssignment | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  /*
-   * The subjects on offer are the PROGRAMME's, not the whole catalogue: a class
-   * follows a filière, so its matières come from that filière's courses. Done
-   * client-side against `program_id`, which `GET /courses` already returns —
-   * a `programId` filter would have to be added to the courses plugin, its
-   * controller and api.ts for the same result.
-   *
-   * A class with no programme still offers everything rather than nothing: the
-   * programme is optional, and an empty picker would make the tab unusable for
-   * the classes that predate it.
-   */
-  const offered = klass.program_id ? courses.filter((c) => c.program_id === klass.program_id) : courses;
+  // The class's OWN year, not the header's: its subjects are those of the year
+  // it runs in, whichever year the viewer happens to be browsing.
+  const yearId = klass.academic_year_id ?? academicYearId;
 
   async function reloadAssignments() {
     setError(null);
@@ -672,28 +698,77 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
 
   useEffect(() => {
     setLoading(true);
+    const programId = klass.program_id;
     Promise.all([
       reloadAssignments(),
-      apiListCourses({ academicYearId }).then(setCourses).catch(() => setCourses([])),
+      apiListCourses({ academicYearId: yearId }).then(setCourses).catch(() => setCourses([])),
       apiListTeachers().then(setTeachers).catch(() => setTeachers([])),
+      programId
+        ? apiListModules({ programId, academicYearId: yearId }).then(setModules).catch(() => setModules([]))
+        : Promise.resolve(setModules([])),
+      programId
+        ? apiGetProgram(programId).then((r) => setProgram(r.program)).catch(() => setProgram(null))
+        : Promise.resolve(setProgram(null)),
     ]).finally(() => setLoading(false));
-  }, [klass.id, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [klass.id, klass.program_id, yearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function assign() {
-    if (!courseId || !teacherId) return;
+  const studyYear = classStudyYear(klass.level);
+  const moduleById = useMemo(() => new Map(modules.map((m) => [String(m.id), m])), [modules]);
+
+  const programmeCourses = useMemo(() => {
+    if (!klass.program_id) return [];
+    const position = (c: Course) => (c.module_id ? moduleById.get(String(c.module_id)) : undefined);
+    return courses
+      .filter((c) => {
+        const m = position(c);
+        if (m) return studyYear == null || m.studyYear === studyYear;
+        return !c.module_id && c.program_id === klass.program_id;
+      })
+      .sort((a, b) => {
+        const ma = position(a);
+        const mb = position(b);
+        // Unpositioned subjects last; otherwise study-plan order.
+        if (!ma || !mb) return ma ? -1 : mb ? 1 : a.name.localeCompare(b.name);
+        return ma.studyYear - mb.studyYear || ma.semester - mb.semester || ma.code.localeCompare(mb.code) || a.name.localeCompare(b.name);
+      });
+  }, [courses, moduleById, klass.program_id, studyYear]);
+
+  const manual = programmeCourses.length === 0;
+  const assignmentByCourse = new Map(assignments.map((a) => [String(a.courseId), a]));
+  const programmeIds = new Set(programmeCourses.map((c) => String(c.id)));
+  const extras = assignments.filter((a) => !programmeIds.has(String(a.courseId)));
+  const staffed = programmeCourses.filter((c) => assignmentByCourse.has(String(c.id))).length;
+
+  // Group the programme subjects by their place in the study plan.
+  const groups: Array<{ key: string; label: string; items: Course[] }> = [];
+  for (const c of programmeCourses) {
+    const m = c.module_id ? moduleById.get(String(c.module_id)) : undefined;
+    const key = m ? semesterKey(m.studyYear, m.semester) : 'unpositioned';
+    const label = m ? semesterLabel(m.studyYear, m.semester, lang) : t('Not positioned in the study plan');
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.items.push(c);
+    else groups.push({ key, label, items: [c] });
+  }
+
+  async function assign(forCourseId: string, toTeacherId: string) {
+    if (!forCourseId || !toTeacherId) return;
     setBusy(true);
     setError(null);
     try {
+      const course = courses.find((c) => String(c.id) === String(forCourseId));
+      const m = course?.module_id ? moduleById.get(String(course.module_id)) : undefined;
+      // The semester is the study plan's, stamped on the row for the screens
+      // that read it from there. Omitted when the plan does not position the
+      // subject — the server then keeps whatever the row already says.
       await apiAssignCourseTeacher(klass.id, {
-        courseId,
-        teacherId,
-        ccFormula: ccFormula.trim() || null,
-        semester: semester.trim() || null,
+        courseId: forCourseId,
+        teacherId: toTeacherId,
+        ...(m ? { semester: `S${m.semester}` } : {}),
       });
+      setEditingCourseId(null);
+      setTeacherPick('');
       setCourseId('');
       setTeacherId('');
-      setCcFormula('');
-      setSemester('');
       await reloadAssignments();
     } catch (e) {
       setError((e as Error).message);
@@ -712,126 +787,226 @@ export function ClassTeachersSection({ klass, academicYearId }: { klass: ClassIt
       setError((e as Error).message);
     } finally {
       setBusy(false);
+      setRemoving(null);
     }
   }
+
+  /** One subject card. `assignment` is null for a programme subject nobody teaches yet. */
+  function subjectCard(id: string, name: string, subject: Course | undefined, assignment: CourseTeacherAssignment | null, inProgramme: boolean) {
+    const coursePath = `/dashboard/classes/${klass.id}/courses/${id}`;
+    const editing = editingCourseId === id;
+    return (
+      <div
+        key={id}
+        role="button"
+        tabIndex={0}
+        onClick={() => navigate(coursePath)}
+        onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); navigate(coursePath); } }}
+        className="card-tight cursor-pointer text-sm transition hover:border-brand-300 hover:shadow-sm dark:hover:border-brand-500/40"
+      >
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="truncate font-medium">{name}</p>
+            {subject?.code && (
+              <span className="shrink-0 rounded bg-surface-100 px-1.5 py-0.5 font-mono text-[11px] text-surface-500 dark:bg-surface-800 dark:text-surface-400">
+                {subject.code}
+              </span>
+            )}
+          </div>
+          <p className="truncate text-xs text-surface-500">
+            {assignment ? (
+              <>
+                {assignment.teacherName ?? assignment.teacherId}
+                {assignment.ccFormula ? ` · ${assignment.ccFormula}` : ''}
+                {!inProgramme && assignment.semester ? ` · ${assignment.semester}` : ''}
+              </>
+            ) : (
+              <span className="font-medium text-amber-600 dark:text-amber-400">{t('No teacher yet')}</span>
+            )}
+          </p>
+          {(subject?.module_name || subject?.hours_per_week != null) && (
+            <p className="mt-0.5 truncate text-xs text-surface-400">
+              {subject?.module_name ?? ''}
+              {subject?.module_name && subject?.hours_per_week != null ? ' · ' : ''}
+              {subject?.hours_per_week != null ? `${subject.hours_per_week} ${t('h/week')}` : ''}
+            </p>
+          )}
+        </div>
+        {/* This class's own files for this subject live on that same course
+            page (Fichiers tab) — scoped to (class, course) so two classes
+            taking it keep separate handouts. */}
+        <div
+          className="mt-3 flex flex-wrap items-center gap-1 border-t border-surface-100 pt-2.5 dark:border-surface-800"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {editing ? (
+            <>
+              <select
+                className="field min-w-0 flex-1 py-1.5 text-xs"
+                aria-label={t('Teacher')}
+                value={teacherPick}
+                onChange={(e) => setTeacherPick(e.target.value)}
+              >
+                <option value="">{t('Select a teacher…')}</option>
+                {teachers.map((tc) => (<option key={tc.id} value={tc.id}>{tc.name}</option>))}
+              </select>
+              <button
+                className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 disabled:opacity-40 dark:text-brand-300 dark:hover:bg-brand-500/10"
+                onClick={() => assign(id, teacherPick)}
+                disabled={busy || !teacherPick}
+              >
+                {t('Save')}
+              </button>
+              <button
+                className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+                onClick={() => setEditingCourseId(null)}
+                disabled={busy}
+              >
+                {t('Cancel')}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
+                onClick={() => navigate(`${coursePath}?tab=fichiers`)}
+              >
+                {t('Files')}
+              </button>
+              <button
+                className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
+                onClick={() => { setEditingCourseId(id); setTeacherPick(assignment ? String(assignment.teacherId) : ''); }}
+              >
+                {assignment ? t('Change teacher') : t('Assign a teacher')}
+              </button>
+              {assignment && (
+                <button
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10"
+                  onClick={() => setRemoving(assignment)}
+                  disabled={busy}
+                >
+                  {inProgramme ? t('Unassign') : t('Remove')}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const removingInProgramme = removing ? programmeIds.has(String(removing.courseId)) : false;
+  const programmeFormula = program?.ccGradeFormula || program?.gradeFormula || null;
 
   return (
     <div className="space-y-4">
       <p className="text-xs text-surface-500">
         {t('Every subject this class takes, and the teacher responsible for it — including its course materials.')}
-        {klass.program_id
-          ? ` ${t('Subjects are those of the class programme.')}`
-          : ` ${t('This class has no programme yet, so every subject is offered.')}`}
+        {!manual && ` ${t('The subjects, their semester and the grading formula come from the class programme; only the teacher is chosen here.')}`}
       </p>
-
-      <div className="grid gap-3 rounded-lg border border-surface-200 p-3 dark:border-surface-800 sm:grid-cols-2">
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Course')}</label>
-          <select className="field" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
-            <option value="">{t('Select a course…')}</option>
-            {offered.map((c) => (<option key={c.id} value={c.id}>{c.code} — {c.name}</option>))}
-          </select>
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Teacher')}</label>
-          <select className="field" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
-            <option value="">{t('Select a teacher…')}</option>
-            {teachers.map((tc) => (<option key={tc.id} value={tc.id}>{tc.name}</option>))}
-          </select>
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            {t('CC formula')} <span className="text-surface-400">({t('optional')})</span>
-          </label>
-          <input className="field" value={ccFormula} onChange={(e) => setCcFormula(e.target.value)} placeholder={t('e.g. Best 3 of 4 DS')} />
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            {t('Semester')} <span className="text-surface-400">({t('optional')})</span>
-          </label>
-          <input className="field" value={semester} onChange={(e) => setSemester(e.target.value)} placeholder="S1" />
-        </div>
-        <div className="sm:col-span-2">
-          <button
-            className="btn-primary w-full justify-center"
-            onClick={assign}
-            disabled={busy || !courseId || !teacherId}
-          >
-            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <UserPlus size={16} className="mr-1.5" />} {t('Assign')}
-          </button>
-        </div>
-      </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       {loading ? (
         <div className="flex items-center gap-2 py-6 text-surface-500"><Loader2 size={16} className="animate-spin" /> {t('Loading…')}</div>
-      ) : assignments.length === 0 ? (
-        <p className="py-6 text-center text-sm text-surface-500">{t('No subjects assigned yet.')}</p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {assignments.map((a) => {
-            // The assignment only names the course; its code/module/hours come
-            // from the full catalogue already loaded for the picker above.
-            const subject = courses.find((c) => String(c.id) === String(a.courseId));
-            const coursePath = `/dashboard/classes/${klass.id}/courses/${a.courseId}`;
-            return (
-              <div
-                key={a.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => navigate(coursePath)}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(coursePath); } }}
-                className="card-tight cursor-pointer text-sm transition hover:border-brand-300 hover:shadow-sm dark:hover:border-brand-500/40"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <p className="truncate font-medium">{a.courseName ?? a.courseId}</p>
-                    {subject?.code && (
-                      <span className="shrink-0 rounded bg-surface-100 px-1.5 py-0.5 font-mono text-[11px] text-surface-500 dark:bg-surface-800 dark:text-surface-400">
-                        {subject.code}
-                      </span>
-                    )}
-                  </div>
-                  <p className="truncate text-xs text-surface-500">
-                    {a.teacherName ?? a.teacherId}
-                    {a.ccFormula ? ` · ${a.ccFormula}` : ''}
-                    {a.semester ? ` · ${a.semester}` : ''}
-                  </p>
-                  {(subject?.module_name || subject?.hours_per_week != null) && (
-                    <p className="mt-0.5 truncate text-xs text-surface-400">
-                      {subject?.module_name ?? ''}
-                      {subject?.module_name && subject?.hours_per_week != null ? ' · ' : ''}
-                      {subject?.hours_per_week != null ? `${subject.hours_per_week} ${t('h/week')}` : ''}
-                    </p>
-                  )}
+        <>
+          {!manual && (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-surface-200 px-3 py-2 text-xs text-surface-600 dark:border-surface-800 dark:text-surface-300">
+              <span>
+                <span className="font-semibold">{staffed}/{programmeCourses.length}</span> {t('subjects have a teacher')}
+              </span>
+              {programmeFormula && (
+                <span>
+                  {t('Programme grading formula')} : <span className="font-mono">{programmeFormula}</span>
+                </span>
+              )}
+            </div>
+          )}
+
+          {groups.map((g) => (
+            <section key={g.key} className="space-y-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-surface-400">{g.label}</h3>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {g.items.map((c) => subjectCard(String(c.id), c.name, c, assignmentByCourse.get(String(c.id)) ?? null, true))}
+              </div>
+            </section>
+          ))}
+
+          {manual && (
+            <>
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+                {klass.program_id
+                  ? t('The programme of this class has no subjects for this level yet. Once they are added to its study plan they will appear here on their own; until then a subject can be added by hand.')
+                  : t('This class has no programme yet, so its subjects are added by hand.')}
+              </p>
+              <div className="grid gap-3 rounded-lg border border-surface-200 p-3 dark:border-surface-800 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Course')}</label>
+                  <select className="field" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+                    <option value="">{t('Select a course…')}</option>
+                    {courses.map((c) => (<option key={c.id} value={c.id}>{c.code} — {c.name}</option>))}
+                  </select>
                 </div>
-                {/* This class's own files for this subject live on that same
-                    course page (Fichiers tab) — scoped to (class, course) so
-                    two classes taking it keep separate handouts. Deep-linked
-                    here so "Files" still jumps straight past Informations. */}
-                <div
-                  className="mt-3 flex items-center gap-1 border-t border-surface-100 pt-2.5 dark:border-surface-800"
-                  onClick={(e) => e.stopPropagation()}
-                >
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Teacher')}</label>
+                  <select className="field" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
+                    <option value="">{t('Select a teacher…')}</option>
+                    {teachers.map((tc) => (<option key={tc.id} value={tc.id}>{tc.name}</option>))}
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
                   <button
-                    className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
-                    onClick={() => navigate(`${coursePath}?tab=fichiers`)}
+                    className="btn-primary w-full justify-center"
+                    onClick={() => assign(courseId, teacherId)}
+                    disabled={busy || !courseId || !teacherId}
                   >
-                    {t('Files')}
-                  </button>
-                  <button
-                    className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10"
-                    onClick={() => remove(a.courseId)}
-                    disabled={busy}
-                  >
-                    {t('Remove')}
+                    {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <UserPlus size={16} className="mr-1.5" />} {t('Assign')}
                   </button>
                 </div>
               </div>
-            );
-          })}
-        </div>
+            </>
+          )}
+
+          {extras.length > 0 && (
+            <section className="space-y-2">
+              {!manual && (
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-surface-400">{t('Outside the programme')}</h3>
+              )}
+              <div className="grid gap-3 sm:grid-cols-2">
+                {extras.map((a) =>
+                  subjectCard(
+                    String(a.courseId),
+                    a.courseName ?? String(a.courseId),
+                    courses.find((c) => String(c.id) === String(a.courseId)),
+                    a,
+                    false,
+                  ),
+                )}
+              </div>
+            </section>
+          )}
+
+          {manual && extras.length === 0 && (
+            <p className="py-6 text-center text-sm text-surface-500">{t('No subjects assigned yet.')}</p>
+          )}
+        </>
+      )}
+
+      {removing && (
+        <ConfirmModal
+          title={removingInProgramme ? t('Unassign this teacher?') : t('Remove this subject from the class?')}
+          description={
+            removingInProgramme
+              ? `${removing.teacherName ?? removing.teacherId} ${t('will no longer teach')} ${removing.courseName ?? removing.courseId} ${t('to this class. The subject stays on the class.')}`
+              : `${removing.courseName ?? removing.courseId} ${t('will be removed from the subjects of this class.')}`
+          }
+          confirmLabel={removingInProgramme ? t('Unassign') : t('Remove')}
+          cancelLabel={t('Cancel')}
+          busy={busy}
+          onConfirm={() => void remove(removing.courseId)}
+          onClose={() => setRemoving(null)}
+        />
       )}
     </div>
   );

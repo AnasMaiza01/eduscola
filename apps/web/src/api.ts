@@ -2358,6 +2358,8 @@ export interface Program {
   description: string | null;
   durationYears: number;
   gradeFormula: string;
+  /** Free-form CC rule ("=50%Note1 + 50%Note2"); the server has always sent it. */
+  ccGradeFormula?: string | null;
   level: string | null;
   tuition: number | null;
   studentCount: number;
