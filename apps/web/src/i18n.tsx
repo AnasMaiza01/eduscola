@@ -787,7 +787,7 @@ export const FR: Record<string, string> = {
   'Create teacher': 'Créer l\'enseignant',
   'Creates the teacher\'s login and emails it to them.': 'Crée l\'identifiant de l\'enseignant et le lui envoie par e-mail.',
   'Crédits': 'Crédits',
-  'Curriculum structure, absences, assignments, planning and exams — in one place.': 'Structure du programme, absences, affectations, planification et examens — en un seul endroit.',
+  'Absences, assignments, planning and exams — in one place.': 'Absences, affectations, planification et examens — en un seul endroit.',
   'Delete student?': 'Supprimer l\'étudiant ?',
   'Delete teacher?': 'Supprimer l\'enseignant ?',
   'Deleting…': 'Suppression…',

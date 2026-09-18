@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  BookMarked, CalendarCheck, Users2, CalendarClock, CalendarRange, FileSpreadsheet, MessageSquareWarning,
-  X, Loader2, CheckCircle2, Printer, AlertTriangle,
-  Search, Plus, Pencil, Trash2, ChevronDown, ChevronRight, ListFilter,
+  CalendarCheck, Users2, CalendarClock, CalendarRange, FileSpreadsheet, MessageSquareWarning,
+  X, Loader2, CheckCircle2, AlertTriangle,
+  Search, Pencil, Trash2, ListFilter,
 } from 'lucide-react';
 import {
-  apiListPrograms, Program, apiListModules, Module, apiListCourses, Course,
+  apiListModules, apiListCourses, Course,
   apiListClasses, ClassItem, apiListTeachers, Teacher, apiListStudents, Student,
   apiUpdateCourse,
   apiListSessions, apiCreateSession, apiMarkAttendance, AttendanceSession, apiAttendanceByStudent,
@@ -14,7 +14,6 @@ import {
   apiListTimetable, apiCheckConflicts, TimetableSlot, ConflictCheck,
   apiListCalendarEvents, CalendarEvent,
   apiListComplaints, apiUpdateComplaint, Complaint, ComplaintStatus,
-  apiOpenDocumentPdf, courseTeacherNames,
   apiListAllCourseTeachers, CourseTeacherAssignment, apiAssignCourseTeacher, apiRemoveCourseTeacher,
 } from '../api';
 import { StaffExams } from './ExamsPage';
@@ -26,13 +25,10 @@ import { useToast } from '../toast';
 import { useAcademicYear } from '../academic-year';
 import { useSubscription } from '../subscription';
 import { Overlay, Modal, ConfirmModal } from '../components/ui/Modal';
-import { ModuleModal } from '../components/ModuleModal';
 import { EntityPicker } from '../components/EntityPicker';
 import { PageTabs } from '../components/ui/Tabs';
-import { CourseFilesTab } from '../components/CourseFilesTab';
-import { semesterLabel, semesterKey } from '../utils/studyYear';
 
-type Tab = 'modules' | 'absences' | 'affectation' | 'planning' | 'calendar' | 'exams' | 'complaints';
+type Tab = 'absences' | 'affectation' | 'planning' | 'calendar' | 'exams' | 'complaints';
 
 // "Structure académique" (Program → Modules → Courses, with a level-filtered
 // accordion) was removed outright — not redesigned — at the user's explicit
@@ -42,10 +38,14 @@ type Tab = 'modules' | 'absences' | 'affectation' | 'planning' | 'calendar' | 'e
 // Courses hierarchy, same ProgramModal/ModuleModal/CourseModal, full CRUD),
 // which is unaffected and remains the place to manage the curriculum
 // structure. "Modules & Matières" (course-level detail: teacher, hours,
-// régime, fiche matière) is a DIFFERENT surface with no equivalent elsewhere
-// on this page, so it stays and is now the default tab.
+// régime, fiche matière) was likewise removed from THIS page at the user's
+// direction (2026-09-18). Its FicheMatiereModal went with it, so the course
+// fields it alone edited — objectives, acquis d'apprentissage, méthodes,
+// bibliographie, ECTS/coefficient/heures — and the `course-sheet` PDF button
+// now have no editor in the SPA; `GET /documents/pdf/course-sheet` is
+// untouched server-side. Re-adding that editor means giving it a home of its
+// own (CourseDetailPage is the obvious one), not restoring this tab.
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
-  { key: 'modules', label: 'Modules & Matières', icon: <BookMarked size={16} /> },
   { key: 'absences', label: 'Absences', icon: <CalendarCheck size={16} /> },
   { key: 'affectation', label: 'Affectation', icon: <Users2 size={16} /> },
   { key: 'planning', label: 'Planning des cours', icon: <CalendarClock size={16} /> },
@@ -59,19 +59,19 @@ export function PedagogiquesPage() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab') as Tab | null;
-  const [tab, setTabState] = useState<Tab>(requestedTab && TABS.some((tb) => tb.key === requestedTab) ? requestedTab : 'modules');
+  const [tab, setTabState] = useState<Tab>(requestedTab && TABS.some((tb) => tb.key === requestedTab) ? requestedTab : 'absences');
 
   // ?tab=exams — deep link from the old standalone /dashboard/exams page,
   // redirected here for Admin (see ExamsRoute in App.tsx).
   function setTab(next: Tab) {
     setTabState(next);
-    setSearchParams(next === 'modules' ? {} : { tab: next }, { replace: true });
+    setSearchParams(next === 'absences' ? {} : { tab: next }, { replace: true });
   }
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t('Pédagogiques')}</h1>
-        <p className="mt-1 text-surface-500">{t('Curriculum structure, absences, assignments, planning and exams — in one place.')}</p>
+        <p className="mt-1 text-surface-500">{t('Absences, assignments, planning and exams — in one place.')}</p>
       </div>
       {/*
         Eight tabs used to wrap onto two ragged rows on anything narrower than
@@ -86,7 +86,6 @@ export function PedagogiquesPage() {
         onChange={setTab}
         tabs={TABS.map((tb) => ({ key: tb.key, label: t(tb.label), icon: tb.icon }))}
       >
-        {tab === 'modules' && <ModulesMatieresTab />}
         {tab === 'absences' && <AbsencesTab />}
         {tab === 'affectation' && <AffectationTab />}
         {tab === 'planning' && <PlanningTab />}
@@ -98,421 +97,7 @@ export function PedagogiquesPage() {
   );
 }
 
-/* ======================== 1. Modules & Matières ======================== */
-
-/** Rows per page of the "matières sans module" list — matches StudentsPage. */
-const COURSE_PAGE_SIZE = 25;
-
-/*
- * The study plan read the way a teacher reads it: filière → semestre → module
- * → the matières taught under it (user request, 2026-09-10: "I should see the
- * subjects of every module"). It used to be a flat card grid of matières with
- * a "module" dropdown that, on iteam_university, could never match anything —
- * no matière carried a module_id until the intranet import. Modules and
- * matières are both year-scoped; filières are not (same rule as AcademicsPage).
- * Matières that belong to no module are not hidden: they sit in a collapsed,
- * paginated group at the bottom, because 840 of them exist on 2024/2025 and a
- * flat list of that size is what feedback #422 was about.
- */
-function ModulesMatieresTab() {
-  const { t, lang } = useI18n();
-  const navigate = useNavigate();
-  const { canWrite } = useSubscription();
-  const canWriteModules = canWrite('modules');
-  const { academicYearId } = useAcademicYear();
-  const [courses, setCourses] = useState<Course[] | null>(null);
-  const [programs, setPrograms] = useState<Program[]>([]);
-  const [modules, setModules] = useState<Module[]>([]);
-  const [programId, setProgramId] = useState('');
-  const [search, setSearch] = useState('');
-  const [fiche, setFiche] = useState<Course | null>(null);
-  const [addingModule, setAddingModule] = useState(false);
-  // Modules default CLOSED (a filière has up to 60); a search opens its hits.
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [orphansOpen, setOrphansOpen] = useState(false);
-  const [orphanPage, setOrphanPage] = useState(1);
-
-  async function reload() {
-    const [c, p, m] = await Promise.all([apiListCourses({ academicYearId }), apiListPrograms(), apiListModules({ academicYearId })]);
-    setCourses(c);
-    setPrograms(p);
-    setModules(m);
-  }
-  useEffect(() => { reload(); }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const q = search.trim().toLowerCase();
-  const hit = (s: string | null | undefined) => q !== '' && !!s && s.toLowerCase().includes(q);
-
-  const byModule = useMemo(() => {
-    const map = new Map<string, Course[]>();
-    for (const c of courses ?? []) {
-      if (!c.module_id) continue;
-      map.set(c.module_id, [...(map.get(c.module_id) ?? []), c]);
-    }
-    return map;
-  }, [courses]);
-
-  const orphans = useMemo(
-    () => (courses ?? []).filter((c) => !c.module_id && (!programId || c.program_id === programId) && (!q || hit(c.name) || hit(c.code))),
-    [courses, programId, q], // eslint-disable-line react-hooks/exhaustive-deps
-  );
-
-  /** filière → semester → modules (sorted by code); a module survives the search if it or one of its matières matches. */
-  const groups = useMemo(() => {
-    const kept = modules.filter(
-      (m) => (!programId || m.programId === programId)
-        && (!q || hit(m.name) || hit(m.code) || (byModule.get(m.id) ?? []).some((c) => hit(c.name) || hit(c.code))),
-    );
-    const byProgram = new Map<string, Module[]>();
-    for (const m of kept) byProgram.set(m.programId, [...(byProgram.get(m.programId) ?? []), m]);
-    return [...byProgram.entries()]
-      .map(([pid, list]) => {
-        // (année d'études, semestre 1|2) — feedback #381: never "Semestre 5".
-        const bySemester = new Map<string, { studyYear: number; semester: number; modules: Module[] }>();
-        for (const m of list) {
-          const key = semesterKey(m.studyYear, m.semester);
-          const entry = bySemester.get(key) ?? { studyYear: m.studyYear, semester: m.semester, modules: [] };
-          entry.modules.push(m);
-          bySemester.set(key, entry);
-        }
-        return {
-          programId: pid,
-          programName: list[0].programName ?? programs.find((p) => p.id === pid)?.name ?? pid,
-          semesters: [...bySemester.values()]
-            .sort((a, b) => a.studyYear - b.studyYear || a.semester - b.semester)
-            .map((e) => ({ ...e, modules: e.modules.sort((a, b) => a.code.localeCompare(b.code)) })),
-        };
-      })
-      .sort((a, b) => a.programName.localeCompare(b.programName));
-  }, [modules, programId, q, byModule, programs]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const moduleCount = groups.reduce((n, g) => n + g.semesters.reduce((k, s) => k + s.modules.length, 0), 0);
-  const linkedCount = groups.reduce((n, g) => n + g.semesters.reduce((k, s) => k + s.modules.reduce((j, m) => j + (byModule.get(m.id)?.length ?? 0), 0), 0), 0);
-  const isOpen = (id: string) => q !== '' || expanded.has(id);
-  const toggleModule = (id: string) => setExpanded((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
-
-  const orphanPages = Math.max(1, Math.ceil(orphans.length / COURSE_PAGE_SIZE));
-  const safeOrphanPage = Math.min(orphanPage, orphanPages);
-  const orphanItems = orphans.slice((safeOrphanPage - 1) * COURSE_PAGE_SIZE, safeOrphanPage * COURSE_PAGE_SIZE);
-
-  const onFilterChange = (apply: () => void) => { apply(); setOrphanPage(1); };
-
-  /** One matière line inside a module (or in the orphan list). */
-  const matiereRow = (c: Course) => {
-    const hours = c.heures_cours ?? c.hours_per_week;
-    return (
-      <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm">
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{c.name}</p>
-          <p className="truncate font-mono text-xs text-surface-400">{c.code}</p>
-        </div>
-        <span className="min-w-0 max-w-[16rem] truncate text-surface-600 dark:text-surface-300">
-          {courseTeacherNames(c) || <span className="text-surface-400">{t('Unassigned')}</span>}
-        </span>
-        <span className="w-16 text-right text-xs text-surface-500">{hours != null ? `${hours}h` : ''}</span>
-        <span className="w-10 text-right text-xs text-surface-500">{c.regime ?? ''}</span>
-        <button type="button" onClick={() => setFiche(c)} className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">
-          {t('Fiche matière')} →
-        </button>
-      </li>
-    );
-  };
-
-  return (
-    <div className="space-y-4">
-      {/* "Nouvelle matière" was removed at the user's direction (feedback
-          #438): a matière is CREATED in /dashboard/academics, which owns the
-          whole Program → Units → Modules → Courses hierarchy. This tab is the
-          course-level DETAIL surface (fiche matière), so it still edits an
-          existing course — it just no longer offers a second, parallel place
-          to add one.
-          "+ Nouveau module" is DIFFERENT: feedback #439 asked to RENAME it to
-          "Fiche module", not remove it (contrast with #438's explicit "à
-          supprimer" wording) — a same-day dev-editor job misread that as a
-          delete request and took the button and its modal out entirely.
-          Restored here with the requested label. */}
-      {canWriteModules && (
-        <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" onClick={() => setAddingModule(true)} className="btn-primary py-1.5 text-sm">
-            <Plus size={15} className="mr-1.5" /> {t('Fiche module')}
-          </button>
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[16rem] flex-1">
-          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
-          <input
-            className="field w-full pl-9 pr-9"
-            placeholder={t('Search modules or matières…')}
-            value={search}
-            onChange={(e) => onFilterChange(() => setSearch(e.target.value))}
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => onFilterChange(() => setSearch(''))}
-              className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
-              title={t('Clear')}
-              aria-label={t('Clear')}
-            >
-              <X size={14} />
-            </button>
-          )}
-        </div>
-        <select className="field w-auto max-w-[20rem]" value={programId} onChange={(e) => onFilterChange(() => setProgramId(e.target.value))}>
-          <option value="">{t('All programs')}</option>
-          {programs.map((p) => (<option key={p.id} value={p.id}>{p.name}</option>))}
-        </select>
-      </div>
-
-      {courses === null ? (
-        <div className="card grid place-items-center py-16 text-surface-400"><Loader2 size={20} className="animate-spin" /></div>
-      ) : moduleCount === 0 && orphans.length === 0 ? (
-        <div className="card flex flex-col items-center gap-2 py-16 text-center">
-          <BookMarked size={26} className="text-surface-400" />
-          <p className="text-sm text-surface-500">{q ? t('No modules match your search.') : t('No modules for this filière this year.')}</p>
-          {!q && (
-            <button type="button" onClick={() => navigate('/dashboard/academics')} className="btn-secondary mt-1 py-1.5 text-sm">
-              {t('Manage in Academics')}
-            </button>
-          )}
-        </div>
-      ) : (
-        <>
-          <p className="text-sm text-surface-500">
-            {moduleCount} {t(moduleCount === 1 ? 'module' : 'modules')} · {linkedCount} {t(linkedCount === 1 ? 'matière' : 'matières')}
-            {orphans.length > 0 && ` · ${orphans.length} ${t('without a module')}`}
-          </p>
-
-          {groups.map((g) => (
-            <section key={g.programId} className="space-y-3">
-              {!programId && <h3 className="text-sm font-semibold text-surface-700 dark:text-surface-200">{g.programName}</h3>}
-              {g.semesters.map((s) => (
-                <div key={semesterKey(s.studyYear, s.semester)} className="card overflow-hidden p-0">
-                  <header className="flex items-center justify-between bg-surface-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-surface-500 dark:bg-surface-800/60">
-                    <span>{semesterLabel(s.studyYear, s.semester, lang)}</span>
-                    <span>{s.modules.length} {t(s.modules.length === 1 ? 'module' : 'modules')} · {s.modules.reduce((n, m) => n + (m.credits ?? 0), 0)} ECTS</span>
-                  </header>
-                  <ul className="divide-y divide-surface-100 dark:divide-surface-800">
-                    {s.modules.map((m) => {
-                      const list = byModule.get(m.id) ?? [];
-                      const shown = q ? list.filter((c) => hit(c.name) || hit(c.code) || hit(m.name) || hit(m.code)) : list;
-                      const open = isOpen(m.id);
-                      return (
-                        <li key={m.id}>
-                          <button
-                            type="button"
-                            onClick={() => toggleModule(m.id)}
-                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-surface-50 dark:hover:bg-surface-800/40"
-                          >
-                            {open ? <ChevronDown size={15} className="shrink-0 text-surface-400" /> : <ChevronRight size={15} className="shrink-0 text-surface-400" />}
-                            <span className="w-28 shrink-0 truncate font-mono text-xs text-surface-500">{m.code}</span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate font-medium">{m.name}</span>
-                              {m.unit && <span className="block truncate text-xs text-surface-400">{m.unit}</span>}
-                            </span>
-                            <span className="hidden text-xs text-surface-500 sm:block">{m.credits ?? 0} ECTS</span>
-                            <span
-                              className={
-                                list.length > 0
-                                  ? 'rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300'
-                                  : 'rounded-full bg-surface-100 px-2 py-0.5 text-xs text-surface-500 dark:bg-surface-800'
-                              }
-                            >
-                              {list.length} {t(list.length === 1 ? 'matière' : 'matières')}
-                            </span>
-                          </button>
-                          {open && (
-                            shown.length === 0 ? (
-                              <p className="px-11 pb-3 text-sm text-surface-400">{t('No matière is attached to this module yet.')}</p>
-                            ) : (
-                              <ul className="divide-y divide-surface-100 border-t border-surface-100 bg-surface-50/40 pl-7 dark:divide-surface-800 dark:border-surface-800 dark:bg-surface-900/30">
-                                {shown.map(matiereRow)}
-                              </ul>
-                            )
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ))}
-            </section>
-          ))}
-
-          {orphans.length > 0 && (
-            <div className="card overflow-hidden p-0">
-              <button
-                type="button"
-                onClick={() => setOrphansOpen((v) => !v)}
-                className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium hover:bg-surface-50 dark:hover:bg-surface-800/40"
-              >
-                {orphansOpen ? <ChevronDown size={15} className="text-surface-400" /> : <ChevronRight size={15} className="text-surface-400" />}
-                {t('Matières without a module')}
-                <span className="rounded-full bg-surface-100 px-2 py-0.5 text-xs text-surface-500 dark:bg-surface-800">{orphans.length}</span>
-              </button>
-              {orphansOpen && (
-                <>
-                  <ul className="divide-y divide-surface-100 border-t border-surface-100 dark:divide-surface-800 dark:border-surface-800">
-                    {orphanItems.map(matiereRow)}
-                  </ul>
-                  {orphanPages > 1 && (
-                    <div className="flex items-center justify-between gap-3 border-t border-surface-100 px-4 py-2 text-sm dark:border-surface-800">
-                      <span className="text-surface-500">{t('Page')} {safeOrphanPage} {t('of')} {orphanPages}</span>
-                      <div className="flex items-center gap-2">
-                        <button className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700" onClick={() => setOrphanPage((p) => Math.max(1, p - 1))} disabled={safeOrphanPage <= 1}>
-                          {t('Previous')}
-                        </button>
-                        <button className="rounded-lg border border-surface-200 px-3 py-1.5 disabled:opacity-40 dark:border-surface-700" onClick={() => setOrphanPage((p) => Math.min(orphanPages, p + 1))} disabled={safeOrphanPage >= orphanPages}>
-                          {t('Next')}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-        </>
-      )}
-      {fiche && <FicheMatiereModal course={fiche} modules={modules} onClose={() => setFiche(null)} onSaved={async () => { setFiche(null); await reload(); }} />}
-      {addingModule && (
-        <ModuleModal
-          module={null}
-          programs={programs}
-          academicYearId={academicYearId}
-          onClose={() => setAddingModule(false)}
-          onSaved={async () => { setAddingModule(false); await reload(); }}
-        />
-      )}
-    </div>
-  );
-}
-
-function FicheMatiereModal({ course, modules, onClose, onSaved }: { course: Course; modules: Module[]; onClose: () => void; onSaved: () => void }) {
-  const { t } = useI18n();
-  const toast = useToast();
-  const { hasFeature } = useSubscription();
-  // Every teacher assigned to this course (Phase 39: 0..N) can already reach
-  // it via /dashboard/courses/:id → Fichiers — this just surfaces the same
-  // materials here, where the subject's fiche is being reviewed, instead of
-  // requiring a trip to the separate Courses page to check whether the
-  // teacher(s) of this subject have put anything up for their classes.
-  const showFiles = hasFeature('course-materials');
-  // The course's module (UE), managed in Académique (AcademicsPage), already
-  // carries crédits/coefficient/régime/heures Cours/TP for the whole unit —
-  // dev-editor request: a matière should not need those retyped here when
-  // they're already known one level up. Used only to DEFAULT an empty course
-  // field, never to override a value the fiche already has: plenty of courses
-  // (imports, tenants with no UE structure) legitimately set these per-course
-  // with no module at all. Heures Projet has no module-level counterpart (only
-  // the course table carries it), so it stays course-only.
-  const module = course.module_id ? modules.find((m) => String(m.id) === String(course.module_id)) ?? null : null;
-  const [form, setForm] = useState({
-    semester: course.semester ?? '', level: course.level ?? '',
-    // ECTS + coefficient (feedback #369). Both were settable only from the
-    // course create/edit dialog, yet the PDF this very sheet generates PRINTS
-    // them — so the fiche offered a "Générer le PDF" button for a document
-    // whose Crédits line it gave you no way to fill in.
-    credits: course.credits != null ? String(course.credits) : (module?.credits != null ? String(module.credits) : ''),
-    coefficient: course.coefficient != null ? String(course.coefficient) : (module?.coefficient != null ? String(module.coefficient) : ''),
-    heuresCours: course.heures_cours != null ? String(course.heures_cours) : (module?.heuresCours != null ? String(module.heuresCours) : ''),
-    heuresTp: course.heures_tp != null ? String(course.heures_tp) : (module?.heuresTp != null ? String(module.heuresTp) : ''),
-    heuresProjet: course.heures_projet != null ? String(course.heures_projet) : '',
-    heuresTravailPersonnel: course.heures_travail_personnel != null ? String(course.heures_travail_personnel) : '',
-    regime: course.regime ?? module?.regime ?? '',
-    objectives: course.objectives ?? '', learningOutcomes: course.learning_outcomes ?? '',
-    teachingMethods: course.teaching_methods ?? '', bibliography: course.bibliography ?? '',
-  });
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
-
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      await apiUpdateCourse(course.id, {
-        semester: form.semester || undefined, level: form.level || undefined,
-        credits: form.credits ? Number(form.credits) : undefined,
-        coefficient: form.coefficient ? Number(form.coefficient) : undefined,
-        heuresCours: form.heuresCours ? Number(form.heuresCours) : undefined,
-        heuresTp: form.heuresTp ? Number(form.heuresTp) : undefined,
-        heuresProjet: form.heuresProjet ? Number(form.heuresProjet) : undefined,
-        heuresTravailPersonnel: form.heuresTravailPersonnel ? Number(form.heuresTravailPersonnel) : undefined,
-        regime: form.regime || undefined,
-        objectives: form.objectives || undefined, learningOutcomes: form.learningOutcomes || undefined,
-        teachingMethods: form.teachingMethods || undefined, bibliography: form.bibliography || undefined,
-      });
-      toast(t('Saved'), 'success');
-      onSaved();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function onGeneratePdf() {
-    try {
-      await apiOpenDocumentPdf('course-sheet', { courseId: course.id });
-    } catch (err) {
-      toast((err as Error).message, 'error');
-    }
-  }
-
-  return (
-    <Modal
-      onClose={onClose}
-      onSubmit={onSubmit}
-      title={`${t('Fiche matière')} — ${course.name}`}
-      /*
-        EVERY field on this sheet is optional — all of them are `.optional()` in
-        UpdateCourseSchema and none carries `required`. Tagging all fourteen
-        "(optional)" would wrap the labels of a four-column grid and, once it is
-        on everything, the marker stops telling the reader anything. Said once
-        here instead; the mixed forms (CourseModal, ModuleModal, the slot form)
-        mark their optional fields individually, which is where it informs.
-      */
-      description={t('All fields are optional.')}
-      size="lg"
-      footer={
-        <div className="flex w-full items-center justify-between gap-2">
-          <button type="button" onClick={onGeneratePdf} className="rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"><Printer size={15} className="mr-1.5 inline" /> {t('Generate PDF')}</button>
-          <button type="submit" className="btn-primary" disabled={saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Save')}</button>
-        </div>
-      }
-    >
-      <div className="space-y-4">
-        {module && (
-          <p className="text-xs text-surface-500">
-            {t('Crédits, Coefficient, Régime, Cours (h) and TP (h) are pre-filled from the module')} « {module.name} » — {t('edit any of them to override just this matière.')}
-          </p>
-        )}
-        <div className="grid gap-4 sm:grid-cols-4">
-          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Semester')}</label><input className="field w-full" value={form.semester} onChange={(e) => set('semester', e.target.value)} placeholder="S1" /></div>
-          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Level')}</label><input className="field w-full" value={form.level} onChange={(e) => set('level', e.target.value)} placeholder="L1" /></div>
-          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Crédits')}</label><input type="number" min="0" step="0.5" className="field w-full" value={form.credits} onChange={(e) => set('credits', e.target.value)} /></div>
-          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Coefficient')}</label><input type="number" min="0" step="0.5" className="field w-full" value={form.coefficient} onChange={(e) => set('coefficient', e.target.value)} /></div>
-          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Régime')}</label><input className="field w-full" value={form.regime} onChange={(e) => set('regime', e.target.value)} placeholder="MX / CC / P" /></div>
-          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Cours (h)')}</label><input type="number" className="field w-full" value={form.heuresCours} onChange={(e) => set('heuresCours', e.target.value)} /></div>
-          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('TP (h)')}</label><input type="number" className="field w-full" value={form.heuresTp} onChange={(e) => set('heuresTp', e.target.value)} /></div>
-          <div><label className="mb-1 block text-xs font-medium text-surface-500">{t('Projet (h)')}</label><input type="number" className="field w-full" value={form.heuresProjet} onChange={(e) => set('heuresProjet', e.target.value)} /></div>
-          <div className="sm:col-span-2"><label className="mb-1 block text-xs font-medium text-surface-500">{t('Travail personnel (h)')}</label><input type="number" className="field w-full" value={form.heuresTravailPersonnel} onChange={(e) => set('heuresTravailPersonnel', e.target.value)} /></div>
-        </div>
-        <div><label className="mb-1.5 block text-sm font-medium">{t('Objectifs')}</label><textarea className="field w-full" rows={2} value={form.objectives} onChange={(e) => set('objectives', e.target.value)} /></div>
-        <div><label className="mb-1.5 block text-sm font-medium">{t('Acquis d’apprentissage')}</label><textarea className="field w-full" rows={2} value={form.learningOutcomes} onChange={(e) => set('learningOutcomes', e.target.value)} /></div>
-        <div><label className="mb-1.5 block text-sm font-medium">{t('Méthodes pédagogiques')}</label><textarea className="field w-full" rows={2} value={form.teachingMethods} onChange={(e) => set('teachingMethods', e.target.value)} /></div>
-        <div><label className="mb-1.5 block text-sm font-medium">{t('Bibliographie')}</label><textarea className="field w-full" rows={2} value={form.bibliography} onChange={(e) => set('bibliography', e.target.value)} /></div>
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
-        {showFiles && <CourseFilesTab courseId={String(course.id)} />}
-      </div>
-    </Modal>
-  );
-}
-
-/* ======================== 2. Absences ======================== */
+/* ======================== 1. Absences ======================== */
 
 function AbsencesTab() {
   const { t } = useI18n();
@@ -754,7 +339,7 @@ function TeacherAbsences() {
   );
 }
 
-/* ======================== 3. Affectation ======================== */
+/* ======================== 2. Affectation ======================== */
 
 // Only the teacher side lives here — one (classe, matière, enseignant) row per
 // affectation. "Élèves → Classes" left this page
@@ -1394,7 +979,7 @@ function ChangeTeacherModal({ row, teachers, busy, onClose, onSave }: {
   );
 }
 
-/* ======================== 4. Planning des cours ======================== */
+/* ======================== 3. Planning des cours ======================== */
 
 function PlanningTab() {
   const { t } = useI18n();
@@ -1485,7 +1070,7 @@ function PlanningTab() {
   );
 }
 
-/* ======================== 5. Calendrier universitaire ======================== */
+/* ======================== 4. Calendrier universitaire ======================== */
 
 function CalendarTab() {
   const { t } = useI18n();
@@ -1529,7 +1114,7 @@ function CalendarTab() {
   );
 }
 
-/* ======================== 6. Examens/DS ======================== */
+/* ======================== 5. Examens/DS ======================== */
 
 // Reuses the full standalone Exams page's staff view (filters, pagination,
 // CSV export, edit, seating plan + convocations, absence ledger, room-
@@ -1541,7 +1126,7 @@ function ExamsTabContent() {
 }
 
 
-/* ======================== 7. Réclamations ======================== */
+/* ======================== 6. Réclamations ======================== */
 
 /** Rows per page — this table had no cap at all (feedback: "infinite scrolling"), unlike every other list on this page. */
 const COMPLAINTS_PAGE_SIZE = 20;
