@@ -929,6 +929,16 @@ export const FR: Record<string, string> = {
   'Hide files': 'Masquer les fichiers',
   'Every subject this class takes, and the teacher responsible for it — including its course materials.':
     'Chaque matière suivie par cette classe, et l’enseignant qui en est responsable — y compris ses supports de cours.',
+  // Pédagogiques → Affectation: the (classe, matière, enseignant) triple + filters (#444).
+  'No class matches that search.': 'Aucune classe ne correspond à cette recherche.',
+  'Search subjects…': 'Rechercher une matière…',
+  'Pick a class first': 'Choisissez d’abord une classe',
+  'No subject matches that search.': 'Aucune matière ne correspond à cette recherche.',
+  'Subjects of': 'Matières de',
+  'the class programme': 'la filière de la classe',
+  'This class has no programme subjects yet, so every subject is offered.':
+    'Cette classe n’a pas encore de matières rattachées à sa filière : toutes les matières sont proposées.',
+  'All subjects': 'Toutes les matières',
   // Class detail page is READ-ONLY (feedback #445) — the writes live elsewhere.
   'View only': 'Lecture seule',
   'Teacher assignments are managed in': 'Les affectations d’enseignants se gèrent dans',

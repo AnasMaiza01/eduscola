@@ -8,7 +8,7 @@ import {
 import {
   apiListPrograms, Program, apiListModules, Module, apiListCourses, Course,
   apiListClasses, ClassItem, apiListTeachers, Teacher, apiListStudents, Student,
-  apiUpdateClass, apiUpdateCourse,
+  apiUpdateCourse,
   apiListSessions, apiCreateSession, apiMarkAttendance, AttendanceSession, apiAttendanceByStudent,
   apiListTeacherAttendance, apiMarkTeacherAttendance, TeacherAttendanceRecord, TeacherAttendanceStatus,
   apiListTimetable, apiCheckConflicts, TimetableSlot, ConflictCheck,
@@ -756,7 +756,8 @@ function TeacherAbsences() {
 
 /* ======================== 3. Affectation ======================== */
 
-// Only Enseignants → Matières lives here. "Élèves → Classes" left this page
+// Only the teacher side lives here — one (classe, matière, enseignant) row per
+// affectation. "Élèves → Classes" left this page
 // with feedback #440 (putting a student in a class is enrolment work, not
 // pedagogy) and no longer has a page of its own at all: a student's class is
 // changed from their own record ("Changer de classe") or from the class
@@ -765,6 +766,23 @@ function AffectationTab() {
   return <TeacherAssignment />;
 }
 
+/**
+ * An affectation is a (classe, matière, enseignant) TRIPLE — feedback #444,
+ * "the ensignant and the subject should be related to classe".
+ *
+ * What this control wrote before was the other two things entirely: a teacher
+ * on the COURSE (`apiUpdateCourse` — the default teacher of that matière for
+ * every class at once, the table's "All classes" rows) or, on a tenant with
+ * real classes, the legacy single `teacher_id` SCALAR of the class
+ * (`apiUpdateClass`). Neither can express "Mme X teaches Algorithmique to ING
+ * TC 1ère année G1", which is what the school actually records and what all
+ * 112 of this tenant's affectations already are. It now writes
+ * `classes__class_course_teacher` through the same upsert the class page uses,
+ * so the Assign control and the table below describe the same relationship.
+ * Course-level rows are still LISTED and editable — they exist in data and
+ * other screens still create them (CourseDetailPage, the fiche matière,
+ * CourseModal) — they are simply not what this control makes.
+ */
 function TeacherAssignment() {
   const { t } = useI18n();
   const toast = useToast();
@@ -772,33 +790,61 @@ function TeacherAssignment() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
+  const [classId, setClassId] = useState('');
+  const [courseId, setCourseId] = useState('');
   const [teacherId, setTeacherId] = useState('');
-  const [kind, setKind] = useState<'class' | 'course'>('course');
-  /*
-   * Whether a teacher can be assigned to a CLASS at all in this tenant
-   * (feedback #430).
-   *
-   * `apiListClasses` falls back to COHORTS when classes__class is empty — which
-   * it is for iteam_university: 0 classes, 104 cohorts. But the write path,
-   * `apiUpdateClass`, only ever targets classes__class, and a cohort has no
-   * teacher column at all. So on a cohort-based tenant every "assign teacher →
-   * class" throws "class not found" — the control offered an action that could
-   * never succeed, for all 104 groups.
-   *
-   * A cohort comes back with empty course_id/teacher_id (cohortToResponse in
-   * plugins/classes), so a non-empty course_id is the discriminator for a real
-   * class. Where there are none, the Class option is not offered and the target
-   * is a matière — which is also the model the reporter described: a class has
-   * several matières, each with its own professor. That relationship already
-   * exists as classes__class_course_teacher, managed from the Classes page.
-   */
-  const canAssignToClass = classes.some((c) => String(c.course_id ?? '') !== '');
-  const [targetId, setTargetId] = useState('');
+  /* The programme's matières for the picked class — null while unresolved. */
+  const [programCourseIds, setProgramCourseIds] = useState<Set<string> | null>(null);
   const [saving, setSaving] = useState(false);
   // Bumped after a successful assign so the affectations table below refetches.
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => { apiListTeachers().then(setTeachers).catch(() => undefined); apiListClasses(academicYearId).then(setClasses).catch(() => undefined); apiListCourses({ academicYearId }).then(setCourses).catch(() => undefined); }, [academicYearId]);
+
+  const klass = useMemo(() => classes.find((c) => String(c.id) === classId) ?? null, [classes, classId]);
+
+  useEffect(() => {
+    let live = true;
+    setProgramCourseIds(null);
+    const programId = klass?.program_id;
+    if (!programId) return;
+    apiListModules({ programId, academicYearId })
+      .then((mods) => {
+        if (!live) return;
+        const moduleIds = new Set(mods.map((m) => String(m.id)));
+        setProgramCourseIds(new Set(
+          courses
+            .filter((c) => (c.module_id && moduleIds.has(String(c.module_id))) || String(c.program_id ?? '') === String(programId))
+            .map((c) => String(c.id)),
+        ));
+      })
+      .catch(() => { if (live) setProgramCourseIds(null); });
+    return () => { live = false; };
+  }, [klass, courses, academicYearId]);
+
+  /*
+   * The matières on offer are the class's filière's, same derivation as the
+   * class page (a course under one of the programme's modules, or tied to the
+   * programme directly). It FALLS BACK to the whole catalogue when that comes
+   * out empty — on iteam_university not one of the 842 courses carries a
+   * module or a programme yet, so narrowing strictly would offer nothing and
+   * no affectation could be recorded at all.
+   */
+  const narrowed = !!programCourseIds && programCourseIds.size > 0;
+  const offeredCourses = narrowed ? courses.filter((c) => programCourseIds!.has(String(c.id))) : courses;
+
+  const classOptions = useMemo(
+    () => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.program_name ?? null })),
+    [classes],
+  );
+  const courseOptions = useMemo(
+    () => offeredCourses.map((c) => ({ id: String(c.id), label: c.name, hint: c.code || null })),
+    [offeredCourses],
+  );
+  const teacherOptions = useMemo(
+    () => teachers.map((x) => ({ id: String(x.id), label: x.name, hint: x.email ?? null })),
+    [teachers],
+  );
 
   // Re-read everything the tab shows. Both the Assign control and the row
   // actions below go through here, so the table can never disagree with the
@@ -811,17 +857,17 @@ function TeacherAssignment() {
   }
 
   async function onAssign() {
-    if (!teacherId || !targetId) return;
+    if (!classId || !courseId || !teacherId) return;
     setSaving(true);
     try {
-      if (canAssignToClass && kind === 'class') await apiUpdateClass(targetId, { teacherId });
-      else {
-        // A course has a SET of teachers: ADD this one, never replace the rest.
-        const target = courses.find((c) => String(c.id) === String(targetId));
-        const already = (target?.teachers ?? []).map((x) => x.id);
-        await apiUpdateCourse(targetId, { teacherIds: [...already, teacherId] });
-      }
+      // Upserts on (class_id, course_id): assigning a subject twice reassigns
+      // its teacher instead of duplicating the row.
+      await apiAssignCourseTeacher(classId, { courseId, teacherId });
       toast(t('Assigned'), 'success');
+      // The class is KEPT — filling a class's subjects one after another is the
+      // whole job here, and re-picking it each time would be the tedious part.
+      setCourseId('');
+      setTeacherId('');
       await refreshAll();
     } catch (err) {
       toast((err as Error).message, 'error');
@@ -832,29 +878,41 @@ function TeacherAssignment() {
 
   return (
     <div className="card space-y-4">
-      {/*
-        With no real classes there is exactly one thing a teacher can be assigned
-        to, so the kind selector is not rendered at all rather than shown with a
-        single option (feedback #431: "I still can select class in this tab").
-        The grid narrows to two columns so the row does not keep an empty slot.
-      */}
-      <div className={'grid gap-4 ' + (canAssignToClass ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
-        <select className="field" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
-          <option value="">{t('Teacher')}</option>
-          {teachers.map((tch) => (<option key={tch.id} value={tch.id}>{tch.name}</option>))}
-        </select>
-        {canAssignToClass && (
-          <select className="field" value={kind} onChange={(e) => { setKind(e.target.value as 'class' | 'course'); setTargetId(''); }}>
-            <option value="course">{t('Course')}</option>
-            <option value="class">{t('Class')}</option>
-          </select>
-        )}
-        <select className="field" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
-          <option value="">{t('Select')}</option>
-          {(canAssignToClass && kind === 'class' ? classes : courses).map((x) => (<option key={x.id} value={x.id}>{x.name}</option>))}
-        </select>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <EntityPicker
+          label={t('Class')}
+          options={classOptions}
+          value={classId}
+          onChange={(id) => { setClassId(id); setCourseId(''); }}
+          placeholder={t('Search classes…')}
+          emptyText={t('No class matches that search.')}
+        />
+        <EntityPicker
+          label={t('Course')}
+          options={courseOptions}
+          value={courseId}
+          onChange={setCourseId}
+          placeholder={classId ? t('Search subjects…') : t('Pick a class first')}
+          emptyText={t('No subject matches that search.')}
+          disabled={!classId}
+        />
+        <EntityPicker
+          label={t('Teacher')}
+          options={teacherOptions}
+          value={teacherId}
+          onChange={setTeacherId}
+          placeholder={t('Search teachers…')}
+          emptyText={t('No teacher matches that search.')}
+        />
       </div>
-      <button className="btn-primary" onClick={onAssign} disabled={!teacherId || !targetId || saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Assign')}</button>
+      {klass && (
+        <p className="text-xs text-surface-500">
+          {narrowed
+            ? `${t('Subjects of')} ${klass.program_name ?? t('the class programme')}.`
+            : t('This class has no programme subjects yet, so every subject is offered.')}
+        </p>
+      )}
+      <button className="btn-primary" onClick={onAssign} disabled={!classId || !courseId || !teacherId || saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Assign')}</button>
       <CurrentAffectations courses={courses} classes={classes} teachers={teachers} reloadKey={reloadKey} onChanged={refreshAll} />
     </div>
   );
@@ -886,6 +944,9 @@ function TeacherAssignment() {
  * other pages. No new server capability — the row just carries enough identity
  * to call the right one.
  */
+/** Class-filter value standing for the course-level rows (the "All classes" ones). */
+const COURSE_LEVEL = '__course_level__';
+
 type AffectationRow = {
   key: string;
   courseName: string;
@@ -912,6 +973,12 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState('');
+  /* Feedback #444: "the user can filter the list by class or by subject or even
+     by enseignant". Three exact filters beside the free-text box, which stays —
+     it is the only one that spans all three columns at once. */
+  const [classFilter, setClassFilter] = useState('');
+  const [courseFilter, setCourseFilter] = useState('');
+  const [teacherFilter, setTeacherFilter] = useState('');
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<AffectationRow | null>(null);
   const [removing, setRemoving] = useState<AffectationRow | null>(null);
@@ -1019,17 +1086,47 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
     }
   }
 
+  /*
+   * The filter lists are built from the ROWS, not from the tenant's catalogues:
+   * an option that matches nothing is worse than no option, and this tenant has
+   * 240 teachers / 842 matières against 112 affectations. Same reason the
+   * pickers are EntityPickers — the lists are short but not guaranteed short.
+   */
+  const filterOptions = useMemo(() => {
+    const cls = new Map<string, string>();
+    const crs = new Map<string, string>();
+    const tch = new Map<string, string>();
+    let anyCourseLevel = false;
+    for (const r of rows) {
+      if (r.classId) cls.set(r.classId, r.className ?? r.classId);
+      else anyCourseLevel = true;
+      crs.set(r.courseId, r.courseName);
+      tch.set(r.teacherId, r.teacherName);
+    }
+    const sorted = (m: Map<string, string>) =>
+      [...m].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label));
+    const classOpts = sorted(cls);
+    // Course-level rows apply to every class, so they get their own entry
+    // rather than being silently unreachable from the Class filter.
+    if (anyCourseLevel) classOpts.unshift({ id: COURSE_LEVEL, label: t('All classes') });
+    return { classes: classOpts, courses: sorted(crs), teachers: sorted(tch) };
+  }, [rows, t]);
+
   const q = search.trim().toLowerCase();
-  const matching = q
-    ? rows.filter((r) => `${r.courseName} ${r.teacherName} ${r.className ?? ''}`.toLowerCase().includes(q))
-    : rows;
+  const filtered = classFilter !== '' || courseFilter !== '' || teacherFilter !== '';
+  const matching = rows.filter((r) =>
+    (classFilter === '' || (classFilter === COURSE_LEVEL ? r.classId === null : r.classId === classFilter))
+    && (courseFilter === '' || r.courseId === courseFilter)
+    && (teacherFilter === '' || r.teacherId === teacherFilter)
+    && (q === '' || `${r.courseName} ${r.teacherName} ${r.className ?? ''}`.toLowerCase().includes(q)),
+  );
   const PAGE_SIZE = 10;
   const totalPages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pageRows = matching.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   const rangeStart = matching.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
   const rangeEnd = Math.min(safePage * PAGE_SIZE, matching.length);
-  useEffect(() => { setPage(1); }, [q]);
+  useEffect(() => { setPage(1); }, [q, classFilter, courseFilter, teacherFilter]);
 
   return (
     <div className="border-t border-surface-100 pt-4 dark:border-surface-800">
@@ -1062,11 +1159,40 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
         )}
       </div>
 
+      {rows.length > PAGE_SIZE && (
+        <div className="mb-3 grid gap-2 sm:grid-cols-3">
+          <EntityPicker
+            label={t('Class')}
+            options={filterOptions.classes}
+            value={classFilter}
+            onChange={setClassFilter}
+            placeholder={t('All classes')}
+            emptyText={t('No class matches that search.')}
+          />
+          <EntityPicker
+            label={t('Course')}
+            options={filterOptions.courses}
+            value={courseFilter}
+            onChange={setCourseFilter}
+            placeholder={t('All subjects')}
+            emptyText={t('No subject matches that search.')}
+          />
+          <EntityPicker
+            label={t('Teacher')}
+            options={filterOptions.teachers}
+            value={teacherFilter}
+            onChange={setTeacherFilter}
+            placeholder={t('All teachers')}
+            emptyText={t('No teacher matches that search.')}
+          />
+        </div>
+      )}
+
       {assignments === null ? (
         <p className="py-6 text-center text-sm text-surface-400"><Loader2 size={14} className="mr-1.5 inline animate-spin" />{t('Loading…')}</p>
       ) : matching.length === 0 ? (
         <p className="py-6 text-center text-sm text-surface-400">
-          {loadError ? t('Failed to load affectations.') : q ? t('No affectation matches that search.') : t('No affectation recorded yet.')}
+          {loadError ? t('Failed to load affectations.') : q || filtered ? t('No affectation matches that search.') : t('No affectation recorded yet.')}
         </p>
       ) : (
         <>
@@ -1121,7 +1247,7 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
             <div className="mt-2 flex flex-wrap items-center justify-between gap-3 text-sm">
               <span className="text-surface-500">
                 {rangeStart}–{rangeEnd} {t('of')} {matching.length}
-                {q && ` (${t('filtered from')} ${rows.length})`}
+                {(q || filtered) && ` (${t('filtered from')} ${rows.length})`}
               </span>
               <div className="flex items-center gap-2">
                 <button
