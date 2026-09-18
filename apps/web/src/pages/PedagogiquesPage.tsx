@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BookMarked, CalendarCheck, Users2, CalendarClock, CalendarRange, FileSpreadsheet, MessageSquareWarning,
   X, Loader2, CheckCircle2, Printer, AlertTriangle,
-  Search, Plus, Pencil, Trash2, ChevronDown, ChevronRight,
+  Search, Plus, Pencil, Trash2, ChevronDown, ChevronRight, ListFilter,
 } from 'lucide-react';
 import {
   apiListPrograms, Program, apiListModules, Module, apiListCourses, Course,
@@ -877,8 +877,22 @@ function TeacherAssignment() {
   }
 
   return (
-    <div className="card space-y-4">
-      <div className="grid gap-4 sm:grid-cols-3">
+    <div className="space-y-4">
+      {/*
+        Feedback #446 ("improve the UI/UX"), filed two minutes after #444 shipped:
+        the Assign control and the table's new filters were three EntityPickers
+        labelled Classe / Matière / Enseignant, stacked inside ONE card with a
+        hairline between them — visually the same control twice, and nothing
+        said which one wrote and which one searched. They are now two separate
+        cards, each with its own heading, and the filters carry "Filtrer par …"
+        labels on a tinted bar. Keep them distinguishable.
+      */}
+      <div className="card space-y-4">
+        <div>
+          <h3 className="text-sm font-semibold">{t('New affectation')}</h3>
+          <p className="mt-0.5 text-xs text-surface-500">{t('Pick the class, the subject and the teacher responsible for it.')}</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
         <EntityPicker
           label={t('Class')}
           options={classOptions}
@@ -904,15 +918,17 @@ function TeacherAssignment() {
           placeholder={t('Search teachers…')}
           emptyText={t('No teacher matches that search.')}
         />
+        </div>
+        {klass && (
+          <p className="text-xs text-surface-500">
+            {narrowed
+              ? `${t('Subjects of')} ${klass.program_name ?? t('the class programme')}.`
+              : t('This class has no programme subjects yet, so every subject is offered.')}
+          </p>
+        )}
+        <button className="btn-primary" onClick={onAssign} disabled={!classId || !courseId || !teacherId || saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Assign')}</button>
       </div>
-      {klass && (
-        <p className="text-xs text-surface-500">
-          {narrowed
-            ? `${t('Subjects of')} ${klass.program_name ?? t('the class programme')}.`
-            : t('This class has no programme subjects yet, so every subject is offered.')}
-        </p>
-      )}
-      <button className="btn-primary" onClick={onAssign} disabled={!classId || !courseId || !teacherId || saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Assign')}</button>
+
       <CurrentAffectations courses={courses} classes={classes} teachers={teachers} reloadKey={reloadKey} onChanged={refreshAll} />
     </div>
   );
@@ -1129,62 +1145,88 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
   useEffect(() => { setPage(1); }, [q, classFilter, courseFilter, teacherFilter]);
 
   return (
-    <div className="border-t border-surface-100 pt-4 dark:border-surface-800">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-medium uppercase tracking-wide text-surface-400">
-          {t('Current affectations')}
-          {assignments !== null && <span className="ml-2 normal-case tracking-normal text-surface-500">({rows.length})</span>}
-        </p>
-        {rows.length > PAGE_SIZE && (
-          <div className="relative w-full sm:w-72">
-            <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" />
-            <input
-              className="field w-full py-1.5 pl-8 pr-8 text-sm"
-              placeholder={t('Search by course, teacher or class…')}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            {search && (
+    <div className="card">
+      <div className="mb-3 flex flex-wrap items-baseline gap-2">
+        <h3 className="text-sm font-semibold">{t('Current affectations')}</h3>
+        {assignments !== null && <span className="text-sm text-surface-500">({rows.length})</span>}
+      </div>
+
+      {/*
+        One toolbar, on its own tinted bar and explicitly labelled "Filtrer par
+        …" — feedback #446. The free-text box used to float at the right of the
+        heading while the three pickers sat on a separate row below, which read
+        as a second copy of the Assign form above. It searches all three columns
+        at once, which none of the exact filters does, so it belongs beside them
+        rather than anywhere else.
+      */}
+      {rows.length > PAGE_SIZE && (
+        <div className="mb-3 rounded-lg bg-surface-50 p-3 dark:bg-surface-800/40">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-surface-400">
+              <ListFilter size={13} /> {t('Filter')}
+            </p>
+            {(q !== '' || filtered) && (
               <button
                 type="button"
-                onClick={() => setSearch('')}
-                className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
-                title={t('Clear')}
-                aria-label={t('Clear')}
+                onClick={() => { setSearch(''); setClassFilter(''); setCourseFilter(''); setTeacherFilter(''); }}
+                className="rounded px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
               >
-                <X size={14} />
+                {t('Reset filters')}
               </button>
             )}
           </div>
-        )}
-      </div>
-
-      {rows.length > PAGE_SIZE && (
-        <div className="mb-3 grid gap-2 sm:grid-cols-3">
-          <EntityPicker
-            label={t('Class')}
-            options={filterOptions.classes}
-            value={classFilter}
-            onChange={setClassFilter}
-            placeholder={t('All classes')}
-            emptyText={t('No class matches that search.')}
-          />
-          <EntityPicker
-            label={t('Course')}
-            options={filterOptions.courses}
-            value={courseFilter}
-            onChange={setCourseFilter}
-            placeholder={t('All subjects')}
-            emptyText={t('No subject matches that search.')}
-          />
-          <EntityPicker
-            label={t('Teacher')}
-            options={filterOptions.teachers}
-            value={teacherFilter}
-            onChange={setTeacherFilter}
-            placeholder={t('All teachers')}
-            emptyText={t('No teacher matches that search.')}
-          />
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <EntityPicker
+              label={t('Filter by class')}
+              options={filterOptions.classes}
+              value={classFilter}
+              onChange={setClassFilter}
+              placeholder={t('All classes')}
+              emptyText={t('No class matches that search.')}
+            />
+            <EntityPicker
+              label={t('Filter by subject')}
+              options={filterOptions.courses}
+              value={courseFilter}
+              onChange={setCourseFilter}
+              placeholder={t('All subjects')}
+              emptyText={t('No subject matches that search.')}
+            />
+            <EntityPicker
+              label={t('Filter by teacher')}
+              options={filterOptions.teachers}
+              value={teacherFilter}
+              onChange={setTeacherFilter}
+              placeholder={t('All teachers')}
+              emptyText={t('No teacher matches that search.')}
+            />
+            <div>
+              <label htmlFor="affectation-search" className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+                {t('Search')}
+              </label>
+              <div className="relative">
+                <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" />
+                <input
+                  id="affectation-search"
+                  className="field w-full pl-8 pr-8"
+                  placeholder={t('Search by course, teacher or class…')}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
+                    title={t('Clear')}
+                    aria-label={t('Clear')}
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

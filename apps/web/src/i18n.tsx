@@ -929,6 +929,15 @@ export const FR: Record<string, string> = {
   'Hide files': 'Masquer les fichiers',
   'Every subject this class takes, and the teacher responsible for it — including its course materials.':
     'Chaque matière suivie par cette classe, et l’enseignant qui en est responsable — y compris ses supports de cours.',
+  // Pédagogiques → Affectation: telling the Assign form from the filters (#446).
+  'New affectation': 'Nouvelle affectation',
+  'Pick the class, the subject and the teacher responsible for it.':
+    'Choisissez la classe, la matière et l’enseignant qui en est responsable.',
+  'Filter': 'Filtrer',
+  'Filter by class': 'Filtrer par classe',
+  'Filter by subject': 'Filtrer par matière',
+  'Filter by teacher': 'Filtrer par enseignant',
+  'Reset filters': 'Réinitialiser les filtres',
   // Pédagogiques → Affectation: the (classe, matière, enseignant) triple + filters (#444).
   'No class matches that search.': 'Aucune classe ne correspond à cette recherche.',
   'Search subjects…': 'Rechercher une matière…',
