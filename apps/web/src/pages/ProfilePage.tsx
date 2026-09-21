@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { UserRound, Loader2, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, ShieldCheck, MailCheck, MailX } from 'lucide-react';
+import { UserRound, Loader2, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, ShieldCheck, MailCheck, MailX, BadgeCheck, Users } from 'lucide-react';
 import { apiProfile, apiStudentMe, apiGetStudentPhoto, MyProfile } from '../api';
 import { useAuth } from '../auth';
 import { StudentAvatar } from '../components/StudentAvatar';
@@ -69,66 +69,94 @@ export function ProfilePage() {
     </span>
   );
 
+  const displayName = profile.fullName ?? profile.email;
+  const initials = displayName
+    .split(/[\s@.]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('');
+  const tile = 'flex items-start gap-3 rounded-xl border border-surface-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md dark:border-surface-700 dark:bg-surface-800/60';
+  const iconBox = 'grid h-10 w-10 shrink-0 place-items-center rounded-lg';
+  const label = 'text-xs font-medium uppercase tracking-wide text-surface-500';
+
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6 pb-8">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">My Profile</h1>
         <p className="mt-1 text-surface-500">Your account and connected services.</p>
       </div>
 
       <section className="overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-sm dark:border-surface-700 dark:bg-surface-900">
-        <div className="h-20 bg-gradient-to-r from-brand-600 to-accent-500" />
+        <div className="relative h-28 bg-gradient-to-br from-brand-600 via-brand-500 to-accent-500">
+          <div className="absolute -right-10 -top-12 h-40 w-40 rounded-full bg-white/10" />
+          <div className="absolute right-24 top-10 h-24 w-24 rounded-full bg-white/10" />
+        </div>
         <div className="px-6 pb-6">
-          <div className="-mt-10 flex flex-wrap items-end gap-4">
+          <div className="-mt-12 flex flex-wrap items-end gap-4">
             {photo ? (
-              <div className="rounded-full ring-4 ring-white dark:ring-surface-900">
-                <StudentAvatar name={profile.fullName ?? profile.email} photo={photo} size="lg" />
+              <div className="rounded-full shadow-md ring-4 ring-white dark:ring-surface-900">
+                <StudentAvatar name={displayName} photo={photo} size="lg" />
               </div>
             ) : (
-              <div className="grid h-20 w-20 place-items-center rounded-full bg-brand-50 text-brand-600 ring-4 ring-white dark:bg-brand-500/20 dark:text-brand-200 dark:ring-surface-900">
-                <UserRound size={34} />
+              <div className="grid h-24 w-24 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand-500 to-accent-500 text-3xl font-semibold text-white shadow-md ring-4 ring-white dark:ring-surface-900">
+                {initials || <UserRound size={38} />}
               </div>
             )}
-            <div className="min-w-0 pb-1">
-              <div className="truncate text-xl font-semibold">{profile.fullName ?? profile.email}</div>
-              <div className="truncate text-sm text-surface-500">{profile.email}</div>
+            <div className="min-w-0 flex-1 pb-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="truncate text-xl font-semibold leading-tight">{displayName}</h2>
+                {profile.role && (
+                  <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/20 dark:text-brand-200">
+                    {profile.role}
+                  </span>
+                )}
+              </div>
+              <div className="mt-0.5 truncate text-sm leading-normal text-surface-500">{profile.email}</div>
             </div>
           </div>
           <dl className="mt-6 grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
-            <div className="rounded-xl bg-surface-50 px-4 py-3 dark:bg-surface-800/60">
-              <dt className="text-xs font-medium uppercase tracking-wide text-surface-500">Role</dt>
-              <dd className="mt-1 font-medium">{profile.role ?? '—'}</dd>
+            <div className={tile}>
+              <span className={`${iconBox} bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-200`}>
+                <BadgeCheck size={20} />
+              </span>
+              <div className="min-w-0">
+                <dt className={label}>Role</dt>
+                <dd className="mt-1 truncate font-semibold">{profile.role ?? '—'}</dd>
+              </div>
             </div>
-            <div className="rounded-xl bg-surface-50 px-4 py-3 dark:bg-surface-800/60">
-              <dt className="text-xs font-medium uppercase tracking-wide text-surface-500">Email</dt>
-              <dd className="mt-1 inline-flex items-center gap-1.5 font-medium">
-                {profile.emailVerified ? (
-                  <>
-                    <MailCheck size={15} className="text-emerald-500" /> Verified
-                  </>
-                ) : (
-                  <>
-                    <MailX size={15} className="text-amber-500" /> Unverified
-                  </>
-                )}
-              </dd>
+            <div className={tile}>
+              <span className={`${iconBox} ${profile.emailVerified ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300'}`}>
+                {profile.emailVerified ? <MailCheck size={20} /> : <MailX size={20} />}
+              </span>
+              <div className="min-w-0">
+                <dt className={label}>Email</dt>
+                <dd className="mt-1 font-semibold">{profile.emailVerified ? 'Verified' : 'Unverified'}</dd>
+              </div>
             </div>
-            <div className="rounded-xl bg-surface-50 px-4 py-3 dark:bg-surface-800/60">
-              <dt className="text-xs font-medium uppercase tracking-wide text-surface-500">Two-factor</dt>
-              <dd className="mt-1 inline-flex items-center gap-1.5 font-medium">
-                <ShieldCheck size={15} className={profile.mfaEnabled ? 'text-emerald-500' : 'text-surface-400'} />
-                {profile.mfaEnabled ? 'Enabled' : 'Off'}
-              </dd>
+            <div className={tile}>
+              <span className={`${iconBox} ${profile.mfaEnabled ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-surface-100 text-surface-500 dark:bg-surface-700 dark:text-surface-300'}`}>
+                <ShieldCheck size={20} />
+              </span>
+              <div className="min-w-0">
+                <dt className={label}>Two-factor</dt>
+                <dd className="mt-1 font-semibold">{profile.mfaEnabled ? 'Enabled' : 'Off'}</dd>
+              </div>
             </div>
           </dl>
         </div>
       </section>
 
-      <section className="space-y-3 rounded-2xl border border-surface-200 bg-white p-6 shadow-sm dark:border-surface-700 dark:bg-surface-900">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold">Microsoft Teams</h2>
-            <p className="text-sm text-surface-500">Your school Teams account, provisioned automatically.</p>
+      <section className="space-y-4 rounded-2xl border border-surface-200 bg-white p-6 shadow-sm dark:border-surface-700 dark:bg-surface-900">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className={`${iconBox} bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-200`}>
+              <Users size={20} />
+            </span>
+            <div>
+              <h2 className="text-lg font-semibold leading-tight">Microsoft Teams</h2>
+              <p className="text-sm text-surface-500">Your school Teams account, provisioned automatically.</p>
+            </div>
           </div>
           {teamsBadge}
         </div>
