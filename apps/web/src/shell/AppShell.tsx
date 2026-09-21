@@ -392,12 +392,15 @@ export function AppShell() {
       },
     },
     {
-      // Flat, top-level utility links — mirrors the new structure's own
-      // Documents/Contacts/Feedback cluster, plus the personal-
-      // messaging items (Messages/Notifications/Announcements/Réclamations)
-      // that the new structure doesn't call out a home for but which must
-      // keep working (old items are never removed, only regrouped).
-      flat: [
+      // Communication: mail, documents, contact inbox, feedback, plus the
+      // personal feeds (Notifications/Annonces/Réclamations). Was a flat,
+      // ungrouped block — the only run of links with no heading and no way
+      // to collapse it (feedback #387).
+      group: {
+        id: 'communication',
+        label: 'Communication',
+        icon: MessagesSquare,
+        items: [
         {
           // Ungated (no feature key) for everyone else, but hidden for Manager:
           // its operational finance/HR remit doesn't include internal mail
@@ -426,7 +429,8 @@ export function AppShell() {
         // spec); the backend doesn't restrict by type, this is purely which
         // teachers see it by default in their sidebar.
         { to: '/dashboard/complaints', icon: AlertTriangle, label: 'Réclamations', show: isPermanentTeacher },
-      ],
+        ],
+      },
     },
     {
       group: {
