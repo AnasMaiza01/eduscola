@@ -65,8 +65,12 @@ async function capturePage(): Promise<string> {
 
 /**
  * @param assistantPresent whether the AI assistant's floating button is on the
- *   page (Enterprise only). It occupies bottom-6, so we stack above it — but
- *   when it isn't rendered we must take that spot, or we hover above a gap.
+ *   page (Enterprise only). It occupies bottom-6 right-6, so we take the next
+ *   slot over — but when it isn't rendered we must take ITS spot, or we hover
+ *   above a gap. In production only these two widgets exist, so that "next
+ *   slot" stacks vertically (bottom-24); in dev, DevEditor + MistralChat join
+ *   the same corner and the whole foursome lays out horizontally instead
+ *   (right-24), all sharing bottom-6 — see DevEditor.tsx's placement comment.
  */
 export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -165,15 +169,20 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
       )}
 
       {!open && !othersOpen && !selecting && (
-        // Stacked ABOVE the AI-assistant button (which sits at bottom-6 right-6),
+        // Next to the AI-assistant button (which sits at bottom-6 right-6),
         // and hidden entirely while another floating widget's panel is open, so
         // they never overlap / hide each other. Where there is no assistant
         // (any tier below Enterprise), drop into its place instead of hovering
-        // above an empty slot.
+        // above an empty slot. Production has only these two widgets, so they
+        // stack vertically (bottom-24); in dev, DevEditor + MistralChat extend
+        // the same corner into a horizontal row instead (right-24) — see
+        // DevEditor.tsx's placement comment.
         <button onClick={() => setOpen(true)} title="Report a problem"
           className={
-            'fixed right-6 z-[70] grid h-14 w-14 place-items-center rounded-full bg-accent-600 text-white shadow-elevated transition hover:bg-accent-700 ' +
-            (assistantPresent ? 'bottom-24' : 'bottom-6')
+            'fixed z-[70] grid h-14 w-14 place-items-center rounded-full bg-accent-600 text-white shadow-elevated transition hover:bg-accent-700 ' +
+            (import.meta.env.DEV
+              ? (assistantPresent ? 'bottom-6 right-24' : 'bottom-6 right-6')
+              : (assistantPresent ? 'bottom-24 right-6' : 'bottom-6 right-6'))
           }>
           <MessageSquareWarning size={24} />
         </button>

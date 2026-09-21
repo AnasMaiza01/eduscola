@@ -179,14 +179,14 @@ export default function MistralChat() {
           onClick={() => setOpen(true)}
           title="Mistral — assistant développeur (dev uniquement)"
           aria-label="Ouvrir Mistral"
-          // BOTTOM-RIGHT, in the same floating-widget stack DevEditor.tsx
-          // joins (see its own comment for the full reasoning) — one slot
-          // above Dev Editor's, since this button already sits above the
-          // wand's in z-order (z-[70] < DevEditor's z-[71]) and in their
-          // shared left-side stack before this move.
+          // BOTTOM-RIGHT, in the same floating-widget corner DevEditor.tsx
+          // joins (see its own comment for the full reasoning) — all four
+          // buttons in dev share `bottom-6` and run in a horizontal row;
+          // this is the last (leftmost) slot, right-[15rem], one
+          // button-width-plus-gap past DevEditor's right-[10.5rem].
           // h-14 w-14, matching FeedbackWidget/AiAssistant/DevEditor — all
-          // four floating buttons in this stack are the same size now.
-          className="fixed bottom-[15rem] right-6 z-[70] grid h-14 w-14 place-items-center rounded-full bg-black shadow-elevated ring-2 ring-[#FA520F]/60 transition hover:ring-[#FA520F] focus-visible:outline-none focus-visible:ring-4"
+          // four floating buttons in this stack are the same size.
+          className="fixed bottom-6 right-[15rem] z-[70] grid h-14 w-14 place-items-center rounded-full bg-black shadow-elevated ring-2 ring-[#FA520F]/60 transition hover:ring-[#FA520F] focus-visible:outline-none focus-visible:ring-4"
         >
           <MistralMark size={24} />
         </button>
@@ -195,7 +195,11 @@ export default function MistralChat() {
       {open && (
         <section
           aria-label="Mistral"
-          className="fixed bottom-[15rem] right-6 z-[70] flex h-[min(40rem,calc(100vh-16.5rem))] w-[94vw] max-w-md flex-col overflow-hidden rounded-2xl border border-black/10 shadow-elevated"
+          // Only one floating panel is ever open at a time (see
+          // useFloatingWidgetCoordination), so this collapses to the same
+          // bottom-6 right-6 corner every other widget's panel uses, rather
+          // than opening where this button was in the row.
+          className="fixed bottom-6 right-6 z-[70] flex h-[min(40rem,calc(100vh-3rem))] w-[94vw] max-w-md flex-col overflow-hidden rounded-2xl border border-black/10 shadow-elevated"
           style={{ background: CREAM }}
         >
           <header className="flex items-center gap-2.5 bg-black px-4 py-3 text-white">
