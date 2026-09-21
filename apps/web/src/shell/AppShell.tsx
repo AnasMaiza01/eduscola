@@ -484,6 +484,23 @@ export function AppShell() {
   function toggleGroup(id: string) {
     setCollapsedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
   }
+  // Landing on a route inside a collapsed group (deep link, browser
+  // back/forward, a link from another page) reveals it — never hide where you
+  // are. Done on NAVIGATION, not on every render: forcing the active group
+  // open at render time made it impossible to collapse the group you are in
+  // (feedback #386).
+  useEffect(() => {
+    const open = sections.filter(
+      (sec) => 'group' in sec && sec.group.items.some((it) => it.show !== false && (it.end ? pathname === it.to : pathname.startsWith(it.to))),
+    );
+    if (!open.length) return;
+    setCollapsedGroups((prev) => {
+      if (!open.some((sec) => 'group' in sec && prev[sec.group.id])) return prev;
+      const next = { ...prev };
+      for (const sec of open) if ('group' in sec) delete next[sec.group.id];
+      return next;
+    });
+  }, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Breadcrumb: which group (if any) contains the current route, for the
   // "Group / Page" strip above the page content.
@@ -730,10 +747,10 @@ export function AppShell() {
             const { group } = section;
             const items = group.items.filter((item) => item.show !== false);
             if (!items.length) return null;
-            // Landing on a route inside a collapsed group (deep link, browser
-            // back/forward) should still reveal it — never hide where you are.
             const hasActive = items.some((it) => (it.end ? pathname === it.to : pathname.startsWith(it.to)));
-            const expanded = hasActive || !collapsedGroups[group.id];
+            // The active group is revealed on navigation (effect above), so
+            // the user can still collapse it here.
+            const expanded = !collapsedGroups[group.id];
             return (
               <div key={group.id}>
                 <button
