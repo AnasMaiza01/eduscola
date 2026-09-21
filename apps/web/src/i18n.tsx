@@ -478,6 +478,8 @@ export const FR: Record<string, string> = {
   'Document types': 'Types de document',
   'Duration (years)': 'Durée (années)',
   'Edit class': 'Modifier la classe',
+  'The programme and level are academic details: they are fixed once the class exists and cannot be changed here.':
+    'La filière et le niveau sont des données académiques : ils sont fixés à la création de la classe et ne peuvent pas être modifiés ici.',
   'Edit program': 'Modifier la filière',
   'End date': 'Date de fin',
   'Enroll': 'Inscrire',

@@ -326,6 +326,14 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
 // the year WITHIN that programme (e.g. "2ème année").
 const CLASS_LEVELS = ['1ère année', '2ème année', '3ème année', '4ème année', '5ème année'];
 
+function ReadOnlyField({ value }: { value: string }) {
+  return (
+    <div className="field flex cursor-not-allowed items-center bg-surface-50 text-surface-600 dark:bg-surface-800/60 dark:text-surface-300" aria-readonly="true">
+      {value}
+    </div>
+  );
+}
+
 export function ClassModal({
   item,
   onClose,
@@ -415,6 +423,19 @@ export function ClassModal({
     }
   }
 
+  /*
+   * Feedback #383: a class's programme and level are ACADEMIC details — the
+   * filière (and the subjects and grading formula that come with it) is what
+   * the Académique module defines — so once the class exists they are shown,
+   * not edited. They are chosen at creation only. The form still carries the
+   * stored values, so saving the other fields sends them back unchanged.
+   */
+  const programLabel = (() => {
+    if (!form.programId) return t('No program');
+    const p = programs.find((x) => x.id === form.programId);
+    return p ? `${p.code} — ${p.name}` : item?.program_name ?? String(form.programId);
+  })();
+
   const set = <K extends keyof ClassInput>(k: K, v: ClassInput[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   async function onSubmit(e: FormEvent) {
@@ -482,28 +503,41 @@ export function ClassModal({
               so its programme (filière) is set here rather than derived from
               whichever course it happens to teach.
             */}
-            <select className="field" value={form.programId ?? ''} onChange={(e) => set('programId', e.target.value)}>
-              <option value="">{t('No program')}</option>
-              {programs.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.code} — {p.name}
-                </option>
-              ))}
-            </select>
+            {item ? (
+              <ReadOnlyField value={programLabel} />
+            ) : (
+              <select className="field" value={form.programId ?? ''} onChange={(e) => set('programId', e.target.value)}>
+                <option value="">{t('No program')}</option>
+                {programs.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.code} — {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
               {t('Level')} <span className="text-surface-400">({t('optional')})</span>
             </label>
-            <select className="field" value={form.level ?? ''} onChange={(e) => set('level', e.target.value)}>
-              <option value="">{t('No level')}</option>
-              {CLASS_LEVELS.map((lvl) => (
-                <option key={lvl} value={lvl}>
-                  {lvl}
-                </option>
-              ))}
-            </select>
+            {item ? (
+              <ReadOnlyField value={form.level ? String(form.level) : t('No level')} />
+            ) : (
+              <select className="field" value={form.level ?? ''} onChange={(e) => set('level', e.target.value)}>
+                <option value="">{t('No level')}</option>
+                {CLASS_LEVELS.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
+          {item && (
+            <p className="text-xs text-surface-500 sm:col-span-2">
+              {t('The programme and level are academic details: they are fixed once the class exists and cannot be changed here.')}
+            </p>
+          )}
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Room')}</label>
             <input className="field" value={form.room} onChange={(e) => set('room', e.target.value)} required />
