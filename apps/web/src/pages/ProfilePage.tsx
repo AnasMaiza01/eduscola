@@ -76,50 +76,55 @@ export function ProfilePage() {
         <p className="mt-1 text-surface-500">Your account and connected services.</p>
       </div>
 
-      <section className="card space-y-4">
-        <div className="flex items-center gap-3">
-          {photo ? (
-            <StudentAvatar name={profile.fullName ?? profile.email} photo={photo} size="lg" />
-          ) : (
-            <div className="grid h-12 w-12 place-items-center rounded-full bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
-              <UserRound size={22} />
+      <section className="overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-sm dark:border-surface-700 dark:bg-surface-900">
+        <div className="h-20 bg-gradient-to-r from-brand-600 to-accent-500" />
+        <div className="px-6 pb-6">
+          <div className="-mt-10 flex flex-wrap items-end gap-4">
+            {photo ? (
+              <div className="rounded-full ring-4 ring-white dark:ring-surface-900">
+                <StudentAvatar name={profile.fullName ?? profile.email} photo={photo} size="lg" />
+              </div>
+            ) : (
+              <div className="grid h-20 w-20 place-items-center rounded-full bg-brand-50 text-brand-600 ring-4 ring-white dark:bg-brand-500/20 dark:text-brand-200 dark:ring-surface-900">
+                <UserRound size={34} />
+              </div>
+            )}
+            <div className="min-w-0 pb-1">
+              <div className="truncate text-xl font-semibold">{profile.fullName ?? profile.email}</div>
+              <div className="truncate text-sm text-surface-500">{profile.email}</div>
             </div>
-          )}
-          <div>
-            <div className="font-semibold">{profile.fullName ?? profile.email}</div>
-            <div className="text-sm text-surface-500">{profile.email}</div>
           </div>
+          <dl className="mt-6 grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
+            <div className="rounded-xl bg-surface-50 px-4 py-3 dark:bg-surface-800/60">
+              <dt className="text-xs font-medium uppercase tracking-wide text-surface-500">Role</dt>
+              <dd className="mt-1 font-medium">{profile.role ?? '—'}</dd>
+            </div>
+            <div className="rounded-xl bg-surface-50 px-4 py-3 dark:bg-surface-800/60">
+              <dt className="text-xs font-medium uppercase tracking-wide text-surface-500">Email</dt>
+              <dd className="mt-1 inline-flex items-center gap-1.5 font-medium">
+                {profile.emailVerified ? (
+                  <>
+                    <MailCheck size={15} className="text-emerald-500" /> Verified
+                  </>
+                ) : (
+                  <>
+                    <MailX size={15} className="text-amber-500" /> Unverified
+                  </>
+                )}
+              </dd>
+            </div>
+            <div className="rounded-xl bg-surface-50 px-4 py-3 dark:bg-surface-800/60">
+              <dt className="text-xs font-medium uppercase tracking-wide text-surface-500">Two-factor</dt>
+              <dd className="mt-1 inline-flex items-center gap-1.5 font-medium">
+                <ShieldCheck size={15} className={profile.mfaEnabled ? 'text-emerald-500' : 'text-surface-400'} />
+                {profile.mfaEnabled ? 'Enabled' : 'Off'}
+              </dd>
+            </div>
+          </dl>
         </div>
-        <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
-          <div>
-            <dt className="text-surface-500">Role</dt>
-            <dd className="mt-0.5 font-medium">{profile.role ?? '—'}</dd>
-          </div>
-          <div>
-            <dt className="text-surface-500">Email</dt>
-            <dd className="mt-0.5 inline-flex items-center gap-1 font-medium">
-              {profile.emailVerified ? (
-                <>
-                  <MailCheck size={14} className="text-emerald-500" /> Verified
-                </>
-              ) : (
-                <>
-                  <MailX size={14} className="text-amber-500" /> Unverified
-                </>
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-surface-500">Two-factor</dt>
-            <dd className="mt-0.5 inline-flex items-center gap-1 font-medium">
-              <ShieldCheck size={14} className={profile.mfaEnabled ? 'text-emerald-500' : 'text-surface-400'} />
-              {profile.mfaEnabled ? 'Enabled' : 'Off'}
-            </dd>
-          </div>
-        </dl>
       </section>
 
-      <section className="card space-y-3">
+      <section className="space-y-3 rounded-2xl border border-surface-200 bg-white p-6 shadow-sm dark:border-surface-700 dark:bg-surface-900">
         <div className="flex items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold">Microsoft Teams</h2>
