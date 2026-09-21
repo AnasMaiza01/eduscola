@@ -1,26 +1,51 @@
 import { useEffect, useState } from 'react';
-import { UserRound, Loader2, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, ShieldCheck, MailCheck, MailX, BadgeCheck, Users } from 'lucide-react';
-import { apiProfile, apiStudentMe, apiGetStudentPhoto, MyProfile } from '../api';
+import { Link } from 'react-router-dom';
+import {
+  UserRound, Loader2, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, ShieldCheck, MailCheck, MailX, BadgeCheck,
+  Users, KeyRound, Building2, Home, ArrowRightLeft, CalendarDays, Settings, Lock,
+} from 'lucide-react';
+import {
+  apiProfile, apiStudentMe, apiGetStudentPhoto, apiListMyMemberships, apiSwitchSchool, landAfterSchoolSwitch,
+  MyProfile, SchoolMembership,
+} from '../api';
 import { useAuth } from '../auth';
 import { StudentAvatar } from '../components/StudentAvatar';
+import { ChangePasswordModal } from '../components/ChangePasswordModal';
+import { MfaCard } from '../components/MfaCard';
+import { Badge, BadgeTone } from '../components/ui/Badge';
+import { ErrorState } from '../components/ui/States';
+import { Skeleton } from '../components/Skeleton';
+import { formatDate } from '../utils/format';
+import { initialsOf } from '../utils/studentPhoto';
+
+const ROLE_TONES: Record<string, BadgeTone> = {
+  Admin: 'accent',
+  Manager: 'info',
+  Teacher: 'success',
+};
 
 /**
- * My Profile — every authenticated role. Shows the account identity plus the
- * Microsoft Teams provisioning state: an Active/Pending/Failed badge and, for
- * active accounts, an "Open Teams" button. When the platform integration is
- * not configured the Teams card degrades to a "Not configured" note.
+ * My Profile — every authenticated role. The account's identity, its security
+ * (password + two-factor, which used to live on the Admin-only Settings page,
+ * leaving every other role with no way to enrol 2FA), the schools this account
+ * belongs to, and the Microsoft Teams provisioning state. When the platform
+ * integration is not configured the Teams card degrades to a "Not configured"
+ * note.
  */
 export function ProfilePage() {
   const { user } = useAuth();
   const [profile, setProfile] = useState<MyProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [photo, setPhoto] = useState<string | null>(null);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    setError(null);
     apiProfile()
       .then(setProfile)
       .catch((e) => setError((e as Error).message));
-  }, []);
+  }, [reloadKey]);
 
   // A Student's own face. This is an ACCOUNT page, and an account has no photo
   // — the student RECORD does, so it takes the same two hops the portals use:
@@ -39,62 +64,44 @@ export function ProfilePage() {
 
   if (error) {
     return (
-      <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
-    );
-  }
-  if (!profile) {
-    return (
-      <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
-        <Loader2 size={18} className="animate-spin" /> Loading…
+      <div className="mx-auto max-w-4xl">
+        <ErrorState
+          title="Could not load your profile"
+          description={error}
+          action={<button type="button" className="btn-secondary" onClick={() => setReloadKey((k) => k + 1)}>Try again</button>}
+        />
       </div>
     );
   }
 
-  const teams = profile.teams;
-  const teamsBadge = !teams.configured ? (
-    <span className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2.5 py-1 text-xs font-medium text-surface-500 dark:bg-surface-800 dark:text-surface-400">
-      <CloudOff size={12} /> Not configured
-    </span>
-  ) : teams.status === 'active' ? (
-    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-      <CheckCircle2 size={12} /> Active
-    </span>
-  ) : teams.status === 'failed' ? (
-    <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 dark:bg-red-500/10 dark:text-red-300">
-      <XCircle size={12} /> Failed
-    </span>
-  ) : (
-    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
-      <Clock3 size={12} /> Pending
-    </span>
-  );
-
-  const displayName = profile.fullName ?? profile.email;
-  const initials = displayName
-    .split(/[\s@.]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join('');
-  const tile = 'flex items-start gap-3 rounded-xl border border-surface-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md dark:border-surface-700 dark:bg-surface-800/60';
-  const iconBox = 'grid h-10 w-10 shrink-0 place-items-center rounded-lg';
-  const label = 'text-xs font-medium uppercase tracking-wide text-surface-500';
+  const displayName = profile ? (profile.fullName?.trim() || profile.email) : '';
+  const initials = initialsOf(profile?.fullName) || (profile ? profile.email[0]!.toUpperCase() : '');
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 pb-8">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">My Profile</h1>
-        <p className="mt-1 text-surface-500">Your account and connected services.</p>
+    <div className="mx-auto max-w-4xl space-y-6 pb-8">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">My Profile</h1>
+          <p className="mt-1 text-surface-500">Your account, its security and the services connected to it.</p>
+        </div>
+        {user?.role === 'Admin' && (
+          <Link to="/dashboard/administration?tab=users" className="btn-secondary whitespace-nowrap">
+            <Users size={16} /> Manage users
+          </Link>
+        )}
       </div>
 
-      <section className="overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-sm dark:border-surface-700 dark:bg-surface-900">
+      {/* Identity hero. */}
+      <section className="overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-card dark:border-surface-800 dark:bg-surface-900">
         <div className="relative h-28 bg-gradient-to-br from-brand-600 via-brand-500 to-accent-500">
-          <div className="absolute -right-10 -top-12 h-40 w-40 rounded-full bg-white/10" />
-          <div className="absolute right-24 top-10 h-24 w-24 rounded-full bg-white/10" />
+          <div className="absolute -right-10 -top-12 h-40 w-40 rounded-full bg-white/10" aria-hidden="true" />
+          <div className="absolute right-24 top-10 h-24 w-24 rounded-full bg-white/10" aria-hidden="true" />
         </div>
         <div className="px-6 pb-6">
           <div className="-mt-12 flex flex-wrap items-end gap-4">
-            {photo ? (
+            {!profile ? (
+              <Skeleton className="h-24 w-24 rounded-full ring-4 ring-white dark:ring-surface-900" />
+            ) : photo ? (
               <div className="rounded-full shadow-md ring-4 ring-white dark:ring-surface-900">
                 <StudentAvatar name={displayName} photo={photo} size="lg" />
               </div>
@@ -104,88 +111,282 @@ export function ProfilePage() {
               </div>
             )}
             <div className="min-w-0 flex-1 pb-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="truncate text-xl font-semibold leading-tight">{displayName}</h2>
-                {profile.role && (
-                  <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/20 dark:text-brand-200">
-                    {profile.role}
-                  </span>
-                )}
-              </div>
-              <div className="mt-0.5 truncate text-sm leading-normal text-surface-500">{profile.email}</div>
+              {!profile ? (
+                <div className="space-y-2"><Skeleton className="h-6 w-48" /><Skeleton className="h-4 w-64" /></div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="truncate text-xl font-semibold leading-tight">{displayName}</h2>
+                    {profile.role && <Badge tone={ROLE_TONES[profile.role] ?? 'neutral'}>{profile.role}</Badge>}
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-surface-500">
+                    <span className="truncate">{profile.email}</span>
+                    {user?.school && (
+                      <span className="inline-flex items-center gap-1"><Building2 size={13} /> {user.school}</span>
+                    )}
+                    <span className="inline-flex items-center gap-1"><CalendarDays size={13} /> Member since {formatDate(profile.createdAt)}</span>
+                  </div>
+                </>
+              )}
             </div>
           </div>
+
           <dl className="mt-6 grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
-            <div className={tile}>
-              <span className={`${iconBox} bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-200`}>
-                <BadgeCheck size={20} />
-              </span>
-              <div className="min-w-0">
-                <dt className={label}>Role</dt>
-                <dd className="mt-1 truncate font-semibold">{profile.role ?? '—'}</dd>
-              </div>
-            </div>
-            <div className={tile}>
-              <span className={`${iconBox} ${profile.emailVerified ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300'}`}>
-                {profile.emailVerified ? <MailCheck size={20} /> : <MailX size={20} />}
-              </span>
-              <div className="min-w-0">
-                <dt className={label}>Email</dt>
-                <dd className="mt-1 font-semibold">{profile.emailVerified ? 'Verified' : 'Unverified'}</dd>
-              </div>
-            </div>
-            <div className={tile}>
-              <span className={`${iconBox} ${profile.mfaEnabled ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-surface-100 text-surface-500 dark:bg-surface-700 dark:text-surface-300'}`}>
-                <ShieldCheck size={20} />
-              </span>
-              <div className="min-w-0">
-                <dt className={label}>Two-factor</dt>
-                <dd className="mt-1 font-semibold">{profile.mfaEnabled ? 'Enabled' : 'Off'}</dd>
-              </div>
-            </div>
+            <FactTile
+              icon={<BadgeCheck size={20} />}
+              tone="brand"
+              label="Role"
+              value={profile ? (profile.role ?? '—') : null}
+              hint={profile?.role ? 'in this school' : 'no role assigned yet'}
+            />
+            <FactTile
+              icon={profile?.emailVerified ? <MailCheck size={20} /> : <MailX size={20} />}
+              tone={!profile ? 'neutral' : profile.emailVerified ? 'success' : 'warning'}
+              label="Email"
+              value={profile ? (profile.emailVerified ? 'Verified' : 'Unverified') : null}
+              hint={profile?.emailVerified ? 'address confirmed' : 'check your inbox for the activation link'}
+            />
+            <FactTile
+              icon={<ShieldCheck size={20} />}
+              tone={!profile ? 'neutral' : profile.mfaEnabled ? 'success' : 'neutral'}
+              label="Two-factor"
+              value={profile ? (profile.mfaEnabled ? 'Enabled' : 'Off') : null}
+              hint={profile?.mfaEnabled ? 'authenticator app required at sign-in' : 'recommended — set it up below'}
+            />
           </dl>
         </div>
       </section>
 
-      <section className="space-y-4 rounded-2xl border border-surface-200 bg-white p-6 shadow-sm dark:border-surface-700 dark:bg-surface-900">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <span className={`${iconBox} bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-200`}>
-              <Users size={20} />
-            </span>
-            <div>
-              <h2 className="text-lg font-semibold leading-tight">Microsoft Teams</h2>
-              <p className="text-sm text-surface-500">Your school Teams account, provisioned automatically.</p>
+      <div className="grid gap-6 lg:grid-cols-5">
+        {/* Security column. */}
+        <div className="space-y-6 lg:col-span-3">
+          <section className="card space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-200">
+                  <Lock size={20} />
+                </span>
+                <div>
+                  <h2 className="text-lg font-semibold leading-tight">Password</h2>
+                  <p className="text-sm text-surface-500">Choose a new password for this account. Your current one is required.</p>
+                </div>
+              </div>
             </div>
-          </div>
-          {teamsBadge}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-surface-200 bg-surface-50 px-4 py-3 dark:border-surface-700 dark:bg-surface-800/60">
+              <div className="min-w-0 text-sm">
+                <div className="font-medium">Sign-in password</div>
+                <div className="text-xs text-surface-500">Every other session on this account is signed out when it changes.</div>
+              </div>
+              <button type="button" className="btn-secondary whitespace-nowrap" onClick={() => setChangingPassword(true)}>
+                <KeyRound size={16} /> Change password
+              </button>
+            </div>
+          </section>
+
+          <MfaCard onChange={(enabled) => setProfile((p) => (p ? { ...p, mfaEnabled: enabled } : p))} />
         </div>
-        {!teams.configured ? (
-          <p className="text-sm text-surface-500">
-            Teams provisioning is not configured for this platform yet. Once it is, your account will be connected
-            automatically.
-          </p>
-        ) : teams.status === 'active' ? (
-          <a
-            href="https://teams.microsoft.com"
-            target="_blank"
-            rel="noreferrer"
-            className="btn-primary inline-flex w-fit items-center"
-          >
-            <ExternalLink size={15} className="mr-1.5" /> Open Teams
-          </a>
-        ) : teams.status === 'failed' ? (
-          <p className="text-sm text-red-600 dark:text-red-300">
-            Provisioning failed{teams.error ? `: ${teams.error}` : ''}. Your administrator can retry it from the Users
-            page.
-          </p>
-        ) : (
-          <p className="text-sm text-surface-500">
-            Your Teams account is being set up. Check back shortly — or ask your administrator to trigger it from the
-            Users page.
-          </p>
-        )}
-      </section>
+
+        {/* Memberships + connected services column. */}
+        <div className="space-y-6 lg:col-span-2">
+          <MySchoolsCard currentTenantId={user?.tenantId ?? null} />
+          <TeamsCard profile={profile} />
+        </div>
+      </div>
+
+      {changingPassword && <ChangePasswordModal onClose={() => setChangingPassword(false)} />}
     </div>
+  );
+}
+
+const FACT_TONES = {
+  neutral: 'bg-surface-100 text-surface-500 dark:bg-surface-700 dark:text-surface-300',
+  brand: 'bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-200',
+  success: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300',
+  warning: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300',
+} as const;
+
+function FactTile({
+  icon, tone, label, value, hint,
+}: {
+  icon: React.ReactNode; tone: keyof typeof FACT_TONES; label: string; value: string | null; hint?: string;
+}) {
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-surface-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md dark:border-surface-700 dark:bg-surface-800/60">
+      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${FACT_TONES[tone]}`} aria-hidden="true">{icon}</span>
+      <div className="min-w-0">
+        <dt className="text-xs font-medium uppercase tracking-wide text-surface-500">{label}</dt>
+        {value === null ? (
+          <Skeleton className="mt-1.5 h-5 w-20" />
+        ) : (
+          <dd className="mt-1 truncate font-semibold">{value}</dd>
+        )}
+        {hint && value !== null && <dd className="mt-0.5 truncate text-xs text-surface-400">{hint}</dd>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The schools this account belongs to (one account, several schools). The
+ * header already has a switcher, but it is a bare <select> that only appears
+ * with 2+ schools; here each school is spelled out with the role held THERE,
+ * which differs from school to school.
+ */
+function MySchoolsCard({ currentTenantId }: { currentTenantId: string | null }) {
+  const [memberships, setMemberships] = useState<SchoolMembership[] | null>(null);
+  const [current, setCurrent] = useState<string>(currentTenantId ?? '');
+  const [switching, setSwitching] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    apiListMyMemberships()
+      .then(({ current, memberships }) => { if (live) { setMemberships(memberships); if (current) setCurrent(current); } })
+      .catch(() => { if (live) setMemberships([]); });
+    return () => { live = false; };
+  }, []);
+
+  async function switchTo(m: SchoolMembership) {
+    if (switching || m.tenantId === current || !m.available) return;
+    setSwitching(m.tenantId);
+    setError(null);
+    try {
+      // The new session is already stored, so the handoff picks it up. This MUST
+      // change host when we are on a school's subdomain — the new token would be
+      // refused by the old one's guard.
+      landAfterSchoolSwitch(await apiSwitchSchool(m.tenantId), '/dashboard/profile');
+    } catch (e) {
+      setError((e as Error).message);
+      setSwitching(null);
+    }
+  }
+
+  return (
+    <section className="card space-y-4">
+      <div className="flex items-start gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-200">
+          <Building2 size={20} />
+        </span>
+        <div>
+          <h2 className="text-lg font-semibold leading-tight">My schools</h2>
+          <p className="text-sm text-surface-500">One account, and the role you hold in each school.</p>
+        </div>
+      </div>
+
+      {memberships === null ? (
+        <div className="space-y-2">
+          <Skeleton className="h-12 w-full rounded-xl" />
+          <Skeleton className="h-12 w-full rounded-xl" />
+        </div>
+      ) : memberships.length === 0 ? (
+        <p className="text-sm text-surface-500">Your memberships could not be listed right now.</p>
+      ) : (
+        <ul className="space-y-2">
+          {memberships.map((m) => {
+            const isCurrent = m.tenantId === current;
+            return (
+              <li
+                key={m.tenantId}
+                className={
+                  'flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 '
+                  + (isCurrent
+                    ? 'border-brand-300 bg-brand-50/60 dark:border-brand-500/40 dark:bg-brand-500/10'
+                    : 'border-surface-200 dark:border-surface-700')
+                }
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate text-sm font-medium">{m.name}</span>
+                    {isCurrent && <Badge tone="info">Current</Badge>}
+                    {m.isHome && (
+                      <Badge tone="neutral">
+                        <span title="Where a sign-in on the main site lands" className="inline-flex items-center gap-1"><Home size={11} /> Home</span>
+                      </Badge>
+                    )}
+                    {!m.available && <Badge tone="danger">Unavailable</Badge>}
+                  </div>
+                  <div className="text-xs text-surface-500">{m.role ?? 'No role'}</div>
+                </div>
+                {!isCurrent && m.available && (
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-600 hover:bg-brand-50 disabled:opacity-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
+                    onClick={() => switchTo(m)}
+                    disabled={switching !== null}
+                  >
+                    {switching === m.tenantId ? <Loader2 size={13} className="animate-spin" /> : <ArrowRightLeft size={13} />} Switch
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+    </section>
+  );
+}
+
+function TeamsCard({ profile }: { profile: MyProfile | null }) {
+  const teams = profile?.teams;
+  const badge = !profile ? (
+    <Skeleton className="h-6 w-20 rounded-full" />
+  ) : !teams!.configured ? (
+    <Badge tone="neutral"><CloudOff size={12} /> Not configured</Badge>
+  ) : teams!.status === 'active' ? (
+    <Badge tone="success"><CheckCircle2 size={12} /> Active</Badge>
+  ) : teams!.status === 'failed' ? (
+    <Badge tone="danger"><XCircle size={12} /> Failed</Badge>
+  ) : (
+    <Badge tone="warning"><Clock3 size={12} /> Pending</Badge>
+  );
+
+  return (
+    <section className="card space-y-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-200">
+            <Users size={20} />
+          </span>
+          <div>
+            <h2 className="text-lg font-semibold leading-tight">Microsoft Teams</h2>
+            <p className="text-sm text-surface-500">Your school Teams account, provisioned automatically.</p>
+          </div>
+        </div>
+        {badge}
+      </div>
+      {!profile || !teams ? (
+        <Skeleton className="h-4 w-3/4" />
+      ) : !teams.configured ? (
+        <p className="text-sm text-surface-500">
+          Teams provisioning is not configured for this platform yet. Once it is, your account will be connected
+          automatically.
+        </p>
+      ) : teams.status === 'active' ? (
+        <div className="space-y-2">
+          {teams.provisionedAt && (
+            <p className="text-xs text-surface-400">Connected on {formatDate(teams.provisionedAt)}</p>
+          )}
+          <a href="https://teams.microsoft.com" target="_blank" rel="noreferrer" className="btn-primary inline-flex w-fit items-center">
+            <ExternalLink size={15} /> Open Teams
+          </a>
+        </div>
+      ) : teams.status === 'failed' ? (
+        <p className="text-sm text-red-600 dark:text-red-300">
+          Provisioning failed{teams.error ? `: ${teams.error}` : ''}. Your administrator can retry it from the Users
+          page.
+        </p>
+      ) : (
+        <p className="text-sm text-surface-500">
+          Your Teams account is being set up. Check back shortly — or ask your administrator to trigger it from the
+          Users page.
+        </p>
+      )}
+      {profile?.role === 'Admin' && (
+        <Link to="/dashboard/settings" className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">
+          <Settings size={12} /> School settings
+        </Link>
+      )}
+    </section>
   );
 }
