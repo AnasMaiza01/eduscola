@@ -478,6 +478,13 @@ export const FR: Record<string, string> = {
   'Document types': 'Types de document',
   'Duration (years)': 'Durée (années)',
   'Edit class': 'Modifier la classe',
+  'CC': 'CC',
+  'CC rule': 'Règle CC',
+  "From the filière's subjects (heaviest semester)": 'Calculé à partir des matières de la filière (semestre le plus chargé)',
+  'The filière has no subjects for this year yet — enter the hours manually.': "La filière n'a pas encore de matières pour cette année — saisissez les heures manuellement.",
+  'Inherited from the filière — change it in the Académique module.': 'Héritée de la filière — modifiez-la dans le module Académique.',
+  "This class still has its own formula, which overrides the filière's": 'Cette classe a encore sa propre formule, qui remplace celle de la filière',
+  "Use the filière's formula": 'Utiliser la formule de la filière',
   'The programme and level are academic details: they are fixed once the class exists and cannot be changed here.':
     'La filière et le niveau sont des données académiques : ils sont fixés à la création de la classe et ne peuvent pas être modifiés ici.',
   'Edit program': 'Modifier la filière',

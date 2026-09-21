@@ -379,6 +379,55 @@ export function ClassModal({
   const [formulaSaving, setFormulaSaving] = useState(false);
   const [formulaMsg, setFormulaMsg] = useState<string | null>(null);
 
+  /*
+   * Feedback #384: the weekly hours and the grading formula are INHERITED from
+   * the filière (Académique), not typed per class. The subjects are derived
+   * exactly as the Matières tab derives them, from the class's own year.
+   */
+  const yearId = item?.academic_year_id ?? academicYearId;
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [modules, setModules] = useState<Module[]>([]);
+  const [inheritLoading, setInheritLoading] = useState(false);
+  const programId = (form.programId ?? '').toString() || null;
+  useEffect(() => {
+    if (!programId) {
+      setModules([]);
+      return;
+    }
+    let live = true;
+    setInheritLoading(true);
+    Promise.all([
+      courses.length ? Promise.resolve() : apiListCourses({ academicYearId: yearId }).then((c) => live && setCourses(c)).catch(() => undefined),
+      apiListModules({ programId, academicYearId: yearId }).then((m) => live && setModules(m)).catch(() => live && setModules([])),
+    ]).finally(() => live && setInheritLoading(false));
+    return () => {
+      live = false;
+    };
+  }, [programId, yearId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const moduleById = useMemo(() => new Map(modules.map((m) => [String(m.id), m])), [modules]);
+  const subjects = useMemo(
+    () => programmeCoursesFor(courses, moduleById, programId, classStudyYear((form.level ?? '').toString() || null)),
+    [courses, moduleById, programId, form.level],
+  );
+  // null = nothing to inherit from (no filière, or a filière with no subjects
+  // yet) — the hours then stay a manual entry rather than a forced 0.
+  const inherited = subjects.length ? inheritedWeeklyHours(subjects, moduleById) : null;
+  // The picker's list is filtered by the header year; the class's own filière
+  // may not be in it, and without it the formula would look un-inherited.
+  const [fetchedProgram, setFetchedProgram] = useState<Program | null>(null);
+  const listedProgram = programId ? programs.find((p) => p.id === programId) ?? null : null;
+  useEffect(() => {
+    setFetchedProgram(null);
+    if (!programId || listedProgram) return;
+    let live = true;
+    apiGetProgram(programId).then((r) => live && setFetchedProgram(r.program)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [programId, listedProgram]);
+  const program = listedProgram ?? fetchedProgram;
+  const hasOverride = ccW !== '' || exW !== '';
+
   useEffect(() => {
     apiListPrograms(undefined, academicYearId).then(setPrograms).catch(() => setPrograms([]));
     if (item) {
@@ -432,7 +481,7 @@ export function ClassModal({
    */
   const programLabel = (() => {
     if (!form.programId) return t('No program');
-    const p = programs.find((x) => x.id === form.programId);
+    const p = program;
     return p ? `${p.code} — ${p.name}` : item?.program_name ?? String(form.programId);
   })();
 
@@ -451,7 +500,7 @@ export function ClassModal({
         room: form.room.trim(),
         capacity: Number(form.capacity) || 1,
         schedule: (form.schedule ?? '').toString().trim() || null,
-        hoursPerWeek: Number(form.hoursPerWeek) || 0,
+        hoursPerWeek: inherited ? inherited.hours : Number(form.hoursPerWeek) || 0,
         programId: (form.programId ?? '').toString().trim() || null,
         level: (form.level ?? '').toString().trim() || null,
       };
@@ -548,7 +597,22 @@ export function ClassModal({
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Hours / week')}</label>
-            <input className="field" type="number" min={0} step="0.5" value={form.hoursPerWeek ?? 0} onChange={(e) => set('hoursPerWeek', Number(e.target.value))} />
+            {inheritLoading ? (
+              <ReadOnlyField value={t('Loading…')} />
+            ) : inherited ? (
+              <>
+                <ReadOnlyField value={`${inherited.hours} h`} />
+                <p className="mt-1 text-xs text-surface-500">
+                  {t("From the filière's subjects (heaviest semester)")}
+                  {inherited.bySemester.length > 1 && ` — ${inherited.bySemester.map((x) => `S${x.semester} : ${x.hours} h`).join(' · ')}`}
+                </p>
+              </>
+            ) : (
+              <>
+                <input className="field" type="number" min={0} step="0.5" value={form.hoursPerWeek ?? 0} onChange={(e) => set('hoursPerWeek', Number(e.target.value))} />
+                {programId && <p className="mt-1 text-xs text-surface-500">{t('The filière has no subjects for this year yet — enter the hours manually.')}</p>}
+              </>
+            )}
           </div>
         </div>
         <div>
@@ -563,7 +627,44 @@ export function ClassModal({
           rather than riding on the form's submit, which would imply the two
           succeed or fail together when they do not.
         */}
-        {item && (
+        {/*
+          Feedback #384: with a filière, the formula is the filière's — shown,
+          not edited. A per-class override stored before this change still
+          wins in deliberation, so it is surfaced with the one action left:
+          returning to the filière's formula. A class with NO filière has
+          nothing to inherit, so it keeps the editable override.
+        */}
+        {program ? (
+          <div className="rounded-lg border border-surface-200 p-3 dark:border-surface-800">
+            <p className="text-sm font-semibold">{t('Grading formula')}</p>
+            <div className="mt-2">
+              <ReadOnlyField value={formatGradeFormula(program.gradeFormula, t)} />
+            </div>
+            {program.ccGradeFormula && (
+              <p className="mt-1 text-xs text-surface-500">
+                {t('CC rule')} : <span className="font-mono">{program.ccGradeFormula}</span>
+              </p>
+            )}
+            <p className="mt-1 text-xs text-surface-500">{t("Inherited from the filière — change it in the Académique module.")}</p>
+            {item && hasOverride && (
+              <div className="mt-3 rounded-lg bg-amber-50 p-2.5 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                <p>
+                  {t('This class still has its own formula, which overrides the filière\'s')} : {t('CC')} {ccW || '—'} % · {t('Exam')} {exW || '—'} %.
+                </p>
+                <button
+                  type="button"
+                  className="mt-2 rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700 disabled:opacity-40"
+                  onClick={() => saveFormula(true)}
+                  disabled={formulaSaving}
+                >
+                  {formulaSaving ? t('Saving…') : t("Use the filière's formula")}
+                </button>
+              </div>
+            )}
+            {formulaMsg && <p className="mt-2 text-xs text-surface-600 dark:text-surface-300">{formulaMsg}</p>}
+          </div>
+        ) : (
+          item && (
           <div className="rounded-lg border border-surface-200 p-3 dark:border-surface-800">
             <p className="text-sm font-semibold">{t('Grading formula')}</p>
             <p className="mt-0.5 text-xs text-surface-500">
@@ -602,6 +703,7 @@ export function ClassModal({
               )}
             </div>
           </div>
+          )
         )}
         {error && <p className="text-sm text-red-600">{error}</p>}
       </div>
@@ -671,6 +773,57 @@ function ManageClassModal({
 function classStudyYear(level: string | null): number | null {
   const m = /[1-9]/.exec(level ?? '');
   return m ? Number(m[0]) : null;
+}
+
+/**
+ * The subjects a class of `programId` at `studyYear` takes: courses under the
+ * programme's modules at that year (the module carries year + semester), plus
+ * courses tied to the programme directly with no module. `moduleById` must
+ * hold the programme's modules. Shared by the Matières tab and the class
+ * dialog's inherited hours so the two can never count different subjects.
+ */
+function programmeCoursesFor(courses: Course[], moduleById: Map<string, Module>, programId: string | null, studyYear: number | null): Course[] {
+  if (!programId) return [];
+  const position = (c: Course) => (c.module_id ? moduleById.get(String(c.module_id)) : undefined);
+  return courses
+    .filter((c) => {
+      const m = position(c);
+      if (m) return studyYear == null || m.studyYear === studyYear;
+      return !c.module_id && c.program_id === programId;
+    })
+    .sort((a, b) => {
+      const ma = position(a);
+      const mb = position(b);
+      // Unpositioned subjects last; otherwise study-plan order.
+      if (!ma || !mb) return ma ? -1 : mb ? 1 : a.name.localeCompare(b.name);
+      return ma.studyYear - mb.studyYear || ma.semester - mb.semester || ma.code.localeCompare(mb.code) || a.name.localeCompare(b.name);
+    });
+}
+
+/**
+ * Weekly load of a class, inherited from its programme's subjects: summed per
+ * semester (S1 and S2 subjects are never taught in the same week), the
+ * heaviest semester being the class's figure. A subject the study plan does
+ * not position counts in every semester — nothing says when it is taught.
+ */
+function inheritedWeeklyHours(subjects: Course[], moduleById: Map<string, Module>): { hours: number; bySemester: Array<{ semester: number; hours: number }> } {
+  const bySem = new Map<number, number>();
+  let unpositioned = 0;
+  for (const c of subjects) {
+    const h = Number(c.hours_per_week) || 0;
+    const m = c.module_id ? moduleById.get(String(c.module_id)) : undefined;
+    if (m) bySem.set(m.semester, (bySem.get(m.semester) ?? 0) + h);
+    else unpositioned += h;
+  }
+  const bySemester = [...bySem.entries()].sort((a, b) => a[0] - b[0]).map(([semester, h]) => ({ semester, hours: h + unpositioned }));
+  const hours = bySemester.length ? Math.max(...bySemester.map((x) => x.hours)) : unpositioned;
+  return { hours, bySemester };
+}
+
+/** 'CC_30_EX_70' → 'CC 30 % · Examen 70 %'; anything else is shown as stored. */
+function formatGradeFormula(f: string, t: (s: string) => string): string {
+  const m = /^CC_(\d+)_EX_(\d+)$/.exec(f);
+  return m ? `${t('CC')} ${m[1]} % · ${t('Exam')} ${m[2]} %` : f;
 }
 
 /**
@@ -746,26 +899,11 @@ export function ClassTeachersSection({ klass, academicYearId, readOnly = false }
     ]).finally(() => setLoading(false));
   }, [klass.id, klass.program_id, yearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const studyYear = classStudyYear(klass.level);
   const moduleById = useMemo(() => new Map(modules.map((m) => [String(m.id), m])), [modules]);
-
-  const programmeCourses = useMemo(() => {
-    if (!klass.program_id) return [];
-    const position = (c: Course) => (c.module_id ? moduleById.get(String(c.module_id)) : undefined);
-    return courses
-      .filter((c) => {
-        const m = position(c);
-        if (m) return studyYear == null || m.studyYear === studyYear;
-        return !c.module_id && c.program_id === klass.program_id;
-      })
-      .sort((a, b) => {
-        const ma = position(a);
-        const mb = position(b);
-        // Unpositioned subjects last; otherwise study-plan order.
-        if (!ma || !mb) return ma ? -1 : mb ? 1 : a.name.localeCompare(b.name);
-        return ma.studyYear - mb.studyYear || ma.semester - mb.semester || ma.code.localeCompare(mb.code) || a.name.localeCompare(b.name);
-      });
-  }, [courses, moduleById, klass.program_id, studyYear]);
+  const programmeCourses = useMemo(
+    () => programmeCoursesFor(courses, moduleById, klass.program_id, classStudyYear(klass.level)),
+    [courses, moduleById, klass.program_id, klass.level],
+  );
 
   const manual = programmeCourses.length === 0;
   const assignmentByCourse = new Map(assignments.map((a) => [String(a.courseId), a]));
