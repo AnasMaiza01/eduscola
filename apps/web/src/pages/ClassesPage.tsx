@@ -410,7 +410,7 @@ export function ClassModal({
     [courses, moduleById, programId, form.level],
   );
   // null = nothing to inherit from (no filière, or a filière with no subjects
-  // yet) — the hours then stay a manual entry rather than a forced 0.
+  // yet) — the hours then show "—" and the stored value is not touched.
   const inherited = subjects.length ? inheritedWeeklyHours(subjects, moduleById) : null;
   // The picker's list is filtered by the header year; the class's own filière
   // may not be in it, and without it the formula would look un-inherited.
@@ -500,7 +500,10 @@ export function ClassModal({
         room: form.room.trim(),
         capacity: Number(form.capacity) || 1,
         schedule: (form.schedule ?? '').toString().trim() || null,
-        hoursPerWeek: inherited ? inherited.hours : Number(form.hoursPerWeek) || 0,
+        // Never typed: the filière's figure, or — when there is nothing to
+        // inherit from — the stored value left as it is (it feeds teacher
+        // payroll, so an edit of another field must not zero it).
+        hoursPerWeek: inherited ? inherited.hours : item ? undefined : 0,
         programId: (form.programId ?? '').toString().trim() || null,
         level: (form.level ?? '').toString().trim() || null,
       };
@@ -609,8 +612,12 @@ export function ClassModal({
               </>
             ) : (
               <>
-                <input className="field" type="number" min={0} step="0.5" value={form.hoursPerWeek ?? 0} onChange={(e) => set('hoursPerWeek', Number(e.target.value))} />
-                {programId && <p className="mt-1 text-xs text-surface-500">{t('The filière has no subjects for this year yet — enter the hours manually.')}</p>}
+                <ReadOnlyField value="—" />
+                <p className="mt-1 text-xs text-surface-500">
+                  {programId
+                    ? t("Calculated from the filière's subjects — it has none for this year yet.")
+                    : t("Calculated from the filière's subjects — choose a filière.")}
+                </p>
               </>
             )}
           </div>
