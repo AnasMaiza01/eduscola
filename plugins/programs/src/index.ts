@@ -32,6 +32,7 @@ interface ProgramRow {
   cc_grade_formula: string | null;
   price_eur: number | null;
   registration_fee: number | null;
+  hours_per_week: number | null;
   academic_year_id: string | null;
   created_at: string;
   updated_at: string;
@@ -40,6 +41,7 @@ interface ProgramRow {
 const COLUMNS =
   'id, name, code, description, duration_years::int AS duration_years, grade_formula, level, tuition::float8 AS tuition, ' +
   'regime, cc_grade_formula, price_eur::float8 AS price_eur, registration_fee::float8 AS registration_fee, ' +
+  'hours_per_week::float8 AS hours_per_week, ' +
   'academic_year_id::text AS academic_year_id, created_at, updated_at';
 
 /** The tenant's active academic year, best-effort over the bus (see students). */
@@ -74,6 +76,7 @@ async function toResponse(ctx: PluginExecutionContext, row: ProgramRow): Promise
     ccGradeFormula: row.cc_grade_formula,
     priceEur: row.price_eur,
     registrationFee: row.registration_fee,
+    hoursPerWeek: row.hours_per_week,
     academicYearId: row.academic_year_id ?? null,
     studentCount,
     courseCount,
@@ -184,6 +187,14 @@ const programs: PluginModule = {
           DROP INDEX IF EXISTS programs__program_code_active_key;
           ALTER TABLE programs__program ADD CONSTRAINT programs__program_code_key UNIQUE (code);`,
       },
+      {
+        // Feedback #388: the weekly teaching load of the filière, set in
+        // Académique. A class of the filière INHERITS it (it is not typed on
+        // the class, #384). Nullable: unset = derive from the subjects.
+        id: '0007_program_hours_per_week',
+        up: `ALTER TABLE programs__program ADD COLUMN IF NOT EXISTS hours_per_week NUMERIC;`,
+        down: `ALTER TABLE programs__program DROP COLUMN IF EXISTS hours_per_week;`,
+      },
     ],
   },
 
@@ -210,10 +221,10 @@ const programs: PluginModule = {
         if (await codeTaken(t, p.code.trim())) throw new Error(`a program with code "${p.code}" already exists`);
         const rows = await t.query<{ id: string }>(
           `INSERT INTO programs__program (name, code, description, duration_years, grade_formula, level, tuition, academic_year_id,
-                                          regime, cc_grade_formula, price_eur, registration_fee)
-           VALUES ($1,$2,$3,$4,COALESCE($5,'CC_40_EX_60'),$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+                                          regime, cc_grade_formula, price_eur, registration_fee, hours_per_week)
+           VALUES ($1,$2,$3,$4,COALESCE($5,'CC_40_EX_60'),$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
           [p.name.trim(), p.code.trim(), p.description?.trim() ?? null, p.durationYears, p.gradeFormula ?? null, p.level ?? null, p.tuition ?? null, academicYearId,
-           p.regime ?? null, p.ccGradeFormula ?? null, p.priceEur ?? null, p.registrationFee ?? null],
+           p.regime ?? null, p.ccGradeFormula ?? null, p.priceEur ?? null, p.registrationFee ?? null, p.hoursPerWeek ?? null],
         );
         t.emit('programs.program.created', 1, { id: rows[0].id, code: p.code });
         return rows[0].id;
@@ -296,6 +307,7 @@ const programs: PluginModule = {
                   price_eur        = CASE WHEN $16::boolean THEN $17 ELSE price_eur END,
                   registration_fee = CASE WHEN $18::boolean THEN $19 ELSE registration_fee END,
                   academic_year_id = CASE WHEN $20::boolean THEN $21 ELSE academic_year_id END,
+                  hours_per_week   = CASE WHEN $22::boolean THEN $23 ELSE hours_per_week END,
                   updated_at     = now()
             WHERE id = $1 AND deleted_at IS NULL
           RETURNING id`,
@@ -321,6 +333,8 @@ const programs: PluginModule = {
             p.registrationFee ?? null,
             p.academicYearId !== undefined,
             p.academicYearId ?? null,
+            p.hoursPerWeek !== undefined,
+            p.hoursPerWeek ?? null,
           ],
         );
         if (!rows[0]) throw new Error('program not found');

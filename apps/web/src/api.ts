@@ -2362,6 +2362,8 @@ export interface Program {
   ccGradeFormula?: string | null;
   level: string | null;
   tuition: number | null;
+  /** Weekly teaching load; the filière's classes inherit it (null = derive from the subjects). */
+  hoursPerWeek?: number | null;
   studentCount: number;
   courseCount: number;
   academicYearId: string | null;
@@ -2377,6 +2379,7 @@ export interface ProgramInput {
   gradeFormula?: string;
   level?: string;
   tuition?: number;
+  hoursPerWeek?: number | null;
   academicYearId?: string;
 }
 

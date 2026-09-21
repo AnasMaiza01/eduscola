@@ -36,6 +36,8 @@ export const CreateProgramSchema = blankToUndefined(
   ccGradeFormula: z.string().min(1).optional(),
   priceEur: z.number().nonnegative().optional(),
   registrationFee: z.number().nonnegative().optional(),
+  /** Weekly teaching load; classes of the filière inherit it (feedback #388). */
+  hoursPerWeek: z.number().nonnegative().max(168).optional(),
 }),
 );
 export type CreateProgramDto = z.infer<typeof CreateProgramSchema>;
@@ -53,6 +55,8 @@ export const UpdateProgramSchema = z
     ccGradeFormula: z.string().min(1).nullable().optional(),
     priceEur: z.number().nonnegative().nullable().optional(),
     registrationFee: z.number().nonnegative().nullable().optional(),
+    /** `null` clears it — classes then derive their hours from the subjects. */
+    hoursPerWeek: z.number().nonnegative().max(168).nullable().optional(),
     /**
      * Move a programme to another academic year. Create already accepts this;
      * update did not, so a programme pinned to the wrong year could not be
@@ -97,6 +101,8 @@ export interface ProgramResponse {
   priceEur: number | null;
   /** One-off registration fee, charged on top of tuition. */
   registrationFee: number | null;
+  /** Weekly teaching load of the filière, inherited by its classes (null = derive from subjects). */
+  hoursPerWeek: number | null;
   /** The scheduling__academic_year this program belongs to (null when un-scoped). */
   academicYearId: string | null;
   studentCount: number;

@@ -1038,6 +1038,8 @@ model ProgramsProgram {
   cc_grade_formula String?
   price_eur        Decimal?  @db.Decimal
   registration_fee Decimal?  @db.Decimal
+  // Weekly teaching load, inherited by the filière's classes (feedback #388).
+  hours_per_week   Decimal?  @db.Decimal
 
   @@index([academic_year_id], map: "idx_programs__program_academic_year")
   @@map("programs__program")

@@ -24,6 +24,7 @@ export function ProgramModal({
   const [gradeFormula, setGradeFormula] = useState(program?.gradeFormula ?? 'CC_40_EX_60');
   const [level, setLevel] = useState(program?.level ?? '');
   const [tuition, setTuition] = useState(program?.tuition != null ? String(program.tuition) : '');
+  const [hoursPerWeek, setHoursPerWeek] = useState(program?.hoursPerWeek != null ? String(program.hoursPerWeek) : '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,6 +41,9 @@ export function ProgramModal({
         gradeFormula: gradeFormula || undefined,
         level: level || undefined,
         tuition: tuition === '' ? undefined : Number(tuition),
+        // Emptying it on EDIT clears it (null), so the classes go back to
+        // deriving their hours from the subjects.
+        hoursPerWeek: hoursPerWeek === '' ? (program ? null : undefined) : Number(hoursPerWeek),
       };
       if (program) await apiUpdateProgram(program.id, payload);
       else await apiCreateProgram({ ...payload, description: payload.description ?? undefined, academicYearId });
@@ -92,6 +96,14 @@ export function ProgramModal({
               value={tuition}
               onChange={(e) => setTuition(e.target.value)}
             />
+          </div>
+          {/* Feedback #388: set here, inherited by every class of the filière. */}
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+              {t('Hours / week')} <span className="text-surface-400">({t('optional')})</span>
+            </label>
+            <input className="field" type="number" min={0} max={168} step="0.5" value={hoursPerWeek} onChange={(e) => setHoursPerWeek(e.target.value)} />
+            <p className="mt-1 text-xs text-surface-500">{t("Inherited by the filière's classes. Leave empty to add up its subjects' hours instead.")}</p>
           </div>
           <div className="sm:col-span-2">
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Grade formula')}</label>

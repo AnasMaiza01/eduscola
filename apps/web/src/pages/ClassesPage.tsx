@@ -411,7 +411,7 @@ export function ClassModal({
   );
   // null = nothing to inherit from (no filière, or a filière with no subjects
   // yet) — the hours then show "—" and the stored value is not touched.
-  const inherited = subjects.length ? inheritedWeeklyHours(subjects, moduleById) : null;
+  const fromSubjects = subjects.length ? inheritedWeeklyHours(subjects, moduleById) : null;
   // The picker's list is filtered by the header year; the class's own filière
   // may not be in it, and without it the formula would look un-inherited.
   const [fetchedProgram, setFetchedProgram] = useState<Program | null>(null);
@@ -426,6 +426,14 @@ export function ClassModal({
     };
   }, [programId, listedProgram]);
   const program = listedProgram ?? fetchedProgram;
+  // Feedback #388: the filière's own weekly hours (set in Académique) win;
+  // only when it has none are the subjects added up (#384).
+  const inherited: { hours: number; bySemester: Array<{ semester: number; hours: number }>; source: 'program' | 'subjects' } | null =
+    program?.hoursPerWeek != null
+      ? { hours: program.hoursPerWeek, bySemester: [], source: 'program' }
+      : fromSubjects
+        ? { ...fromSubjects, source: 'subjects' }
+        : null;
   const hasOverride = ccW !== '' || exW !== '';
 
   useEffect(() => {
@@ -610,7 +618,7 @@ export function ClassModal({
               <>
                 <ReadOnlyField value={`${inherited.hours} h`} />
                 <p className="mt-1 text-xs text-surface-500">
-                  {t("From the filière's subjects (heaviest semester)")}
+                  {inherited.source === 'program' ? t('Set on the filière in the Académique module') : t("From the filière's subjects (heaviest semester)")}
                   {inherited.bySemester.length > 1 && ` — ${inherited.bySemester.map((x) => `S${x.semester} : ${x.hours} h`).join(' · ')}`}
                 </p>
               </>
@@ -619,7 +627,7 @@ export function ClassModal({
                 <ReadOnlyField value="—" />
                 <p className="mt-1 text-xs text-surface-500">
                   {programId
-                    ? t("Calculated from the filière's subjects — it has none for this year yet.")
+                    ? t('Set the hours on the filière in the Académique module.')
                     : t("Calculated from the filière's subjects — choose a filière.")}
                 </p>
               </>
