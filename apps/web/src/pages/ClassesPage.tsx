@@ -481,8 +481,12 @@ export function ClassModal({
    */
   const programLabel = (() => {
     if (!form.programId) return t('No program');
-    const p = program;
-    return p ? `${p.code} — ${p.name}` : item?.program_name ?? String(form.programId);
+    // Feedback #385: by NAME, never the id. A filière that is no longer
+    // listed has been deleted; the class still names it (the server resolves
+    // deleted filières) and says so.
+    if (program) return program.name;
+    if (item?.program_name) return `${item.program_name} (${t('deleted filière')})`;
+    return t('Unknown filière');
   })();
 
   const set = <K extends keyof ClassInput>(k: K, v: ClassInput[K]) => setForm((f) => ({ ...f, [k]: v }));

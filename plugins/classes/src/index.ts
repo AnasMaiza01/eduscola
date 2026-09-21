@@ -90,7 +90,9 @@ async function resolveProgramNames(ctx: PluginExecutionContext, programIds: Arra
   }
   for (const id of unique) {
     if (out.has(id)) continue;
-    const res = await ctx.request('programs', 'getById', 1, { id });
+    // includeDeleted: a class still following a soft-deleted filière shows its
+    // name, not its id (feedback #385).
+    const res = await ctx.request('programs', 'getById', 1, { id, includeDeleted: true });
     out.set(id, res.ok ? ((res.payload as { program?: { name?: string } }).program?.name ?? null) : null);
   }
   return out;

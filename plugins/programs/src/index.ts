@@ -251,7 +251,13 @@ const programs: PluginModule = {
     reg.onRequest('getById', 1, async (payload, ctx) => {
       const id = String((payload as { id?: unknown }).id ?? '').trim();
       if (!id) throw new Error('id is required');
-      const row = await fetchRow(ctx, id);
+      // Bus-only opt-in (no HTTP route passes it): a record that still points
+      // at a soft-deleted programme must be able to NAME it rather than show a
+      // bare id. Every other caller keeps "deleted = not found".
+      const includeDeleted = (payload as { includeDeleted?: unknown }).includeDeleted === true;
+      const row = includeDeleted
+        ? (await ctx.db.query<ProgramRow>(`SELECT ${COLUMNS} FROM programs__program WHERE id = $1`, [id]))[0] ?? null
+        : await fetchRow(ctx, id);
       if (!row) return { program: null };
       return { program: await toResponse(ctx, row) };
     });

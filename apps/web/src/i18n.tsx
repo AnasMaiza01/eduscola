@@ -478,6 +478,8 @@ export const FR: Record<string, string> = {
   'Document types': 'Types de document',
   'Duration (years)': 'Durée (années)',
   'Edit class': 'Modifier la classe',
+  'deleted filière': 'filière supprimée',
+  'Unknown filière': 'Filière inconnue',
   'CC': 'CC',
   'CC rule': 'Règle CC',
   "From the filière's subjects (heaviest semester)": 'Calculé à partir des matières de la filière (semestre le plus chargé)',
