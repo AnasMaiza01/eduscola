@@ -50,7 +50,14 @@ export function CookieBanner() {
       // unanswered banner never covers a dialog's action buttons (feedback #1,
       // test_tenant_2026's "Ajouter un module" — the Save button was hidden
       // behind this banner on a fresh session that hadn't dismissed it yet).
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-surface-200 bg-white/95 px-4 py-4 shadow-elevated backdrop-blur dark:border-surface-800 dark:bg-surface-900/95"
+      // Dev only: the four floating dev buttons run in a HORIZONTAL row along the
+      // bottom-right (DevEditor.tsx), wide enough to cover "Accepter" on a laptop
+      // viewport. Production has only the two-button vertical stack, which never
+      // reaches the centred content.
+      className={
+        'fixed inset-x-0 bottom-0 z-30 border-t border-surface-200 bg-white/95 px-4 py-4 shadow-elevated backdrop-blur dark:border-surface-800 dark:bg-surface-900/95'
+        + (import.meta.env.DEV ? ' lg:pr-[19rem]' : '')
+      }
     >
       <div className="mx-auto flex max-w-5xl flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">

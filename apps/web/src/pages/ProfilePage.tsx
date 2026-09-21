@@ -97,7 +97,9 @@ export function ProfilePage() {
           <div className="absolute -right-10 -top-12 h-40 w-40 rounded-full bg-white/10" aria-hidden="true" />
           <div className="absolute right-24 top-10 h-24 w-24 rounded-full bg-white/10" aria-hidden="true" />
         </div>
-        <div className="px-6 pb-6">
+        {/* `relative`: the hero above is positioned (for its decorative circles), so
+            without this the avatar's negative-margin overlap paints BEHIND it. */}
+        <div className="relative px-6 pb-6">
           <div className="-mt-12 flex flex-wrap items-end gap-4">
             {!profile ? (
               <Skeleton className="h-24 w-24 rounded-full ring-4 ring-white dark:ring-surface-900" />
@@ -144,14 +146,14 @@ export function ProfilePage() {
               tone={!profile ? 'neutral' : profile.emailVerified ? 'success' : 'warning'}
               label="Email"
               value={profile ? (profile.emailVerified ? 'Verified' : 'Unverified') : null}
-              hint={profile?.emailVerified ? 'address confirmed' : 'check your inbox for the activation link'}
+              hint={profile?.emailVerified ? 'address confirmed' : 'activation link in your inbox'}
             />
             <FactTile
               icon={<ShieldCheck size={20} />}
               tone={!profile ? 'neutral' : profile.mfaEnabled ? 'success' : 'neutral'}
               label="Two-factor"
               value={profile ? (profile.mfaEnabled ? 'Enabled' : 'Off') : null}
-              hint={profile?.mfaEnabled ? 'authenticator app required at sign-in' : 'recommended — set it up below'}
+              hint={profile?.mfaEnabled ? 'app code at sign-in' : 'set it up below'}
             />
           </dl>
         </div>
@@ -343,17 +345,14 @@ function TeamsCard({ profile }: { profile: MyProfile | null }) {
 
   return (
     <section className="card space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-200">
-            <Users size={20} />
-          </span>
-          <div>
-            <h2 className="text-lg font-semibold leading-tight">Microsoft Teams</h2>
-            <p className="text-sm text-surface-500">Your school Teams account, provisioned automatically.</p>
-          </div>
+      <div className="flex items-start gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-200">
+          <Users size={20} />
+        </span>
+        <div className="min-w-0">
+          <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold leading-tight">Microsoft Teams {badge}</h2>
+          <p className="text-sm text-surface-500">Your school Teams account, provisioned automatically.</p>
         </div>
-        {badge}
       </div>
       {!profile || !teams ? (
         <Skeleton className="h-4 w-3/4" />

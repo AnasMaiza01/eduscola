@@ -362,16 +362,16 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
       <StatCard
         label="Teams accounts"
         value={stats.teamsActive}
-        hint={stats.teamsFailed > 0 ? `${stats.teamsFailed} failed` : `of ${stats.total} provisioned`}
+        hint={stats.teamsFailed > 0 ? `${stats.teamsFailed} failed` : `of ${stats.total}`}
         icon={stats.teamsFailed > 0 ? <XCircle size={20} /> : <CheckCircle2 size={20} />}
         tone={stats.teamsFailed > 0 ? 'danger' : 'success'}
         loading={loading}
       />
     ) : (
       <StatCard
-        label="Pending activation"
+        label="Activation"
         value={stats.pending}
-        hint={stats.pending > 0 ? 'admins yet to verify their email' : 'every admin has verified their email'}
+        hint={stats.pending > 0 ? 'admins awaiting email verification' : 'all admins verified'}
         icon={<Clock3 size={20} />}
         tone={stats.pending > 0 ? 'warning' : 'neutral'}
         onClick={() => toggleStatus('pending')}
@@ -395,7 +395,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
         <StatCard
           label="Accounts"
           value={stats.total}
-          hint={stats.guests > 0 ? `${stats.guests} added from other schools` : 'in this school'}
+          hint={stats.guests > 0 ? `${stats.guests} from other schools` : 'in this school'}
           icon={<Users size={20} />}
           tone="brand"
           onClick={resetFilters}
@@ -404,7 +404,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
         <StatCard
           label="Administrators"
           value={stats.admins}
-          hint="full access to this school"
+          hint="full access"
           icon={<Crown size={20} />}
           tone="info"
           onClick={() => { setRoleFilter((cur) => (cur === 'Admin' ? 'all' : 'Admin')); setPage(1); }}
@@ -414,7 +414,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
         <StatCard
           label="Suspended"
           value={stats.suspended}
-          hint={stats.suspended > 0 ? 'cannot sign in' : 'nobody is locked out'}
+          hint={stats.suspended > 0 ? 'cannot sign in' : 'none locked out'}
           icon={<ShieldAlert size={20} />}
           tone={stats.suspended > 0 ? 'danger' : 'neutral'}
           onClick={() => toggleStatus('suspended')}
