@@ -1028,6 +1028,7 @@ function MfaReminderBanner({ isAdmin }: { isAdmin: boolean }) {
   const [show, setShow] = useState(false);
   useEffect(() => {
     if (sessionStorage.getItem('eduscola.mfaDismiss') === '1') return;
+    if (localStorage.getItem('eduscola.mfaNeverShow') === '1') return;
     apiAuthMe()
       .then((m) => setShow(m.mfaEnabled === false))
       .catch(() => undefined);
@@ -1050,6 +1051,15 @@ function MfaReminderBanner({ isAdmin }: { isAdmin: boolean }) {
         className="text-amber-700/70 hover:text-amber-900 dark:hover:text-amber-200"
       >
         Dismiss
+      </button>
+      <button
+        onClick={() => {
+          localStorage.setItem('eduscola.mfaNeverShow', '1');
+          setShow(false);
+        }}
+        className="text-amber-700/70 hover:text-amber-900 dark:hover:text-amber-200"
+      >
+        Don't show again
       </button>
     </div>
   );
