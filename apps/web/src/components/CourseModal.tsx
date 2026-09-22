@@ -85,8 +85,10 @@ export function CourseModal({
         teacherIds,
         programId: programId || null,
         moduleId: moduleId || null,
-        academicYearId,
       };
+      // No academicYearId on edit: a fiche's year is set once and editing the
+      // description must not re-pin a permanent (every-year) course to the
+      // header year (feedback #394).
       if (course) await apiUpdateCourse(course.id, payload);
       else
         await apiCreateCourse({
@@ -100,7 +102,8 @@ export function CourseModal({
           teacherIds,
           programId: (payload.programId as string) ?? undefined,
           moduleId: (payload.moduleId as string) ?? undefined,
-          academicYearId: academicYearId ?? undefined,
+          // Permanent (every year) by default — same rule as modules (#394).
+          academicYearId: null,
         });
       await onSaved();
     } catch (err) {

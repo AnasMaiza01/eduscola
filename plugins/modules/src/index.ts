@@ -307,7 +307,9 @@ const modules: PluginModule = {
       const m = parsed.data;
       // Validate the referenced program exists (over the bus) BEFORE opening the tx.
       await assertProgramExists(ctx, m.programId);
-      const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
+      // null = permanent (every year); omitted = the active year; string = that year.
+      const academicYearId =
+        payload.academicYearId === null ? null : payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       const id = await ctx.tx(async (t) => {
         if (await codeTaken(t, m.code.trim())) throw new Error(`a module with code "${m.code}" already exists`);
         const rows = await t.query<{ id: string }>(
@@ -508,6 +510,7 @@ const modules: PluginModule = {
                   regime      = CASE WHEN $19::boolean THEN $20 ELSE regime END,
                   prerequisites = CASE WHEN $21::boolean THEN $22 ELSE prerequisites END,
                   study_year  = COALESCE($23, study_year),
+                  academic_year_id = CASE WHEN $24::boolean THEN $25 ELSE academic_year_id END,
                   updated_at  = now()
             WHERE id = $1 AND deleted_at IS NULL
           RETURNING id`,
@@ -535,6 +538,8 @@ const modules: PluginModule = {
             m.prerequisites !== undefined,
             m.prerequisites?.length ? m.prerequisites.join(',') : null,
             m.studyYear ?? null,
+            m.academicYearId !== undefined,
+            m.academicYearId ?? null,
           ],
         );
         if (!rows[0]) throw new Error('module not found');

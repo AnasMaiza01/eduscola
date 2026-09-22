@@ -467,7 +467,9 @@ async function authenticate() {
         ...(row.regime ? { regime: row.regime } : {}),
         ...(row.lecture != null ? { heuresCours: row.lecture } : {}),
         ...(row.workshop != null ? { heuresTp: row.workshop } : {}),
-        ...(activeYear ? { academicYearId: String(activeYear.id) } : {}),
+        // null = PERMANENT: the plan holds for every academic year until the
+        // school changes it (feedback #394); it is not re-entered each year.
+        academicYearId: null,
       };
       const prev = moduleByCode.get(norm(code));
       if (SHOW === norm(code)) console.log(`\n  --show module ${code}\n${JSON.stringify(body, null, 2)}\n  existing: ${prev ? `#${prev.id}` : 'none'}`);
@@ -488,6 +490,9 @@ async function authenticate() {
         }
         if (body.regime && prev.regime !== body.regime) patch.regime = body.regime;
         if (String(prev.programId) !== body.programId) patch.programId = body.programId;
+        // Rows created by earlier runs were pinned to the then-active year; the
+        // plan is permanent, so a re-run lifts that pin (null = every year).
+        if (prev.academicYearId != null) patch.academicYearId = null;
         if (Object.keys(patch).length === 0) { stats.modules.unchanged++; continue; }
         if (APPLY) await write('PATCH', `/modules/${prev.id}`, patch);
         stats.modules.updated++;
@@ -532,7 +537,9 @@ async function authenticate() {
         ...(f.learningOutcomes ? { learningOutcomes: f.learningOutcomes } : {}),
         ...(f.teachingMethods ? { teachingMethods: f.teachingMethods } : {}),
         ...(f.bibliography ? { bibliography: f.bibliography } : {}),
-        ...(activeYear ? { academicYearId: String(activeYear.id) } : {}),
+        // null = PERMANENT: the plan holds for every academic year until the
+        // school changes it (feedback #394); it is not re-entered each year.
+        academicYearId: null,
       };
       const prev = courseByCode.get(norm(code));
       if (SHOW === norm(code)) console.log(`\n  --show course ${code}\n${JSON.stringify({ ...body, teacherNames: f.teacherNames }, null, 2)}\n  existing: ${prev ? `#${prev.id}` : 'none'}`);
@@ -577,7 +584,7 @@ async function authenticate() {
   // ---- 7. report ---------------------------------------------------------
   const droppedUnit = wanted.filter((w) => w.row.unitCoef != null || w.row.unitEcts != null).length;
   console.log(`\n  programmes       : ${[...targets.entries()].map(([p, pr]) => `${p} → #${pr.id}`).join(', ')}`);
-  console.log(`  academic year    : ${activeYear ? activeYear.name : 'none active — rows left un-scoped'}`);
+  console.log(`  academic year    : rows are written PERMANENT (every year until changed)${activeYear ? `; header year now ${activeYear.name}` : ''}`);
   console.log(`  site rows        : ${wanted.length} (S6's ${plans.find((p) => p.semester === 6)?.modules.length ?? 0} stage rows × ${Object.keys(OPTIONS).length} options included)\n`);
   if (DO_MODULES) console.log(`  modules  created ${stats.modules.created}   updated ${stats.modules.updated}   unchanged ${stats.modules.unchanged}   failed ${stats.modules.failed}`);
   if (DO_COURSES) console.log(`  courses  created ${stats.courses.created}   updated ${stats.courses.updated}   unchanged ${stats.courses.unchanged}   failed ${stats.courses.failed}`);

@@ -47,7 +47,9 @@ export const CreateCourseSchema = blankToUndefined(
   hoursPerWeek: z.number().nonnegative().optional(),
   type: z.string().min(1).optional(), // 'CM' | 'TD' | 'TP' | …
   coefficient: z.number().nonnegative().optional(),
-  academicYearId: optionalId(), // scheduling__academic_year id
+  // scheduling__academic_year id — string: that year; omitted: the active
+  // year; explicit null: PERMANENT, listed under every year (see module.ts).
+  academicYearId: z.string().min(1).nullable().optional(),
   // iteam fidelity columns, already present in the DB (Prisma template) but
   // never exposed by this plugin until now — NOT a schema change.
   semester: z.string().min(1).optional(),

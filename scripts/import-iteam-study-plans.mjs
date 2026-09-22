@@ -211,7 +211,8 @@ async function write(method, url, body) { const o = await api(method, url, body)
         ...(unit ? { unit } : {}),
         ...(num(r[C.coef]) != null ? { coefficient: num(r[C.coef]) } : {}),
         ...(clean(r[C.regime]) ? { regime: clean(r[C.regime]) } : {}),
-        ...(activeYear ? { academicYearId: String(activeYear.id) } : {}),
+        // null = PERMANENT (every academic year until changed) — feedback #394.
+        academicYearId: null,
       };
 
       const prev = byCode.get(norm(code));
@@ -242,7 +243,7 @@ async function write(method, url, body) { const o = await api(method, url, body)
   const totalUnits = [...unitsByProgram.values()].reduce((n, s) => n + s.size, 0);
   console.log(`  module rows read : ${rowsSeen}`);
   console.log(`  UE instances     : ${totalUnits}  (set as the \`unit\` label on their modules)`);
-  console.log(`  academic year    : ${activeYear ? activeYear.name : 'none active — modules left un-scoped'}\n`);
+  console.log(`  academic year    : modules are written PERMANENT (every year until changed)${activeYear ? `; header year now ${activeYear.name}` : ''}\n`);
   console.log(`  created ${created}   updated ${updated}   unchanged ${skipped}   failed ${failed}`);
 
   if (problems.length) {

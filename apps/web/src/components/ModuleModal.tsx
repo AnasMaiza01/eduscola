@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { apiCreateModule, apiUpdateModule, Module, ModuleInput, Program } from '../api';
 import { Modal } from './ui/Modal';
 import { useI18n } from '../i18n';
+import { useAcademicYear } from '../academic-year';
 import { studyYearLabel } from '../utils/studyYear';
 
 /**
@@ -49,6 +50,16 @@ export function ModuleModal({
   const [description, setDescription] = useState(module?.description ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /*
+   * Feedback #394: a study plan is STANDING — it holds for every year until
+   * someone changes it — so "every year" is the default and a single year is
+   * the explicit exception. null on the wire = permanent (modules.list returns
+   * NULL-year rows under every header year); a year id pins it to that year.
+   */
+  const { years, selected: headerYear } = useAcademicYear();
+  const pinnedYearId = module ? module.academicYearId : academicYearId ?? null;
+  const [validity, setValidity] = useState<'all' | 'year'>(module ? (module.academicYearId ? 'year' : 'all') : 'all');
+  const pinnedYearName = pinnedYearId ? years.find((y) => String(y.id) === pinnedYearId)?.name ?? headerYear?.name ?? pinnedYearId : null;
   // A module sits in an année d'études and one of its TWO semesters (feedback
   // #381: "there is no semester 5 or 6"). The year range follows the picked
   // programme's duration; a programme with no duration gets a free number.
@@ -79,7 +90,7 @@ export function ModuleModal({
         heuresTp: heuresTp === '' ? null : Number(heuresTp),
         regime: regime || null,
         prerequisites: prereq.length > 0 ? prereq : null,
-        academicYearId: academicYearId ?? null,
+        academicYearId: validity === 'year' ? pinnedYearId : null,
       };
       if (module) await apiUpdateModule(module.id, payload);
       else await apiCreateModule({ ...payload, description: payload.description ?? undefined });
@@ -186,6 +197,18 @@ export function ModuleModal({
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours — TP <span className="text-surface-400">(optional)</span></label>
           <input className="field" type="number" min={0} step="0.5" value={heuresTp} onChange={(e) => setHeuresTp(e.target.value)} />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Valid for</label>
+          <select className="field" value={validity} onChange={(e) => setValidity(e.target.value === 'year' ? 'year' : 'all')}>
+            <option value="all">Every academic year — until it is changed</option>
+            {pinnedYearId && <option value="year">{pinnedYearName} only</option>}
+          </select>
+          <p className="mt-1 text-xs text-surface-400">
+            {validity === 'all'
+              ? 'The module stays in the study plan whatever year the header shows. Edit it here to change it for every year.'
+              : 'The module is listed under that academic year only.'}
+          </p>
         </div>
         <div className="sm:col-span-2">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">

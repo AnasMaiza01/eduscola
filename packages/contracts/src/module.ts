@@ -38,7 +38,13 @@ export const CreateModuleSchema = blankToUndefined(
   heuresTp: z.number().nonnegative().optional(),
   regime: z.string().min(1).optional(), // 'normal' | 'special' | …
   prerequisites: z.array(z.string().min(1)).optional(), // prerequisite module ids
-  academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
+  /**
+   * scheduling__academic_year id. Three states: a string pins the module to
+   * that year; OMITTED defaults to the active year; an explicit NULL makes it
+   * PERMANENT — listed under every year until it is changed (feedback #394:
+   * a study plan is standing, not re-entered each September).
+   */
+  academicYearId: z.string().min(1).nullable().optional(),
 }),
 );
 export type CreateModuleDto = z.infer<typeof CreateModuleSchema>;
@@ -61,6 +67,8 @@ export const UpdateModuleSchema = z
     heuresTp: z.number().nonnegative().nullable().optional(),
     regime: z.string().min(1).nullable().optional(),
     prerequisites: z.array(z.string().min(1)).nullable().optional(),
+    /** A string re-pins the module to that year; null makes it permanent (every year). */
+    academicYearId: z.string().min(1).nullable().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: 'at least one field is required',

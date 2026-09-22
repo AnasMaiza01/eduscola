@@ -434,7 +434,9 @@ const courses: PluginModule = {
         semester, level, heuresCours, heuresTp, heuresProjet, heuresTravailPersonnel, regime,
         objectives, learningOutcomes, teachingMethods, bibliography,
       } = parsed.data;
-      const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
+      // null = permanent (every year); omitted = the active year; string = that year.
+      const academicYearId =
+        payload.academicYearId === null ? null : payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       // The set the caller asked for; a bare `teacherId` is a one-element set.
       const teacherIds = requestedTeacherIds(parsed.data) ?? [];
 

@@ -134,7 +134,8 @@ export class ModulesController {
       heuresTp?: number;
       regime?: string;
       prerequisites?: string[];
-      academicYearId?: string;
+      /** string: that year; omitted: active year; null: permanent (every year). */
+      academicYearId?: string | null;
     },
   ) {
     const res = await this.call('create', { ...body });
