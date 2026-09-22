@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
+import { EntityPicker } from '../components/EntityPicker';
 import { Archive, ArchiveRestore, Inbox, Loader2, Mail, MailOpen, Paperclip, PenSquare, Reply, Send, Star, Trash2, X } from 'lucide-react';
 import {
   apiArchiveMessage,
@@ -304,6 +305,10 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
    */
   const [recipients, setRecipients] = useState<Array<{ email: string; name: string | null }>>([]);
   const [recipientInput, setRecipientInput] = useState('');
+  // The directory lists teachers/students/parents only; anyone else (a
+  // Manager, another Admin) is reached by typing their address, kept behind
+  // a disclosure so the picker stays the one obvious control (feedback #393).
+  const [showEmailInput, setShowEmailInput] = useState(false);
   /*
    * Audiences are fetched, not assumed: the endpoint already filters them to
    * what THIS caller may address (a teacher gets their own classes, a student
@@ -425,7 +430,15 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
     }
   }
 
-  const options = directory.filter((d) => d.email !== myEmail);
+  const kindLabel = { teacher: t('Teacher'), student: t('Student'), parent: t('Parent') } as const;
+  const pickerOptions = useMemo(
+    () =>
+      directory
+        .filter((d) => d.email !== myEmail && !recipients.some((r) => r.email === d.email))
+        .map((d) => ({ id: d.email, label: d.name, hint: `${d.email} · ${kindLabel[d.kind]}` })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [directory, myEmail, recipients, t],
+  );
 
   return createPortal(
     <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
@@ -451,7 +464,7 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
                   (mode === m ? 'bg-white shadow-sm dark:bg-surface-900' : 'text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')
                 }
               >
-                {m === 'person' ? t('To a person') : t('To a group')}
+                {m === 'person' ? t('To one or more people') : t('To a whole group')}
               </button>
             ))}
           </div>
@@ -473,6 +486,13 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
             </select>
             <span className="mt-1 block text-xs font-normal text-surface-500">
               {t('Everyone in the group receives their own copy — they cannot see the other recipients.')}
+            </span>
+            <span className="mt-1 block text-xs font-normal text-surface-500">
+              {t('To hand-pick several people instead, use')}{' '}
+              <button type="button" onClick={() => setMode('person')} className="font-medium text-brand-600 underline-offset-2 hover:underline dark:text-brand-300">
+                {t('To one or more people')}
+              </button>
+              .
             </span>
           </label>
         ) : (
@@ -498,36 +518,49 @@ function ComposeModal({ replyTo, onClose, onSent }: { replyTo: Message | null; o
               ))}
             </div>
           )}
-          <input
-            id="messages-to"
-            list="messages-directory"
-            value={recipientInput}
-            onChange={(e) => {
-              // Picking from the datalist lands the whole address in one change —
-              // commit it as a chip rather than leaving it as loose text.
-              const v = e.target.value;
-              if (options.some((d) => d.email === v.trim().toLowerCase())) addRecipient(v);
-              else setRecipientInput(v);
-            }}
-            onKeyDown={(e) => {
-              if ((e.key === 'Enter' || e.key === ',') && recipientInput.trim()) {
-                e.preventDefault(); // Enter adds a recipient here; it must not submit the form
-                addRecipient(recipientInput);
-              }
-            }}
-            required={recipients.length === 0}
-            placeholder={recipients.length ? t('Add another person…') : t('Pick a person or type an email…')}
-            className="mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm font-normal dark:border-surface-700 dark:bg-surface-800"
-          />
-          <datalist id="messages-directory">
-            {options.map((d) => (
-              <option key={d.email} value={d.email}>{`${d.name} (${d.kind})`}</option>
-            ))}
-          </datalist>
+          {/*
+            An "add one" picker feeding the chips above (the same shape as the
+            course-teacher picker): value stays empty, every choice becomes a chip
+            and the box is ready for the next name. A native <datalist> hid this —
+            nothing said the list took more than one person (feedback #393).
+          */}
+          <div className="mt-1 font-normal">
+            <EntityPicker
+              options={pickerOptions}
+              value=""
+              onChange={(email) => { if (email) addRecipient(email); }}
+              label={recipients.length ? t('Add another person…') : t('Add a recipient')}
+              placeholder={t('Search a teacher, student or parent…')}
+              emptyText={t('No one matches')}
+              required={recipients.length === 0 && !recipientInput.trim()}
+              allowClear={false}
+            />
+          </div>
+          {showEmailInput ? (
+            <input
+              id="messages-to"
+              type="email"
+              value={recipientInput}
+              onChange={(e) => setRecipientInput(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ',') && recipientInput.trim()) {
+                  e.preventDefault(); // Enter adds a recipient here; it must not submit the form
+                  addRecipient(recipientInput);
+                }
+              }}
+              autoFocus
+              placeholder={t('Type an e-mail address and press Enter')}
+              className="mt-2 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm font-normal dark:border-surface-700 dark:bg-surface-800"
+            />
+          ) : (
+            <button type="button" onClick={() => setShowEmailInput(true)} className="mt-1.5 text-xs font-normal text-brand-600 underline-offset-2 hover:underline dark:text-brand-300">
+              {t('Someone not in the directory? Type their e-mail')}
+            </button>
+          )}
           <span className="mt-1 block text-xs font-normal text-surface-500">
             {recipients.length > 1
               ? t('Each recipient gets their own copy — they cannot see the other recipients.')
-              : t('Press Enter to add several recipients.')}
+              : t('Add as many people as you need — each one gets their own copy.')}
           </span>
         </div>
         )}
