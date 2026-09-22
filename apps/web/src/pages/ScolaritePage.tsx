@@ -246,7 +246,10 @@ function StudentsTab() {
   const [deletingBusy, setDeletingBusy] = useState(false);
 
   useEffect(() => {
-    apiListPrograms(undefined, academicYearId).then(setPrograms).catch(() => setPrograms([]));
+    // Unscoped on purpose: a filière is a standing curriculum track, not a per-year
+    // snapshot (feedback #391 — most of iteam_university's filières predate year-scoping
+    // and carry no academic_year_id at all, so filtering by the header year hid them).
+    apiListPrograms().then(setPrograms).catch(() => setPrograms([]));
     apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([]));
     apiListCohorts(academicYearId).then(setCohorts).catch(() => setCohorts([]));
   }, [academicYearId]);

@@ -39,7 +39,7 @@ import { PageTabs } from '../components/ui/Tabs';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { StudentPicker } from '../components/StudentPicker';
 import { useStudentPhotos } from '../hooks/useStudentPhotos';
-import { semesterKey, semesterLabel } from '../utils/studyYear';
+import { semesterKey, semesterLabel, studyYearLabel } from '../utils/studyYear';
 
 const PAGE_SIZE = 5;
 
@@ -323,8 +323,10 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
 
 // Year levels offered on a class's own "Level" field — independent of a
 // programme's own `level` (Licence/Master/Ingénieur, a degree type), this is
-// the year WITHIN that programme (e.g. "2ème année").
-const CLASS_LEVELS = ['1ère année', '2ème année', '3ème année', '4ème année', '5ème année'];
+// the year WITHIN that programme (e.g. "2ème année"). Feedback #392: once a
+// filière is picked, only ITS years make sense (a 3-year Licence has no
+// "5ème année") — this is the fallback cap for when no filière is selected.
+const MAX_CLASS_LEVEL_YEARS = 5;
 
 function ReadOnlyField({ value }: { value: string }) {
   return (
@@ -345,7 +347,7 @@ export function ClassModal({
   onSaved: () => void | Promise<void>;
   academicYearId?: string;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   /*
    * No Course, no Teacher, no dates. A class is a GROUP following a programme:
    * its subjects — each with the teacher responsible for it, and for that
@@ -426,6 +428,17 @@ export function ClassModal({
     };
   }, [programId, listedProgram]);
   const program = listedProgram ?? fetchedProgram;
+  // Feedback #392: the available "Level" years are bounded by the selected
+  // filière's own duration — no filière (or a filière with no known duration
+  // yet, e.g. still loading) falls back to the old fixed 5-year range.
+  const levelOptions = useMemo(() => {
+    const years = program?.durationYears && program.durationYears > 0 ? program.durationYears : MAX_CLASS_LEVEL_YEARS;
+    return Array.from({ length: years }, (_, i) => studyYearLabel(i + 1, lang));
+  }, [program, lang]);
+  useEffect(() => {
+    if (form.level && !levelOptions.includes(String(form.level))) set('level', '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [levelOptions]);
   // Feedback #388: the filière's own weekly hours (set in Académique) win;
   // only when it has none are the subjects added up (#384).
   const inherited: { hours: number; bySemester: Array<{ semester: number; hours: number }>; source: 'program' | 'subjects' } | null =
@@ -437,7 +450,10 @@ export function ClassModal({
   const hasOverride = ccW !== '' || exW !== '';
 
   useEffect(() => {
-    apiListPrograms(undefined, academicYearId).then(setPrograms).catch(() => setPrograms([]));
+    // Unscoped on purpose: a filière is a standing curriculum track, not a per-year
+    // snapshot (feedback #391 — most of iteam_university's filières predate year-scoping
+    // and carry no academic_year_id at all, so filtering by the header year hid them).
+    apiListPrograms().then(setPrograms).catch(() => setPrograms([]));
     if (item) {
       apiGetGradingFormula(item.id)
         .then((f) => {
@@ -587,14 +603,17 @@ export function ClassModal({
             {item ? (
               <ReadOnlyField value={form.level ? String(form.level) : t('No level')} />
             ) : (
-              <select className="field" value={form.level ?? ''} onChange={(e) => set('level', e.target.value)}>
-                <option value="">{t('No level')}</option>
-                {CLASS_LEVELS.map((lvl) => (
-                  <option key={lvl} value={lvl}>
-                    {lvl}
-                  </option>
-                ))}
-              </select>
+              <>
+                <select className="field" value={form.level ?? ''} onChange={(e) => set('level', e.target.value)}>
+                  <option value="">{t('No level')}</option>
+                  {levelOptions.map((lvl) => (
+                    <option key={lvl} value={lvl}>
+                      {lvl}
+                    </option>
+                  ))}
+                </select>
+                {!program && <p className="mt-1 text-xs text-surface-400">{t('Pick a filière to limit the years to its own duration.')}</p>}
+              </>
             )}
           </div>
           {item && (
