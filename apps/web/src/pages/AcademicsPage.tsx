@@ -641,7 +641,13 @@ export function AcademicsPage() {
                   </div>
                 </>
               ) : (
-                <p className="text-sm text-surface-500">{t('No modules yet for this program.')}</p>
+                <>
+                  {/* Not a year-filter effect (that case is above): this programme has
+                      no study plan in ANY year — feedback #395 read the generic
+                      wording as "hidden by the year I picked". */}
+                  <p className="text-sm text-surface-500">{t('This program has no modules in any academic year yet.')}</p>
+                  <p className="text-xs text-surface-400">{t('Add its study plan with “Add Semester” / “Add Module” above — a module is kept for every year until you change it.')}</p>
+                </>
               )}
             </div>
           ) : (

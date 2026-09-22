@@ -76,6 +76,8 @@ export const FR: Record<string, string> = {
   'Matières without a module': 'Matières sans module',
   'without a module': 'sans module',
   'No modules yet for this program.': 'Aucun module pour ce programme pour l’instant.',
+  'This program has no modules in any academic year yet.': 'Ce programme n’a encore aucun module, quelle que soit l’année universitaire.',
+  'Add its study plan with “Add Semester” / “Add Module” above — a module is kept for every year until you change it.': 'Saisissez son plan d’études avec « Ajouter un Semestre » / « Ajouter un Module » ci-dessus — un module est conservé pour toutes les années jusqu’à ce que vous le modifiiez.',
   'This program has no modules for': 'Ce programme n’a aucun module pour',
   'They exist for other years — switch the header year to see them:': 'Ils existent pour d’autres années — changez l’année dans l’en-tête pour les voir :',
   'No year': 'Sans année',
