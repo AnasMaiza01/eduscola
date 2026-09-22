@@ -32,8 +32,8 @@ export function logoDataUriFor(tenant: { logo_url?: string | null; show_logo_on_
   return tenant.logo_url ?? null;
 }
 
-const LOGO_MAX_WIDTH = 110; // pt (~3.9cm) — readable without dominating the header
-const LOGO_MAX_HEIGHT = 48; // pt (~1.7cm)
+const LOGO_MAX_WIDTH = 160; // pt (~5.6cm) — bigger letterhead, still clear of the centered title block
+const LOGO_MAX_HEIGHT = 70; // pt (~2.5cm)
 const LOGO_GAP = 10; // pt of breathing room before the centered title block
 
 @Injectable()

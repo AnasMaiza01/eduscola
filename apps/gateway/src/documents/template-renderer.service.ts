@@ -678,8 +678,8 @@ function dedupePlaceholders(html: string): string[] {
 // ------------------------------------------------------ logo embedding ----
 
 /** Max letterhead width on the page — big enough to read, never dominates the document. */
-const LOGO_MAX_WIDTH_EMU = 4 * 360000; // 4 cm (360000 EMU/cm)
-const LOGO_MAX_WIDTH_PT = 110; // ~4 cm at 72pt/in — matches pdf.service.ts's builtin-layout sizing
+const LOGO_MAX_WIDTH_PT = 160; // ~5.6 cm at 72pt/in — matches pdf.service.ts's builtin-layout sizing
+const LOGO_MAX_WIDTH_EMU = LOGO_MAX_WIDTH_PT * 12700; // EMU (914400/in, 12700/pt) — kept in lockstep with the pt figure above
 
 function pngDimensions(buf: Buffer): { width: number; height: number } | null {
   if (buf.length < 24 || buf.readUInt32BE(0) !== 0x89504e47) return null;
