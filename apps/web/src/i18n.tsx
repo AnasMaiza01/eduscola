@@ -872,6 +872,8 @@ export const FR: Record<string, string> = {
   'Preview': 'Aperçu',
   'Projet (h)': 'Projet (h)',
   'Re-enroll into': 'Réinscrire dans',
+  'Select a source year': 'Sélectionner l\'année source',
+  'Select a target year': 'Sélectionner l\'année de destination',
   'Re-enroll selected': 'Réinscrire la sélection',
   'Re-enrolled {n} student(s)': '{n} étudiant(s) réinscrit(s)',
   'Recent enrolments': 'Inscriptions récentes',

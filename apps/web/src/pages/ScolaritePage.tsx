@@ -718,6 +718,9 @@ function RegistrationModal({ student, onClose, onSaved }: { student: Student; on
 function ReEnrollmentTab() {
   const { t } = useI18n();
   const toast = useToast();
+  // Years are PICKED, never typed (feedback #449: "from where should I get the
+  // id?"). Target defaults to the header year, source to the year before it.
+  const { years, academicYearId } = useAcademicYear();
   const [sourceYearId, setSourceYearId] = useState('');
   const [classId, setClassId] = useState('');
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -728,6 +731,19 @@ function ReEnrollmentTab() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ succeeded: number; failed: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!years.length) return;
+    const target = years.find((y) => String(y.id) === academicYearId) ?? null;
+    setTargetYearId((cur) => cur || (target ? String(target.id) : ''));
+    setSourceYearId((cur) => {
+      if (cur) return cur;
+      const earlier = years
+        .filter((y) => !target || y.startDate < target.startDate)
+        .sort((a, b) => b.startDate.localeCompare(a.startDate));
+      return earlier[0] ? String(earlier[0].id) : '';
+    });
+  }, [years, academicYearId]);
 
   useEffect(() => { apiListClasses(sourceYearId || undefined).then(setClasses).catch(() => undefined); }, [sourceYearId]);
 
@@ -768,7 +784,10 @@ function ReEnrollmentTab() {
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-sm font-medium">{t('From academic year')}</label>
-            <input className="field w-full" value={sourceYearId} onChange={(e) => setSourceYearId(e.target.value)} placeholder={t('Academic year id')} />
+            <select className="field w-full" value={sourceYearId} onChange={(e) => { setSourceYearId(e.target.value); setClassId(''); setSelected(new Set()); }}>
+              <option value="">{t('Select a source year')}</option>
+              {years.map((y) => (<option key={y.id} value={String(y.id)}>{y.name}{y.isActive ? ' ●' : ''}</option>))}
+            </select>
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium">{t('Class')} <span className="text-surface-400">({t('optional filter')})</span></label>
@@ -779,7 +798,10 @@ function ReEnrollmentTab() {
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium">{t('Re-enroll into')}</label>
-            <input className="field w-full" value={targetYearId} onChange={(e) => setTargetYearId(e.target.value)} placeholder={t('Academic year id')} />
+            <select className="field w-full" value={targetYearId} onChange={(e) => setTargetYearId(e.target.value)}>
+              <option value="">{t('Select a target year')}</option>
+              {years.filter((y) => String(y.id) !== sourceYearId).map((y) => (<option key={y.id} value={String(y.id)}>{y.name}{y.isActive ? ' ●' : ''}</option>))}
+            </select>
           </div>
         </div>
       </div>
