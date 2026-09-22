@@ -377,7 +377,7 @@ function StudentAssignment() {
   const toast = useToast();
   const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [sourceClassId, setSourceClassId] = useState('');
+  const [allClasses, setAllClasses] = useState<ClassItem[]>([]);
   const [targetClassId, setTargetClassId] = useState('');
   const [students, setStudents] = useState<Student[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -392,7 +392,11 @@ function StudentAssignment() {
   // are 2024/2025 enrolments. The bulk-assign therefore also only ever
   // targets classes of the year being looked at.
   useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => undefined); }, [academicYearId]);
-  useEffect(() => { apiListStudents({ classId: sourceClassId || undefined, academicYearId }).then(setStudents).catch(() => setStudents([])); }, [sourceClassId, academicYearId]);
+  // A student's CURRENT class may belong to another year (or a year-less
+  // cohort), so names are resolved against the unscoped list (feedback #448).
+  useEffect(() => { apiListClasses().then(setAllClasses).catch(() => undefined); }, []);
+  useEffect(() => { apiListStudents({ academicYearId }).then(setStudents).catch(() => setStudents([])); }, [academicYearId]);
+  const classNameById = useMemo(() => new Map([...allClasses, ...classes].map((c) => [String(c.id), c.name])), [allClasses, classes]);
 
   function toggle(id: string) { setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; }); }
 
@@ -431,7 +435,7 @@ function StudentAssignment() {
   const rangeStart = matching.length === 0 ? 0 : (safePage - 1) * PICKER_PAGE_SIZE + 1;
   const rangeEnd = Math.min(safePage * PICKER_PAGE_SIZE, matching.length);
   // Narrowing the list invalidates the current page — go back to the first.
-  useEffect(() => { setPage(1); }, [sourceClassId, searchNorm, academicYearId]);
+  useEffect(() => { setPage(1); }, [searchNorm, academicYearId]);
 
   async function onAssign() {
     if (!targetClassId || selected.size === 0) return;
@@ -451,28 +455,17 @@ function StudentAssignment() {
 
   return (
     <div className="space-y-4">
-      <div className="card grid gap-4 sm:grid-cols-2">
-        <div>
-          <label className="mb-1.5 block text-sm font-medium">{t('From class')} <span className="text-surface-400">({t('optional filter')})</span></label>
-          {/*
-            The empty option prompts for a CLASS, not "All students" (feedback
-            #437). Every other option in this list is a class name, so a
-            student-noun as the first one was a category error — and in French
-            "De la classe → Tous les élèves" does not even agree with its own
-            label. It still means "no filter"; the label says so.
-          */}
-          <select className="field w-full" value={sourceClassId} onChange={(e) => setSourceClassId(e.target.value)}>
-            <option value="">{t('Select a class')}</option>
-            {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
-          </select>
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium">{t('Assign to class')}</label>
-          <select className="field w-full" value={targetClassId} onChange={(e) => setTargetClassId(e.target.value)}>
-            <option value="">{t('Select a class')}</option>
-            {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
-          </select>
-        </div>
+      {/*
+        Only the DESTINATION is chosen here (feedback #448): the student's
+        current class is shown on their row instead of being asked for.
+      */}
+      <div className="card">
+        <label className="mb-1.5 block text-sm font-medium">{t('Assign to class')}</label>
+        <select className="field w-full sm:max-w-md" value={targetClassId} onChange={(e) => setTargetClassId(e.target.value)}>
+          <option value="">{t('Select a class')}</option>
+          {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+        </select>
+        <p className="mt-1.5 text-xs text-surface-400">{t('Each student’s current class is shown in the list below.')}</p>
       </div>
       {result && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">{t('Done')}: {result.succeeded} {t('succeeded')}{result.failed > 0 ? `, ${result.failed} ${t('failed')}` : ''}.</p>}
       <div className="card overflow-hidden p-0">
@@ -520,7 +513,14 @@ function StudentAssignment() {
         ) : pageStudents.map((s) => (
           <label key={s.id} className="flex cursor-pointer items-center gap-2 border-b border-surface-100 px-4 py-2 text-sm last:border-0 hover:bg-surface-50 dark:border-surface-800/60 dark:hover:bg-surface-800/40">
             <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={selected.has(String(s.id))} onChange={() => toggle(String(s.id))} />
-            <span className="min-w-0 truncate">{s.name} <span className="text-xs text-surface-400">{s.email}</span></span>
+            <span className="min-w-0 flex-1 truncate">{s.name} <span className="text-xs text-surface-400">{s.email}</span></span>
+            {s.class_id ? (
+              <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${String(s.class_id) === targetClassId ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300'}`} title={t('Current class')}>
+                {classNameById.get(String(s.class_id)) ?? `#${s.class_id}`}
+              </span>
+            ) : (
+              <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" title={t('Current class')}>{t('No class')}</span>
+            )}
           </label>
         ))}
 
