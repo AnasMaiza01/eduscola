@@ -132,17 +132,20 @@ export function ScolaritePage() {
 
 function OverviewTab({ onNavigate }: { onNavigate: (t: Tab) => void }) {
   const { t } = useI18n();
+  const { academicYearId } = useAcademicYear();
   const [students, setStudents] = useState<Student[] | null>(null);
   const [teachers, setTeachers] = useState<Teacher[] | null>(null);
   const [classes, setClasses] = useState<ClassItem[] | null>(null);
   const [pendingRequests, setPendingRequests] = useState<StudentRequest[] | null>(null);
 
   useEffect(() => {
-    apiListStudents().then(setStudents).catch(() => setStudents([]));
+    setStudents(null);
+    setClasses(null);
+    apiListStudents({ academicYearId }).then(setStudents).catch(() => setStudents([]));
     apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
-    apiListClasses().then(setClasses).catch(() => setClasses([]));
+    apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([]));
     apiListStudentRequests({ status: 'pending' }).then(setPendingRequests).catch(() => setPendingRequests([]));
-  }, []);
+  }, [academicYearId]);
 
   const counts = useMemo(() => {
     const byStatus = new Map<string, number>();
@@ -590,13 +593,14 @@ function StudentsTab() {
 
 function PreEnrollmentsTab() {
   const { t } = useI18n();
+  const { academicYearId } = useAcademicYear();
   const [students, setStudents] = useState<Student[] | null>(null);
   const [registering, setRegistering] = useState<Student | null>(null);
 
   async function reload() {
-    try { setStudents(await apiListStudents({ status: 'pre_enrolled' })); } catch { setStudents([]); }
+    try { setStudents(await apiListStudents({ status: 'pre_enrolled', academicYearId })); } catch { setStudents([]); }
   }
-  useEffect(() => { reload(); }, []);
+  useEffect(() => { reload(); }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="space-y-4">
@@ -638,6 +642,7 @@ function PreEnrollmentsTab() {
 function RegistrationModal({ student, onClose, onSaved }: { student: Student; onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
+  const { academicYearId } = useAcademicYear();
   const [programs, setPrograms] = useState<Program[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [programId, setProgramId] = useState('');
@@ -646,7 +651,7 @@ function RegistrationModal({ student, onClose, onSaved }: { student: Student; on
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ emailed: boolean } | null>(null);
 
-  useEffect(() => { apiListPrograms().then(setPrograms).catch(() => undefined); apiListClasses().then(setClasses).catch(() => undefined); }, []);
+  useEffect(() => { apiListPrograms().then(setPrograms).catch(() => undefined); apiListClasses(academicYearId).then(setClasses).catch(() => undefined); }, [academicYearId]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -723,7 +728,7 @@ function ReEnrollmentTab() {
   const [result, setResult] = useState<{ succeeded: number; failed: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => { apiListClasses().then(setClasses).catch(() => undefined); }, []);
+  useEffect(() => { apiListClasses(sourceYearId || undefined).then(setClasses).catch(() => undefined); }, [sourceYearId]);
 
   useEffect(() => {
     if (!sourceYearId) { setStudents([]); return; }
@@ -1165,6 +1170,7 @@ function TeacherModal({ teacher, onClose, onSaved }: { teacher: Teacher | null; 
 function TeacherAssignmentModal({ teacher, onClose }: { teacher: Teacher; onClose: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
+  const { academicYearId } = useAcademicYear();
   // Defaults to the matière: on a cohort-based tenant assigning a teacher to a
   // "class" cannot work at all — see canAssignToClass below (feedback #430).
   const [kind, setKind] = useState<'class' | 'course'>('course');
@@ -1183,7 +1189,7 @@ function TeacherAssignmentModal({ teacher, onClose }: { teacher: Teacher; onClos
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => { apiListClasses().then(setClasses).catch(() => undefined); apiListCourses().then(setCourses).catch(() => undefined); }, []);
+  useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => undefined); apiListCourses({ academicYearId }).then(setCourses).catch(() => undefined); }, [academicYearId]);
 
   async function onAssign() {
     if (!targetId) return;
@@ -1286,6 +1292,7 @@ const ADMIN_DOC_KINDS: Array<{ kind: DocumentPdfKind | AdditionalPdfKind; label:
 function DocumentsAdminTab() {
   const { t } = useI18n();
   const toast = useToast();
+  const { academicYearId } = useAcademicYear();
   const [kind, setKind] = useState<(typeof ADMIN_DOC_KINDS)[number]['kind']>('enrollment-certificate');
   const [students, setStudents] = useState<Student[]>([]);
   const [search, setSearch] = useState('');
@@ -1299,11 +1306,11 @@ function DocumentsAdminTab() {
 
   useEffect(() => {
     const id = setTimeout(() => {
-      apiListStudents({ search: search || undefined, status: 'registered' }).then(setStudents).catch(() => setStudents([]));
+      apiListStudents({ search: search || undefined, status: 'registered', academicYearId }).then(setStudents).catch(() => setStudents([]));
     }, 250);
     return () => clearTimeout(id);
-  }, [search]);
-  useEffect(() => { if (kind === 'exam-convocation') apiListExams().then(setExams).catch(() => undefined); }, [kind]);
+  }, [search, academicYearId]);
+  useEffect(() => { if (kind === 'exam-convocation') apiListExams(undefined, academicYearId).then(setExams).catch(() => undefined); }, [kind, academicYearId]);
 
   const singleStudentId = selected.size === 1 ? [...selected][0] : null;
   useEffect(() => {
