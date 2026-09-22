@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Users, GraduationCap, UserPlus, ClipboardList, CalendarClock, CalendarDays, FileText, Inbox, Heart,
   Search, X, Loader2, CheckCircle2, Download, Trash2, Printer,
-  ChevronRight, ChevronLeft, RefreshCw, Briefcase, KeyRound, Pencil, AlertTriangle, UserMinus,
+  ChevronRight, ChevronLeft, RefreshCw, Briefcase, KeyRound, Pencil, AlertTriangle, UserMinus, UsersRound,
 } from 'lucide-react';
 import {
   apiListStudents, Student, StudentDetail, STUDENT_STATUSES, STUDENT_STATUS_LABELS, StudentStatus,
@@ -31,8 +31,9 @@ import { Overlay } from '../components/ui/Modal';
 import { PageTabs } from '../components/ui/Tabs';
 import { ClassesPage } from './ClassesPage';
 import { StudentRequestsPage } from './StudentRequestsPage';
+import { StudentClassAssignment } from '../components/StudentClassAssignment';
 
-type Tab = 'overview' | 'students' | 'classes' | 'pre-enrollments' | 're-enrollments' | 'teachers' | 'parents' | 'documents' | 'requests';
+type Tab = 'overview' | 'students' | 'classes' | 'class-assignment' | 'pre-enrollments' | 're-enrollments' | 'teachers' | 'parents' | 'documents' | 'requests';
 
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'overview', label: 'Tableau de bord', icon: <ClipboardList size={16} /> },
@@ -42,6 +43,9 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   // for Teacher/Student/Parent ("My Classes"), who cannot enter Scolarité —
   // see MergedIntoScolarite in App.tsx.
   { key: 'classes', label: 'Classes', icon: <CalendarDays size={16} /> },
+  // Batch students → class. Enrolment work, so it lives here and not under
+  // Pédagogiques (product-owner instruction, 2026-09-22).
+  { key: 'class-assignment', label: 'Affectation aux classes', icon: <UsersRound size={16} /> },
   { key: 'pre-enrollments', label: 'Pré-inscriptions', icon: <UserPlus size={16} /> },
   { key: 're-enrollments', label: 'Réinscriptions', icon: <RefreshCw size={16} /> },
   { key: 'teachers', label: 'Enseignants', icon: <GraduationCap size={16} /> },
@@ -70,14 +74,9 @@ export function ScolaritePage() {
   const { hasFeature } = useSubscription();
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('tab');
-  /*
-   * `?tab=assignment` was the "Affectation aux classes" tab. Class membership
-   * is now changed from the student's own record ("Changer de classe") or from
-   * the class roster, so an old link lands on the student list — the place you
-   * pick the student whose class you came here to change — rather than on a
-   * generic overview that explains nothing.
-   */
-  const requestedTab = (rawTab === 'assignment' ? 'students' : rawTab) as Tab | null;
+  // `?tab=assignment` was the original name of the "Affectation aux classes"
+  // tab; old links land on it again.
+  const requestedTab = (rawTab === 'assignment' ? 'class-assignment' : rawTab) as Tab | null;
   const [tab, setTabState] = useState<Tab>(requestedTab && TABS.some((tb) => tb.key === requestedTab) ? requestedTab : 'overview');
 
   // Kept in the URL (?tab=teachers) so old bookmarks/links to the standalone
@@ -95,7 +94,7 @@ export function ScolaritePage() {
   // Classes mirrors the route's own ModuleGuard (feature 'classes'); writes
   // inside it stay gated by canWrite('classes') exactly as on the module.
   const visibleTabs = TABS.filter(
-    (tb) => (tb.key !== 'parents' || hasFeature('parent-portal')) && (tb.key !== 'classes' || hasFeature('classes')),
+    (tb) => (tb.key !== 'parents' || hasFeature('parent-portal')) && ((tb.key !== 'classes' && tb.key !== 'class-assignment') || hasFeature('classes')),
   );
 
   return (
@@ -114,6 +113,7 @@ export function ScolaritePage() {
         {tab === 'overview' && <OverviewTab onNavigate={setTab} />}
         {tab === 'students' && <StudentsTab />}
         {tab === 'classes' && <ClassesPage embedded />}
+        {tab === 'class-assignment' && <StudentClassAssignment />}
         {tab === 'pre-enrollments' && <PreEnrollmentsTab />}
         {tab === 're-enrollments' && <ReEnrollmentTab />}
         {tab === 'teachers' && <TeachersTab />}
