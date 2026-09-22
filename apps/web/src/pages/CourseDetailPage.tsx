@@ -53,7 +53,7 @@ export function CourseDetailPage() {
 
   const [tab, setTab] = useState<Tab>('infos');
 
-  const { years } = useAcademicYear();
+  const { years, academicYearId } = useAcademicYear();
 
   const [course, setCourse] = useState<Course | null>(null);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -93,7 +93,7 @@ export function CourseDetailPage() {
       .catch((e) => { if (live) setError((e as Error).message); })
       .finally(() => { if (live) setLoading(false); });
     // Reference data is best-effort: names render as raw ids when it fails.
-    apiListTeachers().then((t) => live && setTeachers(t)).catch(() => undefined);
+    apiListTeachers({ academicYearId }).then((t) => live && setTeachers(t)).catch(() => undefined);
     apiListAllCourseTeachers()
       .then((all) => { if (live) setClassAssignments(all.filter((a) => String(a.courseId) === id)); })
       .catch(() => undefined);

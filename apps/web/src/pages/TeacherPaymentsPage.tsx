@@ -97,8 +97,8 @@ function PaymentsTab() {
   const [marking, setMarking] = useState<TeacherPayment | null>(null);
 
   useEffect(() => {
-    apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
-  }, []);
+    apiListTeachers({ academicYearId }).then(setTeachers).catch(() => setTeachers([]));
+  }, [academicYearId]);
 
   async function reload() {
     setLoading(true);
@@ -466,6 +466,7 @@ function RatesTab() {
   // read-only role saw Record Payment, Mark paid, Edit, Delete, Set rate and
   // every fee-config control, and each one 403'd on click.
   const mayWrite = useSubscription().canWrite('teacher-payments');
+  const { academicYearId } = useAcademicYear();
 
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [rates, setRates] = useState<Record<string, TeacherRate | null>>({});
@@ -478,7 +479,7 @@ function RatesTab() {
     setLoading(true);
     setError(null);
     try {
-      const ts = await apiListTeachers();
+      const ts = await apiListTeachers({ academicYearId });
       setTeachers(ts);
       const entries = await Promise.all(ts.map(async (t) => [t.id, await apiTeacherCurrentRate(t.id).catch(() => null)] as const));
       setRates(Object.fromEntries(entries));
@@ -488,7 +489,7 @@ function RatesTab() {
       setLoading(false);
     }
   }
-  useEffect(() => { reload(); }, []);
+  useEffect(() => { reload(); }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="space-y-6">

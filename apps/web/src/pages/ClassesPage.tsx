@@ -927,7 +927,7 @@ export function ClassTeachersSection({ klass, academicYearId, readOnly = false }
     Promise.all([
       reloadAssignments(),
       apiListCourses({ academicYearId: yearId }).then(setCourses).catch(() => setCourses([])),
-      apiListTeachers().then(setTeachers).catch(() => setTeachers([])),
+      apiListTeachers({ academicYearId: yearId }).then(setTeachers).catch(() => setTeachers([])),
       programId
         ? apiListModules({ programId, academicYearId: yearId }).then(setModules).catch(() => setModules([]))
         : Promise.resolve(setModules([])),

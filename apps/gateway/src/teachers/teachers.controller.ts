@@ -53,7 +53,7 @@ export class TeachersController {
   }
 
   @Get()
-  async list(@Query() query: { name?: string; type?: string; specialization?: string; isActive?: string }) {
+  async list(@Query() query: { name?: string; type?: string; specialization?: string; isActive?: string; academicYearId?: string }) {
     // Only forward keys that are actually set (and `isActive` only when it parses
     // as a boolean) — the plugin filters on what it receives, nothing else.
     const payload: Record<string, unknown> = {};
@@ -61,6 +61,7 @@ export class TeachersController {
     if (query.type) payload.type = query.type;
     if (query.specialization?.trim()) payload.specialization = query.specialization.trim();
     if (query.isActive === 'true' || query.isActive === 'false') payload.isActive = query.isActive === 'true';
+    if (query.academicYearId?.trim()) payload.academicYearId = query.academicYearId.trim();
     const res = await this.call('list', payload);
     // An out-of-enum `type` (or any other bad filter) is a client input
     // error, not a server fault — was 500, which also used to be moot
@@ -97,14 +98,55 @@ export class TeachersController {
   }
 
   @Post()
-  async create(@Body() body: { name?: string; email?: string; subject?: string }) {
+  async create(@Body() body: { name?: string; email?: string; subject?: string; academicYearId?: string }) {
     const limits = await this.core.checkLimits(this.context.get().tenantId);
     if (limits.maxTeachers !== null && limits.teacherCount >= limits.maxTeachers) {
       throw new ConflictException('Upgrade your subscription to add more teachers');
     }
-    const res = await this.call('create', { name: body.name, email: body.email, subject: body.subject });
+    const res = await this.call('create', {
+      name: body.name,
+      email: body.email,
+      subject: body.subject,
+      ...(body.academicYearId ? { academicYearId: String(body.academicYearId) } : {}),
+    });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'create failed');
     return res.payload; // { teacher }
+  }
+
+  /**
+   * Carry teachers into an academic year (Scolarité → Enseignants →
+   * "Reconduire"). Membership only: the teacher record is untouched, and the
+   * same id keeps its courses, séances and payments. MUST precede `:id` routes
+   * for the same declaration-order reason as `export`.
+   */
+  @Post('enroll-year')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async enrollInYear(@Body() body: { teacherIds?: string[]; academicYearId?: string }) {
+    const teacherIds = Array.isArray(body?.teacherIds) ? body.teacherIds.map(String).filter(Boolean) : [];
+    const academicYearId = String(body?.academicYearId ?? '').trim();
+    if (!teacherIds.length) throw new BadRequestException('teacherIds must be a non-empty array');
+    if (!academicYearId) throw new BadRequestException('academicYearId is required');
+    const res = await this.call('enrollInYear', { teacherIds, academicYearId });
+    if (!res.ok) {
+      const msg = res.error?.message ?? 'enrolment failed';
+      if (msg.includes('not found')) throw new NotFoundException(msg);
+      throw new BadRequestException(msg);
+    }
+    return res.payload; // { enrolled, alreadyEnrolled }
+  }
+
+  @Delete(':id/years/:academicYearId')
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  async unenrollFromYear(@Param('id') id: string, @Param('academicYearId') academicYearId: string) {
+    const res = await this.call('unenrollFromYear', { teacherId: id, academicYearId });
+    if (!res.ok) {
+      const msg = res.error?.message ?? 'removal failed';
+      if (msg.includes('not found')) throw new NotFoundException(msg);
+      throw new BadRequestException(msg);
+    }
+    return res.payload; // { teacherId, academicYearId, removed: true }
   }
 
   /**

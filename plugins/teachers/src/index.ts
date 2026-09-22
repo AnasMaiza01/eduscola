@@ -1,8 +1,10 @@
 import {
   PluginModule,
   PluginRegistration,
+  PluginExecutionContext,
   CreateTeacherSchema,
   TeacherListQuerySchema,
+  EnrollTeachersInYearSchema,
 } from '@eduscola/contracts';
 
 /**
@@ -49,11 +51,32 @@ const EDITABLE_COLUMNS = [
 
 /** NOT NULL in the table — an empty value must leave them untouched, not null them. */
 const REQUIRED_COLUMNS = new Set<string>(['name', 'email']);
+
+/** The years a teacher is on file for, as a column expression over the membership table. */
+const YEAR_IDS_SQL =
+  `COALESCE((SELECT array_agg(ty.academic_year_id ORDER BY ty.academic_year_id) FROM teachers__teacher_year ty WHERE ty.teacher_id = teachers__teacher.id), '{}') AS academic_year_ids`;
+
+async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
+  const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
+  const year = res.ok ? (res.payload as { year?: { id?: unknown } }).year : null;
+  return year?.id != null ? String(year.id) : null;
+}
+
+/**
+ * Three-state like planning's assertExists: a FAILED bus call (scheduling
+ * disabled/absent) lets the write through; only a successful "no such year"
+ * refuses — one module being unavailable must not make teachers unenrollable.
+ */
+async function assertYearExists(ctx: PluginExecutionContext, academicYearId: string): Promise<void> {
+  const res = await ctx.request('scheduling', 'getYear', 1, { id: academicYearId });
+  if (res.ok && !(res.payload as { year?: unknown } | undefined)?.year) throw new Error('academic year not found');
+}
+
 const teachers: PluginModule = {
   manifest: {
     id: 'teachers',
     name: 'Teachers',
-    version: '0.2.0',
+    version: '0.3.0',
     dependencies: [],
     data: { namespace: 'teachers' },
     publishes: [
@@ -69,6 +92,8 @@ const teachers: PluginModule = {
       { operation: 'getById', version: 1 },
       { operation: 'update', version: 1 },
       { operation: 'delete', version: 1 },
+      { operation: 'enrollInYear', version: 1 },
+      { operation: 'unenrollFromYear', version: 1 },
     ],
     entitlement: 'teachers',
     migrations: [
@@ -109,6 +134,53 @@ const teachers: PluginModule = {
             ADD COLUMN IF NOT EXISTS program_id     TEXT,
             ADD COLUMN IF NOT EXISTS deleted_at     TIMESTAMPTZ;`,
       },
+      {
+        /**
+         * Teachers per academic year — as MEMBERSHIP, not a column on the row.
+         * A teacher's id must stay stable across years (courses, séances,
+         * payments and the scope resolver key on it), so what is per-year is
+         * "on file for this year". Backfill: every existing teacher is on file
+         * for the active year and every earlier one; a LATER year (already
+         * created, not yet started) stays empty and is filled by carry-over —
+         * the same shape as student re-enrolment. `scheduling__academic_year`
+         * belongs to another plugin, so it is only read if it exists (a fresh
+         * tenant may migrate teachers first — it has no teachers to backfill).
+         * Idempotent: re-runs on top of the Prisma twin.
+         */
+        id: '0003_teacher_year',
+        up: `
+          CREATE TABLE IF NOT EXISTS teachers__teacher_year (
+            teacher_id       BIGINT NOT NULL REFERENCES teachers__teacher(id) ON DELETE CASCADE,
+            academic_year_id TEXT NOT NULL,
+            created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (teacher_id, academic_year_id)
+          );
+          CREATE INDEX IF NOT EXISTS idx_teachers__teacher_year_year ON teachers__teacher_year (academic_year_id);
+          DO $$
+          DECLARE has_deleted boolean;
+          BEGIN
+            IF to_regclass('scheduling__academic_year') IS NULL THEN RETURN; END IF;
+            IF EXISTS (SELECT 1 FROM teachers__teacher_year) THEN RETURN; END IF;
+            SELECT EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema = current_schema() AND table_name = 'scheduling__academic_year' AND column_name = 'deleted_at'
+            ) INTO has_deleted;
+            EXECUTE format($q$
+              INSERT INTO teachers__teacher_year (teacher_id, academic_year_id)
+              SELECT t.id, y.id::text
+                FROM teachers__teacher t
+                CROSS JOIN scheduling__academic_year y
+               WHERE t.deleted_at IS NULL %s
+                 AND y.start_date <= COALESCE(
+                   (SELECT MAX(start_date) FROM scheduling__academic_year WHERE is_active %s),
+                   y.start_date)
+              ON CONFLICT DO NOTHING
+            $q$,
+              CASE WHEN has_deleted THEN 'AND y.deleted_at IS NULL' ELSE '' END,
+              CASE WHEN has_deleted THEN 'AND deleted_at IS NULL' ELSE '' END);
+          END $$;`,
+        down: `DROP TABLE IF EXISTS teachers__teacher_year;`,
+      },
     ],
   },
 
@@ -118,6 +190,9 @@ const teachers: PluginModule = {
       const parsed = CreateTeacherSchema.safeParse(payload);
       if (!parsed.success) throw new Error('name and email are required');
       const { name, email, subject } = parsed.data;
+      // On file for the requested year, else the active one; a tenant with no
+      // years gets no membership (and its unfiltered lists are unaffected).
+      const academicYearId = parsed.data.academicYearId ?? (await resolveActiveYearId(ctx));
 
       // Insert + event emit in ONE tenant transaction (atomic, durable outbox).
       const teacher = await ctx.tx(async (t) => {
@@ -134,11 +209,17 @@ const teachers: PluginModule = {
           [name.trim(), email.trim(), subject?.trim() ?? null],
         );
         const created = rows[0];
+        if (academicYearId) {
+          await t.query(
+            'INSERT INTO teachers__teacher_year (teacher_id, academic_year_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+            [created.id, academicYearId],
+          );
+        }
         t.emit('teachers.teacher.created', 1, { id: created.id, name: created.name, email: created.email });
         return created;
       });
       ctx.logger.info('teacher created', { id: teacher.id });
-      return { teacher };
+      return { teacher: { ...teacher, academic_year_ids: academicYearId ? [academicYearId] : [] } };
     });
 
     // List this tenant's teachers (newest first), optionally narrowed by
@@ -174,12 +255,52 @@ const teachers: PluginModule = {
         params.push(f.isActive);
         where.push(`is_active = $${params.length}`);
       }
+      if (f.academicYearId) {
+        // Strict membership — no NULL-matches-everything rule here, unlike
+        // modules: a year the teacher was never carried into shows nobody,
+        // which is what "each year is its own database" means for staff too.
+        params.push(f.academicYearId);
+        where.push(`id IN (SELECT teacher_id FROM teachers__teacher_year WHERE academic_year_id = $${params.length})`);
+      }
       const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
       const teachers = await ctx.db.query(
-        `SELECT id, name, email, subject, created_at, updated_at FROM teachers__teacher ${whereSql} ORDER BY id DESC`,
+        `SELECT id, name, email, subject, created_at, updated_at, ${YEAR_IDS_SQL} FROM teachers__teacher ${whereSql} ORDER BY id DESC`,
         params,
       );
       return { teachers };
+    });
+
+    /**
+     * Carry teachers into a year (batch, idempotent). Unknown ids are skipped
+     * rather than failing the batch — the count tells the caller what landed.
+     */
+    reg.onRequest('enrollInYear', 1, async (payload, ctx) => {
+      const parsed = EnrollTeachersInYearSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('teacherIds (non-empty) and academicYearId are required');
+      const { teacherIds, academicYearId } = parsed.data;
+      await assertYearExists(ctx, academicYearId);
+      const rows = await ctx.db.query<{ teacher_id: string }>(
+        `INSERT INTO teachers__teacher_year (teacher_id, academic_year_id)
+         SELECT id, $2 FROM teachers__teacher WHERE id = ANY($1::bigint[]) AND deleted_at IS NULL
+         ON CONFLICT DO NOTHING
+         RETURNING teacher_id`,
+        [teacherIds, academicYearId],
+      );
+      ctx.logger.info('teachers enrolled in year', { academicYearId, enrolled: rows.length });
+      return { enrolled: rows.length, alreadyEnrolled: teacherIds.length - rows.length };
+    });
+
+    reg.onRequest('unenrollFromYear', 1, async (payload, ctx) => {
+      const body = (payload ?? {}) as { teacherId?: unknown; academicYearId?: unknown };
+      const teacherId = String(body.teacherId ?? '').trim();
+      const academicYearId = String(body.academicYearId ?? '').trim();
+      if (!teacherId || !academicYearId) throw new Error('teacherId and academicYearId are required');
+      const rows = await ctx.db.query<{ teacher_id: string }>(
+        'DELETE FROM teachers__teacher_year WHERE teacher_id = $1 AND academic_year_id = $2 RETURNING teacher_id',
+        [teacherId, academicYearId],
+      );
+      if (!rows.length) throw new Error('teacher not found in that academic year');
+      return { teacherId, academicYearId, removed: true };
     });
 
     /**

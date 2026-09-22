@@ -45,13 +45,13 @@ export function CourseModal({
 
   // Populate the teacher + program dropdowns (via the gateway).
   useEffect(() => {
-    apiListTeachers()
+    apiListTeachers({ academicYearId })
       .then(setTeachers)
       .catch(() => setTeachers([]));
     apiListPrograms()
       .then(setPrograms)
       .catch(() => setPrograms([]));
-  }, []);
+  }, [academicYearId]);
 
   // The module dropdown is scoped to the selected program (a module belongs to one).
   useEffect(() => {

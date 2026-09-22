@@ -186,7 +186,7 @@ export function TimetablePage() {
     if (learner) return;
     apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([]));
     apiListRooms().then(setRooms).catch(() => setRooms([]));
-    apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
+    apiListTeachers({ academicYearId }).then(setTeachers).catch(() => setTeachers([]));
     // For the slot form's subject picker. Staff-only, like the two above.
     apiListCourses({ academicYearId }).then(setCourses).catch(() => setCourses([]));
   }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps

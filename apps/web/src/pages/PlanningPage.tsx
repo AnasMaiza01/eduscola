@@ -116,7 +116,7 @@ function SupervisionTab() {
     try {
       const [e, tc] = await Promise.all([
         apiListExams({ from: today }, academicYearId),
-        apiListTeachers(),
+        apiListTeachers({ academicYearId }),
       ]);
       setExams([...e].sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime)));
       setTeachers(tc);

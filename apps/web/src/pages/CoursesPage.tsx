@@ -76,9 +76,9 @@ export function CoursesPage() {
 
   // Reference data for the filters + the modal's dropdowns.
   useEffect(() => {
-    apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
+    apiListTeachers({ academicYearId }).then(setTeachers).catch(() => setTeachers([]));
     apiListModules().then(setModules).catch(() => setModules([]));
-  }, []);
+  }, [academicYearId]);
 
   // Debounce the text filter; the selects refetch immediately.
   useEffect(() => {

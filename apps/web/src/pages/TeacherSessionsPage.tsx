@@ -1,4 +1,5 @@
 import { useEffect, useState, FormEvent } from 'react';
+import { useAcademicYear } from '../academic-year';
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
 import { CalendarClock, CheckCircle2, Loader2, Play, Plus, Square, Trash2, X, XCircle } from 'lucide-react';
@@ -82,9 +83,10 @@ function SessionsTab() {
       setLoading(false);
     }
   }
+  const { academicYearId } = useAcademicYear();
   useEffect(() => {
-    apiListTeachers().then(setTeachers).catch(() => undefined);
-  }, []);
+    apiListTeachers({ academicYearId }).then(setTeachers).catch(() => undefined);
+  }, [academicYearId]);
   useEffect(() => {
     reload();
   }, [teacherFilter]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -295,10 +297,11 @@ function AttendanceTab() {
       setLoading(false);
     }
   }
+  const { academicYearId } = useAcademicYear();
   useEffect(() => {
-    apiListTeachers().then(setTeachers).catch(() => undefined);
+    apiListTeachers({ academicYearId }).then(setTeachers).catch(() => undefined);
     reload();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function mark(e: FormEvent) {
     e.preventDefault();

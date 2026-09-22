@@ -70,7 +70,7 @@ export function SeancesTab() {
     let cancelled = false;
     Promise.all([
       apiListCourses(academicYearId ? { academicYearId } : undefined).catch(() => [] as Course[]),
-      apiListTeachers().catch(() => [] as Teacher[]),
+      apiListTeachers({ academicYearId }).catch(() => [] as Teacher[]),
       apiListClasses(academicYearId).catch(() => [] as ClassItem[]),
       apiListRooms().catch(() => [] as Room[]),
     ]).then(([c, t, cl, r]) => {

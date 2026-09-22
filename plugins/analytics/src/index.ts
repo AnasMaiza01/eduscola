@@ -93,14 +93,14 @@ const analytics: PluginModule = {
       // Year-scoped like the rest of the Dashboard. No year given → the ACTIVE
       // year, not all-time (the report used to ignore the header selector);
       // all-time only when the tenant has no active year at all. Teachers are
-      // not per-year, so they stay unfiltered.
+      // per-year by MEMBERSHIP (teachers__teacher_year), so they follow too.
       const requested = (payload as { academicYearId?: unknown } | undefined)?.academicYearId;
       const academicYearId = requested != null && String(requested).trim() ? String(requested).trim() : await activeYearId(ctx);
       const yearFilter = academicYearId ? { academicYearId } : {};
 
       const [students, teachers, courses, classes, payments, sessions, grades] = await Promise.all([
         listFrom(ctx, 'students', 'list', 'students', yearFilter),
-        listFrom(ctx, 'teachers', 'list', 'teachers'),
+        listFrom(ctx, 'teachers', 'list', 'teachers', yearFilter),
         listFrom(ctx, 'courses', 'list', 'courses', yearFilter),
         listFrom(ctx, 'classes', 'list', 'classes', yearFilter),
         listFrom(ctx, 'payments', 'list', 'payments', yearFilter),

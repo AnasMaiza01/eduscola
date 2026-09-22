@@ -1301,6 +1301,8 @@ export interface Teacher {
   subject: string | null;
   created_at: string;
   updated_at: string;
+  /** Academic years the teacher is on file for (membership; present on list rows). */
+  academic_year_ids?: string[];
 }
 
 /** Shared error unwrap for the teacher calls (also clears the session on 401). */
@@ -1316,6 +1318,8 @@ export interface TeacherListQuery {
   type?: string;
   specialization?: string;
   isActive?: boolean;
+  /** Only teachers on file for this academic year; omit for the whole directory. */
+  academicYearId?: string;
 }
 
 /** GET /teachers — this tenant's teachers, optionally filtered server-side. */
@@ -1325,6 +1329,7 @@ export async function apiListTeachers(filters?: TeacherListQuery): Promise<Teach
   if (filters?.type) qs.set('type', filters.type);
   if (filters?.specialization) qs.set('specialization', filters.specialization);
   if (filters?.isActive !== undefined) qs.set('isActive', String(filters.isActive));
+  if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
   const q = qs.toString();
   const res = await fetch(`${BASE}/teachers${q ? `?${q}` : ''}`, { headers: authHeader() });
   if (!res.ok) return teacherError(res, 'Failed to load teachers');
@@ -1332,14 +1337,31 @@ export async function apiListTeachers(filters?: TeacherListQuery): Promise<Teach
 }
 
 /** POST /teachers — create a teacher in this tenant. */
-export async function apiCreateTeacher(name: string, email: string, subject: string): Promise<Teacher> {
+export async function apiCreateTeacher(name: string, email: string, subject: string, academicYearId?: string): Promise<Teacher> {
   const res = await fetch(`${BASE}/teachers`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify({ name, email, subject: subject || undefined }),
+    body: JSON.stringify({ name, email, subject: subject || undefined, ...(academicYearId ? { academicYearId } : {}) }),
   });
   if (!res.ok) return teacherError(res, 'Failed to create teacher');
   return (await res.json()).teacher as Teacher;
+}
+
+/** POST /teachers/enroll-year — carry teachers into an academic year (membership only). */
+export async function apiEnrollTeachersInYear(input: { teacherIds: string[]; academicYearId: string }): Promise<{ enrolled: number; alreadyEnrolled: number }> {
+  const res = await fetch(`${BASE}/teachers/enroll-year`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) return teacherError(res, 'Failed to carry teachers over');
+  return (await res.json()) as { enrolled: number; alreadyEnrolled: number };
+}
+
+/** DELETE /teachers/:id/years/:yearId — take a teacher off a year's file (the record stays). */
+export async function apiUnenrollTeacherFromYear(id: string, academicYearId: string): Promise<void> {
+  const res = await fetch(`${BASE}/teachers/${id}/years/${academicYearId}`, { method: 'DELETE', headers: authHeader() });
+  if (!res.ok) await teacherError(res, 'Failed to remove the teacher from this year');
 }
 
 /** PATCH /teachers/:id — update the given fields of a teacher. */

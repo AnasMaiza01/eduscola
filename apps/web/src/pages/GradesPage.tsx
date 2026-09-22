@@ -226,7 +226,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   useEffect(() => {
     (async () => {
       try {
-        const [cls, me, teachers] = await Promise.all([apiListClasses(academicYearId), apiAuthMe(), apiListTeachers()]);
+        const [cls, me, teachers] = await Promise.all([apiListClasses(academicYearId), apiAuthMe(), apiListTeachers({ academicYearId })]);
         setClasses(cls);
         const mine = teachers.find((t) => t.email === me.email);
         setMyTeacherId(mine ? mine.id : null);

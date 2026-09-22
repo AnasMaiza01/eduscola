@@ -1,4 +1,5 @@
 import { useEffect, useState, FormEvent } from 'react';
+import { useAcademicYear } from '../academic-year';
 import {
   Award,
   FileText,
@@ -333,6 +334,7 @@ function readAsBase64(file: File): Promise<string> {
 
 function SupervisionTab() {
   const toast = useToast();
+  const { academicYearId } = useAcademicYear();
   const [internships, setInternships] = useState<Internship[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [loading, setLoading] = useState(true);
@@ -341,7 +343,7 @@ function SupervisionTab() {
   async function reload() {
     setLoading(true);
     try {
-      const [i, t] = await Promise.all([apiListInternships(), apiListTeachers()]);
+      const [i, t] = await Promise.all([apiListInternships(), apiListTeachers({ academicYearId })]);
       setInternships(i);
       setTeachers(t);
     } catch (e) {

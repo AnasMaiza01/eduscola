@@ -262,7 +262,7 @@ function TeacherAbsences() {
     try { setRecords(await apiListTeacherAttendance()); } catch { setRecords([]); }
   }
   // Teachers are not per-year (no year column, by design); classes are.
-  useEffect(() => { apiListTeachers().then(setTeachers).catch(() => undefined); apiListClasses(academicYearId).then(setClasses).catch(() => undefined); reload(); }, [academicYearId]);
+  useEffect(() => { apiListTeachers({ academicYearId }).then(setTeachers).catch(() => undefined); apiListClasses(academicYearId).then(setClasses).catch(() => undefined); reload(); }, [academicYearId]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -588,7 +588,7 @@ function TeacherAssignment() {
   // Bumped after a successful assign so the affectations table below refetches.
   const [reloadKey, setReloadKey] = useState(0);
 
-  useEffect(() => { apiListTeachers().then(setTeachers).catch(() => undefined); apiListClasses(academicYearId).then(setClasses).catch(() => undefined); apiListCourses({ academicYearId }).then(setCourses).catch(() => undefined); }, [academicYearId]);
+  useEffect(() => { apiListTeachers({ academicYearId }).then(setTeachers).catch(() => undefined); apiListClasses(academicYearId).then(setClasses).catch(() => undefined); apiListCourses({ academicYearId }).then(setCourses).catch(() => undefined); }, [academicYearId]);
 
   const klass = useMemo(() => classes.find((c) => String(c.id) === classId) ?? null, [classes, classId]);
 
@@ -1197,7 +1197,7 @@ function PlanningTab() {
   const [conflictResult, setConflictResult] = useState<ConflictCheck | null>(null);
   const [checking, setChecking] = useState(false);
 
-  useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => undefined); apiListTeachers().then(setTeachers).catch(() => undefined); }, [academicYearId]);
+  useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => undefined); apiListTeachers({ academicYearId }).then(setTeachers).catch(() => undefined); }, [academicYearId]);
   useEffect(() => { if (classId) apiListTimetable({ classId, academicYearId }).then((g) => setSlots(g.slots)).catch(() => setSlots([])); else setSlots(null); }, [classId, academicYearId]);
 
   async function onCheck() {

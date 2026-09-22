@@ -476,10 +476,11 @@ function ExamModal({
   const [rooms, setRooms] = useState<Room[]>([]);
   // 240 teachers on the largest tenant, so the invigilator picker is filtered.
   const [invigilatorQuery, setInvigilatorQuery] = useState('');
+  const { academicYearId: pickerYearId } = useAcademicYear();
   useEffect(() => {
-    apiListTeachers().then(setTeachers).catch(() => undefined);
+    apiListTeachers({ academicYearId: pickerYearId }).then(setTeachers).catch(() => undefined);
     apiListRooms().then(setRooms).catch(() => undefined);
-  }, []);
+  }, [pickerYearId]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof ExamInput>(k: K, v: ExamInput[K]) => setForm((f) => ({ ...f, [k]: v }));

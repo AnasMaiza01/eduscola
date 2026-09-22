@@ -301,6 +301,48 @@ async function main(): Promise<void> {
   check('cohort fallback: unfiltered includes both cohorts', inList(allCohorts, '9001') && inList(allCohorts, '9002'));
 
   // ==========================================================================
+  banner('11. Teachers are on file per year (membership, stable id)');
+  // `teacher` (the shared fixture) was created BEFORE any year existed, so it
+  // has no membership: absent from every year-scoped list, present unfiltered.
+  const tYearless = (await send('GET', `/teachers?academicYearId=${y1.id}`, acme)).body.teachers as any[];
+  check('a teacher created before any year existed is on file for no year', !inList(tYearless, teacher.id));
+  const tCreated = (await send('POST', '/teachers', acme, { name: 'Edsger Dijkstra', email: 'edsger@acme.test' })).body.teacher;
+  const tExplicit = (await send('POST', '/teachers', acme, { name: 'Barbara Liskov', email: 'barbara@acme.test', academicYearId: y2.id })).body.teacher;
+  check('teacher create without year is on file for the ACTIVE year', Array.isArray(tCreated?.academic_year_ids) && tCreated.academic_year_ids.includes(String(y1.id)));
+  check('teacher create with explicit year is on file for that year', Array.isArray(tExplicit?.academic_year_ids) && tExplicit.academic_year_ids.includes(String(y2.id)));
+  const tY1 = (await send('GET', `/teachers?academicYearId=${y1.id}`, acme)).body.teachers as any[];
+  const tY2 = (await send('GET', `/teachers?academicYearId=${y2.id}`, acme)).body.teachers as any[];
+  const tAll = (await send('GET', '/teachers', acme)).body.teachers as any[];
+  check('teachers?academicYearId=y1 → default-year teacher only', inList(tY1, tCreated.id) && !inList(tY1, tExplicit.id));
+  check('teachers?academicYearId=y2 → explicit-year teacher only', inList(tY2, tExplicit.id) && !inList(tY2, tCreated.id));
+  check('unfiltered teachers list includes both and the yearless fixture', inList(tAll, tCreated.id) && inList(tAll, tExplicit.id) && inList(tAll, teacher.id));
+  check('list rows carry academic_year_ids', tAll.every((r) => Array.isArray(r.academic_year_ids)));
+
+  const carry = await send('POST', '/teachers/enroll-year', acme, { teacherIds: [tCreated.id, teacher.id, tExplicit.id], academicYearId: y2.id });
+  check('enroll-year carries teachers over (2 new, 1 already on file)', carry.status === 201 && carry.body.enrolled === 2 && carry.body.alreadyEnrolled === 1);
+  const tY2After = (await send('GET', `/teachers?academicYearId=${y2.id}`, acme)).body.teachers as any[];
+  check('carried-over teachers now listed under y2 with the SAME id', inList(tY2After, tCreated.id) && inList(tY2After, teacher.id));
+  const carryAgain = await send('POST', '/teachers/enroll-year', acme, { teacherIds: [tCreated.id], academicYearId: y2.id });
+  check('enroll-year is idempotent', carryAgain.status === 201 && carryAgain.body.enrolled === 0 && carryAgain.body.alreadyEnrolled === 1);
+  check('enroll-year refuses an unknown year → 404', (await send('POST', '/teachers/enroll-year', acme, { teacherIds: [tCreated.id], academicYearId: '999999' })).status === 404);
+  check('enroll-year refuses an empty list → 400', (await send('POST', '/teachers/enroll-year', acme, { teacherIds: [], academicYearId: y2.id })).status === 400);
+
+  const un = await send('DELETE', `/teachers/${tCreated.id}/years/${y2.id}`, acme);
+  const tY2Removed = (await send('GET', `/teachers?academicYearId=${y2.id}`, acme)).body.teachers as any[];
+  check('DELETE /teachers/:id/years/:year takes the teacher off that year only', un.status === 200 && !inList(tY2Removed, tCreated.id) && inList((await send('GET', `/teachers?academicYearId=${y1.id}`, acme)).body.teachers, tCreated.id));
+  check('removing a membership that does not exist → 404', (await send('DELETE', `/teachers/${tCreated.id}/years/${y2.id}`, acme)).status === 404);
+  check('the teacher record survives un-enrolment', (await send('GET', `/teachers/${tCreated.id}`, acme)).status === 200);
+  const teacherToken = jwt.sign({ userId: 'e2e-t', email: 'edsger@acme.test', tenantId: 'acme', role: 'Teacher' }, secret, { algorithm: 'HS256', expiresIn: 3600 });
+  check('enroll-year is Admin/Manager only → 403 for a Teacher', (await send('POST', '/teachers/enroll-year', teacherToken, { teacherIds: [tCreated.id], academicYearId: y2.id })).status === 403);
+  check('globex sees none of acme\'s memberships', ((await send('GET', `/teachers?academicYearId=${y1.id}`, globex)).body.teachers as any[]).length === 0);
+  const analyticsY1 = (await send('GET', `/analytics?academicYearId=${y1.id}`, acme)).body;
+  const analyticsY2 = (await send('GET', `/analytics?academicYearId=${y2.id}`, acme)).body;
+  check(
+    'analytics totalTeachers follows the year',
+    analyticsY1?.summary?.totalTeachers === undefined || (analyticsY1.summary.totalTeachers === 1 && analyticsY2.summary.totalTeachers === 2),
+  );
+
+  // ==========================================================================
   banner('Summary');
   const failed = Object.entries(results).filter(([, ok]) => !ok);
   console.log(`\n${Object.keys(results).length - failed.length}/${Object.keys(results).length} checks passed`);

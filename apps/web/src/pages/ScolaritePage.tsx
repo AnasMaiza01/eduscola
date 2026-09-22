@@ -3,13 +3,14 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Users, GraduationCap, UserPlus, ClipboardList, CalendarClock, CalendarDays, FileText, Inbox, Heart,
   Search, X, Loader2, CheckCircle2, Download, Trash2, Printer,
-  ChevronRight, ChevronLeft, RefreshCw, Briefcase, KeyRound, Pencil, AlertTriangle,
+  ChevronRight, ChevronLeft, RefreshCw, Briefcase, KeyRound, Pencil, AlertTriangle, UserMinus,
 } from 'lucide-react';
 import {
   apiListStudents, Student, StudentDetail, STUDENT_STATUSES, STUDENT_STATUS_LABELS, StudentStatus,
   apiRegisterStudent, apiBatchReEnroll, apiCreateStudent, apiExportStudents, apiDeleteStudent, apiAdminSetPassword,
   apiListPrograms, Program, apiListClasses, ClassItem, apiListCohorts, Cohort,
   apiListTeachers, apiCreateTeacher, apiUpdateTeacher, apiDeleteTeacher, apiExportTeachers,
+  apiEnrollTeachersInYear, apiUnenrollTeacherFromYear,
   Teacher, TeacherDetail, TeacherListQuery, apiUpdateClass, apiUpdateCourse, apiListCourses, Course,
   apiTeacherHoursSummary,
   apiListStudentRequests, StudentRequest,
@@ -142,7 +143,7 @@ function OverviewTab({ onNavigate }: { onNavigate: (t: Tab) => void }) {
     setStudents(null);
     setClasses(null);
     apiListStudents({ academicYearId }).then(setStudents).catch(() => setStudents([]));
-    apiListTeachers().then(setTeachers).catch(() => setTeachers([]));
+    apiListTeachers({ academicYearId }).then(setTeachers).catch(() => setTeachers([]));
     apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([]));
     apiListStudentRequests({ status: 'pending' }).then(setPendingRequests).catch(() => setPendingRequests([]));
   }, [academicYearId]);
@@ -842,6 +843,11 @@ function TeachersTab() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const mayWrite = useSubscription().canWrite('teachers');
+  // Teachers are on file PER YEAR (membership, not a copy of the record): the
+  // list follows the header year like every other Scolarité tab, and a new
+  // year starts empty until teachers are carried over — the same shape as
+  // student re-enrolment.
+  const { academicYearId, selected: selectedYear, years } = useAcademicYear();
 
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [loading, setLoading] = useState(true);
@@ -854,6 +860,8 @@ function TeachersTab() {
   const [editing, setEditing] = useState<{ teacher: Teacher | null } | null>(null);
   const [pwTarget, setPwTarget] = useState<Teacher | null>(null);
   const [deleting, setDeleting] = useState<Teacher | null>(null);
+  const [removingFromYear, setRemovingFromYear] = useState<Teacher | null>(null);
+  const [carryingOver, setCarryingOver] = useState(false);
   const [assigning, setAssigning] = useState<Teacher | null>(null);
   const [workloadFor, setWorkloadFor] = useState<Teacher | null>(null);
 
@@ -861,7 +869,7 @@ function TeachersTab() {
     setLoading(true);
     setError(null);
     try {
-      setTeachers(await apiListTeachers(f ?? filters));
+      setTeachers(await apiListTeachers({ ...(f ?? filters), academicYearId }));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -871,7 +879,21 @@ function TeachersTab() {
   useEffect(() => {
     setPage(1);
     reload(filters);
-  }, [filters.type, filters.specialization, filters.isActive]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filters.type, filters.specialization, filters.isActive, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const canCarryOver = mayWrite && !!academicYearId && years.length > 1;
+
+  async function onRemoveFromYearConfirmed() {
+    if (!removingFromYear || !academicYearId) return;
+    try {
+      await apiUnenrollTeacherFromYear(removingFromYear.id, academicYearId);
+      setRemovingFromYear(null);
+      await reload();
+    } catch (e) {
+      setError((e as Error).message);
+      setRemovingFromYear(null);
+    }
+  }
 
   const hasFilters = !!(filters.type || filters.specialization || filters.isActive !== undefined);
   function clearFilters() {
@@ -960,6 +982,11 @@ function TeachersTab() {
           <button className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800" onClick={exportCsv} disabled={exporting || loading}>
             {exporting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Download size={16} className="mr-1.5" />} {t('Export')}
           </button>
+          {canCarryOver && (
+            <button className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2 text-sm font-semibold hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800" onClick={() => setCarryingOver(true)} title={t('Carry teachers over from another academic year')}>
+              <RefreshCw size={16} className="mr-1.5" /> {t('Carry over')}
+            </button>
+          )}
           {mayWrite && (
             <button className="btn-primary" onClick={() => setEditing({ teacher: null })}>
               <UserPlus size={16} className="mr-1.5" /> {t('New teacher')}
@@ -982,7 +1009,18 @@ function TeachersTab() {
         ) : teachers.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <GraduationCap size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">{t('No teachers yet.')}</p>
+            {selectedYear ? (
+              <>
+                <p className="text-sm text-surface-500">{t('No teachers on file for {year}.').replace('{year}', selectedYear.name)}</p>
+                {canCarryOver && (
+                  <button className="inline-flex items-center text-sm font-medium text-brand-600 hover:underline" onClick={() => setCarryingOver(true)}>
+                    <RefreshCw size={14} className="mr-1.5" /> {t('Carry teachers over from a previous year')}
+                  </button>
+                )}
+              </>
+            ) : (
+              <p className="text-sm text-surface-500">{t('No teachers yet.')}</p>
+            )}
           </div>
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
@@ -1030,6 +1068,11 @@ function TeachersTab() {
                               <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title={t('Edit')} onClick={() => setEditing({ teacher: tch })}>
                                 <Pencil size={15} />
                               </button>
+                              {academicYearId && (
+                                <button className="grid h-8 w-8 place-items-center rounded-lg text-amber-600 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-500/10" title={t('Remove from this academic year')} onClick={() => setRemovingFromYear(tch)}>
+                                  <UserMinus size={15} />
+                                </button>
+                              )}
                               <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title={t('Delete')} onClick={() => setDeleting(tch)}>
                                 <Trash2 size={15} />
                               </button>
@@ -1089,15 +1132,147 @@ function TeachersTab() {
         </Overlay>
       )}
 
+      {removingFromYear && selectedYear && (
+        <Overlay onClose={() => setRemovingFromYear(null)}>
+          <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
+            <h2 className="flex items-center gap-2 text-lg font-semibold"><UserMinus size={18} className="text-amber-500" /> {t('Remove from this academic year?')}</h2>
+            <p className="text-sm text-surface-600 dark:text-surface-300">
+              <span className="font-medium">{removingFromYear.name}</span> {t('will no longer be on file for')} <span className="font-medium">{selectedYear.name}</span>. {t('The teacher record itself is kept, along with every other year.')}
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setRemovingFromYear(null)}>{t('Cancel')}</button>
+              <button className="inline-flex items-center rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700" onClick={onRemoveFromYearConfirmed}>
+                <UserMinus size={16} className="mr-1.5" /> {t('Remove from year')}
+              </button>
+            </div>
+          </div>
+        </Overlay>
+      )}
+
+      {carryingOver && selectedYear && (
+        <CarryOverTeachersModal
+          target={selectedYear}
+          onClose={() => setCarryingOver(false)}
+          onDone={async () => { setCarryingOver(false); await reload(); }}
+        />
+      )}
+
       {assigning && <TeacherAssignmentModal teacher={assigning} onClose={() => setAssigning(null)} />}
       {workloadFor && <TeacherWorkloadModal teacher={workloadFor} onClose={() => setWorkloadFor(null)} />}
     </div>
   );
 }
 
+/**
+ * Carry teachers into the header year from another one. Membership only —
+ * the same teacher id keeps its courses, séances and payments, which is why
+ * this is not a copy like student re-enrolment.
+ */
+function CarryOverTeachersModal({ target, onClose, onDone }: { target: { id: string | number; name: string }; onClose: () => void; onDone: () => void | Promise<void> }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const { years } = useAcademicYear();
+  const sources = useMemo(() => years.filter((y) => String(y.id) !== String(target.id)), [years, target.id]);
+  const [sourceYearId, setSourceYearId] = useState(() => {
+    // Default to the most recent year BEFORE the target (the usual rollover).
+    const earlier = sources.filter((y) => y.startDate < ((years.find((x) => String(x.id) === String(target.id))?.startDate) ?? ''));
+    return String((earlier[0] ?? sources[0])?.id ?? '');
+  });
+  const [teachers, setTeachers] = useState<Teacher[] | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!sourceYearId) { setTeachers([]); return; }
+    setTeachers(null);
+    apiListTeachers({ academicYearId: sourceYearId })
+      .then((list) => {
+        setTeachers(list);
+        // Everyone not yet on file for the target is pre-selected.
+        setSelected(new Set(list.filter((tc) => !(tc.academic_year_ids ?? []).includes(String(target.id))).map((tc) => String(tc.id))));
+      })
+      .catch((e) => { setTeachers([]); setError((e as Error).message); });
+  }, [sourceYearId, target.id]);
+
+  const alreadyOnFile = (tc: Teacher) => (tc.academic_year_ids ?? []).includes(String(target.id));
+  const eligible = (teachers ?? []).filter((tc) => !alreadyOnFile(tc));
+  function toggle(id: string) { setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; }); }
+  function toggleAll() { setSelected((s) => (s.size === eligible.length ? new Set() : new Set(eligible.map((tc) => String(tc.id))))); }
+
+  async function onConfirm() {
+    if (selected.size === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiEnrollTeachersInYear({ teacherIds: [...selected], academicYearId: String(target.id) });
+      toast(t('{n} teacher(s) carried over to {year}').replace('{n}', String(res.enrolled)).replace('{year}', target.name), 'success');
+      await onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Overlay onClose={onClose}>
+      <div className="flex w-full max-w-lg flex-col rounded-xl bg-white shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-surface-200 px-6 py-4 dark:border-surface-800">
+          <h2 className="text-lg font-semibold">{t('Carry teachers over to {year}').replace('{year}', target.name)}</h2>
+          <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose} aria-label={t('Close')}><X size={16} /></button>
+        </div>
+        <div className="space-y-4 px-6 py-4">
+          <div>
+            <label className="mb-1.5 block text-sm font-medium">{t('From academic year')}</label>
+            <select className="field w-full" value={sourceYearId} onChange={(e) => setSourceYearId(e.target.value)}>
+              {sources.map((y) => (<option key={y.id} value={String(y.id)}>{y.name}</option>))}
+            </select>
+          </div>
+          {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+          <div className="overflow-hidden rounded-lg border border-surface-200 dark:border-surface-800">
+            <div className="flex items-center justify-between border-b border-surface-200 bg-surface-50 px-3 py-2 text-sm dark:border-surface-800 dark:bg-surface-800/40">
+              <label className="flex items-center gap-2 font-medium">
+                <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={eligible.length > 0 && selected.size === eligible.length} onChange={toggleAll} disabled={eligible.length === 0} />
+                {selected.size} / {eligible.length} {t('selected')}
+              </label>
+              {teachers && teachers.length - eligible.length > 0 && (
+                <span className="text-xs text-surface-500">{t('{n} already on file').replace('{n}', String(teachers.length - eligible.length))}</span>
+              )}
+            </div>
+            <div className="max-h-72 overflow-y-auto">
+              {teachers === null ? (
+                <p className="px-3 py-8 text-center text-sm text-surface-400"><Loader2 size={18} className="mx-auto animate-spin" /></p>
+              ) : teachers.length === 0 ? (
+                <p className="px-3 py-8 text-center text-sm text-surface-400">{t('No teachers on file for that year.')}</p>
+              ) : teachers.map((tc) => {
+                const done = alreadyOnFile(tc);
+                return (
+                  <label key={tc.id} className={`flex items-center gap-2 border-b border-surface-100 px-3 py-2 text-sm last:border-0 dark:border-surface-800/60 ${done ? 'opacity-60' : 'cursor-pointer hover:bg-surface-50 dark:hover:bg-surface-800/40'}`}>
+                    <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={done || selected.has(String(tc.id))} disabled={done} onChange={() => toggle(String(tc.id))} />
+                    <span className="min-w-0 flex-1 truncate">{tc.name} <span className="text-xs text-surface-400">{tc.email}</span></span>
+                    {done && <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">{t('Already on file')}</span>}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+        <div className="flex justify-end gap-2 border-t border-surface-200 px-6 py-4 dark:border-surface-800">
+          <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>{t('Cancel')}</button>
+          <button className="btn-primary" onClick={onConfirm} disabled={busy || selected.size === 0}>
+            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <RefreshCw size={16} className="mr-1.5" />} {t('Carry over selected')}
+          </button>
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
 /** Create (teacher=null) or edit (teacher set) modal — full parity with the old standalone page. */
 function TeacherModal({ teacher, onClose, onSaved }: { teacher: Teacher | null; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const { t } = useI18n();
+  const { academicYearId } = useAcademicYear();
   const [name, setName] = useState(teacher?.name ?? '');
   const [email, setEmail] = useState(teacher?.email ?? '');
   const [subject, setSubject] = useState(teacher?.subject ?? '');
@@ -1113,7 +1288,7 @@ function TeacherModal({ teacher, onClose, onSaved }: { teacher: Teacher | null; 
       if (teacher) {
         await apiUpdateTeacher(teacher.id, { name: name.trim(), email: email.trim(), subject: subject.trim() || null });
       } else {
-        await apiCreateTeacher(name.trim(), email.trim(), subject.trim());
+        await apiCreateTeacher(name.trim(), email.trim(), subject.trim(), academicYearId);
         try {
           await apiAdminSetPassword(email.trim(), password, 'Teacher', name.trim());
         } catch (pwErr) {

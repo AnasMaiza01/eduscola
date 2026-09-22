@@ -17,6 +17,8 @@ export const CreateTeacherSchema = blankToUndefined(
   name: z.string().min(1),
   email: z.string().min(1),
   subject: z.string().min(1).optional(),
+  /** Year the teacher is on file for; omitted → the active year (none → no membership). */
+  academicYearId: z.string().min(1).optional(),
 }),
 );
 export type CreateTeacherDto = z.infer<typeof CreateTeacherSchema>;
@@ -39,8 +41,21 @@ export const TeacherListQuerySchema = z.object({
   type: z.enum(TEACHER_TYPES).optional(),
   specialization: z.string().optional(),
   isActive: z.boolean().optional(),
+  /** Only teachers on file for this academic year (membership in teachers__teacher_year). */
+  academicYearId: z.string().min(1).optional(),
 });
 export type TeacherListQuery = z.infer<typeof TeacherListQuerySchema>;
+
+/**
+ * Teachers are ONE record across years (courses, séances, payments and the
+ * scope resolver all key on the id); what changes per year is MEMBERSHIP.
+ * Carrying a teacher into a year is a batch, like student re-enrolment.
+ */
+export const EnrollTeachersInYearSchema = z.object({
+  teacherIds: z.array(z.string().min(1)).min(1),
+  academicYearId: z.string().min(1),
+});
+export type EnrollTeachersInYearDto = z.infer<typeof EnrollTeachersInYearSchema>;
 
 /** Partial update — at least one field; refined below. */
 export const UpdateTeacherSchema = z
@@ -62,6 +77,8 @@ export interface TeacherResponse {
   subject: string | null;
   created_at: string;
   updated_at: string;
+  /** Academic years the teacher is on file for (present on `list`). */
+  academic_year_ids?: string[];
   /** Full-record fields — present on single-record reads, absent from `list`. */
   first_name?: string | null;
   last_name?: string | null;

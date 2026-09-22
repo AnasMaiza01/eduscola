@@ -1,4 +1,5 @@
 import { useEffect, useState, FormEvent } from 'react';
+import { useAcademicYear } from '../academic-year';
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
 import { Award, Briefcase, CheckCircle2, Download, FileText, Loader2, PenLine, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
@@ -538,10 +539,11 @@ function InternshipModal({ internship, onClose, onSaved }: { internship: Interns
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const { academicYearId } = useAcademicYear();
   useEffect(() => {
-    apiListStudents().then(setStudents).catch(() => undefined);
-    apiListTeachers().then(setTeachers).catch(() => undefined);
-  }, []);
+    apiListStudents({ academicYearId }).then(setStudents).catch(() => undefined);
+    apiListTeachers({ academicYearId }).then(setTeachers).catch(() => undefined);
+  }, [academicYearId]);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
