@@ -1304,11 +1304,33 @@ function DocumentsAdminTab() {
 
   const singleStudentId = selected.size === 1 ? [...selected][0] : null;
   useEffect(() => {
+    setPaymentId('');
     if (kind === 'payment-receipt' && singleStudentId) apiListPayments({ studentId: singleStudentId }).then(setPayments).catch(() => setPayments([]));
     else setPayments([]);
   }, [kind, singleStudentId]);
 
+  // An exam convocation is only valid for the exam's own class — the server refuses it
+  // otherwise. Narrow the Exam dropdown to the selected students' class(es) so a
+  // guaranteed-to-fail combination can't be picked in the first place (feedback #390).
+  const selectedStudentClassIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const id of selected) {
+      const s = students.find((st) => String(st.id) === id);
+      if (s?.class_id) ids.add(s.class_id);
+    }
+    return ids;
+  }, [selected, students]);
+  const visibleExams = selectedStudentClassIds.size > 0 ? exams.filter((e) => selectedStudentClassIds.has(e.classId)) : exams;
+  useEffect(() => {
+    if (examId && !visibleExams.some((e) => e.id === examId)) setExamId('');
+  }, [visibleExams]); // eslint-disable-line react-hooks/exhaustive-deps
+
   function toggle(id: string) {
+    if (kind === 'payment-receipt') {
+      // A receipt is for one payment of one student — picking a different student replaces the selection.
+      setSelected((s) => (s.has(id) ? new Set() : new Set([id])));
+      return;
+    }
     setSelected((s) => { const next = new Set(s); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   }
 
@@ -1318,8 +1340,13 @@ function DocumentsAdminTab() {
     return { studentId };
   }
 
+  // payment-receipt needs a chosen payment, exam-convocation a chosen exam — the server 400s
+  // without one, but that per-item failure was previously swallowed into a bare "0 generated".
+  const missingRequiredField =
+    (kind === 'payment-receipt' && !paymentId) || (kind === 'exam-convocation' && !examId);
+
   async function onPreview() {
-    if (!singleStudentId) return;
+    if (!singleStudentId || missingRequiredField) return;
     setError(null);
     try {
       await apiOpenDocumentPdf(kind, paramsFor(singleStudentId));
@@ -1329,24 +1356,26 @@ function DocumentsAdminTab() {
   }
 
   async function onGenerate() {
-    if (selected.size === 0) return;
+    if (selected.size === 0 || missingRequiredField) return;
     setBusy(true);
     setError(null);
     try {
       let ok = 0;
+      let lastError: string | null = null;
       for (const id of selected) {
-        const s = students.find((st) => String(st.id) === id);
         try {
           await apiDownloadDocumentPdf(kind, paramsFor(id), `${kind}-${id}.pdf`);
           ok++;
-        } catch {
-          /* keep going — report the count, don't abort the whole batch on one failure */
+        } catch (e) {
+          // keep going — report the count, don't abort the whole batch on one failure —
+          // but keep the last failure's message so the user isn't left guessing why.
+          lastError = (e as Error).message;
         }
         // Small stagger so the browser doesn't treat a burst of forced downloads as spam.
         if (selected.size > 1) await new Promise((r) => setTimeout(r, 400));
-        void s;
       }
       toast(t('Generated {n} document(s)').replace('{n}', String(ok)), ok === selected.size ? 'success' : 'error');
+      if (ok < selected.size && lastError) setError(lastError);
     } finally {
       setBusy(false);
     }
@@ -1373,11 +1402,14 @@ function DocumentsAdminTab() {
         )}
         {kind === 'exam-convocation' && (
           <div>
-            <label className="mb-1.5 block text-sm font-medium">{t('Exam')}</label>
-            <select className="field w-full" value={examId} onChange={(e) => setExamId(e.target.value)}>
+            <label className="mb-1.5 block text-sm font-medium">{t('Exam')} <span className="text-surface-400">({t("only exams open to the selected student's class are listed")})</span></label>
+            <select className="field w-full" value={examId} onChange={(e) => setExamId(e.target.value)} disabled={selectedStudentClassIds.size === 0}>
               <option value="">{t('Select an exam')}</option>
-              {exams.map((e) => (<option key={e.id} value={e.id}>{e.name} — {e.date}</option>))}
+              {visibleExams.map((e) => (<option key={e.id} value={e.id}>{e.name} — {e.date}</option>))}
             </select>
+            {selectedStudentClassIds.size === 0 && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{t('Select a student first to list their class exams.')}</p>}
+            {selectedStudentClassIds.size > 0 && visibleExams.length === 0 && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{t("No exam found for the selected student's class.")}</p>}
+            {selectedStudentClassIds.size > 0 && visibleExams.length > 0 && !examId && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{t('An exam convocation needs an exam selected.')}</p>}
           </div>
         )}
         <div>
@@ -1389,19 +1421,24 @@ function DocumentsAdminTab() {
           <div className="max-h-52 overflow-y-auto rounded-lg border border-surface-200 dark:border-surface-700">
             {students.length === 0 ? (
               <p className="p-4 text-center text-sm text-surface-400">{t('Type to search students.')}</p>
-            ) : students.map((s) => (
-              <label key={s.id} className="flex cursor-pointer items-center gap-2 border-b border-surface-100 px-3 py-2 text-sm last:border-0 hover:bg-surface-50 dark:border-surface-800 dark:hover:bg-surface-800/40">
-                <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={selected.has(String(s.id))} onChange={() => toggle(String(s.id))} />
-                {s.name} <span className="text-surface-400">— {s.email}</span>
-              </label>
-            ))}
+            ) : students.map((s) => {
+              const id = String(s.id);
+              const checked = selected.has(id);
+              const disabled = kind === 'payment-receipt' && selected.size > 0 && !checked;
+              return (
+                <label key={s.id} className={`flex items-center gap-2 border-b border-surface-100 px-3 py-2 text-sm last:border-0 dark:border-surface-800 ${disabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer hover:bg-surface-50 dark:hover:bg-surface-800/40'}`}>
+                  <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={checked} disabled={disabled} onChange={() => toggle(id)} />
+                  {s.name} <span className="text-surface-400">— {s.email}</span>
+                </label>
+              );
+            })}
           </div>
           <p className="mt-1.5 text-xs text-surface-400">{selected.size} {t('selected')}</p>
         </div>
         {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
         <div className="flex justify-end gap-2">
-          <button onClick={onPreview} disabled={!singleStudentId} className="rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800">{t('Preview')}</button>
-          <button onClick={onGenerate} disabled={selected.size === 0 || busy} className="btn-primary">
+          <button onClick={onPreview} disabled={!singleStudentId || missingRequiredField} className="rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-surface-700 hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800">{t('Preview')}</button>
+          <button onClick={onGenerate} disabled={selected.size === 0 || missingRequiredField || busy} className="btn-primary">
             {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Printer size={16} className="mr-1.5" />} {selected.size > 1 ? t('Generate all') : t('Generate')}
           </button>
         </div>
