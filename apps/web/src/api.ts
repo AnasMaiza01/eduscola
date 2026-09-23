@@ -5100,6 +5100,7 @@ export interface PublicBranding {
  * default EduScola branding — never an error the user sees.
  */
 export async function apiGetPublicBranding(): Promise<PublicBranding | null> {
+  if (noPublicTenant()) return null;
   // MUST send X-Tenant-Code: the SPA calls the gateway on the APEX origin
   // (VITE_GATEWAY_URL), so the request's Host is the apex and resolves to no
   // tenant — the browser's subdomain only appears in the address bar. The
@@ -5404,6 +5405,17 @@ function publicHeader(): Record<string, string> {
   return { ...tenantHeader() };
 }
 
+/**
+ * True on a real deployment's apex/www (VITE_PUBLIC_DOMAIN set, host names no
+ * school): a tenant-scoped public call can only 400 there, so callers return
+ * their empty result WITHOUT the request — it used to print three red 400s in
+ * the console of every visit to www.eduscola.net. Dev (no domain) still sends
+ * the request so the gateway's PUBLIC_TENANT_CODE fallback keeps working.
+ */
+function noPublicTenant(): boolean {
+  return !!(import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim() && getTenantCode() === null;
+}
+
 async function publicError(res: Response, fallback: string): Promise<never> {
   const body = await res.json().catch(() => ({}));
   throw new Error(body.message ?? fallback);
@@ -5411,6 +5423,7 @@ async function publicError(res: Response, fallback: string): Promise<never> {
 
 /** GET /public/programs — all programs, public (no auth). */
 export async function apiGetPrograms(search?: string): Promise<Program[]> {
+  if (noPublicTenant()) return [];
   const qs = search ? `?search=${encodeURIComponent(search)}` : '';
   const res = await fetch(`${BASE}/public/programs${qs}`, { headers: publicHeader() });
   if (!res.ok) return publicError(res, 'Failed to load programs');
@@ -5426,6 +5439,7 @@ export async function apiGetProgramByCode(code: string): Promise<Program> {
 
 /** GET /blog/posts — PUBLISHED posts, public (no auth). */
 export async function apiGetBlogPosts(opts: { search?: string; tag?: string; limit?: number; offset?: number } = {}): Promise<BlogPost[]> {
+  if (noPublicTenant()) return [];
   const qs = new URLSearchParams();
   if (opts.search) qs.set('search', opts.search);
   if (opts.tag) qs.set('tag', opts.tag);
