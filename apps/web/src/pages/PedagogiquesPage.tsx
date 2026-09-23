@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CalendarCheck, Users2, CalendarClock, CalendarRange, FileSpreadsheet, MessageSquareWarning,
   X, Loader2, CheckCircle2, AlertTriangle,
-  Search, Pencil, Trash2, ListFilter,
+  Pencil, Trash2, ListFilter,
 } from 'lucide-react';
 import {
   apiListModules, apiListCourses, Course, Module,
@@ -728,13 +728,11 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
   const { canWrite } = useSubscription();
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[] | null>(null);
   const [loadError, setLoadError] = useState(false);
-  const [search, setSearch] = useState('');
-  /* Feedback #444: "the user can filter the list by class or by subject or even
-     by enseignant". Three exact filters beside the free-text box, which stays —
-     it is the only one that spans all three columns at once. */
+  /* Feedback #444 added class/subject/teacher filters + a free-text search;
+     feedback #398 ("I don't want to make search by enseignant or by matiere")
+     removed all but the class filter — with the table grouped by class, the
+     class is the only navigation a coordinator needs here. */
   const [classFilter, setClassFilter] = useState('');
-  const [courseFilter, setCourseFilter] = useState('');
-  const [teacherFilter, setTeacherFilter] = useState('');
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<AffectationRow | null>(null);
   const [removing, setRemoving] = useState<AffectationRow | null>(null);
@@ -848,33 +846,23 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
    * 240 teachers / 842 matières against 112 affectations. Same reason the
    * pickers are EntityPickers — the lists are short but not guaranteed short.
    */
-  const filterOptions = useMemo(() => {
+  const classOptions = useMemo(() => {
     const cls = new Map<string, string>();
-    const crs = new Map<string, string>();
-    const tch = new Map<string, string>();
     let anyCourseLevel = false;
     for (const r of rows) {
       if (r.classId) cls.set(r.classId, r.className ?? r.classId);
       else anyCourseLevel = true;
-      crs.set(r.courseId, r.courseName);
-      tch.set(r.teacherId, r.teacherName);
     }
-    const sorted = (m: Map<string, string>) =>
-      [...m].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label));
-    const classOpts = sorted(cls);
+    const opts = [...cls].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label));
     // Course-level rows apply to every class, so they get their own entry
     // rather than being silently unreachable from the Class filter.
-    if (anyCourseLevel) classOpts.unshift({ id: COURSE_LEVEL, label: t('All classes') });
-    return { classes: classOpts, courses: sorted(crs), teachers: sorted(tch) };
+    if (anyCourseLevel) opts.unshift({ id: COURSE_LEVEL, label: t('All classes') });
+    return opts;
   }, [rows, t]);
 
-  const q = search.trim().toLowerCase();
-  const filtered = classFilter !== '' || courseFilter !== '' || teacherFilter !== '';
+  const filtered = classFilter !== '';
   const matching = rows.filter((r) =>
-    (classFilter === '' || (classFilter === COURSE_LEVEL ? r.classId === null : r.classId === classFilter))
-    && (courseFilter === '' || r.courseId === courseFilter)
-    && (teacherFilter === '' || r.teacherId === teacherFilter)
-    && (q === '' || `${r.courseName} ${r.teacherName} ${r.className ?? ''}`.toLowerCase().includes(q)),
+    classFilter === '' || (classFilter === COURSE_LEVEL ? r.classId === null : r.classId === classFilter),
   );
   /*
    * Feedback #397 ("improve this page"): grouped BY CLASS. The flat list was
@@ -907,7 +895,7 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
   const pageGroups = groups.slice((safePage - 1) * GROUPS_PER_PAGE, safePage * GROUPS_PER_PAGE);
   const rangeStart = groups.length === 0 ? 0 : (safePage - 1) * GROUPS_PER_PAGE + 1;
   const rangeEnd = Math.min(safePage * GROUPS_PER_PAGE, groups.length);
-  useEffect(() => { setPage(1); }, [q, classFilter, courseFilter, teacherFilter]);
+  useEffect(() => { setPage(1); }, [classFilter]);
 
   return (
     <div className="card">
@@ -917,12 +905,9 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
       </div>
 
       {/*
-        One toolbar, on its own tinted bar and explicitly labelled "Filtrer par
-        …" — feedback #446. The free-text box used to float at the right of the
-        heading while the three pickers sat on a separate row below, which read
-        as a second copy of the Assign form above. It searches all three columns
-        at once, which none of the exact filters does, so it belongs beside them
-        rather than anywhere else.
+        One toolbar on its own tinted bar, explicitly labelled "Filtrer par …"
+        (feedback #446) so it cannot be mistaken for a second copy of the
+        Assign form above. Only the class filter remains (feedback #398).
       */}
       {rows.length > PAGE_SIZE && (
         <div className="mb-3 rounded-lg bg-surface-50 p-3 dark:bg-surface-800/40">
@@ -930,67 +915,25 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
             <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-surface-400">
               <ListFilter size={13} /> {t('Filter')}
             </p>
-            {(q !== '' || filtered) && (
+            {filtered && (
               <button
                 type="button"
-                onClick={() => { setSearch(''); setClassFilter(''); setCourseFilter(''); setTeacherFilter(''); }}
+                onClick={() => setClassFilter('')}
                 className="rounded px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
               >
                 {t('Reset filters')}
               </button>
             )}
           </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="sm:max-w-sm">
             <EntityPicker
               label={t('Filter by class')}
-              options={filterOptions.classes}
+              options={classOptions}
               value={classFilter}
               onChange={setClassFilter}
               placeholder={t('All classes')}
               emptyText={t('No class matches that search.')}
             />
-            <EntityPicker
-              label={t('Filter by subject')}
-              options={filterOptions.courses}
-              value={courseFilter}
-              onChange={setCourseFilter}
-              placeholder={t('All subjects')}
-              emptyText={t('No subject matches that search.')}
-            />
-            <EntityPicker
-              label={t('Filter by teacher')}
-              options={filterOptions.teachers}
-              value={teacherFilter}
-              onChange={setTeacherFilter}
-              placeholder={t('All teachers')}
-              emptyText={t('No teacher matches that search.')}
-            />
-            <div>
-              <label htmlFor="affectation-search" className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-                {t('Search')}
-              </label>
-              <div className="relative">
-                <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" />
-                <input
-                  id="affectation-search"
-                  className="field w-full pl-8 pr-8"
-                  placeholder={t('Search by course, teacher or class…')}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-                {search && (
-                  <button
-                    type="button"
-                    onClick={() => setSearch('')}
-                    className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
-                    title={t('Clear')}
-                    aria-label={t('Clear')}
-                  >
-                    <X size={14} />
-                  </button>
-                )}
-              </div>
-            </div>
           </div>
         </div>
       )}
@@ -999,7 +942,7 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
         <p className="py-6 text-center text-sm text-surface-400"><Loader2 size={14} className="mr-1.5 inline animate-spin" />{t('Loading…')}</p>
       ) : matching.length === 0 ? (
         <p className="py-6 text-center text-sm text-surface-400">
-          {loadError ? t('Failed to load affectations.') : q || filtered ? t('No affectation matches that search.') : t('No affectation recorded yet.')}
+          {loadError ? t('Failed to load affectations.') : filtered ? t('No affectation matches that search.') : t('No affectation recorded yet.')}
         </p>
       ) : (
         <>
@@ -1061,7 +1004,7 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
               <span className="text-surface-500">
                 {t('Classes {a}–{b} of {n}').replace('{a}', String(rangeStart)).replace('{b}', String(rangeEnd)).replace('{n}', String(groups.length))}
                 {' · '}{matching.length} {t('affectations')}
-                {(q || filtered) && ` (${t('filtered from')} ${rows.length})`}
+                {filtered && ` (${t('filtered from')} ${rows.length})`}
               </span>
               <div className="flex items-center gap-2">
                 <button
