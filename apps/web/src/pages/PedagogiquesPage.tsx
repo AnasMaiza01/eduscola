@@ -876,12 +876,37 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
     && (teacherFilter === '' || r.teacherId === teacherFilter)
     && (q === '' || `${r.courseName} ${r.teacherName} ${r.className ?? ''}`.toLowerCase().includes(q)),
   );
+  /*
+   * Feedback #397 ("improve this page"): grouped BY CLASS. The flat list was
+   * sorted by matière, so "Administration des systèmes" appeared four times in
+   * a row for four classes and a reader had to scan the third column to tell
+   * them apart — while the question is always "what does THIS class have?".
+   * Course-level defaults ("All classes") form the last group. Pagination is
+   * by class, so a group is never cut in two across pages.
+   */
+  const groups = useMemo(() => {
+    const byClass = new Map<string, { id: string; name: string | null; rows: AffectationRow[] }>();
+    for (const r of matching) {
+      const id = r.classId ?? COURSE_LEVEL;
+      const g = byClass.get(id) ?? { id, name: r.className, rows: [] };
+      g.rows.push(r);
+      byClass.set(id, g);
+    }
+    const out = [...byClass.values()];
+    for (const g of out) g.rows.sort((a, b) => a.courseName.localeCompare(b.courseName) || a.teacherName.localeCompare(b.teacherName));
+    return out.sort((a, b) => {
+      if (a.id === COURSE_LEVEL) return 1;
+      if (b.id === COURSE_LEVEL) return -1;
+      return (a.name ?? '').localeCompare(b.name ?? '');
+    });
+  }, [matching]);
   const PAGE_SIZE = 10;
-  const totalPages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
+  const GROUPS_PER_PAGE = 5;
+  const totalPages = Math.max(1, Math.ceil(groups.length / GROUPS_PER_PAGE));
   const safePage = Math.min(page, totalPages);
-  const pageRows = matching.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-  const rangeStart = matching.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
-  const rangeEnd = Math.min(safePage * PAGE_SIZE, matching.length);
+  const pageGroups = groups.slice((safePage - 1) * GROUPS_PER_PAGE, safePage * GROUPS_PER_PAGE);
+  const rangeStart = groups.length === 0 ? 0 : (safePage - 1) * GROUPS_PER_PAGE + 1;
+  const rangeEnd = Math.min(safePage * GROUPS_PER_PAGE, groups.length);
   useEffect(() => { setPage(1); }, [q, classFilter, courseFilter, teacherFilter]);
 
   return (
@@ -984,51 +1009,58 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
                 <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
                   <th className="py-1.5 pr-3 font-medium">{t('Course')}</th>
                   <th className="py-1.5 pr-3 font-medium">{t('Teacher')}</th>
-                  <th className="py-1.5 font-medium">{t('Class')}</th>
                   {anyEditable && <th className="w-20 py-1.5 text-right font-medium">{t('Actions')}</th>}
                 </tr>
               </thead>
-              <tbody>
-                {pageRows.map((r) => (
-                  <tr key={r.key} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                    <td className="py-1.5 pr-3">{r.courseName}</td>
-                    <td className="py-1.5 pr-3 text-surface-500">{r.teacherName}</td>
-                    <td className="py-1.5 text-surface-500">{r.className ?? <span className="text-surface-400">{t('All classes')}</span>}</td>
-                    {anyEditable && (
-                      <td className="py-1.5 text-right">
-                        {mayEdit(r) && (
-                          <div className="flex justify-end gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setEditing(r)}
-                              className="rounded p-1 text-surface-400 hover:bg-surface-100 hover:text-surface-700 dark:hover:bg-surface-800 dark:hover:text-surface-200"
-                              title={t('Change teacher')}
-                              aria-label={t('Change teacher')}
-                            >
-                              <Pencil size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setRemoving(r)}
-                              className="rounded p-1 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"
-                              title={t('Remove affectation')}
-                              aria-label={t('Remove affectation')}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    )}
+              {pageGroups.map((g) => (
+                <tbody key={g.id}>
+                  <tr className="bg-surface-50 dark:bg-surface-800/40">
+                    <th colSpan={anyEditable ? 3 : 2} scope="colgroup" className="px-2 py-1.5 text-left text-sm font-semibold text-surface-800 dark:text-surface-100">
+                      {g.id === COURSE_LEVEL ? <span className="text-surface-500">{t('All classes')}</span> : g.name ?? g.id}
+                      <span className="ml-2 text-xs font-normal text-surface-500">{t('{n} affectation(s)').replace('{n}', String(g.rows.length))}</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
+                  {g.rows.map((r) => (
+                    <tr key={r.key} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                      <td className="py-1.5 pl-2 pr-3">{r.courseName}</td>
+                      <td className="py-1.5 pr-3 text-surface-500">{r.teacherName}</td>
+                      {anyEditable && (
+                        <td className="py-1.5 text-right">
+                          {mayEdit(r) && (
+                            <div className="flex justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setEditing(r)}
+                                className="rounded p-1 text-surface-400 hover:bg-surface-100 hover:text-surface-700 dark:hover:bg-surface-800 dark:hover:text-surface-200"
+                                title={t('Change teacher')}
+                                aria-label={t('Change teacher')}
+                              >
+                                <Pencil size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRemoving(r)}
+                                className="rounded p-1 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"
+                                title={t('Remove affectation')}
+                                aria-label={t('Remove affectation')}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
             </table>
           </div>
-          {matching.length > PAGE_SIZE && (
+          {groups.length > GROUPS_PER_PAGE && (
             <div className="mt-2 flex flex-wrap items-center justify-between gap-3 text-sm">
               <span className="text-surface-500">
-                {rangeStart}–{rangeEnd} {t('of')} {matching.length}
+                {t('Classes {a}–{b} of {n}').replace('{a}', String(rangeStart)).replace('{b}', String(rangeEnd)).replace('{n}', String(groups.length))}
+                {' · '}{matching.length} {t('affectations')}
                 {(q || filtered) && ` (${t('filtered from')} ${rows.length})`}
               </span>
               <div className="flex items-center gap-2">
