@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Users, GraduationCap, UserPlus, ClipboardList, CalendarClock, CalendarDays, FileText, Inbox, Heart,
   Search, X, Loader2, CheckCircle2, Download, Trash2, Printer,
-  ChevronRight, ChevronLeft, RefreshCw, Briefcase, KeyRound, Pencil, AlertTriangle, UserMinus, UsersRound, CalendarCheck,
+  ChevronRight, ChevronLeft, RefreshCw, Briefcase, KeyRound, Pencil, AlertTriangle, UserMinus, UsersRound, CalendarCheck, ClipboardCheck,
 } from 'lucide-react';
 import {
   apiListStudents, Student, StudentDetail, STUDENT_STATUSES, STUDENT_STATUS_LABELS, StudentStatus,
@@ -33,8 +33,9 @@ import { ClassesPage } from './ClassesPage';
 import { StudentRequestsPage } from './StudentRequestsPage';
 import { StudentClassAssignment } from '../components/StudentClassAssignment';
 import { StudentAbsences } from '../components/StudentAbsences';
+import { GradesPage } from './GradesPage';
 
-type Tab = 'overview' | 'students' | 'classes' | 'class-assignment' | 'absences' | 'pre-enrollments' | 're-enrollments' | 'teachers' | 'parents' | 'documents' | 'requests';
+type Tab = 'overview' | 'students' | 'classes' | 'class-assignment' | 'absences' | 'grades' | 'pre-enrollments' | 're-enrollments' | 'teachers' | 'parents' | 'documents' | 'requests';
 
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'overview', label: 'Tableau de bord', icon: <ClipboardList size={16} /> },
@@ -50,6 +51,8 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   // Student absences (feedback #400): a class session and who missed it is
   // student-lifecycle work; teacher absences stay under Pédagogiques.
   { key: 'absences', label: 'Absences', icon: <CalendarCheck size={16} /> },
+  // Grade recording is student-assessment work (moved here at the product owner's request).
+  { key: 'grades', label: 'Notes', icon: <ClipboardCheck size={16} /> },
   { key: 'pre-enrollments', label: 'Pré-inscriptions', icon: <UserPlus size={16} /> },
   { key: 're-enrollments', label: 'Réinscriptions', icon: <RefreshCw size={16} /> },
   { key: 'teachers', label: 'Enseignants', icon: <GraduationCap size={16} /> },
@@ -100,7 +103,8 @@ export function ScolaritePage() {
   const visibleTabs = TABS.filter(
     (tb) => (tb.key !== 'parents' || hasFeature('parent-portal'))
       && ((tb.key !== 'classes' && tb.key !== 'class-assignment') || hasFeature('classes'))
-      && (tb.key !== 'absences' || hasFeature('attendance')),
+      && (tb.key !== 'absences' || hasFeature('attendance'))
+      && (tb.key !== 'grades' || hasFeature('grades')),
   );
 
   return (
@@ -121,6 +125,7 @@ export function ScolaritePage() {
         {tab === 'classes' && <ClassesPage embedded />}
         {tab === 'class-assignment' && <StudentClassAssignment />}
         {tab === 'absences' && <StudentAbsences />}
+        {tab === 'grades' && <GradesPage />}
         {tab === 'pre-enrollments' && <PreEnrollmentsTab />}
         {tab === 're-enrollments' && <ReEnrollmentTab />}
         {tab === 'teachers' && <TeachersTab />}

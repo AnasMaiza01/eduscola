@@ -371,7 +371,7 @@ export default function App() {
                     reuse courses/:id. Reached from the class's "Courses" tab
                     cards. */}
                 <Route path="classes/:classId/courses/:courseId" element={<ModuleGuard module="classes"><ClassCoursePage /></ModuleGuard>} />
-                <Route path="grades" element={<FeatureGate feature={withClasses('grades')} title="Grades"><GradesPage /></FeatureGate>} />
+                <Route path="grades" element={<MergedIntoScolarite tab="grades"><FeatureGate feature={withClasses('grades')} title="Grades"><GradesPage /></FeatureGate></MergedIntoScolarite>} />
                 <Route path="transcripts" element={<FeatureGate feature={['transcripts', 'students']} title="Transcripts"><TranscriptsPage /></FeatureGate>} />
                 <Route path="attendance" element={<FeatureGate feature={withClasses('attendance')} title="Attendance"><AttendancePage /></FeatureGate>} />
                 <Route path="exams" element={<FeatureGate feature={withClasses('exams')} title="Exams"><ExamsRoute /></FeatureGate>} />
