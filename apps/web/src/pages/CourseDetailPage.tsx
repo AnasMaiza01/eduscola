@@ -1,15 +1,13 @@
-import { useEffect, useState, FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { ArrowLeft, BookMarked, FileText, Info, Loader2, Save, Trash2, User, Pencil } from 'lucide-react';
+import { ArrowLeft, BookMarked, FileText, Info, Loader2, Trash2, User, Pencil } from 'lucide-react';
 import {
   apiGetCourse,
   apiUpdateCourse,
   apiDeleteCourse,
-  apiListTeachers,
   apiListAllCourseTeachers,
   Course,
   CourseTeacherAssignment,
-  Teacher,
 } from '../api';
 import { useSubscription } from '../subscription';
 import { CourseModal, CourseDeleteConfirm } from '../components/CourseModal';
@@ -53,10 +51,9 @@ export function CourseDetailPage() {
 
   const [tab, setTab] = useState<Tab>('infos');
 
-  const { years, academicYearId } = useAcademicYear();
+  const { years } = useAcademicYear();
 
   const [course, setCourse] = useState<Course | null>(null);
-  const [teachers, setTeachers] = useState<Teacher[]>([]);
   // Per-class assignments (classes__class_course_teacher) for THIS course — a
   // different table from `course.teachers` (courses__course_teacher, the
   // default teacher for "all classes"). Both are real and a course commonly
@@ -67,7 +64,6 @@ export function CourseDetailPage() {
   const [error, setError] = useState<string | null>(null);
 
   // Assignment form (only relevant when mayWrite).
-  const [assignedId, setAssignedId] = useState('');
   const [saving, setSaving] = useState(false);
 
   const [editing, setEditing] = useState(false);
@@ -79,8 +75,7 @@ export function CourseDetailPage() {
     apiGetCourse(id)
       .then((c) => {
         setCourse(c);
-        setAssignedId('');
-      })
+        })
       .catch((e) => setError((e as Error).message))
       .finally(() => setLoading(false));
   };
@@ -89,11 +84,9 @@ export function CourseDetailPage() {
     setLoading(true);
     setError(null);
     apiGetCourse(id)
-      .then((c) => { if (live) { setCourse(c); setAssignedId(''); } })
+      .then((c) => { if (live) { setCourse(c); } })
       .catch((e) => { if (live) setError((e as Error).message); })
       .finally(() => { if (live) setLoading(false); });
-    // Reference data is best-effort: names render as raw ids when it fails.
-    apiListTeachers({ academicYearId }).then((t) => live && setTeachers(t)).catch(() => undefined);
     apiListAllCourseTeachers()
       .then((all) => { if (live) setClassAssignments(all.filter((a) => String(a.courseId) === id)); })
       .catch(() => undefined);
@@ -106,19 +99,11 @@ export function CourseDetailPage() {
     setError(null);
     try {
       setCourse(await apiUpdateCourse(id, { teacherIds }));
-      setAssignedId('');
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setSaving(false);
     }
-  }
-
-  async function onAssign(e: FormEvent) {
-    e.preventDefault();
-    if (!assignedId || !course) return;
-    // ADD to the set, never replace it.
-    await onSetTeachers([...course.teachers.map((t) => t.id), assignedId]);
   }
 
   async function onDelete() {
@@ -280,26 +265,6 @@ export function CourseDetailPage() {
                 ))}
               </ul>
             </div>
-          )}
-
-          {mayWrite && (
-            <form onSubmit={onAssign} className="flex flex-wrap items-end gap-2 border-t border-surface-100 pt-4 dark:border-surface-800">
-              <div className="min-w-0 flex-1">
-                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Add a teacher</label>
-                <select className="field" value={assignedId} onChange={(e) => setAssignedId(e.target.value)}>
-                  <option value="">Select a teacher…</option>
-                  {teachers
-                    .filter((t) => !course.teachers.some((x) => String(x.id) === String(t.id)))
-                    .map((t) => (
-                      <option key={t.id} value={t.id}>{t.name}</option>
-                    ))}
-                </select>
-              </div>
-              <button type="submit" className="btn-primary" disabled={saving || !assignedId}>
-                {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
-                {saving ? 'Saving…' : 'Add'}
-              </button>
-            </form>
           )}
         </div>
 
