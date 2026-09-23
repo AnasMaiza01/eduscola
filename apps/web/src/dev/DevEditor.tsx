@@ -296,13 +296,18 @@ export default function DevEditor() {
   // off elsewhere while this tab sits minimized is picked up without a
   // reload; the poll is a no-op once streaming (stream()'s own SSE keeps
   // status current, and its `finally` refreshes once the job ends).
+  // Only for a signed-in Admin: the panel renders nothing for anyone else, and
+  // polling anonymously (login page, expired session) just floods the console
+  // with 401s every 5 seconds.
+  const isAdmin = user?.role === 'Admin';
   useEffect(() => {
+    if (!isAdmin) return;
     void reattach();
     const poll = setInterval(() => {
       if (!busyRef.current) void reattach();
     }, 5000);
     return () => clearInterval(poll);
-  }, [reattach]);
+  }, [reattach, isAdmin]);
 
   // Also re-check the instant the panel is opened by hand — covers the
   // window between page load and the first poll tick.
