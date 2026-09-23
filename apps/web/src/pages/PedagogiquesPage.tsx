@@ -6,8 +6,9 @@ import {
   Search, Pencil, Trash2, ListFilter,
 } from 'lucide-react';
 import {
-  apiListModules, apiListCourses, Course,
+  apiListModules, apiListCourses, Course, Module,
   apiListClasses, ClassItem, apiListTeachers, Teacher, apiListStudents, Student,
+  apiListCourseTeachers,
   apiUpdateCourse,
   apiListSessions, apiCreateSession, apiMarkAttendance, AttendanceSession, apiAttendanceByStudent,
   apiListTeacherAttendance, apiMarkTeacherAttendance, TeacherAttendanceRecord, TeacherAttendanceStatus,
@@ -17,6 +18,7 @@ import {
   apiListAllCourseTeachers, CourseTeacherAssignment, apiAssignCourseTeacher, apiRemoveCourseTeacher,
 } from '../api';
 import { StaffExams } from './ExamsPage';
+import { classStudyYear, programmeCoursesFor } from './ClassesPage';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useI18n } from '../i18n';
 import { StudentAvatar } from '../components/StudentAvatar';
@@ -378,8 +380,10 @@ function TeacherAssignment() {
   const [classId, setClassId] = useState('');
   const [courseId, setCourseId] = useState('');
   const [teacherId, setTeacherId] = useState('');
-  /* The programme's matières for the picked class — null while unresolved. */
-  const [programCourseIds, setProgramCourseIds] = useState<Set<string> | null>(null);
+  /* The picked class's programme modules — null while unresolved (or no programme). */
+  const [programModules, setProgramModules] = useState<Module[] | null>(null);
+  /* The picked class's own (matière, enseignant) rows, for the subjects table. */
+  const [classAssignments, setClassAssignments] = useState<CourseTeacherAssignment[] | null>(null);
   const [saving, setSaving] = useState(false);
   // Bumped after a successful assign so the affectations table below refetches.
   const [reloadKey, setReloadKey] = useState(0);
@@ -390,22 +394,41 @@ function TeacherAssignment() {
 
   useEffect(() => {
     let live = true;
-    setProgramCourseIds(null);
+    setProgramModules(null);
     const programId = klass?.program_id;
     if (!programId) return;
     apiListModules({ programId, academicYearId })
-      .then((mods) => {
-        if (!live) return;
-        const moduleIds = new Set(mods.map((m) => String(m.id)));
-        setProgramCourseIds(new Set(
-          courses
-            .filter((c) => (c.module_id && moduleIds.has(String(c.module_id))) || String(c.program_id ?? '') === String(programId))
-            .map((c) => String(c.id)),
-        ));
-      })
-      .catch(() => { if (live) setProgramCourseIds(null); });
+      .then((mods) => { if (live) setProgramModules(mods); })
+      .catch(() => { if (live) setProgramModules(null); });
     return () => { live = false; };
-  }, [klass, courses, academicYearId]);
+  }, [klass, academicYearId]);
+
+  useEffect(() => {
+    let live = true;
+    setClassAssignments(null);
+    if (!classId) return;
+    apiListCourseTeachers(classId)
+      .then((a) => { if (live) setClassAssignments(a); })
+      .catch(() => { if (live) setClassAssignments([]); });
+    return () => { live = false; };
+  }, [classId, reloadKey]);
+
+  const moduleById = useMemo(() => new Map((programModules ?? []).map((m) => [String(m.id), m])), [programModules]);
+  const programCourseIds = useMemo<Set<string> | null>(() => {
+    const programId = klass?.program_id;
+    if (!programId || !programModules) return null;
+    return new Set(
+      courses
+        .filter((c) => (c.module_id && moduleById.has(String(c.module_id))) || String(c.program_id ?? '') === String(programId))
+        .map((c) => String(c.id)),
+    );
+  }, [klass, programModules, moduleById, courses]);
+  /* Feedback #396: the class's subject list, in study-plan order, derived
+     exactly as the class page's Matières tab derives it. */
+  const classSubjects = useMemo(
+    () => (klass && programModules ? programmeCoursesFor(courses, moduleById, klass.program_id ?? null, classStudyYear(klass.level ?? null)) : []),
+    [klass, programModules, moduleById, courses],
+  );
 
   /*
    * The matières on offer are the class's filière's, same derivation as the
@@ -514,7 +537,139 @@ function TeacherAssignment() {
         <button className="btn-primary" onClick={onAssign} disabled={!classId || !courseId || !teacherId || saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Assign')}</button>
       </div>
 
+      {klass && (
+        <ClassSubjectsTable
+          klass={klass}
+          subjects={classSubjects}
+          resolved={programModules !== null || !klass.program_id}
+          assignments={classAssignments}
+          courses={courses}
+          selectedCourseId={courseId}
+          onPickSubject={(id) => { setCourseId(id); setTeacherId(''); }}
+        />
+      )}
+
       <CurrentAffectations courses={courses} classes={classes} teachers={teachers} reloadKey={reloadKey} onChanged={refreshAll} />
+    </div>
+  );
+}
+
+/**
+ * Every subject of the picked class, with who teaches it (feedback #396: "a
+ * table for all subjects according to the selected class ... if there is a
+ * subject without an enseignant, you should see this"). The affectations table
+ * below only lists rows that EXIST, so a subject nobody has been assigned to
+ * was simply absent — the one thing a coordinator filling a class needs to
+ * see. Subjects come from the class's programme (same derivation as the class
+ * page); the teacher is the class-level affectation, else the matière's
+ * default teacher(s) marked as such, else a flagged gap with an inline
+ * "Assign" that pre-fills the form above.
+ */
+function ClassSubjectsTable({ klass, subjects, resolved, assignments, courses, selectedCourseId, onPickSubject }: {
+  klass: ClassItem;
+  subjects: Course[];
+  /** false while the programme's modules are still loading. */
+  resolved: boolean;
+  assignments: CourseTeacherAssignment[] | null;
+  courses: Course[];
+  selectedCourseId: string;
+  onPickSubject: (courseId: string) => void;
+}) {
+  const { t } = useI18n();
+  const byCourse = useMemo(() => new Map((assignments ?? []).map((a) => [String(a.courseId), a])), [assignments]);
+  const courseById = useMemo(() => new Map(courses.map((c) => [String(c.id), c])), [courses]);
+  // A class-level row for a subject outside the programme list still counts
+  // ("Hors filière"), so nothing recorded is hidden.
+  const extra = useMemo(() => {
+    const ids = new Set(subjects.map((c) => String(c.id)));
+    return (assignments ?? []).filter((a) => !ids.has(String(a.courseId)));
+  }, [assignments, subjects]);
+  const loading = !resolved || assignments === null;
+  const staffed = subjects.filter((c) => byCourse.has(String(c.id)) || (courseById.get(String(c.id))?.teachers?.length ?? 0) > 0).length;
+  const missing = subjects.length - staffed;
+
+  return (
+    <div className="card">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold">{t('Subjects of')} {klass.name}</h3>
+          {klass.program_name && <p className="mt-0.5 text-xs text-surface-500">{klass.program_name}{klass.level ? ` · ${klass.level}` : ''}</p>}
+        </div>
+        {!loading && subjects.length > 0 && (
+          <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${missing > 0 ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'}`}>
+            {staffed}/{subjects.length} {t('subjects have a teacher')}
+          </span>
+        )}
+      </div>
+      {loading ? (
+        <p className="py-6 text-center text-sm text-surface-400"><Loader2 size={18} className="mx-auto animate-spin" /></p>
+      ) : subjects.length === 0 && extra.length === 0 ? (
+        <p className="py-6 text-center text-sm text-surface-400">
+          {klass.program_id ? t('This programme has no subjects for this class yet — add them under Académique.') : t('This class has no programme, so its subjects cannot be listed.')}
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                <th className="px-3 py-2 font-medium">{t('Course')}</th>
+                <th className="px-3 py-2 font-medium">{t('Teacher')}</th>
+                <th className="px-3 py-2 text-right font-medium">{t('Actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {subjects.map((c) => {
+                const a = byCourse.get(String(c.id));
+                const defaults = courseById.get(String(c.id))?.teachers ?? [];
+                const selected = String(c.id) === selectedCourseId;
+                return (
+                  <tr key={c.id} className={`border-b border-surface-100 last:border-0 dark:border-surface-800/60 ${selected ? 'bg-brand-50/60 dark:bg-brand-500/10' : ''}`}>
+                    <td className="px-3 py-2">
+                      <span className="font-medium">{c.name}</span>
+                      {c.code && <span className="ml-1.5 text-xs text-surface-400">{c.code}</span>}
+                    </td>
+                    <td className="px-3 py-2">
+                      {a ? (
+                        <span>{a.teacherName ?? a.teacherId}</span>
+                      ) : defaults.length > 0 ? (
+                        <span className="text-surface-600 dark:text-surface-300">
+                          {defaults.map((x) => x.name ?? x.id).join(', ')}
+                          <span className="ml-1.5 rounded-full bg-surface-100 px-2 py-0.5 text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-400">{t('Default (all classes)')}</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-500/10 dark:text-red-300">
+                          <AlertTriangle size={12} /> {t('No teacher assigned')}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => onPickSubject(String(c.id))}
+                        className={`rounded-md px-2 py-1 text-xs font-medium ${a ? 'text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800' : 'text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10'}`}
+                      >
+                        {a ? t('Change') : t('Assign')}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {extra.map((a) => (
+                <tr key={`x-${a.id}`} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                  <td className="px-3 py-2">
+                    <span className="font-medium">{a.courseName ?? a.courseId}</span>
+                    <span className="ml-1.5 rounded-full bg-surface-100 px-2 py-0.5 text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-400">{t('Outside the programme')}</span>
+                  </td>
+                  <td className="px-3 py-2">{a.teacherName ?? a.teacherId}</td>
+                  <td className="px-3 py-2 text-right">
+                    <button type="button" onClick={() => onPickSubject(String(a.courseId))} className="rounded-md px-2 py-1 text-xs font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">{t('Change')}</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

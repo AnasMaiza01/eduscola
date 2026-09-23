@@ -808,7 +808,7 @@ function ManageClassModal({
 }
 
 /** The study year a class's free-text level names ('2ème année', '2A', 'L2', '2') — null when it names none. */
-function classStudyYear(level: string | null): number | null {
+export function classStudyYear(level: string | null): number | null {
   const m = /[1-9]/.exec(level ?? '');
   return m ? Number(m[0]) : null;
 }
@@ -820,7 +820,7 @@ function classStudyYear(level: string | null): number | null {
  * hold the programme's modules. Shared by the Matières tab and the class
  * dialog's inherited hours so the two can never count different subjects.
  */
-function programmeCoursesFor(courses: Course[], moduleById: Map<string, Module>, programId: string | null, studyYear: number | null): Course[] {
+export function programmeCoursesFor(courses: Course[], moduleById: Map<string, Module>, programId: string | null, studyYear: number | null): Course[] {
   if (!programId) return [];
   const position = (c: Course) => (c.module_id ? moduleById.get(String(c.module_id)) : undefined);
   return courses

@@ -993,6 +993,10 @@ export const FR: Record<string, string> = {
   'Pick a class first': 'Choisissez d’abord une classe',
   'No subject matches that search.': 'Aucune matière ne correspond à cette recherche.',
   'Subjects of': 'Matières de',
+  'No teacher assigned': 'Aucun enseignant affecté',
+  'Default (all classes)': 'Par défaut (toutes les classes)',
+  'This class has no programme, so its subjects cannot be listed.': 'Cette classe n’a pas de filière : ses matières ne peuvent pas être listées.',
+  'This programme has no subjects for this class yet — add them under Académique.': 'Cette filière n’a pas encore de matières pour cette classe — ajoutez-les dans Académique.',
   'the class programme': 'la filière de la classe',
   'This class has no programme subjects yet, so every subject is offered.':
     'Cette classe n’a pas encore de matières rattachées à sa filière : toutes les matières sont proposées.',
