@@ -76,6 +76,7 @@ const materials: PluginModule = {
       { operation: 'post', version: 1 },
       { operation: 'list', version: 1 },
       { operation: 'getFile', version: 1 },
+      { operation: 'get', version: 1 },
       { operation: 'delete', version: 1 },
     ],
     entitlement: 'course-materials',
@@ -209,6 +210,17 @@ const materials: PluginModule = {
             [courseId],
           );
       return { materials: rows.map(toMaterial) };
+    });
+
+    // Metadata for ANY kind (file or post). getFile refuses posts (they have no
+    // bytes), which made a post impossible to delete: the gateway's delete
+    // route needed the row's course to authorise and got "not found" instead.
+    reg.onRequest('get', 1, async (payload, ctx) => {
+      const id = String((payload as { id?: unknown }).id ?? '').trim();
+      if (!id) throw new Error('id is required');
+      const row = (await ctx.db.query<MaterialRow>(`SELECT ${COLUMNS} FROM materials__material WHERE id = $1`, [id]))[0];
+      if (!row) throw new Error('material not found');
+      return { material: toMaterial(row) };
     });
 
     reg.onRequest('getFile', 1, async (payload, ctx) => {

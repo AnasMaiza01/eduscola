@@ -142,6 +142,12 @@ async function main(): Promise<void> {
   const del = await send('DELETE', `/materials/${mat.id}`, acmeAdmin);
   check('delete → { deleted: true }', del.ok && del.body.deleted === true);
   check('after delete, list is empty', ((await send('GET', `/materials?courseId=${course.id}`, acmeAdmin)).body.materials as any[]).length === 0);
+  // Feedback #403: a text post has no bytes, so the delete route's lookup (which used getFile) 404'd on every post.
+  const post = await send('POST', '/materials/posts', acmeAdmin, { courseId: course.id, title: 'Bonjour', content: 'Hello class' });
+  check('post → 2xx', post.ok && !!post.body.material?.id);
+  const delPost = await send('DELETE', `/materials/${post.body.material?.id}`, acmeAdmin);
+  check('a text post can be deleted → { deleted: true }', delPost.ok && delPost.body.deleted === true);
+  check('after deleting the post, list is empty', ((await send('GET', `/materials?courseId=${course.id}`, acmeAdmin)).body.materials as any[]).length === 0);
 
   // ==========================================================================
   banner('2. Teacher scope (own classes only)');

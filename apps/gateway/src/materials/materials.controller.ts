@@ -117,7 +117,7 @@ export class MaterialsController {
 
   @Delete(':id')
   async delete(@Param('id') id: string) {
-    const res = await this.call('getFile', { id });
+    const res = await this.call('get', { id });
     if (!res.ok) throw new NotFoundException(res.error?.message ?? 'material not found');
     const material = (res.payload as { material?: { courseId?: string } }).material;
     if (!material) throw new NotFoundException('material not found');
