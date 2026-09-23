@@ -847,18 +847,25 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
    * pickers are EntityPickers — the lists are short but not guaranteed short.
    */
   const classOptions = useMemo(() => {
-    const cls = new Map<string, string>();
-    let anyCourseLevel = false;
+    const cls = new Map<string, { label: string; count: number }>();
+    let courseLevel = 0;
     for (const r of rows) {
-      if (r.classId) cls.set(r.classId, r.className ?? r.classId);
-      else anyCourseLevel = true;
+      if (r.classId) {
+        const cur = cls.get(r.classId);
+        cls.set(r.classId, { label: r.className ?? r.classId, count: (cur?.count ?? 0) + 1 });
+      } else courseLevel += 1;
     }
-    const opts = [...cls].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label));
+    const opts = [...cls].map(([id, v]) => ({ id, label: v.label, count: v.count })).sort((a, b) => a.label.localeCompare(b.label));
     // Course-level rows apply to every class, so they get their own entry
     // rather than being silently unreachable from the Class filter.
-    if (anyCourseLevel) opts.unshift({ id: COURSE_LEVEL, label: t('All classes') });
+    if (courseLevel > 0) opts.push({ id: COURSE_LEVEL, label: t('All classes'), count: courseLevel });
     return opts;
   }, [rows, t]);
+  /* Feedback #399 ("select the class with a better way"): one chip per class
+     with its count, a click away — a type-ahead picker is the right control
+     for 188 cohorts, not for the dozen that carry affectations. The picker
+     stays as the fallback past that size. */
+  const CHIP_LIMIT = 40;
 
   const filtered = classFilter !== '';
   const matching = rows.filter((r) =>
@@ -925,16 +932,40 @@ function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged 
               </button>
             )}
           </div>
-          <div className="sm:max-w-sm">
-            <EntityPicker
-              label={t('Filter by class')}
-              options={classOptions}
-              value={classFilter}
-              onChange={setClassFilter}
-              placeholder={t('All classes')}
-              emptyText={t('No class matches that search.')}
-            />
-          </div>
+          {classOptions.length <= CHIP_LIMIT ? (
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('Filter by class')}>
+              {[{ id: '', label: t('Every class'), count: rows.length }, ...classOptions].map((o) => {
+                const active = classFilter === o.id;
+                return (
+                  <button
+                    key={o.id || '__all__'}
+                    type="button"
+                    onClick={() => setClassFilter(o.id)}
+                    aria-pressed={active}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                      active
+                        ? 'border-brand-600 bg-brand-600 text-white dark:border-brand-500 dark:bg-brand-500'
+                        : 'border-surface-200 bg-white text-surface-700 hover:border-brand-300 hover:bg-brand-50 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-200 dark:hover:border-brand-500/40 dark:hover:bg-brand-500/10'
+                    }`}
+                  >
+                    {o.label}
+                    <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${active ? 'bg-white/20' : 'bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-400'}`}>{o.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="sm:max-w-sm">
+              <EntityPicker
+                label={t('Filter by class')}
+                options={classOptions}
+                value={classFilter}
+                onChange={setClassFilter}
+                placeholder={t('All classes')}
+                emptyText={t('No class matches that search.')}
+              />
+            </div>
+          )}
         </div>
       )}
 

@@ -987,6 +987,7 @@ export const FR: Record<string, string> = {
     'Choisissez la classe, la matière et l’enseignant qui en est responsable.',
   'Filter': 'Filtrer',
   'Filter by class': 'Filtrer par classe',
+  'Every class': 'Toutes',
   'Filter by subject': 'Filtrer par matière',
   'Filter by teacher': 'Filtrer par enseignant',
   'Reset filters': 'Réinitialiser les filtres',
