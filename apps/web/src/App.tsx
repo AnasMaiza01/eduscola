@@ -349,7 +349,7 @@ export default function App() {
                     redirect keeps old links/bookmarks working. teachers/:id stays
                     a real route below, unchanged — it's still linked from the
                     merged tab's row click AND from CourseDetailPage. */}
-                <Route path="teachers" element={<Navigate to="/dashboard/scolarite?tab=teachers" replace />} />
+                <Route path="teachers" element={<Navigate to="/dashboard/pedagogiques?tab=teachers" replace />} />
                 {/* NOT StaffOnly, unlike students/:id — GET /teachers/:id is
                     scoped with assertTeacher, so a Teacher may open their OWN
                     record here and this doubles as their profile page. */}

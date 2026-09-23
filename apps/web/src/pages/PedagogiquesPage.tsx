@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  CalendarCheck, Users2, CalendarClock, CalendarRange, FileSpreadsheet, MessageSquareWarning,
+  CalendarCheck, GraduationCap, Users2, CalendarClock, CalendarRange, FileSpreadsheet, MessageSquareWarning,
   X, Loader2, CheckCircle2, AlertTriangle,
   Pencil, Trash2, ListFilter,
 } from 'lucide-react';
@@ -21,13 +21,14 @@ import { classStudyYear, programmeCoursesFor } from './ClassesPage';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
+import { TeachersTab } from '../components/TeachersTab';
 import { useAcademicYear } from '../academic-year';
 import { useSubscription } from '../subscription';
 import { Overlay, Modal, ConfirmModal } from '../components/ui/Modal';
 import { EntityPicker } from '../components/EntityPicker';
 import { PageTabs } from '../components/ui/Tabs';
 
-type Tab = 'absences' | 'affectation' | 'planning' | 'calendar' | 'exams' | 'complaints';
+type Tab = 'absences' | 'teachers' | 'affectation' | 'planning' | 'calendar' | 'exams' | 'complaints';
 
 // "Structure académique" (Program → Modules → Courses, with a level-filtered
 // accordion) was removed outright — not redesigned — at the user's explicit
@@ -46,6 +47,7 @@ type Tab = 'absences' | 'affectation' | 'planning' | 'calendar' | 'exams' | 'com
 // own (CourseDetailPage is the obvious one), not restoring this tab.
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'absences', label: 'Teacher absences', icon: <CalendarCheck size={16} /> },
+  { key: 'teachers', label: 'Enseignants', icon: <GraduationCap size={16} /> },
   { key: 'affectation', label: 'Affectation', icon: <Users2 size={16} /> },
   { key: 'planning', label: 'Planning des cours', icon: <CalendarClock size={16} /> },
   { key: 'calendar', label: 'Calendrier universitaire', icon: <CalendarRange size={16} /> },
@@ -86,6 +88,7 @@ export function PedagogiquesPage() {
         tabs={TABS.map((tb) => ({ key: tb.key, label: t(tb.label), icon: tb.icon }))}
       >
         {tab === 'absences' && <AbsencesTab />}
+        {tab === 'teachers' && <TeachersTab />}
         {tab === 'affectation' && <AffectationTab />}
         {tab === 'planning' && <PlanningTab />}
         {tab === 'calendar' && <CalendarTab />}
