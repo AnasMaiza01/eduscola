@@ -79,6 +79,8 @@ export function TeacherDetailPage() {
   // back does not refetch).
   const [timetable, setTimetable] = useState<{ slots: TimetableSlot[]; days: string[] } | null>(null);
   const [courses, setCourses] = useState<Course[] | null>(null);
+  // Every course/subject regardless of year — feeds the Subject multi-select while editing.
+  const [allCourses, setAllCourses] = useState<Course[] | null>(null);
   const [hours, setHours] = useState<{ summary: { totalHours: number; sessionCount: number } | null; sessions: TeacherSession[] | null }>({ summary: null, sessions: null });
 
   useEffect(() => {
@@ -166,8 +168,18 @@ export function TeacherDetailPage() {
   /** Field access by key (TeacherDetail has no index signature). */
   const getVal = (t: TeacherDetail, key: string): unknown => (t as unknown as Record<string, unknown>)[key];
 
+  /** Subjects that belong to a programme (directly or through their module). */
+  const subjectOptions = useMemo(() => {
+    const names = (allCourses ?? [])
+      .filter((c) => c.program_id || c.module_id)
+      .map((c) => c.name.trim())
+      .filter(Boolean);
+    return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+  }, [allCourses]);
+
   function startEdit() {
     if (!teacher) return;
+    if (!allCourses) apiListCourses().then(setAllCourses).catch(() => setAllCourses([]));
     const next: Record<string, string> = {};
     for (const s of SECTIONS) for (const f of s.fields) next[f.key] = toFormValue(f, getVal(teacher, f.key));
     setForm(next);
@@ -289,7 +301,15 @@ export function TeacherDetailPage() {
                 {section.fields.map((f) => (
                   <div key={f.key}>
                     <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{f.label}</label>
-                    <FieldInput def={f} value={form[f.key] ?? ''} onChange={(v) => setForm((p) => ({ ...p, [f.key]: v }))} />
+                    {f.key === 'subject' ? (
+                      <SubjectMultiSelect
+                        value={form[f.key] ?? ''}
+                        options={subjectOptions}
+                        onChange={(v) => setForm((p) => ({ ...p, [f.key]: v }))}
+                      />
+                    ) : (
+                      <FieldInput def={f} value={form[f.key] ?? ''} onChange={(v) => setForm((p) => ({ ...p, [f.key]: v }))} />
+                    )}
                   </div>
                 ))}
               </div>
@@ -551,6 +571,63 @@ function HoursTab({
           </ul>
         )}
       </div>
+    </div>
+  );
+}
+
+/** `subject` is stored as one text column: the chosen subjects joined by this. */
+const SUBJECT_SEP = '; ';
+const splitSubjects = (s: string): string[] => s.split(';').map((x) => x.trim()).filter(Boolean);
+
+/**
+ * Multi-select over the subjects that belong to a programme. Chips + an "add one"
+ * `<select>` rather than `<select multiple>` (hundreds of subjects). A stored value
+ * that is not in the list (legacy free text) stays as a chip so saving never drops it.
+ */
+function SubjectMultiSelect({
+  value,
+  options,
+  onChange,
+}: {
+  value: string;
+  options: string[];
+  onChange: (v: string) => void;
+}) {
+  const chosen = splitSubjects(value);
+  const remaining = options.filter((o) => !chosen.includes(o));
+  const commit = (list: string[]) => onChange(list.join(SUBJECT_SEP));
+  return (
+    <div className="space-y-2">
+      {chosen.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {chosen.map((s) => (
+            <span
+              key={s}
+              className="inline-flex items-center gap-1 rounded-full bg-brand-100 px-2.5 py-1 text-xs font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-300"
+            >
+              {s}
+              <button
+                type="button"
+                aria-label={`Remove ${s}`}
+                className="hover:text-red-600"
+                onClick={() => commit(chosen.filter((c) => c !== s))}
+              >
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <select
+        className="field"
+        value=""
+        onChange={(e) => e.target.value && commit([...chosen, e.target.value])}
+      >
+        <option value="">{remaining.length === 0 ? 'No more subjects' : 'Add a subject…'}</option>
+        {remaining.map((o) => (
+          <option key={o} value={o}>{o}</option>
+        ))}
+      </select>
     </div>
   );
 }
