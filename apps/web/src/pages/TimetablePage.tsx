@@ -375,7 +375,7 @@ export function TimetablePage() {
               <EntityPicker label={t('Class')} options={classOptions} value={classeId} onChange={chooseClass} placeholder={t('All classes')} emptyText={t('No class')} />
             </div>
           )}
-          <WeekPicker week={week} value={weekStart} today={today} onChange={setWeekStart} />
+          <WeekPicker value={weekStart} weekend={weekend} today={today} onChange={setWeekStart} />
           <label className="flex items-center gap-1.5 pb-2 text-sm text-surface-600 dark:text-surface-400">
             <input type="checkbox" checked={weekend} onChange={(e) => setWeekend(e.target.checked)} />
             {t('Show weekend')}
@@ -654,9 +654,9 @@ function DetailModal({ item, onClose }: { item: CalItem; onClose: () => void }) 
  * browser's calendar on click, where any day picks its week. "Aujourd'hui"
  * stays in place (disabled on the current week) so the toolbar never reflows.
  */
-function WeekPicker({ week, value, today, onChange }: {
-  week: PlanningWeek | null;
+function WeekPicker({ value, weekend, today, onChange }: {
   value: string;
+  weekend: boolean;
   today: string;
   onChange: (date: string) => void;
 }) {
@@ -664,17 +664,20 @@ function WeekPicker({ week, value, today, onChange }: {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
 
+  // Derived from the picked date, not from the fetched week: the label must
+  // change the instant you click, even while (or if) the request is slow.
+  const monday = mondayOf(value);
+  const isoWeek = isoWeekOf(monday);
   const range = useMemo(() => {
-    if (!week) return '—';
-    const a = new Date(`${week.weekStart}T00:00:00`);
-    const b = new Date(`${week.weekEnd}T00:00:00`);
+    const a = new Date(`${monday}T00:00:00`);
+    const b = new Date(`${shiftDays(monday, weekend ? 6 : 4)}T00:00:00`);
     const dm = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
     const d = new Intl.DateTimeFormat(locale, { day: 'numeric' });
     const sameMonth = a.getMonth() === b.getMonth();
     return `${sameMonth ? d.format(a) : dm.format(a)} – ${dm.format(b)} ${b.getFullYear()}`;
-  }, [week, locale]);
+  }, [monday, weekend, locale]);
 
-  const offset = week ? Math.round((new Date(`${week.weekStart}T00:00:00`).getTime() - new Date(`${mondayOf(today)}T00:00:00`).getTime()) / (7 * 86_400_000)) : null;
+  const offset = Math.round((new Date(`${monday}T00:00:00`).getTime() - new Date(`${mondayOf(today)}T00:00:00`).getTime()) / (7 * 86_400_000));
   const relative = offset === 0 ? t('This week') : offset === 1 ? t('Coming week') : offset === -1 ? t('Last week') : null;
 
   const openPicker = () => {
@@ -697,15 +700,17 @@ function WeekPicker({ week, value, today, onChange }: {
           type="button"
           onClick={openPicker}
           title={t('Pick any day to show its week')}
-          className="relative flex min-w-[13.5rem] items-center gap-2.5 border-x border-surface-200 px-3 text-left transition hover:bg-surface-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 dark:border-surface-700 dark:hover:bg-surface-800"
+          className="relative flex w-[18rem] shrink-0 items-center gap-2.5 border-x border-surface-200 px-3 text-left transition hover:bg-surface-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 dark:border-surface-700 dark:hover:bg-surface-800"
         >
           <CalendarDays size={18} className="shrink-0 text-brand-600 dark:text-brand-400" />
-          <span className="flex flex-col leading-tight">
-            <span className="text-sm font-semibold text-surface-900 dark:text-surface-50">
-              {relative ?? (week ? `${t('Week')} ${week.isoWeek}` : t('Week'))}
-              {relative && week && <span className="ml-1.5 font-normal text-surface-400">· {t('Week')} {week.isoWeek}</span>}
+          {/* Fixed width (feedback #422): the label changes every week and a
+              content-sized button moved the › arrow under the pointer. */}
+          <span className="flex min-w-0 flex-1 flex-col leading-tight">
+            <span className="truncate text-sm font-semibold tabular-nums text-surface-900 dark:text-surface-50">
+              {relative ?? `${t('Week')} ${isoWeek}`}
+              {relative && <span className="ml-1.5 font-normal text-surface-400">· {t('Week')} {isoWeek}</span>}
             </span>
-            <span className="text-xs text-surface-500 dark:text-surface-400">{range}</span>
+            <span className="truncate text-xs tabular-nums text-surface-500 dark:text-surface-400">{range}</span>
           </span>
           <input
             ref={inputRef}
@@ -726,6 +731,15 @@ function WeekPicker({ week, value, today, onChange }: {
       </button>
     </div>
   );
+}
+
+/** ISO-8601 week number of a YYYY-MM-DD (the week containing its Thursday). */
+function isoWeekOf(date: string): number {
+  const d = new Date(`${date}T00:00:00Z`);
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
+  return Math.ceil(((d.getTime() - yearStart) / 86_400_000 + 1) / 7);
 }
 
 /** The Monday of a YYYY-MM-DD's week. */
