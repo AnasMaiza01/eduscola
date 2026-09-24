@@ -49,7 +49,7 @@ import { prepareStudentPhoto, STUDENT_PHOTO_ACCEPT } from '../utils/studentPhoto
  * hidden for being empty.
  */
 
-type Kind = 'text' | 'gender' | 'date' | 'number' | 'bool' | 'program' | 'cohort' | 'email' | 'nationality';
+type Kind = 'text' | 'gender' | 'date' | 'number' | 'bool' | 'program' | 'cohort' | 'email' | 'nationality' | 'academicYear';
 interface FieldDef {
   key: keyof StudentDetail;
   label: string;
@@ -94,8 +94,7 @@ const SECTIONS: Section[] = [
     fields: [
       { key: 'program_id', label: 'Program', kind: 'program' },
       { key: 'class_id', label: 'Class', kind: 'cohort' },
-      { key: 'year', label: 'Academic year' },
-      { key: 'academic_year_id', label: 'Academic year ID' },
+      { key: 'academic_year_id', label: 'Academic year', kind: 'academicYear' },
       { key: 'arrival_date', label: 'Arrival date', kind: 'date' },
       { key: 'pre_registration_date', label: 'Pre-registration date', kind: 'date' },
       { key: 'is_definitive', label: 'Definitive', kind: 'bool' },
@@ -286,6 +285,9 @@ export function StudentDetailPage() {
     return (cid: unknown) => (cid == null ? '' : m.get(String(cid)) ?? `#${cid}`);
   }, [cohorts]);
 
+  const academicYearName = (yid: unknown) =>
+    yid == null || yid === '' ? '' : academicYears.find((y) => y.id === String(yid))?.name ?? `#${yid}`;
+
   async function onPickPhoto(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = ''; // let the same file be re-picked after a failure
@@ -414,6 +416,10 @@ export function StudentDetailPage() {
             : after;
         }
       }
+      // `year` is the year's display name, kept beside the id: one select sets both.
+      if ('academic_year_id' in changed) {
+        changed.year = academicYearName(changed.academic_year_id);
+      }
       if (Object.keys(changed).length === 0) {
         setEditing(false);
         return;
@@ -429,6 +435,7 @@ export function StudentDetailPage() {
 
   function display(f: FieldDef, s: StudentDetail): string {
     const v = s[f.key];
+    if (f.kind === 'academicYear') return academicYearName(v) || (s.year ? String(s.year) : '');
     if (v == null || v === '') return '';
     if (f.kind === 'bool') return v ? 'Yes' : 'No';
     if (f.kind === 'gender') {
@@ -775,6 +782,7 @@ export function StudentDetailPage() {
                       value={form[f.key as string] ?? ''}
                       programs={programs}
                       cohorts={cohorts}
+                      academicYears={academicYears}
                       programId={form.program_id ?? ''}
                       onChange={(v) => setForm((p) => ({ ...p, [f.key as string]: v }))}
                     />
@@ -1587,12 +1595,13 @@ function nationalityNames(): string[] {
 }
 
 function FieldInput({
-  def, value, programs, cohorts, programId, onChange,
+  def, value, programs, cohorts, academicYears, programId, onChange,
 }: {
   def: FieldDef;
   value: string;
   programs: Program[];
   cohorts: Cohort[];
+  academicYears: Array<{ id: string; name: string }>;
   /** Selected programme: the class list narrows to its classes. */
   programId: string;
   onChange: (v: string) => void;
@@ -1629,6 +1638,20 @@ function FieldInput({
         {value !== '' && !names.includes(value) && <option value={value}>{value}</option>}
         {names.map((n) => (
           <option key={n} value={n}>{n}</option>
+        ))}
+      </select>
+    );
+  }
+  if (def.kind === 'academicYear') {
+    // A stored year missing from the list stays selectable so an unrelated
+    // save cannot clear it.
+    const known = academicYears.some((y) => y.id === value);
+    return (
+      <select className="field" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">—</option>
+        {!known && value !== '' && <option value={value}>#{value}</option>}
+        {academicYears.map((y) => (
+          <option key={y.id} value={y.id}>{y.name}</option>
         ))}
       </select>
     );
