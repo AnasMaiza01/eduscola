@@ -102,7 +102,6 @@ const SECTIONS: Section[] = [
       { key: 'is_scholarship', label: 'Scholarship', kind: 'bool' },
       { key: 'is_redoublant', label: 'Repeating year', kind: 'bool' },
       { key: 'has_professional_activity', label: 'Professional activity', kind: 'bool' },
-      { key: 'is_cancelled', label: 'Cancelled', kind: 'bool' },
     ],
   },
   {
