@@ -130,7 +130,6 @@ const SECTIONS: Section[] = [
       { key: 'bac_year', label: 'Baccalaureate year', kind: 'number' },
       { key: 'bac_mention', label: 'Mention' },
       { key: 'previous_school', label: 'Previous school' },
-      { key: 'previous_program', label: 'Previous program' },
       { key: 'previous_level', label: 'Previous level' },
     ],
   },
