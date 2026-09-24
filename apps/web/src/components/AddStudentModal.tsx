@@ -1,5 +1,5 @@
 import { useState, FormEvent } from 'react';
-import { Check, Copy, KeyRound, Loader2, RefreshCw, UserPlus, X } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, KeyRound, Loader2, RefreshCw, UserPlus, X } from 'lucide-react';
 import { Overlay } from './ui/Modal';
 import { apiCreateStudent, Program } from '../api';
 import { generatePassword } from '../utils/generatePassword';
@@ -192,7 +192,7 @@ export function AddStudentModal({
                       : 'The email could not be sent — give the student this password yourself.'}
                   </p>
                   <div className="mt-3 flex items-center gap-2">
-                    <code className="flex-1 select-all rounded-lg bg-surface-100 px-3 py-2 font-mono text-sm dark:bg-surface-800">{password}</code>
+                    <MaskedPassword value={password} />
                     <button type="button" className="btn-secondary" onClick={copy}>
                       {copied ? <Check size={16} /> : <Copy size={16} />} {copied ? 'Copied' : 'Copy'}
                     </button>
@@ -265,7 +265,7 @@ export function AddStudentModal({
                         <KeyRound size={14} /> Generated password
                       </p>
                       <div className="flex flex-wrap items-center gap-2">
-                        <code className="min-w-0 flex-1 select-all rounded-lg bg-surface-100 px-3 py-2 font-mono text-sm dark:bg-surface-800">{password}</code>
+                        <MaskedPassword value={password} />
                         <button type="button" className="btn-secondary" onClick={regenerate} title="Generate another">
                           <RefreshCw size={16} /> New
                         </button>
@@ -296,5 +296,34 @@ export function AddStudentModal({
         )}
       </div>
     </Overlay>
+  );
+}
+
+/**
+ * The generated password, masked except its first characters (feedback #405)
+ * so it is not readable over the admin's shoulder. The eye reveals it; Copy
+ * (beside it) always copies the real value. No `select-all`: selecting the
+ * masked text would copy the dots, not the password.
+ */
+const VISIBLE_PREFIX = 3;
+
+function MaskedPassword({ value }: { value: string }) {
+  const [reveal, setReveal] = useState(false);
+  const shown = reveal ? value : value.slice(0, VISIBLE_PREFIX) + '•'.repeat(Math.max(0, value.length - VISIBLE_PREFIX));
+  return (
+    <div className="flex min-w-0 flex-1 items-center rounded-lg bg-surface-100 dark:bg-surface-800">
+      <code className="min-w-0 flex-1 truncate px-3 py-2 font-mono text-sm" data-no-translate>
+        {shown}
+      </code>
+      <button
+        type="button"
+        className="btn-icon mr-1 shrink-0"
+        onClick={() => setReveal((r) => !r)}
+        aria-label={reveal ? 'Hide the password' : 'Show the password'}
+        title={reveal ? 'Hide the password' : 'Show the password'}
+      >
+        {reveal ? <EyeOff size={16} /> : <Eye size={16} />}
+      </button>
+    </div>
   );
 }
