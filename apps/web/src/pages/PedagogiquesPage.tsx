@@ -235,6 +235,8 @@ function TeacherAssignment() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
+  /* Every course sheet, all years — only for the provisional name match below. */
+  const [allCourses, setAllCourses] = useState<Course[]>([]);
   const [classId, setClassId] = useState('');
   const [courseId, setCourseId] = useState('');
   const [teacherId, setTeacherId] = useState('');
@@ -249,6 +251,7 @@ function TeacherAssignment() {
   useEffect(() => { apiListTeachers({ academicYearId }).then(setTeachers).catch(() => undefined); apiListClasses(academicYearId).then(setClasses).catch(() => undefined); apiListCourses({ academicYearId }).then(setCourses).catch(() => undefined); }, [academicYearId]);
 
   const klass = useMemo(() => classes.find((c) => String(c.id) === classId) ?? null, [classes, classId]);
+  useEffect(() => { apiListCourses().then(setAllCourses).catch(() => setAllCourses([])); }, []);
 
   useEffect(() => {
     let live = true;
@@ -289,6 +292,50 @@ function TeacherAssignment() {
   );
 
   /*
+   * TEMPORARY fallback (feedback #415, "whenever I select a class, I get no
+   * subjects"). The subject list above is built from course sheets LINKED to
+   * the filière's modules (module_id / program_id). On iteam_university the
+   * study plans were imported as MODULES, but almost no course sheet carries
+   * that link, so every class listed nothing. Until the sheets are linked, the
+   * filière's modules for the class's year stand in as its subjects, each
+   * matched to a course sheet by EXACT name (case/space-insensitive) — and only
+   * when exactly one sheet carries that name. A module with no sheet or with
+   * several same-name sheets is shown as unmatched; nothing is guessed, and the
+   * table says the matching is provisional. Remove once the links exist.
+   *
+   * The match runs over the WHOLE catalogue, not the header year's courses:
+   * the same-name sheets are the 2024/2025 Audexy import, invisible under
+   * 2025/2026. An affectation keys on (class, course), so a sheet from another
+   * year is a valid target.
+   */
+  const planFallback = useMemo(() => {
+    if (!klass || !programModules || programModules.length === 0 || classSubjects.length > 0) return null;
+    const year = classStudyYear(klass.level ?? null);
+    const norm = (x: string) => x.trim().toLowerCase().replace(/\s+/g, ' ');
+    const byName = new Map<string, Course[]>();
+    for (const c of allCourses) {
+      const k = norm(c.name ?? '');
+      if (k) byName.set(k, [...(byName.get(k) ?? []), c]);
+    }
+    const mods = programModules
+      .filter((m) => year == null || m.studyYear === year)
+      .sort((a, b) => a.studyYear - b.studyYear || a.semester - b.semester || a.code.localeCompare(b.code));
+    const matched: Course[] = [];
+    const seen = new Set<string>();
+    const unmatched: UnmatchedModule[] = [];
+    for (const m of mods) {
+      const hits = byName.get(norm(m.name)) ?? [];
+      if (hits.length === 1) {
+        if (!seen.has(String(hits[0].id))) { seen.add(String(hits[0].id)); matched.push(hits[0]); }
+      } else {
+        unmatched.push({ key: String(m.id), name: m.name, code: m.code, ambiguous: hits.length > 1 });
+      }
+    }
+    return matched.length || unmatched.length ? { matched, unmatched } : null;
+  }, [klass, programModules, classSubjects, allCourses]);
+  const tableSubjects = classSubjects.length > 0 ? classSubjects : planFallback?.matched ?? [];
+
+  /*
    * The matières on offer are the class's filière's, same derivation as the
    * class page (a course under one of the programme's modules, or tied to the
    * programme directly). It FALLS BACK to the whole catalogue when that comes
@@ -301,17 +348,19 @@ function TeacherAssignment() {
   const subjectsResolved = !!klass && (programModules !== null || !klass.program_id);
   /* Nothing to list for the picked class: no programme subject and no recorded affectation. */
   const nothingToList =
-    subjectsResolved && classAssignments !== null && classSubjects.length === 0 && classAssignments.length === 0;
+    subjectsResolved && classAssignments !== null && tableSubjects.length === 0 && !planFallback && classAssignments.length === 0;
   const offeredCourses = narrowed ? courses.filter((c) => programCourseIds!.has(String(c.id))) : courses;
 
   const classOptions = useMemo(
     () => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.program_name ?? null })),
     [classes],
   );
-  const courseOptions = useMemo(
-    () => offeredCourses.map((c) => ({ id: String(c.id), label: c.name, hint: c.code || null })),
-    [offeredCourses],
-  );
+  const courseOptions = useMemo(() => {
+    // Sheets matched by the provisional fallback come FIRST, so the row's
+    // "Assign" pre-fills a visible choice even when the sheet is from another year.
+    const extra = (planFallback?.matched ?? []).filter((m) => !offeredCourses.some((c) => String(c.id) === String(m.id)));
+    return [...extra, ...offeredCourses].map((c) => ({ id: String(c.id), label: c.name, hint: c.code || null }));
+  }, [offeredCourses, planFallback]);
   const teacherOptions = useMemo(
     () => teachers.map((x) => ({ id: String(x.id), label: x.name, hint: x.email ?? null })),
     [teachers],
@@ -434,7 +483,9 @@ function TeacherAssignment() {
       {klass && !nothingToList && (
         <ClassSubjectsTable
           klass={klass}
-          subjects={classSubjects}
+          subjects={tableSubjects}
+          provisional={!!planFallback}
+          unmatched={planFallback?.unmatched ?? []}
           resolved={programModules !== null || !klass.program_id}
           assignments={classAssignments}
           courses={courses}
@@ -458,9 +509,15 @@ function TeacherAssignment() {
  * default teacher(s) marked as such, else a flagged gap with an inline
  * "Assign" that pre-fills the form above.
  */
-function ClassSubjectsTable({ klass, subjects, resolved, assignments, courses, selectedCourseId, onPickSubject }: {
+/** A study-plan module the provisional fallback could not tie to exactly one course sheet. */
+type UnmatchedModule = { key: string; name: string; code: string; ambiguous: boolean };
+
+function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = [], resolved, assignments, courses, selectedCourseId, onPickSubject }: {
   klass: ClassItem;
   subjects: Course[];
+  /** Subjects come from the provisional study-plan fallback (feedback #415). */
+  provisional?: boolean;
+  unmatched?: UnmatchedModule[];
   /** false while the programme's modules are still loading. */
   resolved: boolean;
   assignments: CourseTeacherAssignment[] | null;
@@ -496,12 +553,17 @@ function ClassSubjectsTable({ klass, subjects, resolved, assignments, courses, s
       </div>
       {loading ? (
         <p className="py-6 text-center text-sm text-surface-400"><Loader2 size={18} className="mx-auto animate-spin" /></p>
-      ) : subjects.length === 0 && extra.length === 0 ? (
+      ) : subjects.length === 0 && extra.length === 0 && unmatched.length === 0 ? (
         <p className="py-6 text-center text-sm text-surface-400">
           {klass.program_id ? t('This programme has no subjects for this class yet — add them under Académique.') : t('This class has no programme, so its subjects cannot be listed.')}
         </p>
       ) : (
         <div className="overflow-x-auto">
+          {provisional && (
+            <p className="mb-3 rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:bg-sky-500/10 dark:text-sky-200">
+              {t('Provisional list: the subjects come from the filière’s study plan, matched to their course sheets by name, because the sheets are not linked to the study plan yet.')}
+            </p>
+          )}
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
@@ -519,7 +581,8 @@ function ClassSubjectsTable({ klass, subjects, resolved, assignments, courses, s
                   <tr key={c.id} className={`border-b border-surface-100 last:border-0 dark:border-surface-800/60 ${selected ? 'bg-brand-50/60 dark:bg-brand-500/10' : ''}`}>
                     <td className="px-3 py-2">
                       <span className="font-medium">{c.name}</span>
-                      {c.code && <span className="ml-1.5 text-xs text-surface-400">{c.code}</span>}
+                      {/* Imported sheets often use the name as their code; don't print it twice. */}
+                      {c.code && c.code !== c.name && <span className="ml-1.5 text-xs text-surface-400">{c.code}</span>}
                     </td>
                     <td className="px-3 py-2">
                       {a ? (
@@ -547,6 +610,17 @@ function ClassSubjectsTable({ klass, subjects, resolved, assignments, courses, s
                   </tr>
                 );
               })}
+              {unmatched.map((u) => (
+                <tr key={`u-${u.key}`} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                  <td className="px-3 py-2">
+                    <span className="font-medium text-surface-500">{u.name}</span>
+                    <span className="ml-1.5 text-xs text-surface-400">{u.code}</span>
+                  </td>
+                  <td className="px-3 py-2 text-xs text-surface-500" colSpan={2}>
+                    {u.ambiguous ? t('Several course sheets have this name — pick the right one in “2. Subject”.') : t('No course sheet with this name — create it in Académique.')}
+                  </td>
+                </tr>
+              ))}
               {extra.map((a) => (
                 <tr key={`x-${a.id}`} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                   <td className="px-3 py-2">

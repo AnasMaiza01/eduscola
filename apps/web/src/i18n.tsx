@@ -1014,6 +1014,11 @@ export const FR: Record<string, string> = {
   'Now choose the subject and the teacher.': 'Choisissez maintenant la matière et l’enseignant.',
   'Choose the teacher.': 'Choisissez l’enseignant.',
   'Choose the subject.': 'Choisissez la matière.',
+  'Provisional list: the subjects come from the filière’s study plan, matched to their course sheets by name, because the sheets are not linked to the study plan yet.':
+    'Liste provisoire : les matières viennent du plan d’études de la filière, reliées à leur fiche par le nom, car les fiches ne sont pas encore rattachées au plan d’études.',
+  'Several course sheets have this name — pick the right one in “2. Subject”.':
+    'Plusieurs fiches portent ce nom — choisissez la bonne dans « 2. Matière ».',
+  'No course sheet with this name — create it in Académique.': 'Aucune fiche matière à ce nom — créez-la dans Académique.',
   'Ready — the teacher will be assigned to this subject for this class.': 'Prêt — l’enseignant sera affecté à cette matière pour cette classe.',
   'No subject is attached to this class’s programme yet, so the whole catalogue is offered.':
     'Aucune matière n’est encore rattachée à la filière de cette classe : tout le catalogue est proposé.',
