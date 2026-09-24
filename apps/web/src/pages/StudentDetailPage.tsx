@@ -48,7 +48,7 @@ import { prepareStudentPhoto, STUDENT_PHOTO_ACCEPT } from '../utils/studentPhoto
  * hidden for being empty.
  */
 
-type Kind = 'text' | 'date' | 'number' | 'bool' | 'program' | 'cohort' | 'email';
+type Kind = 'text' | 'gender' | 'date' | 'number' | 'bool' | 'program' | 'cohort' | 'email';
 interface FieldDef {
   key: keyof StudentDetail;
   label: string;
@@ -70,7 +70,7 @@ const SECTIONS: Section[] = [
     fields: [
       { key: 'first_name', label: 'First name' },
       { key: 'last_name', label: 'Last name' },
-      { key: 'gender', label: 'Gender' },
+      { key: 'gender', label: 'Gender', kind: 'gender' },
       { key: 'nationality', label: 'Nationality' },
       { key: 'date_of_birth', label: 'Date of birth', kind: 'date' },
       { key: 'place_of_birth', label: 'Place of birth' },
@@ -146,6 +146,14 @@ const SECTIONS: Section[] = [
 
 /** `date` inputs need YYYY-MM-DD; Postgres dates arrive as full ISO timestamps. */
 const toDateInput = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 10) : '');
+
+/** Records hold 'M'/'F' (student form), 'male'/'female' (pre-enrolment) or imported labels; map them onto the two choices. */
+function normalizeGender(v: unknown): 'M' | 'F' | '' {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (['m', 'male', 'homme', 'masculin'].includes(s)) return 'M';
+  if (['f', 'female', 'femme', 'féminin', 'feminin'].includes(s)) return 'F';
+  return '';
+}
 
 
 const FEE_TYPE_LABEL: Record<PaymentFeeType, string> = {
@@ -422,6 +430,10 @@ export function StudentDetailPage() {
     const v = s[f.key];
     if (v == null || v === '') return '';
     if (f.kind === 'bool') return v ? 'Yes' : 'No';
+    if (f.kind === 'gender') {
+      const g = normalizeGender(v);
+      return g === 'M' ? 'Male' : g === 'F' ? 'Female' : String(v);
+    }
     if (f.kind === 'date') return toDateInput(v);
     if (f.kind === 'program') return programName(v);
     if (f.kind === 'cohort') return cohortName(v);
@@ -1580,6 +1592,19 @@ function FieldInput({
         <option value="">—</option>
         <option value="true">Yes</option>
         <option value="false">No</option>
+      </select>
+    );
+  }
+  if (def.kind === 'gender') {
+    // An unrecognised stored value stays selectable so saving another field
+    // cannot silently clear it.
+    const g = normalizeGender(value);
+    return (
+      <select className="field" value={g || value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">—</option>
+        {!g && value !== '' && <option value={value}>{value}</option>}
+        <option value="M">Male</option>
+        <option value="F">Female</option>
       </select>
     );
   }
