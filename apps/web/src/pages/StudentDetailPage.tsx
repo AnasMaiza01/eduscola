@@ -27,7 +27,7 @@ import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
 import { useToast } from '../toast';
 import { useI18n } from '../i18n';
-import { countryOptions } from '../registration-options';
+import { NATIONALITIES, canonicalNationality } from '../utils/nationalities';
 import { money } from '../utils/format';
 import { LANGUAGE_LEVELS } from '../components/AddStudentModal';
 import { StudentAvatar } from '../components/StudentAvatar';
@@ -414,10 +414,6 @@ export function StudentDetailPage() {
             : after;
         }
       }
-      // `year` is the year's display name, kept beside the id: one select sets both.
-      if ('academic_year_id' in changed) {
-        changed.year = academicYearName(changed.academic_year_id);
-      }
       if (Object.keys(changed).length === 0) {
         setEditing(false);
         return;
@@ -433,13 +429,14 @@ export function StudentDetailPage() {
 
   function display(f: FieldDef, s: StudentDetail): string {
     const v = s[f.key];
-    if (f.kind === 'academicYear') return academicYearName(v) || (s.year ? String(s.year) : '');
+    if (f.kind === 'academicYear') return academicYearName(v);
     if (v == null || v === '') return '';
     if (f.kind === 'bool') return v ? 'Yes' : 'No';
     if (f.kind === 'gender') {
       const g = normalizeGender(v);
       return g === 'M' ? 'Male' : g === 'F' ? 'Female' : String(v);
     }
+    if (f.kind === 'nationality') return canonicalNationality(String(v)) ?? String(v);
     if (f.kind === 'date') return toDateInput(v);
     if (f.kind === 'program') return programName(v);
     if (f.kind === 'cohort') return cohortName(v);
@@ -598,11 +595,13 @@ export function StudentDetailPage() {
             value={student.program_id ? programs.find((p) => String(p.id) === String(student.program_id))?.name ?? programName(student.program_id) : ''}
           />
           <HeaderFact icon={Users} label="Class" value={student.class_id ? cohortName(student.class_id) || `#${student.class_id}` : ''} />
-          <HeaderFact icon={CalendarDays} label="Academic year" value={student.year ?? ''} />
+          {/* From the year's id — `year` holds a year NAME on some records and the
+              level of study ("1", "2", "3") on others, so it cannot be shown as the year. */}
+          <HeaderFact icon={CalendarDays} label="Academic year" value={academicYearName(student.academic_year_id)} />
           {/* Not a balance: total_due/total_paid on the record are frozen import
               figures the payments ledger never updates, so a header "balance"
               would contradict the Paiements tab. */}
-          <HeaderFact icon={Globe} label="Nationality" value={student.nationality ?? ''} />
+          <HeaderFact icon={Globe} label="Nationality" value={canonicalNationality(student.nationality) ?? student.nationality ?? ''} />
         </dl>
       </div>
 
@@ -782,7 +781,17 @@ export function StudentDetailPage() {
                       cohorts={cohorts}
                       academicYears={academicYears}
                       programId={form.program_id ?? ''}
-                      onChange={(v) => setForm((p) => ({ ...p, [f.key as string]: v }))}
+                      onChange={(v) =>
+                        setForm((p) => {
+                          const next = { ...p, [f.key as string]: v };
+                          // A new programme drops a class that belongs to another one.
+                          if (f.key === 'program_id' && next.class_id) {
+                            const c = cohorts.find((x) => String(x.id) === String(next.class_id));
+                            if (c && c.program_id != null && String(c.program_id) !== String(v)) next.class_id = '';
+                          }
+                          return next;
+                        })
+                      }
                     />
                   </div>
                 ))}
@@ -1585,13 +1594,6 @@ function StatusBadge({ status }: { status: 'pending' | 'approved' | 'rejected' }
   );
 }
 
-// Country names in French (the school's working language), built once.
-let NATIONALITY_NAMES: string[] | null = null;
-function nationalityNames(): string[] {
-  if (!NATIONALITY_NAMES) NATIONALITY_NAMES = countryOptions('fr').map((c) => c.label);
-  return NATIONALITY_NAMES;
-}
-
 function FieldInput({
   def, value, programs, cohorts, academicYears, programId, onChange,
 }: {
@@ -1627,14 +1629,16 @@ function FieldInput({
     );
   }
   if (def.kind === 'nationality') {
-    // Stored values are free text from older imports ("Tunisienne"); keep an
-    // unlisted one selectable so saving another field cannot clear it.
-    const names = nationalityNames();
+    // A stored spelling of a listed nationality ("TCHADIENNE", "Tunisie") shows
+    // as that entry; the raw value is only replaced if the user picks one. A
+    // value matching nothing stays selectable so saving another field cannot clear it.
+    const canonical = canonicalNationality(value);
+    const shown = canonical ?? value;
     return (
-      <select className="field" value={value} onChange={(e) => onChange(e.target.value)}>
+      <select className="field" value={shown} onChange={(e) => onChange(e.target.value)} data-no-translate>
         <option value="">—</option>
-        {value !== '' && !names.includes(value) && <option value={value}>{value}</option>}
-        {names.map((n) => (
+        {!canonical && value !== '' && <option value={value}>{value}</option>}
+        {NATIONALITIES.map((n) => (
           <option key={n} value={n}>{n}</option>
         ))}
       </select>

@@ -4,6 +4,7 @@ import { Overlay } from './ui/Modal';
 import { apiCreateStudent, Program } from '../api';
 import { generatePassword } from '../utils/generatePassword';
 import { useI18n } from '../i18n';
+import { NATIONALITY_OPTIONS } from '../utils/nationalities';
 
 /**
  * "Ajouter un étudiant" (feedback #404): the whole enrolment record in one
@@ -68,7 +69,7 @@ const SECTIONS: { title: string; fields: FieldDef[] }[] = [
       { key: 'first_name', label: 'First name', required: true },
       { key: 'last_name', label: 'Last name', required: true },
       { key: 'gender', label: 'Gender', options: GENDERS },
-      { key: 'nationality', label: 'Nationality' },
+      { key: 'nationality', label: 'Nationality', options: NATIONALITY_OPTIONS },
       { key: 'date_of_birth', label: 'Date of birth', kind: 'date' },
       { key: 'place_of_birth', label: 'Place of birth' },
       { key: 'cin', label: 'CIN' },
