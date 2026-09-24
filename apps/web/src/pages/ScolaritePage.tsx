@@ -25,6 +25,7 @@ import { SetPasswordModal } from '../components/SetPasswordModal';
 import { ParentsPage } from './ParentsPage';
 import { Overlay } from '../components/ui/Modal';
 import { AddStudentModal } from '../components/AddStudentModal';
+import { StudentStatusBadge } from '../components/StudentStatusBadge';
 import { useAuth } from '../auth';
 import { PageTabs } from '../components/ui/Tabs';
 import { ClassesPage } from './ClassesPage';
@@ -60,16 +61,6 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
 
 /** Backdrop-close overlay, matching the rest of the app's modal convention. */
 
-function StatusBadge({ status }: { status?: StudentStatus | string | null }) {
-  const s = (status ?? 'registered') as StudentStatus;
-  const tone: Record<string, string> = {
-    pre_enrolled: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
-    registered: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
-    graduated: 'bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300',
-    dropped_out: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
-  };
-  return <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${tone[s] ?? tone.registered}`}>{STUDENT_STATUS_LABELS[s] ?? s}</span>;
-}
 
 /** ============================== Page shell ============================== */
 
@@ -464,7 +455,7 @@ function StudentsTab() {
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{s.email}</td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{programName(s.program_id)}</td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{cohortName(s.class_id) || <span className="text-surface-300 dark:text-surface-600">—</span>}</td>
-                    <td className="px-4 py-3"><StatusBadge status={s.status} /></td>
+                    <td className="px-4 py-3"><StudentStatusBadge status={s.status} /></td>
                     <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1">
                         {mayWrite ? (

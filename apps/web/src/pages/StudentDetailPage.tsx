@@ -4,6 +4,8 @@ import { modalHost } from '../components/ui/Modal';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Loader2, Pencil, Save, X, Trash2, AlertTriangle, Repeat, Download, Plus, ArrowRightLeft,
+  Camera, Mail, Phone, GraduationCap, Users, CalendarDays, User, Contact, BookOpen, Globe, Wallet, Info,
+  MessageSquare, FileText, ClipboardList, LucideIcon,
 } from 'lucide-react';
 import {
   apiGetStudent, apiUpdateStudent, apiDeleteStudent, apiListPrograms, apiListCohorts,
@@ -26,6 +28,7 @@ import { useAuth } from '../auth';
 import { useToast } from '../toast';
 import { money } from '../utils/format';
 import { StudentAvatar } from '../components/StudentAvatar';
+import { StudentStatusBadge } from '../components/StudentStatusBadge';
 import { prepareStudentPhoto, STUDENT_PHOTO_ACCEPT } from '../utils/studentPhoto';
 
 /**
@@ -162,13 +165,24 @@ const REQUEST_TYPE_LABEL: Record<StudentRequestType, string> = {
 
 type Tab = 'info' | 'requests' | 'payments' | 'documents' | 'notes';
 
-const TABS: Array<{ id: Tab; label: string }> = [
-  { id: 'info', label: 'Informations' },
-  { id: 'requests', label: 'Demandes' },
-  { id: 'payments', label: 'Paiements' },
-  { id: 'documents', label: 'Documents' },
-  { id: 'notes', label: 'Notes' },
+const TABS: Array<{ id: Tab; label: string; icon: LucideIcon }> = [
+  { id: 'info', label: 'Informations', icon: Info },
+  { id: 'requests', label: 'Demandes', icon: MessageSquare },
+  { id: 'payments', label: 'Paiements', icon: Wallet },
+  { id: 'documents', label: 'Documents', icon: FileText },
+  { id: 'notes', label: 'Notes', icon: ClipboardList },
 ];
+
+/** One icon per record section, so the long Informations tab can be scanned (feedback #409). */
+const SECTION_ICON: Record<string, LucideIcon> = {
+  Identity: User,
+  Contact: Contact,
+  Enrolment: GraduationCap,
+  'International student': Globe,
+  Family: Users,
+  'Prior education': BookOpen,
+  Fees: Wallet,
+};
 
 export function StudentDetailPage() {
   const { id = '' } = useParams();
@@ -435,90 +449,135 @@ export function StudentDetailPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <BackLink />
 
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-4">
-          <div className="shrink-0">
-            <StudentAvatar name={student.name} photo={photo} size="2xl" />
-            {mayEditPhoto && (
-              <>
-                <input
-                  ref={photoInput}
-                  type="file"
-                  accept={STUDENT_PHOTO_ACCEPT}
-                  className="hidden"
-                  onChange={onPickPhoto}
-                />
-                <div className="mt-2 flex flex-col items-center gap-0.5">
+      {/* Record header (feedback #409): identity, the facts a registrar looks
+          for first as chips, and the actions in one place. The photo control
+          sits ON the avatar instead of dangling under it. While editing, Save
+          and Cancel live here too, so they are reachable without scrolling to
+          the bottom of a 40-field form. */}
+      <div className="card relative overflow-hidden p-0">
+        <div aria-hidden="true" className="h-20 bg-gradient-to-r from-brand-600/90 via-brand-500/80 to-accent-500/70" />
+        <div className="flex flex-wrap items-end justify-between gap-4 px-6 pb-5">
+          <div className="flex min-w-0 items-start gap-4">
+            <div className="relative -mt-10 shrink-0 rounded-full ring-4 ring-white dark:ring-surface-900">
+              <StudentAvatar name={student.name} photo={photo} size="2xl" />
+              {mayEditPhoto && (
+                <>
+                  <input ref={photoInput} type="file" accept={STUDENT_PHOTO_ACCEPT} className="hidden" onChange={onPickPhoto} />
                   <button
-                    className="text-xs font-semibold text-brand-600 hover:underline disabled:opacity-40 dark:text-brand-300"
+                    type="button"
+                    className="absolute bottom-0 right-0 grid h-8 w-8 place-items-center rounded-full bg-brand-600 text-white shadow-md ring-2 ring-white transition hover:bg-brand-700 disabled:opacity-60 dark:ring-surface-900"
                     onClick={() => photoInput.current?.click()}
                     disabled={photoBusy}
+                    title={photo ? 'Change photo' : 'Add a photo'}
+                    aria-label={photo ? 'Change photo' : 'Add a photo'}
                   >
-                    {photoBusy ? 'Working…' : photo ? 'Change photo' : 'Add a photo'}
+                    {photoBusy ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
                   </button>
-                  {photo && !photoBusy && (
-                    <button className="text-xs text-surface-500 hover:underline" onClick={onRemovePhoto}>
-                      Remove
-                    </button>
-                  )}
-                </div>
+                </>
+              )}
+            </div>
+            <div className="min-w-0 pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="truncate text-2xl font-bold tracking-tight">{student.name}</h1>
+                <StudentStatusBadge status={student.status} />
+                {student.is_redoublant && (
+                  <span className="rounded-md bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">Redoublant</span>
+                )}
+                {student.is_scholarship && (
+                  <span className="rounded-md bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">Scholarship</span>
+                )}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-surface-500">
+                {student.email && (
+                  <a href={`mailto:${student.email}`} className="inline-flex items-center gap-1.5 hover:text-brand-600">
+                    <Mail size={14} /> {student.email}
+                  </a>
+                )}
+                {student.phone1 && (
+                  <span className="inline-flex items-center gap-1.5"><Phone size={14} /> {student.phone1}</span>
+                )}
+                <span className="text-surface-400">#{student.id}</span>
+              </div>
+              {photo && mayEditPhoto && !photoBusy && (
+                <button className="mt-1 text-xs text-surface-500 hover:text-red-600 hover:underline" onClick={onRemovePhoto}>
+                  Remove photo
+                </button>
+              )}
+              {photoError && <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">{photoError}</p>}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {editing ? (
+              <>
+                <button
+                  type="button"
+                  className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
+                  onClick={() => { setEditing(false); setError(null); }}
+                  disabled={saving}
+                >
+                  <X size={15} className="mr-1.5 inline" /> Cancel
+                </button>
+                <button type="submit" form="student-edit-form" className="btn-primary" disabled={saving}>
+                  {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
+                  {saving ? 'Saving…' : 'Save changes'}
+                </button>
+              </>
+            ) : (
+              <>
+                {isStaff && mayWrite && (
+                  <button
+                    className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
+                    onClick={() => { setEnrollYear(''); setShowEnroll(true); }}
+                    title="Copy this student into another academic year"
+                  >
+                    <Repeat size={15} className="mr-1.5" /> Re-enrol
+                  </button>
+                )}
+                {isStaff && mayWrite && (
+                  <button
+                    className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
+                    onClick={() => {
+                      setClassTarget(student.class_id ? String(student.class_id) : '');
+                      setShowClassMove(true);
+                      // `GET /classes` answers with real classes or, on a cohort
+                      // tenant, the cohorts — whichever store membership actually
+                      // uses here, so the list is always the assignable one.
+                      apiListClasses().then(setClassOptions).catch(() => setClassOptions([]));
+                    }}
+                    title="Assign this student to a class"
+                  >
+                    <ArrowRightLeft size={15} className="mr-1.5" /> Changer de classe
+                  </button>
+                )}
+                {mayWrite && (
+                  <button className="btn-primary" onClick={startEdit}>
+                    <Pencil size={15} className="mr-1.5" /> Edit student
+                  </button>
+                )}
+                {mayWrite && (
+                  <button
+                    className="grid h-10 w-10 place-items-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:hover:bg-red-500/10"
+                    onClick={() => setConfirmingDelete(true)}
+                    title="Permanently delete this student"
+                    aria-label="Delete"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
               </>
             )}
           </div>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">{student.name}</h1>
-            <p className="mt-0.5 text-sm text-surface-500">
-              {student.email} · <span className="text-surface-400">#{student.id}</span>
-              {student.is_redoublant && (
-                <span className="ml-2 rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">
-                  Redoublant
-                </span>
-              )}
-            </p>
-            {photoError && <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">{photoError}</p>}
-          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {isStaff && mayWrite && !editing && (
-            <button
-              className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
-              onClick={() => { setEnrollYear(''); setShowEnroll(true); }}
-              title="Copy this student into another academic year"
-            >
-              <Repeat size={15} className="mr-1.5" /> Re-enrol
-            </button>
-          )}
-          {isStaff && mayWrite && !editing && (
-            <button
-              className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
-              onClick={() => {
-                setClassTarget(student.class_id ? String(student.class_id) : '');
-                setShowClassMove(true);
-                // `GET /classes` answers with real classes or, on a cohort
-                // tenant, the cohorts — whichever store membership actually
-                // uses here, so the list is always the assignable one.
-                apiListClasses().then(setClassOptions).catch(() => setClassOptions([]));
-              }}
-              title="Assign this student to a class"
-            >
-              <ArrowRightLeft size={15} className="mr-1.5" /> Changer de classe
-            </button>
-          )}
-          {mayWrite && !editing && (
-            <button className="btn-primary" onClick={startEdit}>
-              <Pencil size={15} className="mr-1.5" /> Edit student
-            </button>
-          )}
-          {mayWrite && !editing && (
-            <button
-              className="inline-flex items-center rounded-lg border border-red-200 px-3 py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:hover:bg-red-500/10"
-              onClick={() => setConfirmingDelete(true)}
-              title="Permanently delete this student"
-            >
-              <Trash2 size={15} className="mr-1.5" /> Delete
-            </button>
-          )}
-        </div>
+        {/* The four facts asked for most, readable without opening a tab. */}
+        <dl className="grid grid-cols-2 border-t border-surface-200 dark:border-surface-800 sm:grid-cols-4">
+          <HeaderFact icon={GraduationCap} label="Program" value={student.program_id ? programName(student.program_id) : ''} />
+          <HeaderFact icon={Users} label="Class" value={student.class_id ? cohortName(student.class_id) || `#${student.class_id}` : ''} />
+          <HeaderFact icon={CalendarDays} label="Academic year" value={student.year ?? ''} />
+          {/* Not a balance: total_due/total_paid on the record are frozen import
+              figures the payments ledger never updates, so a header "balance"
+              would contradict the Paiements tab. */}
+          <HeaderFact icon={Globe} label="Nationality" value={student.nationality ?? ''} />
+        </dl>
       </div>
 
       {confirmingDelete && createPortal(
@@ -661,29 +720,29 @@ export function StudentDetailPage() {
       )}
 
       {!editing && (
-        <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
+        <div className="flex gap-1 overflow-x-auto rounded-xl border border-surface-200 bg-white p-1 dark:border-surface-800 dark:bg-surface-900">
           {tabs.map((t) => (
             <button
               key={t.id}
               className={
-                'rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition ' +
+                'inline-flex shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ' +
                 (tab === t.id
-                  ? 'border-brand-600 text-brand-700 dark:text-brand-300'
-                  : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')
+                  ? 'bg-brand-600 text-white shadow-sm'
+                  : 'text-surface-500 hover:bg-surface-100 hover:text-surface-800 dark:hover:bg-surface-800 dark:hover:text-surface-200')
               }
               onClick={() => setTab(t.id)}
             >
-              {t.label}
+              <t.icon size={15} /> {t.label}
             </button>
           ))}
         </div>
       )}
 
       {editing ? (
-        <form onSubmit={onSave} className="space-y-6">
+        <form id="student-edit-form" onSubmit={onSave} className="space-y-6">
           {SECTIONS.map((section) => (
             <div key={section.title} className="card space-y-4">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{section.title}</h2>
+              <SectionTitle title={section.title} />
               <div className="grid gap-4 sm:grid-cols-2">
                 {section.fields.map((f) => (
                   <div key={String(f.key)}>
@@ -703,11 +762,9 @@ export function StudentDetailPage() {
             </div>
           ))}
 
-          <div className="sticky bottom-0 flex gap-2 border-t border-surface-200 bg-surface-50/95 py-3 backdrop-blur dark:border-surface-800 dark:bg-surface-900/95">
-            <button type="submit" className="btn-primary" disabled={saving}>
-              {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
-              {saving ? 'Saving…' : 'Save changes'}
-            </button>
+          {/* Solid, not translucent: a blurred bar over the fields read as a
+              control floating on top of the form (feedback #409). */}
+          <div className="sticky bottom-0 z-10 flex justify-end gap-2 rounded-xl border border-surface-200 bg-white px-4 py-3 shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.18)] dark:border-surface-800 dark:bg-surface-900">
             <button
               type="button"
               className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
@@ -716,16 +773,20 @@ export function StudentDetailPage() {
             >
               <X size={15} className="mr-1.5 inline" /> Cancel
             </button>
+            <button type="submit" className="btn-primary" disabled={saving}>
+              {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
+              {saving ? 'Saving…' : 'Save changes'}
+            </button>
           </div>
         </form>
       ) : tab === 'info' ? (
-        <div className="space-y-6">
+        <div className="grid gap-6 lg:grid-cols-2">
           {SECTIONS.map((section) => {
             const filled = section.fields.filter((f) => display(f, student) !== '');
             if (filled.length === 0) return null; // an all-empty section is noise
             return (
               <div key={section.title} className="card space-y-4">
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{section.title}</h2>
+                <SectionTitle title={section.title} />
                 <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
                   {filled.map((f) => (
                     <div key={String(f.key)}>
@@ -740,7 +801,7 @@ export function StudentDetailPage() {
             );
           })}
           {SECTIONS.every((s) => s.fields.every((f) => display(f, student) === '')) && (
-            <div className="card py-10 text-center text-sm text-surface-500">
+            <div className="card py-10 text-center text-sm text-surface-500 lg:col-span-2">
               This student record has no details beyond a name and email.
               {mayWrite && ' Use “Edit student” to fill it in.'}
             </div>
@@ -768,6 +829,32 @@ export function StudentDetailPage() {
       </button>
     );
   }
+}
+
+function SectionTitle({ title }: { title: string }) {
+  const Icon = SECTION_ICON[title] ?? Info;
+  return (
+    <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-surface-500">
+      <span className="grid h-7 w-7 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
+        <Icon size={15} />
+      </span>
+      {title}
+    </h2>
+  );
+}
+
+function HeaderFact({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
+  return (
+    <div className="flex min-w-0 items-center gap-3 border-surface-200 px-6 py-3 dark:border-surface-800 sm:[&:not(:first-child)]:border-l">
+      <Icon size={16} className="shrink-0 text-surface-400" />
+      <div className="min-w-0">
+        <dt className="text-[11px] font-medium uppercase tracking-wide text-surface-400">{label}</dt>
+        <dd className="truncate text-sm font-medium text-surface-800 dark:text-surface-200" title={value || undefined}>
+          {value || '—'}
+        </dd>
+      </div>
+    </div>
+  );
 }
 
 // ------------------------------------------------------------------ Requests --
