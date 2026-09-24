@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import {
   apiListStudents, Student, StudentDetail, STUDENT_STATUSES, STUDENT_STATUS_LABELS, StudentStatus,
-  apiRegisterStudent, apiBatchReEnroll, apiCreateStudent, apiExportStudents, apiDeleteStudent, apiAdminSetPassword,
+  apiRegisterStudent, apiBatchReEnroll, apiExportStudents, apiDeleteStudent,
   apiListPrograms, Program, apiListClasses, ClassItem, apiListCohorts, Cohort,
   apiListTeachers, Teacher, apiListStudentRequests, StudentRequest,
   apiOpenDocumentPdf, apiDownloadDocumentPdf, DocumentPdfKind, AdditionalPdfKind,
@@ -24,6 +24,8 @@ import { Skeleton } from '../components/Skeleton';
 import { SetPasswordModal } from '../components/SetPasswordModal';
 import { ParentsPage } from './ParentsPage';
 import { Overlay } from '../components/ui/Modal';
+import { AddStudentModal } from '../components/AddStudentModal';
+import { useAuth } from '../auth';
 import { PageTabs } from '../components/ui/Tabs';
 import { ClassesPage } from './ClassesPage';
 import { StudentRequestsPage } from './StudentRequestsPage';
@@ -229,6 +231,7 @@ const STUDENTS_PAGE_SIZE = 25;
 
 function StudentsTab() {
   const { t } = useI18n();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const { canWrite } = useSubscription();
   const { academicYearId } = useAcademicYear();
@@ -249,12 +252,6 @@ function StudentsTab() {
   const [page, setPage] = useState(1);
 
   const [showForm, setShowForm] = useState(false);
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [newProgramId, setNewProgramId] = useState('');
-  const [password, setPassword] = useState('');
-  const [emailLogin, setEmailLogin] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [pwTarget, setPwTarget] = useState<Student | null>(null);
   const [deleting, setDeleting] = useState<Student | null>(null);
@@ -318,32 +315,7 @@ function StudentsTab() {
     return (id: unknown) => (id == null || id === '' ? '' : m.get(String(id)) ?? `#${id}`);
   }, [cohorts]);
 
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      const fields = { name: name.trim(), email: email.trim(), ...(newProgramId ? { programId: newProgramId } : {}), ...(academicYearId ? { academicYearId } : {}) };
-      if (emailLogin) {
-        await apiCreateStudent(fields, { sendEmail: true });
-      } else {
-        await apiCreateStudent(fields);
-        if (password.trim()) {
-          try {
-            await apiAdminSetPassword(fields.email, password.trim(), 'Student', fields.name);
-          } catch (pwErr) {
-            setError(`Student created, but the login could not be set: ${(pwErr as Error).message}`);
-          }
-        }
-      }
-      setName(''); setEmail(''); setNewProgramId(''); setPassword(''); setEmailLogin(false); setShowForm(false);
-      await reload();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
+
 
   async function exportCsv() {
     setExporting(true);
@@ -433,7 +405,7 @@ function StudentsTab() {
             {exporting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Download size={16} className="mr-1.5" />} {t('Export')}
           </button>
           {mayWrite && (
-            <button className="btn-primary" onClick={() => setShowForm((s) => !s)}>
+            <button className="btn-primary" onClick={() => setShowForm(true)}>
               <UserPlus size={16} className="mr-1.5" /> {t('Add Student')}
             </button>
           )}
@@ -441,45 +413,13 @@ function StudentsTab() {
       </div>
 
       {mayWrite && showForm && (
-        <form onSubmit={onSubmit} className="card space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Name')}</label>
-              <input className="field" value={name} onChange={(e) => setName(e.target.value)} required />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Email')}</label>
-              <input className="field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-                {t('Password')} <span className="text-surface-400">({t('optional')})</span>
-              </label>
-              <input className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={8} placeholder={t('At least 8 characters, with letters and numbers')} />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-                {t('Program')} <span className="text-surface-400">({t('optional')})</span>
-              </label>
-              <select className="field" value={newProgramId} onChange={(e) => setNewProgramId(e.target.value)}>
-                <option value="">{t('None')}</option>
-                {programs.map((p) => (<option key={p.id} value={p.id}>{p.code} — {p.name}</option>))}
-              </select>
-            </div>
-          </div>
-          <label className="flex items-center gap-2 text-sm text-surface-600 dark:text-surface-300">
-            <input type="checkbox" className="h-4 w-4 rounded border-surface-300 accent-brand-600" checked={emailLogin} onChange={(e) => setEmailLogin(e.target.checked)} />
-            {t('Email the student their login (a temporary password is generated if you leave the field above empty)')}
-          </label>
-          <div className="flex gap-2">
-            <button type="submit" className="btn-primary" disabled={saving}>
-              {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null} {saving ? t('Saving…') : t('Save student')}
-            </button>
-            <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setShowForm(false)}>
-              {t('Cancel')}
-            </button>
-          </div>
-        </form>
+        <AddStudentModal
+          programs={programs}
+          academicYearId={academicYearId}
+          canCreateLogin={user?.role === 'Admin'}
+          onClose={() => setShowForm(false)}
+          onCreated={() => { void reload(); }}
+        />
       )}
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
