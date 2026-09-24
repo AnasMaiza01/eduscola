@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { Fragment, useEffect, useMemo, useState, FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CalendarCheck, GraduationCap, Users2, CalendarClock, CalendarRange, FileSpreadsheet, MessageSquareWarning,
@@ -238,13 +238,10 @@ function TeacherAssignment() {
   /* Every course sheet, all years — only for the provisional name match below. */
   const [allCourses, setAllCourses] = useState<Course[]>([]);
   const [classId, setClassId] = useState('');
-  const [courseId, setCourseId] = useState('');
-  const [teacherId, setTeacherId] = useState('');
   /* The picked class's programme modules — null while unresolved (or no programme). */
   const [programModules, setProgramModules] = useState<Module[] | null>(null);
   /* The picked class's own (matière, enseignant) rows, for the subjects table. */
   const [classAssignments, setClassAssignments] = useState<CourseTeacherAssignment[] | null>(null);
-  const [saving, setSaving] = useState(false);
   // Bumped after a successful assign so the affectations table below refetches.
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -275,15 +272,6 @@ function TeacherAssignment() {
   }, [classId, reloadKey]);
 
   const moduleById = useMemo(() => new Map((programModules ?? []).map((m) => [String(m.id), m])), [programModules]);
-  const programCourseIds = useMemo<Set<string> | null>(() => {
-    const programId = klass?.program_id;
-    if (!programId || !programModules) return null;
-    return new Set(
-      courses
-        .filter((c) => (c.module_id && moduleById.has(String(c.module_id))) || String(c.program_id ?? '') === String(programId))
-        .map((c) => String(c.id)),
-    );
-  }, [klass, programModules, moduleById, courses]);
   /* Feedback #396: the class's subject list, in study-plan order, derived
      exactly as the class page's Matières tab derives it. */
   const classSubjects = useMemo(
@@ -335,32 +323,11 @@ function TeacherAssignment() {
   }, [klass, programModules, classSubjects, allCourses]);
   const tableSubjects = classSubjects.length > 0 ? classSubjects : planFallback?.matched ?? [];
 
-  /*
-   * The matières on offer are the class's filière's, same derivation as the
-   * class page (a course under one of the programme's modules, or tied to the
-   * programme directly). It FALLS BACK to the whole catalogue when that comes
-   * out empty — on iteam_university not one of the 842 courses carries a
-   * module or a programme yet, so narrowing strictly would offer nothing and
-   * no affectation could be recorded at all.
-   */
-  const narrowed = !!programCourseIds && programCourseIds.size > 0;
-  /* The picked class's programme subjects have finished loading (or it has no programme). */
-  const subjectsResolved = !!klass && (programModules !== null || !klass.program_id);
-  /* Nothing to list for the picked class: no programme subject and no recorded affectation. */
-  const nothingToList =
-    subjectsResolved && classAssignments !== null && tableSubjects.length === 0 && !planFallback && classAssignments.length === 0;
-  const offeredCourses = narrowed ? courses.filter((c) => programCourseIds!.has(String(c.id))) : courses;
 
   const classOptions = useMemo(
     () => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.program_name ?? null })),
     [classes],
   );
-  const courseOptions = useMemo(() => {
-    // Sheets matched by the provisional fallback come FIRST, so the row's
-    // "Assign" pre-fills a visible choice even when the sheet is from another year.
-    const extra = (planFallback?.matched ?? []).filter((m) => !offeredCourses.some((c) => String(c.id) === String(m.id)));
-    return [...extra, ...offeredCourses].map((c) => ({ id: String(c.id), label: c.name, hint: c.code || null }));
-  }, [offeredCourses, planFallback]);
   const teacherOptions = useMemo(
     () => teachers.map((x) => ({ id: String(x.id), label: x.name, hint: x.email ?? null })),
     [teachers],
@@ -376,23 +343,21 @@ function TeacherAssignment() {
     setReloadKey((n) => n + 1);
   }
 
-  async function onAssign() {
-    if (!classId || !courseId || !teacherId) return;
-    setSaving(true);
+  /**
+   * Assign (or change) the teacher of ONE subject of the picked class — called
+   * from that subject's row (feedback #416: the only choice at the top is the
+   * class). Upserts on (class_id, course_id), so re-assigning replaces.
+   */
+  async function assignTeacher(courseId: string, teacherId: string): Promise<boolean> {
+    if (!classId) return false;
     try {
-      // Upserts on (class_id, course_id): assigning a subject twice reassigns
-      // its teacher instead of duplicating the row.
       await apiAssignCourseTeacher(classId, { courseId, teacherId });
       toast(t('Assigned'), 'success');
-      // The class is KEPT — filling a class's subjects one after another is the
-      // whole job here, and re-picking it each time would be the tedious part.
-      setCourseId('');
-      setTeacherId('');
       await refreshAll();
+      return true;
     } catch (err) {
       toast((err as Error).message, 'error');
-    } finally {
-      setSaving(false);
+      return false;
     }
   }
 
@@ -407,80 +372,27 @@ function TeacherAssignment() {
         cards, each with its own heading, and the filters carry "Filtrer par …"
         labels on a tinted bar. Keep them distinguishable.
       */}
-      <div className="card space-y-4">
+      {/* Feedback #416: the ONLY choice here is the class. Its subjects are
+          listed below, and each subject's teacher is set from its own row. */}
+      <div className="card space-y-3">
         <div>
-          <h3 className="text-sm font-semibold">{t('New affectation')}</h3>
-          <p className="mt-0.5 text-xs text-surface-500">{t('Pick the class, the subject and the teacher responsible for it.')}</p>
+          <h3 className="text-sm font-semibold">{t('Teacher assignments by class')}</h3>
+          <p className="mt-0.5 text-xs text-surface-500">{t('Choose a class: its subjects and their teachers are listed below.')}</p>
         </div>
-        {/* Feedback #413: three equal columns cut every value off ("Cycle
-            Préparatoire 1è…"). The class gets its own row — it is picked first
-            and drives the rest — and subject + teacher share the second. */}
-        <div className="grid gap-4 sm:grid-cols-2">
-        <div className="sm:col-span-2">
         <EntityPicker
-          label={t('1. Class')}
+          label={t('Class')}
           options={classOptions}
           value={classId}
-          onChange={(id) => { setClassId(id); setCourseId(''); }}
+          onChange={setClassId}
           placeholder={t('Search classes…')}
           emptyText={t('No class matches that search.')}
         />
-        </div>
-        <EntityPicker
-          label={t('2. Subject')}
-          options={courseOptions}
-          value={courseId}
-          onChange={setCourseId}
-          placeholder={classId ? t('Search subjects…') : t('Pick a class first')}
-          emptyText={t('No subject matches that search.')}
-          disabled={!classId}
-        />
-        <EntityPicker
-          label={t('3. Teacher')}
-          options={teacherOptions}
-          value={teacherId}
-          onChange={setTeacherId}
-          placeholder={t('Search teachers…')}
-          emptyText={t('No teacher matches that search.')}
-        />
-        </div>
-        {klass && subjectsResolved && (
-          narrowed ? (
-            <p className="text-xs text-surface-500">{`${t('Subjects of')} ${klass.program_name ?? t('the class programme')}.`}</p>
-          ) : (
-            // ONE explanation, with the way out. It used to be this line plus a
-            // second card below saying the opposite-sounding "add them under
-            // Académique" — two messages for one fact.
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
-              <span>{t('No subject is attached to this class’s programme yet, so the whole catalogue is offered.')}</span>
-              <button type="button" className="font-semibold underline-offset-2 hover:underline" onClick={() => navigate('/dashboard/academics')}>
-                {t('Attach subjects in Académique')} →
-              </button>
-            </div>
-          )
-        )}
-        {/* The button says nothing when it is disabled; this line says what is missing. */}
-        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-surface-200 pt-4 dark:border-surface-800">
-          <p className="mr-auto text-xs text-surface-500">
-            {!classId
-              ? t('Choose a class to start.')
-              : !courseId && !teacherId
-                ? t('Now choose the subject and the teacher.')
-                : !courseId
-                  ? t('Choose the subject.')
-                  : !teacherId
-                    ? t('Choose the teacher.')
-                    : t('Ready — the teacher will be assigned to this subject for this class.')}
-          </p>
-          <button className="btn-primary" onClick={onAssign} disabled={!classId || !courseId || !teacherId || saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Assign')}</button>
-        </div>
       </div>
 
       {!klass && (
         <p className="card py-6 text-center text-sm text-surface-400">{t('Choose a class above: its subjects and their teachers will appear here.')}</p>
       )}
-      {/* An empty "Matières de …" card only repeated the note in the form above. */}
-      {klass && !nothingToList && (
+      {klass && (
         <ClassSubjectsTable
           klass={klass}
           subjects={tableSubjects}
@@ -489,8 +401,9 @@ function TeacherAssignment() {
           resolved={programModules !== null || !klass.program_id}
           assignments={classAssignments}
           courses={courses}
-          selectedCourseId={courseId}
-          onPickSubject={(id) => { setCourseId(id); setTeacherId(''); }}
+          teacherOptions={teacherOptions}
+          onAssign={assignTeacher}
+          onOpenAcademics={() => navigate('/dashboard/academics')}
         />
       )}
 
@@ -512,7 +425,7 @@ function TeacherAssignment() {
 /** A study-plan module the provisional fallback could not tie to exactly one course sheet. */
 type UnmatchedModule = { key: string; name: string; code: string; ambiguous: boolean };
 
-function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = [], resolved, assignments, courses, selectedCourseId, onPickSubject }: {
+function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = [], resolved, assignments, courses, teacherOptions, onAssign, onOpenAcademics }: {
   klass: ClassItem;
   subjects: Course[];
   /** Subjects come from the provisional study-plan fallback (feedback #415). */
@@ -522,10 +435,54 @@ function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = 
   resolved: boolean;
   assignments: CourseTeacherAssignment[] | null;
   courses: Course[];
-  selectedCourseId: string;
-  onPickSubject: (courseId: string) => void;
+  teacherOptions: Array<{ id: string; label: string; hint: string | null }>;
+  /** Save the teacher of one subject for this class; resolves true on success. */
+  onAssign: (courseId: string, teacherId: string) => Promise<boolean>;
+  onOpenAcademics: () => void;
 }) {
   const { t } = useI18n();
+  /* The subject whose teacher is being chosen (its row opens an editor below it). */
+  const [editing, setEditing] = useState<string | null>(null);
+  const [pick, setPick] = useState('');
+  const [busy, setBusy] = useState(false);
+  function openEditor(courseId: string, currentTeacherId: string | null) {
+    setEditing(courseId);
+    setPick(currentTeacherId ?? '');
+  }
+  async function save() {
+    if (!editing || !pick) return;
+    setBusy(true);
+    const ok = await onAssign(editing, pick);
+    setBusy(false);
+    if (ok) setEditing(null);
+  }
+  /** The inline editor row, shared by programme subjects and "outside the programme" rows. */
+  const editorRow = (courseId: string) =>
+    editing === courseId ? (
+      <tr className="bg-brand-50/50 dark:bg-brand-500/5">
+        <td colSpan={3} className="px-3 py-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[16rem] flex-1">
+              <EntityPicker
+                label={t('Teacher')}
+                options={teacherOptions}
+                value={pick}
+                onChange={setPick}
+                placeholder={t('Search teachers…')}
+                emptyText={t('No teacher matches that search.')}
+                autoFocus
+              />
+            </div>
+            <button type="button" className="rounded-lg px-3 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setEditing(null)} disabled={busy}>
+              {t('Cancel')}
+            </button>
+            <button type="button" className="btn-primary" onClick={save} disabled={!pick || busy}>
+              {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Save')}
+            </button>
+          </div>
+        </td>
+      </tr>
+    ) : null;
   const byCourse = useMemo(() => new Map((assignments ?? []).map((a) => [String(a.courseId), a])), [assignments]);
   const courseById = useMemo(() => new Map(courses.map((c) => [String(c.id), c])), [courses]);
   // A class-level row for a subject outside the programme list still counts
@@ -556,6 +513,9 @@ function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = 
       ) : subjects.length === 0 && extra.length === 0 && unmatched.length === 0 ? (
         <p className="py-6 text-center text-sm text-surface-400">
           {klass.program_id ? t('This programme has no subjects for this class yet — add them under Académique.') : t('This class has no programme, so its subjects cannot be listed.')}
+          <button type="button" className="mt-2 block w-full text-xs font-semibold text-brand-600 hover:underline dark:text-brand-300" onClick={onOpenAcademics}>
+            {t('Attach subjects in Académique')} →
+          </button>
         </p>
       ) : (
         <div className="overflow-x-auto">
@@ -576,9 +536,10 @@ function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = 
               {subjects.map((c) => {
                 const a = byCourse.get(String(c.id));
                 const defaults = courseById.get(String(c.id))?.teachers ?? [];
-                const selected = String(c.id) === selectedCourseId;
+                const selected = String(c.id) === editing;
                 return (
-                  <tr key={c.id} className={`border-b border-surface-100 last:border-0 dark:border-surface-800/60 ${selected ? 'bg-brand-50/60 dark:bg-brand-500/10' : ''}`}>
+                  <Fragment key={c.id}>
+                  <tr className={`border-b border-surface-100 last:border-0 dark:border-surface-800/60 ${selected ? 'bg-brand-50/60 dark:bg-brand-500/10' : ''}`}>
                     <td className="px-3 py-2">
                       <span className="font-medium">{c.name}</span>
                       {/* Imported sheets often use the name as their code; don't print it twice. */}
@@ -601,13 +562,15 @@ function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = 
                     <td className="px-3 py-2 text-right">
                       <button
                         type="button"
-                        onClick={() => onPickSubject(String(c.id))}
+                        onClick={() => openEditor(String(c.id), a ? String(a.teacherId) : null)}
                         className={`rounded-md px-2 py-1 text-xs font-medium ${a ? 'text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800' : 'text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10'}`}
                       >
                         {a ? t('Change') : t('Assign')}
                       </button>
                     </td>
                   </tr>
+                  {editorRow(String(c.id))}
+                  </Fragment>
                 );
               })}
               {unmatched.map((u) => (
@@ -617,21 +580,24 @@ function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = 
                     <span className="ml-1.5 text-xs text-surface-400">{u.code}</span>
                   </td>
                   <td className="px-3 py-2 text-xs text-surface-500" colSpan={2}>
-                    {u.ambiguous ? t('Several course sheets have this name — pick the right one in “2. Subject”.') : t('No course sheet with this name — create it in Académique.')}
+                    {u.ambiguous ? t('Several course sheets have this name — link the right one in Académique.') : t('No course sheet with this name — create it in Académique.')}
                   </td>
                 </tr>
               ))}
               {extra.map((a) => (
-                <tr key={`x-${a.id}`} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                <Fragment key={`x-${a.id}`}>
+                <tr className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                   <td className="px-3 py-2">
                     <span className="font-medium">{a.courseName ?? a.courseId}</span>
                     <span className="ml-1.5 rounded-full bg-surface-100 px-2 py-0.5 text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-400">{t('Outside the programme')}</span>
                   </td>
                   <td className="px-3 py-2">{a.teacherName ?? a.teacherId}</td>
                   <td className="px-3 py-2 text-right">
-                    <button type="button" onClick={() => onPickSubject(String(a.courseId))} className="rounded-md px-2 py-1 text-xs font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">{t('Change')}</button>
+                    <button type="button" onClick={() => openEditor(String(a.courseId), String(a.teacherId))} className="rounded-md px-2 py-1 text-xs font-medium text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800">{t('Change')}</button>
                   </td>
                 </tr>
+                {editorRow(String(a.courseId))}
+                </Fragment>
               ))}
             </tbody>
           </table>

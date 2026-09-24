@@ -1019,6 +1019,11 @@ export const FR: Record<string, string> = {
   'Several course sheets have this name — pick the right one in “2. Subject”.':
     'Plusieurs fiches portent ce nom — choisissez la bonne dans « 2. Matière ».',
   'No course sheet with this name — create it in Académique.': 'Aucune fiche matière à ce nom — créez-la dans Académique.',
+  'Several course sheets have this name — link the right one in Académique.':
+    'Plusieurs fiches portent ce nom — reliez la bonne dans Académique.',
+  'Teacher assignments by class': 'Affectation des enseignants par classe',
+  'Choose a class: its subjects and their teachers are listed below.':
+    'Choisissez une classe : ses matières et leurs enseignants s’affichent ci-dessous.',
   'Ready — the teacher will be assigned to this subject for this class.': 'Prêt — l’enseignant sera affecté à cette matière pour cette classe.',
   'No subject is attached to this class’s programme yet, so the whole catalogue is offered.':
     'Aucune matière n’est encore rattachée à la filière de cette classe : tout le catalogue est proposé.',
