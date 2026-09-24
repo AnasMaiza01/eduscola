@@ -338,8 +338,12 @@ export function getTenantCode(): string | null {
   return TENANT_CODE_RE.test(code) ? code : null;
 }
 
-function tenantHeader(): Record<string, string> {
-  const code = getTenantCode();
+/**
+ * `override` names a school explicitly (a public page reached on the apex with
+ * `?org=<code>` — the address bar names no school, so the host cannot).
+ */
+function tenantHeader(override?: string): Record<string, string> {
+  const code = override?.trim() || getTenantCode();
   return code ? { 'X-Tenant-Code': code } : {};
 }
 
@@ -5121,14 +5125,14 @@ export interface PublicBranding {
  * that names no tenant) the server answers 400/404 and the caller falls back to
  * default EduScola branding — never an error the user sees.
  */
-export async function apiGetPublicBranding(): Promise<PublicBranding | null> {
-  if (noPublicTenant()) return null;
+export async function apiGetPublicBranding(tenantCode?: string): Promise<PublicBranding | null> {
+  if (noPublicTenant(tenantCode)) return null;
   // MUST send X-Tenant-Code: the SPA calls the gateway on the APEX origin
   // (VITE_GATEWAY_URL), so the request's Host is the apex and resolves to no
   // tenant — the browser's subdomain only appears in the address bar. The
   // header (from window.location) is how the server learns whose sign-in page
   // this is, and it outranks the Host exactly like every authenticated call.
-  const res = await fetch(`${BASE}/tenants/branding`, { headers: tenantHeader() });
+  const res = await fetch(`${BASE}/tenants/branding`, { headers: tenantHeader(tenantCode) });
   if (!res.ok) return null;
   return (await res.json()) as PublicBranding;
 }
@@ -5423,8 +5427,8 @@ export async function apiTriggerFeedbackFix(id: string): Promise<{ feedback: Fee
 // fallback in dev. These power the public site (programs, blog, contact form).
 // ============================================================================
 
-function publicHeader(): Record<string, string> {
-  return { ...tenantHeader() };
+function publicHeader(tenantCode?: string): Record<string, string> {
+  return { ...tenantHeader(tenantCode) };
 }
 
 /**
@@ -5434,8 +5438,8 @@ function publicHeader(): Record<string, string> {
  * the console of every visit to www.eduscola.net. Dev (no domain) still sends
  * the request so the gateway's PUBLIC_TENANT_CODE fallback keeps working.
  */
-function noPublicTenant(): boolean {
-  return !!(import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim() && getTenantCode() === null;
+function noPublicTenant(tenantCode?: string): boolean {
+  return !!(import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim() && !tenantCode?.trim() && getTenantCode() === null;
 }
 
 async function publicError(res: Response, fallback: string): Promise<never> {
@@ -5444,10 +5448,10 @@ async function publicError(res: Response, fallback: string): Promise<never> {
 }
 
 /** GET /public/programs — all programs, public (no auth). */
-export async function apiGetPrograms(search?: string): Promise<Program[]> {
-  if (noPublicTenant()) return [];
+export async function apiGetPrograms(search?: string, tenantCode?: string): Promise<Program[]> {
+  if (noPublicTenant(tenantCode)) return [];
   const qs = search ? `?search=${encodeURIComponent(search)}` : '';
-  const res = await fetch(`${BASE}/public/programs${qs}`, { headers: publicHeader() });
+  const res = await fetch(`${BASE}/public/programs${qs}`, { headers: publicHeader(tenantCode) });
   if (!res.ok) return publicError(res, 'Failed to load programs');
   return (await res.json()).programs as Program[];
 }

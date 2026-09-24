@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
-import { UserPlus, Loader2, Search, X, CheckCircle2, XCircle, FileCheck2, Trash2, ChevronLeft, ChevronRight, ExternalLink, GraduationCap } from 'lucide-react';
+import { UserPlus, Loader2, Search, X, CheckCircle2, XCircle, FileCheck2, Trash2, ChevronLeft, ChevronRight, ExternalLink, GraduationCap, Copy, Check, Globe } from 'lucide-react';
 import {
   apiListApplicants, apiApplicantStats, apiGetApplicant, apiUpdateApplicant, apiDeleteApplicant, apiVerifyDocument, apiConvertApplicant,
-  apiListPrograms,
+  apiListPrograms, tenantPublicUrl,
   Applicant, ApplicantStats, ApplicantStatus, DocumentStatus, Program,
 } from '../api';
 import { useI18n } from '../i18n';
+import { useAuth } from '../auth';
 
 const PAGE_SIZE = 8;
 
@@ -87,6 +88,8 @@ export function ApplicantsPage() {
         <h1 className="text-2xl font-bold tracking-tight">{t('Admissions')}</h1>
         <p className="mt-1 text-surface-500">{t('Review applications, verify documents, and convert accepted applicants into students.')}</p>
       </div>
+
+      <PublicFormLink />
 
       {/* Stats */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -326,4 +329,52 @@ function DocStatus({ status }: { status: DocumentStatus }) {
   };
   const m = map[status];
   return <span className={`flex items-center gap-1 text-xs ${m.cls}`}>{status === 'verified' ? <CheckCircle2 size={12} /> : status === 'rejected' ? <XCircle size={12} /> : null}{m.label}</span>;
+}
+
+/**
+ * Where the school's PUBLIC application form lives (feedback #423): the
+ * /apply page on the school's own subdomain — or, where subdomains are not
+ * live (dev), the apex /apply?org=<code>, which the page resolves the same
+ * way. Anyone with the link can apply; no account is needed.
+ */
+function PublicFormLink() {
+  const { t } = useI18n();
+  const { user } = useAuth();
+  const [copied, setCopied] = useState(false);
+  const code = user?.tenantId;
+  if (!code) return null;
+  const url = tenantPublicUrl(code, '/apply') ?? `${window.location.origin}/apply?org=${encodeURIComponent(code)}`;
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div className="card flex flex-wrap items-center gap-3 border-brand-200 bg-brand-50/60 p-4 dark:border-brand-500/30 dark:bg-brand-500/10">
+      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-brand-600 text-white">
+        <Globe size={18} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold">{t('Public application form')}</p>
+        <p className="text-xs text-surface-500">{t('Share this link on your website or social media — anyone can apply from it, no account needed. Applications land here.')}</p>
+        <a href={url} target="_blank" rel="noreferrer" className="mt-1 block truncate text-sm font-medium text-brand-600 hover:underline dark:text-brand-300" data-no-translate>
+          {url}
+        </a>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <button type="button" className="btn-secondary" onClick={copyLink}>
+          {copied ? <Check size={15} /> : <Copy size={15} />} {copied ? t('Copied') : t('Copy the link')}
+        </button>
+        <a href={url} target="_blank" rel="noreferrer" className="btn-secondary">
+          <ExternalLink size={15} /> {t('Open the form')}
+        </a>
+      </div>
+    </div>
+  );
 }

@@ -1022,6 +1022,11 @@ export const FR: Record<string, string> = {
   'Several course sheets have this name — link the right one in Académique.':
     'Plusieurs fiches portent ce nom — reliez la bonne dans Académique.',
   'Teacher assignments by class': 'Affectation des enseignants par classe',
+  'Public application form': 'Formulaire de candidature public',
+  'Share this link on your website or social media — anyone can apply from it, no account needed. Applications land here.': 'Partagez ce lien sur votre site ou vos réseaux sociaux : toute personne peut candidater depuis ce lien, sans compte. Les candidatures arrivent ici.',
+  'Copy the link': 'Copier le lien',
+  'Copied': 'Copié',
+  'Open the form': 'Ouvrir le formulaire',
   'Edit sessions in Planning': 'Modifier les séances dans Planification',
   'Pick a class to see its week. Sessions and exams are shown together.': 'Choisissez une classe pour voir sa semaine. Les séances et les examens sont affichés ensemble.',
   'Grid': 'Grille',

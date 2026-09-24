@@ -1,7 +1,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { GraduationCap, Loader2, CheckCircle2, Send } from 'lucide-react';
-import { apiSubmitApplication, apiGetPrograms, Program, PublicApplicantInput } from '../api';
+import { apiSubmitApplication, apiGetPrograms, apiGetPublicBranding, getTenantCode, Program, PublicApplicantInput } from '../api';
 import { Logo } from '../components/Logo';
 import { Seo } from '../components/Seo';
 
@@ -12,12 +12,22 @@ import { Seo } from '../components/Seo';
  * via ?program=<code> (e.g. the "Apply Now" button on a program page) and
  * ?org=<code> for the institution. Falls back to a free-text code input if the
  * public catalogue can't be resolved. Posts to the public admissions endpoint.
+ *
+ * Feedback #423 ("the admin should be able to create a page for application
+ * that is public"): this IS that page, and it is shared from Admissions. On the
+ * school's own subdomain ({slug}.<domain>/apply) or with ?org=<code> the
+ * school is KNOWN — its name is shown, the code field is hidden and the
+ * programme list is the school's — so an applicant never types an
+ * "institution code" they have no way of knowing.
  */
 export function ApplyPage() {
   const [params] = useSearchParams();
   const [programs, setPrograms] = useState<Program[]>([]);
+  // The host wins over ?org= — X-Tenant-Code outranks Host server-side too.
+  const schoolCode = getTenantCode() ?? params.get('org')?.trim() ?? '';
+  const [school, setSchool] = useState<{ name: string; logoUrl: string | null } | null>(null);
   const [form, setForm] = useState<PublicApplicantInput>({
-    tenantId: params.get('org') ?? '',
+    tenantId: schoolCode,
     firstName: '',
     lastName: '',
     email: '',
@@ -30,13 +40,18 @@ export function ApplyPage() {
   // Populate the program dropdown from the public catalogue (best-effort).
   useEffect(() => {
     let alive = true;
-    apiGetPrograms()
+    apiGetPrograms(undefined, schoolCode || undefined)
       .then((p) => alive && setPrograms(p))
       .catch(() => undefined);
+    if (schoolCode) {
+      apiGetPublicBranding(schoolCode)
+        .then((b) => alive && b && setSchool({ name: b.tenantName, logoUrl: b.logoUrl }))
+        .catch(() => undefined);
+    }
     return () => {
       alive = false;
     };
-  }, []);
+  }, [schoolCode]);
   const [docName, setDocName] = useState('');
   const [docUrl, setDocUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -94,18 +109,30 @@ export function ApplyPage() {
         ) : (
           <div className="card">
             <div className="mb-6 flex items-center gap-3">
-              <div className="grid h-11 w-11 place-items-center rounded-lg bg-brand-600 text-white"><GraduationCap size={22} /></div>
+              {school?.logoUrl ? (
+                <img src={school.logoUrl} alt="" className="h-11 w-11 rounded-lg object-contain" />
+              ) : (
+                <div className="grid h-11 w-11 place-items-center rounded-lg bg-brand-600 text-white"><GraduationCap size={22} /></div>
+              )}
               <div>
                 <h1 className="text-xl font-bold tracking-tight">Apply for admission</h1>
-                <p className="text-sm text-surface-500">Fill in your details to submit an application.</p>
+                {schoolCode ? (
+                  <p className="text-sm text-surface-500">
+                    <span>Applying to</span> <span className="font-semibold text-surface-800 dark:text-surface-100" data-no-translate>{school?.name ?? schoolCode}</span>
+                  </p>
+                ) : (
+                  <p className="text-sm text-surface-500">Fill in your details to submit an application.</p>
+                )}
               </div>
             </div>
 
             <form onSubmit={onSubmit} className="space-y-4">
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Institution code</label>
-                <input className="field" value={form.tenantId} onChange={(e) => set('tenantId', e.target.value)} placeholder="e.g. acme" required />
-              </div>
+              {!schoolCode && (
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Institution code</label>
+                  <input className="field" value={form.tenantId} onChange={(e) => set('tenantId', e.target.value)} placeholder="e.g. acme" required />
+                </div>
+              )}
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">First name</label>
