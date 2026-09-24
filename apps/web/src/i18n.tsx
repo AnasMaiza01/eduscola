@@ -1006,6 +1006,20 @@ export const FR: Record<string, string> = {
   'This class has no programme subjects yet, so every subject is offered.':
     'Cette classe n’a pas encore de matières rattachées à sa filière : toutes les matières sont proposées.',
   'All subjects': 'Toutes les matières',
+  // Affectation form, feedback #413.
+  '1. Class': '1. Classe',
+  '2. Subject': '2. Matière',
+  '3. Teacher': '3. Enseignant',
+  'Choose a class to start.': 'Choisissez d’abord une classe.',
+  'Now choose the subject and the teacher.': 'Choisissez maintenant la matière et l’enseignant.',
+  'Choose the teacher.': 'Choisissez l’enseignant.',
+  'Choose the subject.': 'Choisissez la matière.',
+  'Ready — the teacher will be assigned to this subject for this class.': 'Prêt — l’enseignant sera affecté à cette matière pour cette classe.',
+  'No subject is attached to this class’s programme yet, so the whole catalogue is offered.':
+    'Aucune matière n’est encore rattachée à la filière de cette classe : tout le catalogue est proposé.',
+  'Attach subjects in Académique': 'Rattacher des matières dans Académique',
+  'Choose a class above: its subjects and their teachers will appear here.':
+    'Choisissez une classe ci-dessus : ses matières et leurs enseignants s’afficheront ici.',
   // Class detail page is READ-ONLY (feedback #445) — the writes live elsewhere.
   'View only': 'Lecture seule',
   'Teacher assignments are managed in': 'Les affectations d’enseignants se gèrent dans',

@@ -233,6 +233,7 @@ function AffectationTab() {
 function TeacherAssignment() {
   const { t } = useI18n();
   const toast = useToast();
+  const navigate = useNavigate();
   const { academicYearId } = useAcademicYear();
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -299,6 +300,11 @@ function TeacherAssignment() {
    * no affectation could be recorded at all.
    */
   const narrowed = !!programCourseIds && programCourseIds.size > 0;
+  /* The picked class's programme subjects have finished loading (or it has no programme). */
+  const subjectsResolved = !!klass && (programModules !== null || !klass.program_id);
+  /* Nothing to list for the picked class: no programme subject and no recorded affectation. */
+  const nothingToList =
+    subjectsResolved && classAssignments !== null && classSubjects.length === 0 && classAssignments.length === 0;
   const offeredCourses = narrowed ? courses.filter((c) => programCourseIds!.has(String(c.id))) : courses;
 
   const classOptions = useMemo(
@@ -360,17 +366,22 @@ function TeacherAssignment() {
           <h3 className="text-sm font-semibold">{t('New affectation')}</h3>
           <p className="mt-0.5 text-xs text-surface-500">{t('Pick the class, the subject and the teacher responsible for it.')}</p>
         </div>
-        <div className="grid gap-4 sm:grid-cols-3">
+        {/* Feedback #413: three equal columns cut every value off ("Cycle
+            Préparatoire 1è…"). The class gets its own row — it is picked first
+            and drives the rest — and subject + teacher share the second. */}
+        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">
         <EntityPicker
-          label={t('Class')}
+          label={t('1. Class')}
           options={classOptions}
           value={classId}
           onChange={(id) => { setClassId(id); setCourseId(''); }}
           placeholder={t('Search classes…')}
           emptyText={t('No class matches that search.')}
         />
+        </div>
         <EntityPicker
-          label={t('Course')}
+          label={t('2. Subject')}
           options={courseOptions}
           value={courseId}
           onChange={setCourseId}
@@ -379,7 +390,7 @@ function TeacherAssignment() {
           disabled={!classId}
         />
         <EntityPicker
-          label={t('Teacher')}
+          label={t('3. Teacher')}
           options={teacherOptions}
           value={teacherId}
           onChange={setTeacherId}
@@ -387,17 +398,43 @@ function TeacherAssignment() {
           emptyText={t('No teacher matches that search.')}
         />
         </div>
-        {klass && (
-          <p className="text-xs text-surface-500">
-            {narrowed
-              ? `${t('Subjects of')} ${klass.program_name ?? t('the class programme')}.`
-              : t('This class has no programme subjects yet, so every subject is offered.')}
-          </p>
+        {klass && subjectsResolved && (
+          narrowed ? (
+            <p className="text-xs text-surface-500">{`${t('Subjects of')} ${klass.program_name ?? t('the class programme')}.`}</p>
+          ) : (
+            // ONE explanation, with the way out. It used to be this line plus a
+            // second card below saying the opposite-sounding "add them under
+            // Académique" — two messages for one fact.
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+              <span>{t('No subject is attached to this class’s programme yet, so the whole catalogue is offered.')}</span>
+              <button type="button" className="font-semibold underline-offset-2 hover:underline" onClick={() => navigate('/dashboard/academics')}>
+                {t('Attach subjects in Académique')} →
+              </button>
+            </div>
+          )
         )}
-        <button className="btn-primary" onClick={onAssign} disabled={!classId || !courseId || !teacherId || saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Assign')}</button>
+        {/* The button says nothing when it is disabled; this line says what is missing. */}
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-surface-200 pt-4 dark:border-surface-800">
+          <p className="mr-auto text-xs text-surface-500">
+            {!classId
+              ? t('Choose a class to start.')
+              : !courseId && !teacherId
+                ? t('Now choose the subject and the teacher.')
+                : !courseId
+                  ? t('Choose the subject.')
+                  : !teacherId
+                    ? t('Choose the teacher.')
+                    : t('Ready — the teacher will be assigned to this subject for this class.')}
+          </p>
+          <button className="btn-primary" onClick={onAssign} disabled={!classId || !courseId || !teacherId || saving}>{saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Assign')}</button>
+        </div>
       </div>
 
-      {klass && (
+      {!klass && (
+        <p className="card py-6 text-center text-sm text-surface-400">{t('Choose a class above: its subjects and their teachers will appear here.')}</p>
+      )}
+      {/* An empty "Matières de …" card only repeated the note in the form above. */}
+      {klass && !nothingToList && (
         <ClassSubjectsTable
           klass={klass}
           subjects={classSubjects}
