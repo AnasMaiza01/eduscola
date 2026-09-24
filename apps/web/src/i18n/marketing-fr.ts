@@ -1333,6 +1333,8 @@ export const FR: Catalogue = {
   'my-institution': 'mon-etablissement',
   'my-institution.eduscola.net': 'mon-etablissement.eduscola.net',
   'Apply for admission': 'Candidater à une admission',
+  'Powered by': 'Propulsé par',
+  'The management platform for schools and universities.': 'La plateforme de gestion des écoles et universités.',
   'Applying to': 'Candidature auprès de',
   'Application submitted 🎉': 'Candidature envoyée 🎉',
   'Submit another application': 'Envoyer une autre candidature',

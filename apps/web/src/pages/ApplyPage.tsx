@@ -25,6 +25,10 @@ export function ApplyPage() {
   const [programs, setPrograms] = useState<Program[]>([]);
   // The host wins over ?org= — X-Tenant-Code outranks Host server-side too.
   const schoolCode = getTenantCode() ?? params.get('org')?.trim() ?? '';
+  // EduScola's own site. On a school subdomain a root-relative "/" is that
+  // school's app (→ its sign-in), so the mention must point at the apex.
+  const publicDomain = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
+  const eduscolaUrl = publicDomain ? `https://${publicDomain}/` : '/';
   const [school, setSchool] = useState<{ name: string; logoUrl: string | null } | null>(null);
   const [form, setForm] = useState<PublicApplicantInput>({
     tenantId: schoolCode,
@@ -88,7 +92,7 @@ export function ApplyPage() {
       <div className="mx-auto flex min-h-full max-w-2xl flex-col px-4 py-10">
         <div className="mb-8 flex items-center">
           {!schoolCode ? (
-            <Logo />
+            <Logo to={null} />
           ) : school?.logoUrl ? (
             <img src={school.logoUrl} alt={school.name} className="h-8 w-auto" draggable={false} />
           ) : school ? (
@@ -174,6 +178,22 @@ export function ApplyPage() {
             </form>
           </div>
         )}
+
+        {/* The platform behind the form, named on the page (product owner,
+            2026-09-24): the school owns the form, EduScola runs it. */}
+        <a
+          href={eduscolaUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="mx-auto mt-8 flex flex-col items-center gap-1.5 text-center text-surface-500 transition hover:text-surface-700 dark:text-surface-400 dark:hover:text-surface-200"
+        >
+          <span className="flex items-center gap-2 text-sm">
+            <span>Powered by</span>
+            <Logo mark to={null} className="h-5 w-auto" />
+            <span className="font-semibold text-surface-800 dark:text-surface-100" data-no-translate>EduScola</span>
+          </span>
+          <span className="text-xs">The management platform for schools and universities.</span>
+        </a>
       </div>
     </div>
   );
