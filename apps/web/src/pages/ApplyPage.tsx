@@ -90,7 +90,13 @@ export function ApplyPage() {
       <Seo title="Apply" description="Apply for admission — submit your application in a few minutes." url="/apply" />
       <div className="mx-auto flex min-h-full max-w-2xl flex-col px-4 py-10">
         <div className="mb-8 flex items-center">
-          <Logo />
+          {!schoolCode ? (
+            <Logo />
+          ) : school?.logoUrl ? (
+            <img src={school.logoUrl} alt={school.name} className="h-8 w-auto" draggable={false} />
+          ) : school ? (
+            <span className="text-lg font-bold tracking-tight" data-no-translate>{school.name}</span>
+          ) : null}
         </div>
 
         {done ? (
