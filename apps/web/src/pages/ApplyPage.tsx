@@ -154,7 +154,7 @@ export function ApplyPage() {
                     <select className="field" value={form.programId} onChange={(e) => set('programId', e.target.value)} required>
                       <option value="" disabled>Select a program…</option>
                       {programs.map((p) => (
-                        <option key={p.id} value={p.code}>{p.name} ({p.code})</option>
+                        <option key={p.id} value={p.code}>{p.name}</option>
                       ))}
                     </select>
                   ) : (
