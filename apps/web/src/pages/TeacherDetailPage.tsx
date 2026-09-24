@@ -139,7 +139,7 @@ export function TeacherDetailPage() {
 
   const optionsFor = (key: string): Array<{ value: string; label: string }> => {
     if (key === 'title') return TEACHER_TITLES.map((t) => ({ value: t, label: t }));
-    if (key === 'type') return TEACHER_TYPES.map((t) => ({ value: t, label: t }));
+    if (key === 'type') return TEACHER_TYPES.map((v) => ({ value: v, label: CONTRACT_LABEL[v] ?? v }));
     return [];
   };
 
@@ -178,7 +178,14 @@ export function TeacherDetailPage() {
   function toFormValue(f: FieldDef, v: unknown): string {
     if (f.kind === 'date') return toDateInput(v);
     if (f.kind === 'bool') return v === true ? 'true' : v === false ? 'false' : '';
-    return v == null ? '' : String(v);
+    if (v == null) return '';
+    // Imported rows hold 'Permanent' where the options say 'permanent': match
+    // the option ignoring case, or the select shows "#Permanent (unknown)".
+    if (f.kind === 'select') {
+      const hit = optionsFor(f.key).find((o) => o.value.toLowerCase() === String(v).trim().toLowerCase());
+      if (hit) return hit.value;
+    }
+    return String(v);
   }
 
   /** The form's string back to the value the API expects. */
@@ -269,9 +276,10 @@ export function TeacherDetailPage() {
   function display(f: FieldDef, t: TeacherDetail): string {
     const v = getVal(t, f.key);
     if (v == null || v === '') return '';
+    if (f.key === 'subject') return splitSubjects(String(v)).join(SUBJECT_SEP);
     if (f.kind === 'bool') return v ? 'Yes' : 'No';
     if (f.kind === 'date') return toDateInput(v);
-    if (f.kind === 'select') return optionsFor(f.key).find((o) => o.value === String(v))?.label ?? `#${v}`;
+    if (f.kind === 'select') return optionsFor(f.key).find((o) => o.value.toLowerCase() === String(v).trim().toLowerCase())?.label ?? String(v);
     return String(v);
   }
 
@@ -320,7 +328,7 @@ export function TeacherDetailPage() {
                 </span>
                 {teacher.type && (
                   <span className="rounded-full bg-surface-100 px-2 py-0.5 text-xs font-semibold text-surface-600 dark:bg-surface-800 dark:text-surface-300">
-                    {CONTRACT_LABEL[teacher.type] ?? teacher.type}
+                    {CONTRACT_LABEL[teacher.type.toLowerCase()] ?? teacher.type}
                   </span>
                 )}
               </div>
@@ -357,7 +365,7 @@ export function TeacherDetailPage() {
           </div>
         </div>
         <dl className="grid grid-cols-2 border-t border-surface-200 dark:border-surface-800 sm:grid-cols-4">
-          <HeaderFact icon={Briefcase} label="Contract type" value={teacher.type ? CONTRACT_LABEL[teacher.type] ?? teacher.type : ''} />
+          <HeaderFact icon={Briefcase} label="Contract type" value={teacher.type ? CONTRACT_LABEL[teacher.type.toLowerCase()] ?? teacher.type : ''} />
           <HeaderFact icon={BookMarked} label="Subjects" value={splitSubjects(teacher.subject ?? '').length ? String(splitSubjects(teacher.subject ?? '').length) : ''} />
           <HeaderFact icon={Users} label="Classes" value={affectations && affectations.length ? String(new Set(affectations.map((a) => a.classId)).size) : ''} />
           <HeaderFact icon={GraduationCap} label="Qualification" value={teacher.qualification ?? ''} />
@@ -400,6 +408,7 @@ export function TeacherDetailPage() {
                       <SubjectMultiSelect
                         value={form[f.key] ?? ''}
                         options={subjectOptions}
+                        suggestions={[...new Set((affectations ?? []).map((a) => a.courseName ?? '').filter(Boolean))]}
                         onChange={(v) => setForm((p) => ({ ...p, [f.key]: v }))}
                       />
                     ) : (
@@ -705,7 +714,10 @@ function HoursTab({
 
 /** `subject` is stored as one text column: the chosen subjects joined by this. */
 const SUBJECT_SEP = '; ';
-const splitSubjects = (s: string): string[] => s.split(';').map((x) => x.trim()).filter(Boolean);
+// "Non spécifiée" is an import placeholder (110 iTeam teachers), not a subject.
+const PLACEHOLDER_SUBJECTS = new Set(['non spécifiée', 'non spécifié', 'non specifiee', 'non specifie']);
+const splitSubjects = (s: string): string[] =>
+  s.split(';').map((x) => x.trim()).filter((x) => x && !PLACEHOLDER_SUBJECTS.has(x.toLowerCase()));
 
 /**
  * Multi-select over the subjects known from the programmes: chosen subjects as
@@ -716,47 +728,76 @@ const splitSubjects = (s: string): string[] => s.split(';').map((x) => x.trim())
 function SubjectMultiSelect({
   value,
   options,
+  suggestions,
   onChange,
 }: {
   value: string;
   options: PickerOption[];
+  /** Subjects from the teacher's own affectations — one click to add (feedback #431). */
+  suggestions: string[];
   onChange: (v: string) => void;
 }) {
   const { t } = useI18n();
   const chosen = splitSubjects(value);
   const remaining = options.filter((o) => !chosen.includes(o.id));
+  const suggested = suggestions.filter((s) => !chosen.includes(s)).slice(0, 8);
   const commit = (list: string[]) => onChange(list.join(SUBJECT_SEP));
   return (
     <div className="space-y-2">
-      {chosen.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {chosen.map((s) => (
-            <span
-              key={s}
-              className="inline-flex items-center gap-1 rounded-full bg-brand-100 px-2.5 py-1 text-xs font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-300"
-            >
-              {s}
-              <button
-                type="button"
-                aria-label={`Remove ${s}`}
-                className="hover:text-red-600"
-                onClick={() => commit(chosen.filter((c) => c !== s))}
+      {/* One field: the chosen subjects and the search box in a single frame
+          under the one "Matière" label (the second label read as a second field). */}
+      <div className="rounded-lg border border-surface-200 bg-white p-2 focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-500/20 dark:border-surface-700 dark:bg-surface-900">
+        {chosen.length > 0 ? (
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {chosen.map((s) => (
+              <span
+                key={s}
+                className="inline-flex items-center gap-1 rounded-full bg-brand-100 py-1 pl-2.5 pr-1.5 text-xs font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-300"
               >
-                <X size={12} />
-              </button>
-            </span>
+                {s}
+                <button
+                  type="button"
+                  aria-label={`${t('Remove')} ${s}`}
+                  className="grid h-4 w-4 place-items-center rounded-full hover:bg-brand-200 hover:text-red-600 dark:hover:bg-brand-500/30"
+                  onClick={() => commit(chosen.filter((c) => c !== s))}
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="mb-2 px-1 text-xs text-surface-400">{t('No subject yet — search below or pick a suggestion.')}</p>
+        )}
+        <EntityPicker
+          label={t('Add a subject')}
+          hideLabel
+          options={remaining}
+          value=""
+          onChange={(id) => id && commit([...chosen, id])}
+          placeholder={t('Search a subject or a programme…')}
+          emptyText={options.length === 0 ? t('No subject in the study plans yet') : t('No matching subject')}
+          allowClear={false}
+        />
+      </div>
+      {suggested.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-surface-500">{t('From this teacher’s assignments:')}</span>
+          {suggested.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => commit([...chosen, s])}
+              className="inline-flex items-center gap-1 rounded-full border border-dashed border-brand-300 px-2.5 py-0.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:border-brand-500/40 dark:text-brand-300 dark:hover:bg-brand-500/10"
+            >
+              + {s}
+            </button>
           ))}
         </div>
       )}
-      <EntityPicker
-        label={t('Add a subject')}
-        options={remaining}
-        value=""
-        onChange={(id) => id && commit([...chosen, id])}
-        placeholder={t('Search a subject or a programme…')}
-        emptyText={options.length === 0 ? t('No subject in the study plans yet') : t('No matching subject')}
-        allowClear={false}
-      />
+      <p className="text-xs text-surface-400">
+        {chosen.length === 0 ? '' : `${chosen.length} ${t(chosen.length === 1 ? 'subject selected' : 'subjects selected')}`}
+      </p>
     </div>
   );
 }

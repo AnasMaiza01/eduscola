@@ -58,6 +58,7 @@ export function EntityPicker({
   autoFocus,
   disabled,
   allowClear = true,
+  hideLabel = false,
 }: {
   options: PickerOption[];
   value: string;
@@ -70,6 +71,8 @@ export function EntityPicker({
   disabled?: boolean;
   /** Optional fields (a salle) can be un-set; required ones should not offer it. */
   allowClear?: boolean;
+  /** Keep the label for screen readers (and `fieldByLabel`) but not on screen — when a surrounding field already names it. */
+  hideLabel?: boolean;
 }) {
   const id = useId();
   const selected = useMemo(() => options.find((o) => String(o.id) === String(value)) ?? null, [options, value]);
@@ -177,7 +180,7 @@ export function EntityPicker({
 
   return (
     <div ref={rootRef} className="relative">
-      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+      <label htmlFor={id} className={hideLabel ? 'sr-only' : 'mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300'}>
         {label}
       </label>
       <div className="relative">
