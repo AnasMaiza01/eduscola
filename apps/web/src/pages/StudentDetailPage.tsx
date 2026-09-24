@@ -96,7 +96,6 @@ const SECTIONS: Section[] = [
       { key: 'program_id', label: 'Program', kind: 'program' },
       { key: 'class_id', label: 'Class', kind: 'cohort' },
       { key: 'academic_year_id', label: 'Academic year', kind: 'academicYear' },
-      { key: 'arrival_date', label: 'Arrival date', kind: 'date' },
       { key: 'pre_registration_date', label: 'Pre-registration date', kind: 'date' },
       { key: 'is_definitive', label: 'Definitive', kind: 'bool' },
       { key: 'is_complete', label: 'File complete', kind: 'bool' },
