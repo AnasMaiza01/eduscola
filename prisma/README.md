@@ -1,18 +1,62 @@
 # Prisma — database schema & migrations
 
-Prisma is the **schema source of truth** for everything that lives in Postgres.
-There are two independent Prisma projects, because the platform is
-schema-per-tenant:
+> **Start with the map below.** The full explanation (with the evidence from
+> the dev and prod databases) is in
+> [`docs/architecture/database.md`](../docs/architecture/database.md).
+
+## Database map
+
+One PostgreSQL database per environment (dev `eduscola2`, prod
+`eduscola2_prod`), each with:
+
+| Schema | Holds | Declared in | Created and upgraded **at runtime** by |
+|---|---|---|---|
+| `control_plane` | platform metadata: tenants, users, `user_tenants`, roles, entitlements, plugins, `plugin_installations`, `migration_ledger`, outbox, subscription requests, super-admin audit, leads, CMS, site events | `prisma/control/schema.prisma` (16 models) | `apps/core/src/migrations/control-plane.migrations.ts` (47 entries) |
+| `t_<tenantId>` (one per tenant) | business data, `<namespace>__<table>` per plugin | `prisma/tenant/schema.prisma` (the **template**, 79 models) | each plugin's `manifest.migrations` in `plugins/<name>/src/index.ts` |
+
+### The four migration mechanisms and who runs them
+
+| # | Mechanism | Executed by | Triggered | Ledger |
+|---|---|---|---|---|
+| 1 | control-plane runtime list (`control-plane.migrations.ts`) | core `MigrationService.upControlPlane()` | every boot of `apps/server/src/dev.ts` (the process prod and dev run); `npm run migrate` | `control_plane.migration_ledger`, scope `__control__` |
+| 2 | plugin manifest migrations | core `PluginRuntime.enableForTenant()` → `MigrationService.up()` | every boot (all tenants × all loaded plugins); tenant provisioning | `control_plane.migration_ledger`, scope `<tenantId>` |
+| 3 | `prisma/control/migrations` (16) | `prisma migrate deploy` | `npm run prisma:migrate` (called by `deploy.sh`) | `control_plane._prisma_migrations` |
+| 4 | `prisma/tenant/migrations` (53) | `scripts/prisma-migrate-tenants.sh` | same as 3 | `t_<tenant>._prisma_migrations` |
+
+**Which database each one reaches today:**
+
+- **Mechanisms 1 and 2** run inside the application process, so they migrate
+  whichever database that process points at: **dev and prod**.
+- **Mechanisms 3 and 4** use `DATABASE_URL` from the environment, else from
+  the repo's `.env` (`prisma/env.ts`). That's the **dev** database, including
+  when `deploy.sh` runs them. **Production is not migrated by Prisma.** It
+  has no `control_plane._prisma_migrations`, and a single stale tenant ledger
+  from July.
+
+So a schema change must be written **both** as a runtime migration (1 or 2,
+which is what reaches production) **and** in Prisma (3 or 4, which keeps
+`prisma:drift` and the tenant template honest).
+
+### Provisioning a new tenant
+
+`ProvisioningService` (`apps/core/src/tenancy/provisioning.service.ts`):
+`CREATE SCHEMA "t_<id>"` → insert the `tenants` row → seed roles → for every
+registered plugin, grant its entitlement and `enableForTenant()` (mechanism 2
+creates its tables). No Prisma involved. A new tenant has no
+`_prisma_migrations` until the fan-out script aligns it (see *Coexistence*
+below).
+
+## The two Prisma projects
 
 | Project | Postgres schema | Contents |
 |---|---|---|
-| `prisma/control/` | `control_plane` | Platform metadata: tenants, plugins, installations, entitlements, users, roles, migration ledger, outbox |
+| `prisma/control/` | `control_plane` | Platform metadata (see the map above) |
 | `prisma/tenant/` | every `t_<tenantId>` | The tenant **template**: all business-plugin tables (`<plugin>__<table>`) |
 
 The tenant project is deliberately schema-unqualified: the target schema is
 picked at deploy time through the `?schema=` connection-URL parameter
 (`PRISMA_TENANT_SCHEMA`, see `env.ts`), so one migration history fans out to
-every tenant. Connection URLs are derived from `DATABASE_URL` in `.env` by
+every tenant. Connection URLs are derived from `DATABASE_URL` by
 `prisma/*/prisma.config.ts` (Prisma 7 style — no `url` in `schema.prisma`).
 
 ## Commands
@@ -39,26 +83,35 @@ npm run prisma:drift            # non-zero exit if live DB differs from the data
    ```
 
 3. Review the SQL, then `npm run prisma:migrate`.
-4. Keep the runtime provisioner in sync (see below): add the equivalent
-   idempotent migration to the owning plugin's manifest (tenant tables) or to
-   `apps/core/src/migrations/control-plane.migrations.ts` (control plane).
+4. Add the equivalent idempotent migration to the runtime path. **This is
+   the step that reaches production:** the owning plugin's manifest (tenant
+   tables) or `apps/core/src/migrations/control-plane.migrations.ts`
+   (control plane). Never change the id of an existing entry; the ledger keys
+   on it.
 5. `npm run prisma:generate` and commit the schema + migration together.
 
 ## Coexistence with the runtime provisioner
 
-The platform still provisions **new** tenants at runtime from plugin-manifest
+The platform provisions **new** tenants at runtime from plugin-manifest
 migrations (`MigrationRunner`), and the e2e suites routinely drop + re-create
 the dev tenants (`t_acme`, `t_globex`) that way. Such schemas have tables but
 no `_prisma_migrations` ledger, so `scripts/prisma-migrate-tenants.sh`
-self-heals: any ledger-less tenant schema is **additively aligned** to the
-template (`migrate diff` → `db execute`; it refuses if the diff would DROP
-anything) and then baselined with `migrate resolve --applied 0_init` before
-normal `migrate deploy` runs. Running `npm run prisma:migrate:tenants` after an
-e2e run is therefore always safe and restores every tenant to the full template.
+self-heals: any ledger-less **active** tenant schema is **additively aligned**
+to the template (`migrate diff` → `db execute`; it refuses if the diff would
+DROP anything) and then baselined with `migrate resolve --applied 0_init`
+before normal `migrate deploy` runs.
+
+Because of that alignment step, the template must describe exactly what the
+runtime migrations create, and every post-baseline Prisma migration must be
+idempotent. See CLAUDE.md, "Prisma tenant template ⇄ runtime alignment".
 
 `0_init` is the baseline generated from the live database (verified with
 `prisma migrate diff` — zero drift — and by provisioning a scratch schema and
 diffing it against a real tenant).
+
+Known template-only tables: `import__*` and `test_ping__*` belong to plugins
+that no production entrypoint loads, so only the Prisma fan-out creates them
+(on dev).
 
 ## Using the generated clients
 
@@ -75,8 +128,9 @@ const db = new PrismaClient({
 const students = await db.studentsStudent.findMany();
 ```
 
-Note: `prisma/generated/` is gitignored — run `npm run prisma:generate` after
-cloning or after any schema change. The apps/plugins currently keep using the
-`pg`-based `Database` service; the clients are generated for new code that
-wants typed access. (Plugins must not import them directly — the boundaries
-gate still restricts plugins to `@eduscola/contracts`.)
+`prisma/generated/` is gitignored, so run `npm run prisma:generate` after
+cloning or after any schema change. The apps and plugins use the `pg`-based
+`Database` service at runtime; no runtime code imports these clients.
+Plugins must not import them. That's a **convention**: no
+dependency-cruiser rule forbids it today (see
+[`docs/architecture/boundaries.md`](../docs/architecture/boundaries.md)).
