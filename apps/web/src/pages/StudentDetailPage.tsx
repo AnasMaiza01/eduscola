@@ -775,6 +775,7 @@ export function StudentDetailPage() {
                       value={form[f.key as string] ?? ''}
                       programs={programs}
                       cohorts={cohorts}
+                      programId={form.program_id ?? ''}
                       onChange={(v) => setForm((p) => ({ ...p, [f.key as string]: v }))}
                     />
                   </div>
@@ -1586,12 +1587,14 @@ function nationalityNames(): string[] {
 }
 
 function FieldInput({
-  def, value, programs, cohorts, onChange,
+  def, value, programs, cohorts, programId, onChange,
 }: {
   def: FieldDef;
   value: string;
   programs: Program[];
   cohorts: Cohort[];
+  /** Selected programme: the class list narrows to its classes. */
+  programId: string;
   onChange: (v: string) => void;
 }) {
   if (def.kind === 'bool') {
@@ -1644,12 +1647,17 @@ function FieldInput({
     // A record may point at a cohort missing from the list (soft-deleted and
     // filtered, or reference data that failed to load). Keep it selectable so
     // saving an unrelated field can't silently clear the class.
+    // Only the selected programme's classes are offered; the class already
+    // stored stays listed so an unrelated save can't clear it.
+    const offered = programId
+      ? cohorts.filter((c) => String(c.program_id ?? '') === String(programId) || String(c.id) === value)
+      : cohorts;
     const known = cohorts.some((c) => String(c.id) === value);
     return (
       <select className="field" value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">None</option>
         {!known && value !== '' && <option value={value}>#{value} (unknown)</option>}
-        {cohorts.map((c) => (
+        {offered.map((c) => (
           <option key={c.id} value={c.id}>{c.name}{c.deleted_at ? ' (archived)' : ''}</option>
         ))}
       </select>
