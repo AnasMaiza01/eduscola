@@ -420,10 +420,18 @@ function runAgent(job, prompt) {
     ensureWorkDirs();
     writeFileSync(promptFile, prompt);
     // Login shell so the CLI's PATH/auth are the same as an interactive session.
-    const proc = spawn('bash', ['-l', '-c', `cd ${PROJECT_PATH} && ${CLAUDE_BIN} ${args.map((a) => `'${a}'`).join(' ')} < '${promptFile}'`], {
+    // `detached` puts bash AND everything it starts in a process group of
+    // their own, so stopping a job can signal the whole group (killJob). A
+    // plain proc.kill() only reached the bash wrapper: the claude process
+    // under it kept editing files, kept the stdout pipe open (so 'close' never
+    // fired and the job sat in "cancelling"), and its edits were then committed
+    // as if nothing had happened. `exec` additionally makes claude replace
+    // bash rather than run as its child.
+    const proc = spawn('bash', ['-l', '-c', `cd ${PROJECT_PATH} && exec ${CLAUDE_BIN} ${args.map((a) => `'${a}'`).join(' ')} < '${promptFile}'`], {
       cwd: PROJECT_PATH,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...scrubEnv(process.env), FORCE_COLOR: '0' },
+      detached: true,
     });
     job.proc = proc;
     let buffer = '';
@@ -444,11 +452,11 @@ function runAgent(job, prompt) {
     });
     const timer = setTimeout(() => {
       timedOut = true;
-      proc.kill('SIGTERM');
-      setTimeout(() => proc.exitCode === null && proc.kill('SIGKILL'), 5000);
+      killJob(job);
     }, TIMEOUT_MS);
     proc.on('close', (code) => {
       clearTimeout(timer);
+      job.procClosed = true;
       if (buffer.trim()) relay(job, buffer.trim());
       job.proc = null;
       if (code !== 0 && stderr.trim()) emit(job, 'stderr', { text: stderr.trim().slice(-2000) });
@@ -456,11 +464,31 @@ function runAgent(job, prompt) {
     });
     proc.on('error', (err) => {
       clearTimeout(timer);
+      job.procClosed = true;
       job.proc = null;
       emit(job, 'stderr', { text: `failed to start ${CLAUDE_BIN}: ${err.message}` });
       resolve({ code: -1, timedOut: false });
     });
   });
+}
+
+/**
+ * Stop a job's agent: SIGTERM to its whole process group, then SIGKILL after
+ * 5 s if the pipe has still not closed. Keyed on `procClosed` rather than
+ * exitCode — the wrapper exiting says nothing about the agent it started.
+ */
+function killJob(job) {
+  const proc = job.proc;
+  if (!proc || !proc.pid) return;
+  const signal = (sig) => {
+    try {
+      process.kill(-proc.pid, sig); // negative pid = the process group
+    } catch {
+      try { proc.kill(sig); } catch { /* already gone */ }
+    }
+  };
+  signal('SIGTERM');
+  setTimeout(() => { if (!job.procClosed) signal('SIGKILL'); }, 5000);
 }
 
 async function runJob(job) {
@@ -504,9 +532,12 @@ async function runJob(job) {
 
     const { kinds, allOk } = runGates(job, files);
 
+    const cancelled = job.status === 'cancelled';
     const title = job.prompt.split('\n')[0].trim().slice(0, 70);
     const body = [
-      `dev-editor: ${title}`,
+      // A cancelled job's partial edits are still committed — that is what
+      // makes them undoable with Roll back — but the commit says so.
+      `dev-editor: ${cancelled ? '[cancelled, partial] ' : ''}${title}`,
       '',
       job.prompt.trim(),
       '',
@@ -526,7 +557,8 @@ async function runJob(job) {
     }
 
     if (kinds.backend && RESTART_BACKEND) {
-      if (allOk) await restartBackend(job);
+      if (cancelled) emit(job, 'backend', { state: 'skipped', detail: 'the job was cancelled — the dev server was not restarted' });
+      else if (allOk) await restartBackend(job);
       else emit(job, 'backend', { state: 'skipped', detail: 'a gate failed — the dev server was not restarted' });
     }
 
@@ -676,8 +708,7 @@ const server = createServer(async (req, res) => {
       if (req.method === 'POST' && action === 'cancel') {
         if (job.status !== 'running' || !job.proc) return json(res, 409, { error: 'job is not running' });
         job.status = 'cancelling';
-        job.proc.kill('SIGTERM');
-        setTimeout(() => job.proc && job.proc.exitCode === null && job.proc.kill('SIGKILL'), 5000);
+        killJob(job);
         emit(job, 'text', { text: 'cancel requested — stopping the agent' });
         return json(res, 202, { ok: true });
       }
