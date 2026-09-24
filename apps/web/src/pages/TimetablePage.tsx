@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  CalendarClock, ChevronLeft, ChevronRight, ClipboardCheck, Clock, DoorOpen, GraduationCap,
+  CalendarClock, CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, Clock, DoorOpen, GraduationCap,
   LayoutGrid, List, Loader2, PartyPopper, Pencil, Printer, User, XCircle,
 } from 'lucide-react';
 import { apiListClasses, apiListExams, apiPlanningWeek, ClassItem, Exam, PlanningWeek, SeanceOccurrence } from '../api';
@@ -375,30 +375,7 @@ export function TimetablePage() {
               <EntityPicker label={t('Class')} options={classOptions} value={classeId} onChange={chooseClass} placeholder={t('All classes')} emptyText={t('No class')} />
             </div>
           )}
-          <div className="flex items-center gap-1">
-            <button type="button" className="btn-icon" onClick={() => setWeekStart((w) => shiftDays(w, -7))} aria-label={t('Previous week')} title={`${t('Previous week')} (←)`}>
-              <ChevronLeft size={16} />
-            </button>
-            <label className="flex flex-col items-center">
-              <span className="sr-only">{t('Week of')}</span>
-              <input
-                type="date"
-                className="field h-9 w-40 py-1 text-sm"
-                value={weekStart}
-                onChange={(e) => { if (e.target.value) setWeekStart(e.target.value); }}
-                title={t('Pick any day to show its week')}
-              />
-              <span className="mt-0.5 text-xs text-surface-500">
-                {week ? `${t('Week')} ${week.isoWeek} · ${shortDate(week.weekStart)} – ${shortDate(week.weekEnd)}` : '—'}
-              </span>
-            </label>
-            <button type="button" className="btn-icon" onClick={() => setWeekStart((w) => shiftDays(w, 7))} aria-label={t('Next week')} title={`${t('Next week')} (→)`}>
-              <ChevronRight size={16} />
-            </button>
-            <button type="button" className="btn-secondary ml-1" onClick={() => setWeekStart(today)}>
-              {t('Today')}
-            </button>
-          </div>
+          <WeekPicker week={week} value={weekStart} today={today} onChange={setWeekStart} />
           <label className="flex items-center gap-1.5 pb-2 text-sm text-surface-600 dark:text-surface-400">
             <input type="checkbox" checked={weekend} onChange={(e) => setWeekend(e.target.checked)} />
             {t('Show weekend')}
@@ -668,4 +645,91 @@ function DetailModal({ item, onClose }: { item: CalItem; onClose: () => void }) 
       </dl>
     </Modal>
   );
+}
+
+/**
+ * The week selector (feedback #421, "improve this" on the bare date field):
+ * one segmented control ‹ | week | ›. The middle names the week the way people
+ * say it — "Cette semaine", "Semaine 43", "19 – 23 oct. 2026" — and opens the
+ * browser's calendar on click, where any day picks its week. "Aujourd'hui"
+ * stays in place (disabled on the current week) so the toolbar never reflows.
+ */
+function WeekPicker({ week, value, today, onChange }: {
+  week: PlanningWeek | null;
+  value: string;
+  today: string;
+  onChange: (date: string) => void;
+}) {
+  const { t, lang } = useI18n();
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
+
+  const range = useMemo(() => {
+    if (!week) return '—';
+    const a = new Date(`${week.weekStart}T00:00:00`);
+    const b = new Date(`${week.weekEnd}T00:00:00`);
+    const dm = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
+    const d = new Intl.DateTimeFormat(locale, { day: 'numeric' });
+    const sameMonth = a.getMonth() === b.getMonth();
+    return `${sameMonth ? d.format(a) : dm.format(a)} – ${dm.format(b)} ${b.getFullYear()}`;
+  }, [week, locale]);
+
+  const offset = week ? Math.round((new Date(`${week.weekStart}T00:00:00`).getTime() - new Date(`${mondayOf(today)}T00:00:00`).getTime()) / (7 * 86_400_000)) : null;
+  const relative = offset === 0 ? t('This week') : offset === 1 ? t('Coming week') : offset === -1 ? t('Last week') : null;
+
+  const openPicker = () => {
+    const el = inputRef.current;
+    if (!el) return;
+    try { if (typeof el.showPicker === 'function') { el.showPicker(); return; } } catch { /* not allowed here — fall through */ }
+    el.focus();
+    el.click();
+  };
+
+  const arrow = 'inline-flex h-10 w-10 items-center justify-center text-surface-600 transition hover:bg-surface-100 hover:text-surface-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 dark:text-surface-300 dark:hover:bg-surface-800 dark:hover:text-surface-50';
+
+  return (
+    <div className="flex items-center gap-2">
+      <div className="inline-flex items-stretch overflow-hidden rounded-xl border border-surface-200 bg-white shadow-sm dark:border-surface-700 dark:bg-surface-900">
+        <button type="button" className={arrow} onClick={() => onChange(shiftDays(value, -7))} aria-label={t('Previous week')} title={`${t('Previous week')} (←)`}>
+          <ChevronLeft size={18} />
+        </button>
+        <button
+          type="button"
+          onClick={openPicker}
+          title={t('Pick any day to show its week')}
+          className="relative flex min-w-[13.5rem] items-center gap-2.5 border-x border-surface-200 px-3 text-left transition hover:bg-surface-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 dark:border-surface-700 dark:hover:bg-surface-800"
+        >
+          <CalendarDays size={18} className="shrink-0 text-brand-600 dark:text-brand-400" />
+          <span className="flex flex-col leading-tight">
+            <span className="text-sm font-semibold text-surface-900 dark:text-surface-50">
+              {relative ?? (week ? `${t('Week')} ${week.isoWeek}` : t('Week'))}
+              {relative && week && <span className="ml-1.5 font-normal text-surface-400">· {t('Week')} {week.isoWeek}</span>}
+            </span>
+            <span className="text-xs text-surface-500 dark:text-surface-400">{range}</span>
+          </span>
+          <input
+            ref={inputRef}
+            type="date"
+            tabIndex={-1}
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-0 left-3 h-px w-px opacity-0"
+            value={value}
+            onChange={(e) => { if (e.target.value) onChange(e.target.value); }}
+          />
+        </button>
+        <button type="button" className={arrow} onClick={() => onChange(shiftDays(value, 7))} aria-label={t('Next week')} title={`${t('Next week')} (→)`}>
+          <ChevronRight size={18} />
+        </button>
+      </div>
+      <button type="button" className="btn-secondary h-10 disabled:cursor-default disabled:opacity-50" onClick={() => onChange(today)} disabled={offset === 0}>
+        {t('Today')}
+      </button>
+    </div>
+  );
+}
+
+/** The Monday of a YYYY-MM-DD's week. */
+function mondayOf(date: string): string {
+  const js = new Date(`${date}T00:00:00`).getDay();
+  return shiftDays(date, js === 0 ? -6 : 1 - js);
 }
