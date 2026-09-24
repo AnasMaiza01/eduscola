@@ -44,12 +44,13 @@ interface ModuleRow {
   regime: string | null;
   prerequisites: string | null; // comma-separated prerequisite module ids
   academic_year_id: string | null;
+  academic_year_ids: string[] | null;
   created_at: string;
   updated_at: string;
 }
 
 const COLUMNS =
-  'id, program_id, name, code, study_year::int AS study_year, semester::int AS semester, credits::float8 AS credits, unit, description, coefficient::float8 AS coefficient, heures_cours::float8 AS heures_cours, heures_td::float8 AS heures_td, heures_tp::float8 AS heures_tp, regime, prerequisites, academic_year_id::text AS academic_year_id, created_at, updated_at';
+  'id, program_id, name, code, study_year::int AS study_year, semester::int AS semester, credits::float8 AS credits, unit, description, coefficient::float8 AS coefficient, heures_cours::float8 AS heures_cours, heures_td::float8 AS heures_td, heures_tp::float8 AS heures_tp, regime, prerequisites, academic_year_id::text AS academic_year_id, academic_year_ids, created_at, updated_at';
 
 /** '1,2,3' → ['1','2','3']; empty/null → []. */
 function parsePrerequisites(value: string | null): string[] {
@@ -64,6 +65,31 @@ async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string 
   const res = await ctx.request('scheduling', 'getActiveYear', 1, {});
   const year = res.ok ? (res.payload as { year?: { id?: unknown } }).year : null;
   return year?.id != null ? String(year.id) : null;
+}
+
+/**
+ * The years a module is listed under (feedback #417 — "Valide pour" became a
+ * multi-select). `academic_year_ids` holds the full set; `academic_year_id`
+ * is kept as a mirror of its FIRST entry so every reader written before the
+ * set existed still sees a year. Both NULL = permanent (every year).
+ */
+function yearsOf(row: ModuleRow): string[] {
+  if (row.academic_year_ids?.length) return row.academic_year_ids;
+  return row.academic_year_id ? [row.academic_year_id] : [];
+}
+
+/**
+ * Normalise the wire's two spellings into the stored set: `academicYearIds`
+ * wins; `academicYearId` is a one-element set; an empty set or null = permanent.
+ * undefined = "not sent" (keep on update).
+ */
+function requestedYears(p: { academicYearId?: string | null; academicYearIds?: string[] | null }): string[] | null | undefined {
+  if (p.academicYearIds !== undefined) {
+    const ids = [...new Set((p.academicYearIds ?? []).map((v) => String(v).trim()).filter(Boolean))];
+    return ids.length ? ids : null;
+  }
+  if (p.academicYearId !== undefined) return p.academicYearId ? [String(p.academicYearId).trim()] : null;
+  return undefined;
 }
 
 /** Resolve a program's name over the bus. Best-effort: null if unresolvable. */
@@ -105,6 +131,7 @@ async function toResponse(ctx: PluginExecutionContext, row: ModuleRow): Promise<
     regime: row.regime,
     prerequisites: parsePrerequisites(row.prerequisites),
     academicYearId: row.academic_year_id ?? null,
+    academicYearIds: yearsOf(row),
     courseCount,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -136,6 +163,7 @@ async function toResponses(ctx: PluginExecutionContext, rows: ModuleRow[]): Prom
       regime: row.regime,
       prerequisites: parsePrerequisites(row.prerequisites),
       academicYearId: row.academic_year_id ?? null,
+      academicYearIds: yearsOf(row),
       courseCount: await resolveCourseCount(ctx, row.id),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -284,6 +312,17 @@ const modules: PluginModule = {
           END $$;`,
         down: `ALTER TABLE modules__module DROP COLUMN IF EXISTS study_year;`,
       },
+      {
+        // A module may be valid for SEVERAL academic years (feedback #417).
+        // academic_year_id stays as the mirror of the set's first entry; the
+        // backfill copies each existing pin into the set, so nothing moves.
+        id: '0007_module_academic_years',
+        up: `
+          ALTER TABLE modules__module ADD COLUMN IF NOT EXISTS academic_year_ids TEXT[];
+          UPDATE modules__module SET academic_year_ids = ARRAY[academic_year_id]
+           WHERE academic_year_id IS NOT NULL AND academic_year_ids IS NULL;`,
+        down: `ALTER TABLE modules__module DROP COLUMN IF EXISTS academic_year_ids;`,
+      },
     ],
   },
 
@@ -308,13 +347,18 @@ const modules: PluginModule = {
       // Validate the referenced program exists (over the bus) BEFORE opening the tx.
       await assertProgramExists(ctx, m.programId);
       // null = permanent (every year); omitted = the active year; string = that year.
-      const academicYearId =
-        payload.academicYearId === null ? null : payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
+      const requested = requestedYears(m);
+      let yearIds: string[] | null;
+      if (requested !== undefined) yearIds = requested;
+      else {
+        const active = await resolveActiveYearId(ctx);
+        yearIds = active ? [active] : null;
+      }
       const id = await ctx.tx(async (t) => {
         if (await codeTaken(t, m.code.trim())) throw new Error(`a module with code "${m.code}" already exists`);
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO modules__module (program_id, name, code, semester, credits, unit, description, coefficient, heures_cours, heures_td, heures_tp, regime, prerequisites, academic_year_id, study_year)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+          `INSERT INTO modules__module (program_id, name, code, semester, credits, unit, description, coefficient, heures_cours, heures_td, heures_tp, regime, prerequisites, academic_year_id, study_year, academic_year_ids)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
           [
             m.programId,
             m.name.trim(),
@@ -329,8 +373,9 @@ const modules: PluginModule = {
             m.heuresTp ?? null,
             m.regime ?? null,
             m.prerequisites?.length ? m.prerequisites.join(',') : null,
-            academicYearId,
+            yearIds?.[0] ?? null,
             m.studyYear ?? 1,
+            yearIds,
           ],
         );
         t.emit('modules.module.created', 1, { id: rows[0].id, code: m.code, programId: m.programId });
@@ -367,7 +412,7 @@ const modules: PluginModule = {
         // rule as classes__class's list — so switching the header year never
         // makes an already-loaded filière's modules vanish.
         params.push(f.academicYearId);
-        clauses.push(`(academic_year_id = $${params.length} OR academic_year_id IS NULL)`);
+        clauses.push(`(academic_year_id = $${params.length} OR $${params.length} = ANY(academic_year_ids) OR academic_year_id IS NULL)`);
       }
       clauses.push('deleted_at IS NULL');
       const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
@@ -403,6 +448,7 @@ const modules: PluginModule = {
         semester: row.semester,
         unit: row.unit,
         academicYearId: row.academic_year_id ?? null,
+        academicYearIds: yearsOf(row),
       };
     };
 
@@ -490,6 +536,7 @@ const modules: PluginModule = {
       const m = parsed.data;
       // If the program is being reassigned, validate the new one exists (over the bus).
       if (m.programId !== undefined) await assertProgramExists(ctx, m.programId);
+      const yearIds = requestedYears(m);
       await ctx.tx(async (t) => {
         if (m.code !== undefined && (await codeTaken(t, m.code.trim(), id))) {
           throw new Error(`a module with code "${m.code}" already exists`);
@@ -511,6 +558,7 @@ const modules: PluginModule = {
                   prerequisites = CASE WHEN $21::boolean THEN $22 ELSE prerequisites END,
                   study_year  = COALESCE($23, study_year),
                   academic_year_id = CASE WHEN $24::boolean THEN $25 ELSE academic_year_id END,
+                  academic_year_ids = CASE WHEN $24::boolean THEN $26::text[] ELSE academic_year_ids END,
                   updated_at  = now()
             WHERE id = $1 AND deleted_at IS NULL
           RETURNING id`,
@@ -538,8 +586,9 @@ const modules: PluginModule = {
             m.prerequisites !== undefined,
             m.prerequisites?.length ? m.prerequisites.join(',') : null,
             m.studyYear ?? null,
-            m.academicYearId !== undefined,
-            m.academicYearId ?? null,
+            yearIds !== undefined,
+            yearIds?.[0] ?? null,
+            yearIds ?? null,
           ],
         );
         if (!rows[0]) throw new Error('module not found');

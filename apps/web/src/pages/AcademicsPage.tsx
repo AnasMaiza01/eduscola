@@ -149,7 +149,10 @@ export function AcademicsPage() {
         const all = await apiListModules({ programId: selectedId });
         if (requestId !== modulesRequestId.current) return;
         const counts = new Map<string | null, number>();
-        for (const m of all) counts.set(m.academicYearId ?? null, (counts.get(m.academicYearId ?? null) ?? 0) + 1);
+        for (const m of all) {
+          const ys = m.academicYearIds?.length ? m.academicYearIds : [m.academicYearId ?? null];
+          for (const y of ys) counts.set(y, (counts.get(y) ?? 0) + 1);
+        }
         elsewhere = [...counts.entries()].map(([yearId, count]) => ({ yearId, count }));
       }
       setModulesElsewhere(elsewhere);

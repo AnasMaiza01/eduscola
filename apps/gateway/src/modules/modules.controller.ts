@@ -136,6 +136,8 @@ export class ModulesController {
       prerequisites?: string[];
       /** string: that year; omitted: active year; null: permanent (every year). */
       academicYearId?: string | null;
+      /** Several years (wins over academicYearId); [] or null: permanent. */
+      academicYearIds?: string[] | null;
     },
   ) {
     const res = await this.call('create', { ...body });

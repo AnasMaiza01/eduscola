@@ -222,6 +222,22 @@ async function main(): Promise<void> {
   const gxCodes = (gx.semesters ?? []).flatMap((s: any) => s.units).flatMap((u: any) => u.modules).map((m: any) => m.code);
   check("another tenant's curriculum never leaks acme modules", gx.program?.code === 'GXT' && !gxCodes.includes('UE-ALG'));
 
+  // Feedback #417: "Valide pour" is a multi-select — a module may be listed
+  // under SEVERAL academic years. The ids are opaque TEXT (no FK), so
+  // made-up ones exercise the filter without touching real years.
+  banner('6d. Valid for several academic years');
+  const multi = await send('POST', '/modules', acme, { programId: acmeProg.id, name: 'Multi-year UE', code: 'UE-MULTI', semester: 1, academicYearIds: ['9001', '9002'] });
+  check('create with academicYearIds → both stored, academicYearId mirrors the first', multi.ok && JSON.stringify(multi.body.module.academicYearIds) === '["9001","9002"]' && multi.body.module.academicYearId === '9001');
+  const listedIn = async (y: string) => ((await send('GET', `/modules?academicYearId=${y}`, acme)).body.modules as any[]).some((m) => m.code === 'UE-MULTI');
+  check('listed under EACH selected year', (await listedIn('9001')) && (await listedIn('9002')));
+  check('NOT listed under an unselected year', !(await listedIn('9003')));
+  const reYear = await send('PATCH', `/modules/${multi.body.module.id}`, acme, { academicYearIds: ['9002', '9003'] });
+  check('update replaces the set', reYear.ok && JSON.stringify(reYear.body.module.academicYearIds) === '["9002","9003"]' && !(await listedIn('9001')) && (await listedIn('9003')));
+  const legacy = await send('PATCH', `/modules/${multi.body.module.id}`, acme, { academicYearId: '9001' });
+  check('legacy academicYearId still pins to exactly that one year', legacy.ok && JSON.stringify(legacy.body.module.academicYearIds) === '["9001"]' && !(await listedIn('9002')));
+  const perm = await send('PATCH', `/modules/${multi.body.module.id}`, acme, { academicYearIds: [] });
+  check('an empty set = permanent (listed under every year)', perm.ok && perm.body.module.academicYearId === null && perm.body.module.academicYearIds.length === 0 && (await listedIn('9003')));
+
   // ==========================================================================
   banner('7. Authentication (AuthGuard on every /modules route)');
   check('GET /modules without token → 401', (await send('GET', '/modules')).status === 401);

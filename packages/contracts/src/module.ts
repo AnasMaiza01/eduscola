@@ -45,6 +45,11 @@ export const CreateModuleSchema = blankToUndefined(
    * a study plan is standing, not re-entered each September).
    */
   academicYearId: z.string().min(1).nullable().optional(),
+  /**
+   * The full set of years the module is valid for (feedback #417). Wins over
+   * `academicYearId` when both are sent; [] or null = permanent.
+   */
+  academicYearIds: z.array(z.string().min(1)).max(50).nullable().optional(),
 }),
 );
 export type CreateModuleDto = z.infer<typeof CreateModuleSchema>;
@@ -69,6 +74,11 @@ export const UpdateModuleSchema = z
     prerequisites: z.array(z.string().min(1)).nullable().optional(),
     /** A string re-pins the module to that year; null makes it permanent (every year). */
     academicYearId: z.string().min(1).nullable().optional(),
+    /**
+     * The full set of years the module is valid for (feedback #417). Wins over
+     * `academicYearId` when both are sent; [] or null = permanent.
+     */
+    academicYearIds: z.array(z.string().min(1)).max(50).nullable().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: 'at least one field is required',
@@ -121,6 +131,8 @@ export interface ModuleResponse {
   courseCount: number;
   /** The scheduling__academic_year this module belongs to (null when un-scoped). */
   academicYearId: string | null;
+  /** Every year the module is valid for (empty = permanent, listed under every year). */
+  academicYearIds: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -146,6 +158,7 @@ export interface CurriculumModule {
   /** The teaching unit (UE) label; null when unassigned. */
   unit: string | null;
   academicYearId: string | null;
+  academicYearIds: string[];
 }
 
 /** A teaching unit (UE) inside a semester. */

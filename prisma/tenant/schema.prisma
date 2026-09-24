@@ -828,6 +828,9 @@ model ModulesModule {
   semester_label           String?
   deleted_at               DateTime? @db.Timestamptz(6)
   academic_year_id         String?
+  /// Every year the module is valid for (modules 0007, feedback #417);
+  /// academic_year_id mirrors its first entry. Both NULL = permanent.
+  academic_year_ids        String[]
 
   @@index([academic_year_id], map: "idx_modules__module_academic_year")
   /// `modules__module_code_active_key` (UNIQUE code WHERE deleted_at IS NULL, modules 0005)

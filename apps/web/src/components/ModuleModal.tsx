@@ -54,12 +54,19 @@ export function ModuleModal({
    * Feedback #394: a study plan is STANDING — it holds for every year until
    * someone changes it — so "every year" is the default and a single year is
    * the explicit exception. null on the wire = permanent (modules.list returns
-   * NULL-year rows under every header year); a year id pins it to that year.
+   * NULL-year rows under every header year). Feedback #417: the exception is
+   * a SET of years, not one — "Selected years" ticks any of the tenant's years.
    */
-  const { years, selected: headerYear } = useAcademicYear();
-  const pinnedYearId = module ? module.academicYearId : academicYearId ?? null;
-  const [validity, setValidity] = useState<'all' | 'year'>(module ? (module.academicYearId ? 'year' : 'all') : 'all');
-  const pinnedYearName = pinnedYearId ? years.find((y) => String(y.id) === pinnedYearId)?.name ?? headerYear?.name ?? pinnedYearId : null;
+  const { years } = useAcademicYear();
+  const initialYears = module ? module.academicYearIds ?? (module.academicYearId ? [module.academicYearId] : []) : [];
+  const [validity, setValidity] = useState<'all' | 'years'>(initialYears.length ? 'years' : 'all');
+  const [yearIds, setYearIds] = useState<string[]>(initialYears.length ? initialYears : academicYearId ? [academicYearId] : []);
+  const toggleYear = (id: string) => setYearIds((cur) => (cur.includes(id) ? cur.filter((y) => y !== id) : [...cur, id]));
+  // A pinned year the tenant has since deleted still shows, so it can be unticked.
+  const yearChoices = [
+    ...years.map((y) => ({ id: String(y.id), name: y.name })),
+    ...yearIds.filter((id) => !years.some((y) => String(y.id) === id)).map((id) => ({ id, name: id })),
+  ];
   // A module sits in an année d'études and one of its TWO semesters (feedback
   // #381: "there is no semester 5 or 6"). The year range follows the picked
   // programme's duration; a programme with no duration gets a free number.
@@ -68,6 +75,10 @@ export function ModuleModal({
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (validity === 'years' && yearIds.length === 0) {
+      setError('Select at least one academic year, or choose "Every academic year".');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -90,7 +101,7 @@ export function ModuleModal({
         heuresTp: heuresTp === '' ? null : Number(heuresTp),
         regime: regime || null,
         prerequisites: prereq.length > 0 ? prereq : null,
-        academicYearId: validity === 'year' ? pinnedYearId : null,
+        academicYearIds: validity === 'years' ? yearIds : null,
       };
       if (module) await apiUpdateModule(module.id, payload);
       else await apiCreateModule({ ...payload, description: payload.description ?? undefined });
@@ -200,14 +211,35 @@ export function ModuleModal({
         </div>
         <div className="sm:col-span-2">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Valid for</label>
-          <select className="field" value={validity} onChange={(e) => setValidity(e.target.value === 'year' ? 'year' : 'all')}>
+          <select className="field" value={validity} onChange={(e) => setValidity(e.target.value === 'years' ? 'years' : 'all')}>
             <option value="all">Every academic year — until it is changed</option>
-            {pinnedYearId && <option value="year">{pinnedYearName} only</option>}
+            <option value="years">Selected academic years only</option>
           </select>
+          {validity === 'years' && (
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Academic years">
+              {yearChoices.length === 0 && <span className="text-xs text-surface-400">No academic year exists yet.</span>}
+              {yearChoices.map((y) => {
+                const on = yearIds.includes(y.id);
+                return (
+                  <label
+                    key={y.id}
+                    className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm transition-colors ${
+                      on
+                        ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300'
+                        : 'border-surface-200 text-surface-600 hover:border-surface-300 dark:border-surface-700 dark:text-surface-300'
+                    }`}
+                  >
+                    <input type="checkbox" className="accent-brand-600" checked={on} onChange={() => toggleYear(y.id)} />
+                    {y.name}
+                  </label>
+                );
+              })}
+            </div>
+          )}
           <p className="mt-1 text-xs text-surface-400">
             {validity === 'all'
               ? 'The module stays in the study plan whatever year the header shows. Edit it here to change it for every year.'
-              : 'The module is listed under that academic year only.'}
+              : 'The module is listed under each ticked academic year only.'}
           </p>
         </div>
         <div className="sm:col-span-2">

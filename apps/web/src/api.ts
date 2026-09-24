@@ -2501,6 +2501,8 @@ export interface Module {
   prerequisites: string[];
   courseCount: number;
   academicYearId: string | null;
+  /** Every year the module is valid for (feedback #417); empty = permanent. */
+  academicYearIds?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -2521,6 +2523,8 @@ export interface ModuleInput {
   regime?: string | null;
   prerequisites?: string[] | null;
   academicYearId?: string | null;
+  /** Several years; wins over academicYearId. [] or null = permanent. */
+  academicYearIds?: string[] | null;
 }
 
 async function moduleError(res: Response, fallback: string): Promise<never> {
