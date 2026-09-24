@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft, GraduationCap, Loader2, Pencil, Save, X, BookOpen, BookMarked, Clock, CalendarDays,
+  ArrowLeft, ArrowLeftRight, GraduationCap, Loader2, Pencil, Save, X, BookOpen, BookMarked, Clock, CalendarDays,
   User, Contact, Info, Mail, Phone, Briefcase, Users, DoorOpen, LucideIcon,
 } from 'lucide-react';
 import {
@@ -18,6 +18,7 @@ import {
 import { useSubscription } from '../subscription';
 import { useI18n } from '../i18n';
 import { EntityPicker, PickerOption } from '../components/EntityPicker';
+import { splitFullName, sameWords } from '../utils/fullName';
 import { useAcademicYear } from '../academic-year';
 import { toDateInput, FieldDef } from '../components/RecordDetail';
 
@@ -79,6 +80,8 @@ export function TeacherDetailPage() {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  // Prénom/Nom were GUESSED from the full name — the form offers a swap.
+  const [namesGuessed, setNamesGuessed] = useState(false);
 
   // Tab payloads — null until the tab is first opened (then kept, so switching
   // back does not refetch).
@@ -143,10 +146,12 @@ export function TeacherDetailPage() {
   const SECTIONS: Array<{ title: string; fields: FieldDef[] }> = [
     {
       title: 'Identity',
+      // Prénom beside Nom, then Titre beside Actif (feedback #430) — the old
+      // order split the name across two rows with "Actif" next to "Nom".
       fields: [
-        { key: 'title', label: 'Title', kind: 'select', options: optionsFor('title') },
         { key: 'first_name', label: 'First name' },
         { key: 'last_name', label: 'Last name' },
+        { key: 'title', label: 'Title', kind: 'select', options: optionsFor('title') },
         { key: 'is_active', label: 'Active', kind: 'bool' },
       ],
     },
@@ -215,6 +220,16 @@ export function TeacherDetailPage() {
     if (!allModules) apiListModules().then(setAllModules).catch(() => setAllModules([]));
     const next: Record<string, string> = {};
     for (const s of SECTIONS) for (const f of s.fields) next[f.key] = toFormValue(f, getVal(teacher, f.key));
+    // Nearly half the teachers carry only the full name (feedback #430): offer
+    // it split so Prénom/Nom are not blank. Nothing is written until the admin
+    // saves, and the note below the fields offers a one-click swap.
+    const guessed = !next.first_name && !next.last_name && !!teacher.name;
+    if (guessed) {
+      const split = splitFullName(teacher.name);
+      next.first_name = split.first;
+      next.last_name = split.last;
+    }
+    setNamesGuessed(guessed);
     setForm(next);
     setError(null);
     setEditing(true);
@@ -233,6 +248,11 @@ export function TeacherDetailPage() {
           const after = form[f.key] ?? '';
           if (after !== before) changed[f.key] = fromFormValue(f, after);
         }
+      }
+      // A guessed split that only re-orders the full name keeps the name as written.
+      if (namesGuessed && ('first_name' in changed || 'last_name' in changed)
+        && sameWords(teacher.name, form.first_name ?? '', form.last_name ?? '')) {
+        changed.name = teacher.name;
       }
       if (Object.keys(changed).length > 0) {
         setTeacher(await apiUpdateTeacher(teacher.id, changed));
@@ -388,6 +408,18 @@ export function TeacherDetailPage() {
                   </div>
                 ))}
               </div>
+              {namesGuessed && section.fields.some((f) => f.key === 'first_name') && (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+                  <span>{t('First name and last name were taken from the full name — check them before saving.')}</span>
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2 py-1 text-xs font-semibold hover:bg-amber-100 dark:border-amber-500/40 dark:bg-transparent dark:hover:bg-amber-500/20"
+                    onClick={() => setForm((p) => ({ ...p, first_name: p.last_name ?? '', last_name: p.first_name ?? '' }))}
+                  >
+                    <ArrowLeftRight size={13} /> {t('Swap first and last name')}
+                  </button>
+                </div>
+              )}
             </div>
           ))}
           {/* An ordinary row at the END of the form, not a floating bar over the

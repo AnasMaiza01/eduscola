@@ -28,6 +28,7 @@ import { useAuth } from '../auth';
 import { useToast } from '../toast';
 import { useI18n } from '../i18n';
 import { NATIONALITIES, canonicalNationality } from '../utils/nationalities';
+import { splitFullName, sameWords } from '../utils/fullName';
 import { money } from '../utils/format';
 import { LANGUAGE_LEVELS } from '../components/AddStudentModal';
 import { StudentAvatar } from '../components/StudentAvatar';
@@ -141,23 +142,6 @@ const SECTIONS: Section[] = [
     ],
   },
 ];
-
-/**
- * Split a full name into Prénom / Nom. Words written in CAPITALS beside words
- * that are not are the Nom ("Eya JOUINI", "RAHMOUNI Sawsen"); otherwise the
- * FIRST word is the Nom — the order these records are written in
- * ("Rahmouni Sawsen" → Nom Rahmouni, Prénom Sawsen; feedback #427).
- */
-function splitFullName(full: string): { first: string; last: string } {
-  const words = full.trim().split(/\s+/).filter(Boolean);
-  if (words.length < 2) return { first: words[0] ?? '', last: '' };
-  const isCaps = (w: string) => /\p{L}/u.test(w) && w === w.toUpperCase();
-  const caps = words.filter(isCaps);
-  if (caps.length > 0 && caps.length < words.length) {
-    return { first: words.filter((w) => !isCaps(w)).join(' '), last: caps.join(' ') };
-  }
-  return { first: words.slice(1).join(' '), last: words[0] };
-}
 
 /** `date` inputs need YYYY-MM-DD; Postgres dates arrive as full ISO timestamps. */
 const toDateInput = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 10) : '');
@@ -446,6 +430,11 @@ export function StudentDetailPage() {
       if (Object.keys(changed).length === 0) {
         setEditing(false);
         return;
+      }
+      // A guessed split that only re-orders the full name keeps the name as written.
+      if (namesGuessed && ('first_name' in changed || 'last_name' in changed) && student.name
+        && sameWords(String(student.name), form.first_name ?? '', form.last_name ?? '')) {
+        changed.name = student.name;
       }
       setStudent(await apiUpdateStudent(student.id, changed));
       setEditing(false);
