@@ -2,19 +2,17 @@ import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, GraduationCap, Loader2, Pencil, Save, X, BookOpen, BookMarked, Clock, CalendarDays,
+  User, Contact, Info, Mail, Phone, Briefcase, Users, DoorOpen, LucideIcon,
 } from 'lucide-react';
 import {
   apiGetTeacher,
   apiUpdateTeacher,
-  apiListClasses,
   apiListCourses, apiListModules, Module,
-  apiTimetableBy,
+  apiPlanningWeek, apiListAllCourseTeachers, CourseTeacherAssignment, PlanningWeek,
   apiTeacherHoursSummary,
   apiListTeacherSessions,
   TeacherDetail,
-  ClassItem,
   Course,
-  TimetableSlot,
   TeacherSession,
 } from '../api';
 import { useSubscription } from '../subscription';
@@ -40,12 +38,17 @@ import { toDateInput, FieldDef } from '../components/RecordDetail';
  */
 
 type Tab = 'info' | 'timetable' | 'courses' | 'hours';
-const TABS: Array<{ id: Tab; label: string }> = [
-  { id: 'info', label: 'Informations' },
-  { id: 'timetable', label: 'Emploi du temps' },
-  { id: 'courses', label: 'Matières' },
-  { id: 'hours', label: 'Heures' },
+const TABS: Array<{ id: Tab; label: string; icon: LucideIcon }> = [
+  { id: 'info', label: 'Informations', icon: Info },
+  { id: 'timetable', label: 'Emploi du temps', icon: CalendarDays },
+  { id: 'courses', label: 'Matières', icon: BookMarked },
+  { id: 'hours', label: 'Heures', icon: Clock },
 ];
+
+const SECTION_ICON: Record<string, LucideIcon> = { Identity: User, Contact, Teaching: BookOpen };
+const CONTRACT_LABEL: Record<string, string> = { permanent: 'Permanent', vacataire: 'Vacataire', contractuel: 'Contractuel' };
+const initialsOf = (name: string) =>
+  name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('') || '?';
 
 const TEACHER_TYPES = ['permanent', 'vacataire', 'contractuel'];
 const TEACHER_TITLES = ['M.', 'Mme', 'Dr.', 'Prof.'];
@@ -64,13 +67,13 @@ function BackLink() {
 
 export function TeacherDetailPage() {
   const { id = '' } = useParams();
+  const { t } = useI18n();
   const { canWrite } = useSubscription();
   const mayWrite = canWrite('teachers');
   const { academicYearId } = useAcademicYear();
 
   const [tab, setTab] = useState<Tab>('info');
   const [teacher, setTeacher] = useState<TeacherDetail | null>(null);
-  const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -79,7 +82,11 @@ export function TeacherDetailPage() {
 
   // Tab payloads — null until the tab is first opened (then kept, so switching
   // back does not refetch).
-  const [timetable, setTimetable] = useState<{ slots: TimetableSlot[]; days: string[] } | null>(null);
+  // The teacher's séances for the current week (Planning is the timetable's
+  // source since feedback #418; the old timetable slots are no longer kept).
+  const [timetable, setTimetable] = useState<PlanningWeek | null>(null);
+  // (class, subject) pairs this teacher is assigned to in Pédagogiques → Affectation.
+  const [affectations, setAffectations] = useState<CourseTeacherAssignment[] | null>(null);
   const [courses, setCourses] = useState<Course[] | null>(null);
   // Every course/subject regardless of year — feeds the Subject multi-select while editing.
   const [allCourses, setAllCourses] = useState<Course[] | null>(null);
@@ -96,17 +103,23 @@ export function TeacherDetailPage() {
       .then((t) => { if (live) setTeacher(t); })
       .catch((e) => { if (live) setError((e as Error).message); })
       .finally(() => { if (live) setLoading(false); });
-    apiListClasses().then((c) => live && setClasses(c)).catch(() => undefined);
+    // Best-effort: a role that may not list every affectation just sees none.
+    apiListAllCourseTeachers()
+      .then((a) => live && setAffectations(a.filter((x) => String(x.teacherId) === String(id))))
+      .catch(() => live && setAffectations([]));
     return () => { live = false; };
   }, [id]);
 
   // Load the active tab's payload once (and the courses tab re-loads when the
   // selected academic year changes).
   useEffect(() => {
-    if (tab === 'timetable' && !timetable) {
-      apiTimetableBy('teacher', id)
-        .then((g) => setTimetable({ slots: g.slots, days: g.days }))
-        .catch(() => setTimetable({ slots: [], days: [] }));
+    if (tab === 'timetable' && academicYearId) {
+      const today = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const iso = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+      apiPlanningWeek(iso, { academicYearId, professeurId: id })
+        .then(setTimetable)
+        .catch(() => setTimetable(null));
     } else if (tab === 'courses') {
       apiListCourses({ academicYearId })
         .then(setCourses)
@@ -242,11 +255,6 @@ export function TeacherDetailPage() {
     return String(v);
   }
 
-  /** The classes this teacher is assigned to — context the record itself lacks. */
-  const taught = useMemo(
-    () => (teacher ? classes.filter((c) => String(c.teacher_id) === String(teacher.id)) : []),
-    [classes, teacher],
-  );
 
   if (loading) {
     return <div className="flex items-center justify-center gap-2 py-16 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>;
@@ -265,28 +273,75 @@ export function TeacherDetailPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <BackLink />
 
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-100 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
-            <GraduationCap size={18} />
-          </span>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">{teacher.name}</h1>
-            <p className="mt-0.5 text-sm text-surface-500">
-              {teacher.email} · <span className="text-surface-400">#{teacher.id}</span>
-              {teacher.is_active === false && (
-                <span className="ml-2 rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">
-                  Inactive
+      {/* Header card — same anatomy as the student record (#409): banner,
+          initials, identity + status, actions, then the facts asked for most. */}
+      <div className="card overflow-hidden p-0">
+        <div className="h-20 bg-gradient-to-r from-brand-700 via-brand-500 to-accent-500 dark:from-brand-800 dark:via-brand-600 dark:to-accent-600" />
+        <div className="flex flex-wrap items-start justify-between gap-4 px-6 pb-5">
+          <div className="flex min-w-0 items-start gap-4">
+            <span className="-mt-10 grid h-20 w-20 shrink-0 place-items-center rounded-full border-4 border-white bg-brand-100 text-2xl font-bold text-brand-700 dark:border-surface-900 dark:bg-brand-500/20 dark:text-brand-200">
+              {initialsOf(teacher.name)}
+            </span>
+            <div className="min-w-0 pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="truncate text-2xl font-bold tracking-tight">
+                  {teacher.title ? <span className="font-medium text-surface-500">{teacher.title} </span> : null}
+                  {teacher.name}
+                </h1>
+                <span
+                  className={
+                    'rounded-full px-2 py-0.5 text-xs font-semibold ' +
+                    (teacher.is_active === false
+                      ? 'bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300'
+                      : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300')
+                  }
+                >
+                  {teacher.is_active === false ? 'Inactive' : 'Active'}
                 </span>
-              )}
-            </p>
+                {teacher.type && (
+                  <span className="rounded-full bg-surface-100 px-2 py-0.5 text-xs font-semibold text-surface-600 dark:bg-surface-800 dark:text-surface-300">
+                    {CONTRACT_LABEL[teacher.type] ?? teacher.type}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-surface-500">
+                <span className="inline-flex items-center gap-1"><Mail size={13} /> {teacher.email}</span>
+                {teacher.phone && <span className="inline-flex items-center gap-1"><Phone size={13} /> {teacher.phone}</span>}
+                <span className="text-surface-400">#{teacher.id}</span>
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 pt-3">
+            {editing ? (
+              <>
+                <button
+                  type="button"
+                  className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
+                  onClick={() => { setEditing(false); setError(null); }}
+                  disabled={saving}
+                >
+                  <X size={15} className="mr-1.5 inline" /> {t('Cancel')}
+                </button>
+                <button type="submit" form="teacher-edit-form" className="btn-primary" disabled={saving}>
+                  {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
+                  {saving ? 'Saving…' : 'Save changes'}
+                </button>
+              </>
+            ) : (
+              mayWrite && (
+                <button className="btn-primary" onClick={startEdit}>
+                  <Pencil size={15} className="mr-1.5" /> Edit teacher
+                </button>
+              )
+            )}
           </div>
         </div>
-        {mayWrite && !editing && (
-          <button className="btn-primary" onClick={startEdit}>
-            <Pencil size={15} className="mr-1.5" /> Edit teacher
-          </button>
-        )}
+        <dl className="grid grid-cols-2 border-t border-surface-200 dark:border-surface-800 sm:grid-cols-4">
+          <HeaderFact icon={Briefcase} label="Contract type" value={teacher.type ? CONTRACT_LABEL[teacher.type] ?? teacher.type : ''} />
+          <HeaderFact icon={BookMarked} label="Subjects" value={splitSubjects(teacher.subject ?? '').length ? String(splitSubjects(teacher.subject ?? '').length) : ''} />
+          <HeaderFact icon={Users} label="Classes" value={affectations && affectations.length ? String(new Set(affectations.map((a) => a.classId)).size) : ''} />
+          <HeaderFact icon={GraduationCap} label="Qualification" value={teacher.qualification ?? ''} />
+        </dl>
       </div>
 
       {error && (
@@ -294,29 +349,29 @@ export function TeacherDetailPage() {
       )}
 
       {!editing && (
-        <div className="flex gap-1 border-b border-surface-200 dark:border-surface-800">
+        <div className="card flex gap-1 overflow-x-auto p-1.5">
           {TABS.map((t) => (
             <button
               key={t.id}
               className={
-                'rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition ' +
+                'inline-flex shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ' +
                 (tab === t.id
-                  ? 'border-brand-600 text-brand-700 dark:text-brand-300'
-                  : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200')
+                  ? 'bg-brand-600 text-white shadow-sm'
+                  : 'text-surface-500 hover:bg-surface-100 hover:text-surface-800 dark:hover:bg-surface-800 dark:hover:text-surface-200')
               }
               onClick={() => setTab(t.id)}
             >
-              {t.label}
+              <t.icon size={15} /> {t.label}
             </button>
           ))}
         </div>
       )}
 
       {editing ? (
-        <form onSubmit={onSave} className="space-y-6">
+        <form id="teacher-edit-form" onSubmit={onSave} className="space-y-6">
           {SECTIONS.map((section) => (
             <div key={section.title} className="card space-y-4">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{section.title}</h2>
+              <SectionTitle title={section.title} />
               <div className="grid gap-4 sm:grid-cols-2">
                 {section.fields.map((f) => (
                   <div key={f.key}>
@@ -335,11 +390,9 @@ export function TeacherDetailPage() {
               </div>
             </div>
           ))}
-          <div className="sticky bottom-0 flex gap-2 border-t border-surface-200 bg-surface-50/95 py-3 backdrop-blur dark:border-surface-800 dark:bg-surface-900/95">
-            <button type="submit" className="btn-primary" disabled={saving}>
-              {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
-              {saving ? 'Saving…' : 'Save changes'}
-            </button>
+          {/* An ordinary row at the END of the form, not a floating bar over the
+              fields (same rule as the student record, feedback #410). */}
+          <div className="flex justify-end gap-2 border-t border-surface-200 pt-4 dark:border-surface-800">
             <button
               type="button"
               className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
@@ -347,6 +400,10 @@ export function TeacherDetailPage() {
               disabled={saving}
             >
               <X size={15} className="mr-1.5 inline" /> Cancel
+            </button>
+            <button type="submit" className="btn-primary" disabled={saving}>
+              {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
+              {saving ? 'Saving…' : 'Save changes'}
             </button>
           </div>
         </form>
@@ -357,12 +414,24 @@ export function TeacherDetailPage() {
             if (filled.length === 0) return null; // an all-empty section is noise
             return (
               <div key={section.title} className="card space-y-4">
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{section.title}</h2>
+                <SectionTitle title={section.title} />
                 <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
                   {filled.map((f) => (
-                    <div key={f.key}>
+                    <div key={f.key} className={f.key === 'subject' ? 'sm:col-span-2' : undefined}>
                       <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{f.label}</dt>
-                      <dd className="mt-0.5 break-words text-sm text-surface-800 dark:text-surface-200">{display(f, teacher)}</dd>
+                      <dd className="mt-1 break-words text-sm text-surface-800 dark:text-surface-200">
+                        {f.key === 'subject' ? (
+                          <span className="flex flex-wrap gap-1.5">
+                            {splitSubjects(String(teacher.subject ?? '')).map((sub) => (
+                              <span key={sub} className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
+                                {sub}
+                              </span>
+                            ))}
+                          </span>
+                        ) : (
+                          display(f, teacher)
+                        )}
+                      </dd>
                     </div>
                   ))}
                 </dl>
@@ -370,22 +439,29 @@ export function TeacherDetailPage() {
             );
           })}
 
+          {/* From the (classe, matière, enseignant) affectations — where teaching
+              is actually assigned. The old per-class teacher field is empty on a
+              cohort tenant, which is why this card used to always say "none". */}
           <div className="card space-y-3">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">Classes taught</h2>
-            {taught.length === 0 ? (
-              <p className="text-sm text-surface-500">No classes are assigned to this teacher.</p>
+            <SectionTitle title="Classes taught" />
+            {affectations === null ? (
+              <p className="flex items-center gap-2 text-sm text-surface-500"><Loader2 size={14} className="animate-spin" /> Loading…</p>
+            ) : affectations.length === 0 ? (
+              <p className="text-sm text-surface-500">No class is assigned to this teacher yet — assignments are made in Pédagogiques → Affectation.</p>
             ) : (
               <ul className="divide-y divide-surface-100 dark:divide-surface-800">
-                {taught.map((c) => (
-                  <li key={c.id} className="flex items-center justify-between gap-3 py-2.5">
-                    <span className="flex items-center gap-2 text-sm font-medium">
-                      <BookOpen size={14} className="text-surface-400" /> {c.name}
-                    </span>
-                    <span className="text-xs text-surface-500">
-                      {c.course_name ?? '—'}{c.room ? ` · ${c.room}` : ''} · {c.student_count} student(s)
-                    </span>
-                  </li>
-                ))}
+                {[...affectations]
+                  .sort((a, b) => (a.className ?? '').localeCompare(b.className ?? '') || (a.courseName ?? '').localeCompare(b.courseName ?? ''))
+                  .map((a) => (
+                    <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                      <span className="flex items-center gap-2 text-sm font-medium">
+                        <Users size={14} className="text-surface-400" /> {a.className ?? `#${a.classId}`}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-sm text-surface-600 dark:text-surface-300">
+                        <BookOpen size={13} className="text-surface-400" /> {a.courseName ?? `#${a.courseId}`}
+                      </span>
+                    </li>
+                  ))}
               </ul>
             )}
           </div>
@@ -401,14 +477,8 @@ export function TeacherDetailPage() {
   );
 }
 
-/** Weekly grid (days × time) built from the scheduling plugin's teacher slots. */
-function TimetableTab({
-  timetable,
-  teacherName,
-}: {
-  timetable: { slots: TimetableSlot[]; days: string[] } | null;
-  teacherName: string;
-}) {
+/** This week's séances for the teacher, day by day (Planning is the source). */
+function TimetableTab({ timetable, teacherName }: { timetable: PlanningWeek | null; teacherName: string }) {
   if (!timetable) {
     return (
       <div className="card flex items-center justify-center gap-2 py-12 text-surface-500">
@@ -416,48 +486,54 @@ function TimetableTab({
       </div>
     );
   }
-  const byDay = (d: number) => timetable.slots
-    .filter((s) => s.dayOfWeek === d)
-    .sort((a, b) => a.startTime.localeCompare(b.startTime));
-
+  const total = timetable.days.reduce((n, d) => n + d.occurrences.length, 0);
+  const DAY = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+  const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
   return (
     <div className="space-y-4">
-      <div className="card flex items-center gap-2 px-4 py-3 text-sm text-surface-500">
+      <div className="card flex flex-wrap items-center gap-2 px-4 py-3 text-sm text-surface-500">
         <CalendarDays size={15} className="text-surface-400" />
-        {teacherName}'s weekly timetable. Built from the classes this teacher is assigned to.
+        <span>{teacherName} — {dm(timetable.weekStart)} – {dm(timetable.weekEnd)}</span>
+        <span className="ml-auto">{total} séance{total > 1 ? 's' : ''}</span>
       </div>
-      {timetable.slots.length === 0 ? (
+      {total === 0 ? (
         <div className="card py-10 text-center text-sm text-surface-500">
-          No timetable slots yet. Add classes and schedule them in the Timetable builder.
+          No session this week. Sessions are planned in Planning → Séances.
         </div>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          {timetable.days.map((day, i) => {
-            const slots = byDay(i);
-            return (
-              <div key={day} className="card p-3">
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-surface-500">{day}</h3>
-                {slots.length === 0 ? (
-                  <p className="text-xs text-surface-400">—</p>
-                ) : (
-                  <ul className="space-y-1.5">
-                    {slots.map((s) => (
-                      <li key={s.id} className="rounded-lg bg-surface-50 px-2 py-1.5 text-xs dark:bg-surface-800/60">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+          {timetable.days.map((d) => (
+            <div key={d.date} className="card p-3">
+              <h3 className="mb-2 flex items-baseline justify-between text-xs font-semibold uppercase tracking-wide text-surface-500">
+                {DAY[d.dayOfWeek - 1]} <span className="font-normal normal-case text-surface-400">{dm(d.date)}</span>
+              </h3>
+              {d.holiday ? (
+                <p className="text-xs text-amber-700 dark:text-amber-300">{d.holiday.title}</p>
+              ) : d.occurrences.length === 0 ? (
+                <p className="text-xs text-surface-400">—</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {[...d.occurrences]
+                    .sort((a, b) => a.seance.startTime.localeCompare(b.seance.startTime))
+                    .map((o) => (
+                      <li
+                        key={`${o.seance.id}-${o.date}`}
+                        className={'rounded-lg bg-surface-50 px-2 py-1.5 text-xs dark:bg-surface-800/60 ' + (o.cancelled ? 'opacity-60 line-through' : '')}
+                      >
                         <span className="font-mono font-medium text-brand-700 dark:text-brand-300">
-                          {s.startTime}–{s.endTime}
+                          {o.seance.startTime.slice(0, 5)}–{o.seance.endTime.slice(0, 5)}
                         </span>
-                        <div className="mt-0.5 font-medium">{s.courseName ?? s.className ?? `#${s.classId}`}</div>
-                        <div className="text-surface-500">
-                          {s.className ? `${s.className} · ` : ''}{s.roomName ?? 'no room'}
-                          {s.weekParity !== 'all' ? ` · ${s.weekParity}` : ''}
+                        <div className="mt-0.5 font-medium">{o.seance.matiereName ?? '—'}</div>
+                        <div className="flex flex-wrap gap-x-2 text-surface-500">
+                          <span className="inline-flex items-center gap-1"><Users size={10} /> {o.seance.classeName ?? '—'}</span>
+                          {o.seance.salleName && <span className="inline-flex items-center gap-1"><DoorOpen size={10} /> {o.seance.salleName}</span>}
                         </div>
                       </li>
                     ))}
-                  </ul>
-                )}
-              </div>
-            );
-          })}
+                </ul>
+              )}
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -683,5 +759,31 @@ function FieldInput({ def, value, onChange }: { def: FieldDef; value: string; on
       value={value}
       onChange={(e) => onChange(e.target.value)}
     />
+  );
+}
+
+function SectionTitle({ title }: { title: string }) {
+  const Icon = SECTION_ICON[title] ?? Info;
+  return (
+    <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-surface-500">
+      <span className="grid h-7 w-7 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
+        <Icon size={15} />
+      </span>
+      {title}
+    </h2>
+  );
+}
+
+function HeaderFact({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
+  return (
+    <div className="flex min-w-0 items-start gap-3 border-surface-200 px-6 py-3 dark:border-surface-800 sm:[&:not(:first-child)]:border-l">
+      <Icon size={16} className="mt-0.5 shrink-0 text-surface-400" />
+      <div className="min-w-0">
+        <dt className="text-[11px] font-medium uppercase tracking-wide text-surface-400">{label}</dt>
+        <dd className="line-clamp-2 break-words text-sm font-medium leading-snug text-surface-800 dark:text-surface-200" title={value || undefined}>
+          {value || '—'}
+        </dd>
+      </div>
+    </div>
   );
 }
