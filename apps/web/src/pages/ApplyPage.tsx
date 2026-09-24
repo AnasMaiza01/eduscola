@@ -161,10 +161,6 @@ export function ApplyPage() {
                     <input className="field" value={form.programId} onChange={(e) => set('programId', e.target.value)} placeholder="e.g. CS" required />
                   )}
                 </div>
-                <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Preferred start <span className="text-surface-400">(optional)</span></label>
-                  <input className="field" type="date" value={form.preferredStartDate ?? ''} onChange={(e) => set('preferredStartDate', e.target.value)} />
-                </div>
               </div>
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Notes <span className="text-surface-400">(optional)</span></label>
