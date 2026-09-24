@@ -4,21 +4,54 @@
  * Offering COUNTRY names instead (the first version of the student-record
  * dropdown did) wrote "Tunisie" into a nationality field and made every
  * existing value look unknown. Order: this school's population first, then
- * alphabetical.
+ * every other nationality alphabetically.
  */
+/** Every nationality (UN member states + Palestine, Kosovo, Taïwan) — feedback #425. */
+const ALL_NATIONALITIES: string[] = [
+   'Afghane', 'Albanaise', 'Algérienne', 'Allemande', 'Américaine', 'Andorrane', 'Angolaise',
+   'Antiguaise-et-Barbudienne', 'Argentine', 'Arménienne', 'Australienne', 'Autrichienne',
+   'Azerbaïdjanaise', 'Bahaméenne', 'Bahreïnienne', 'Bangladaise', 'Barbadienne', 'Belge',
+   'Bélizienne', 'Béninoise', 'Bhoutanaise', 'Biélorusse', 'Birmane', 'Bissau-guinéenne',
+   'Bolivienne', 'Bosnienne', 'Botswanaise', 'Brésilienne', 'Britannique', 'Brunéienne', 'Bulgare',
+   'Burkinabè', 'Burundaise', 'Cambodgienne', 'Camerounaise', 'Canadienne', 'Cap-verdienne',
+   'Centrafricaine', 'Chilienne', 'Chinoise', 'Chypriote', 'Colombienne', 'Comorienne',
+   'Congolaise', 'Congolaise (RDC)', 'Costaricienne', 'Croate', 'Cubaine', 'Danoise',
+   'Djiboutienne', 'Dominicaine', 'Dominiquaise', 'Égyptienne', 'Émirienne', 'Équato-guinéenne',
+   'Équatorienne', 'Érythréenne', 'Espagnole', 'Estonienne', 'Eswatinienne', 'Éthiopienne',
+   'Fidjienne', 'Finlandaise', 'Française', 'Gabonaise', 'Gambienne', 'Géorgienne', 'Ghanéenne',
+   'Grecque', 'Grenadienne', 'Guatémaltèque', 'Guinéenne', 'Guyanienne', 'Haïtienne', 'Hondurienne',
+   'Hongroise', 'Indienne', 'Indonésienne', 'Irakienne', 'Iranienne', 'Irlandaise', 'Islandaise',
+   'Israélienne', 'Italienne', 'Ivoirienne', 'Jamaïcaine', 'Japonaise', 'Jordanienne', 'Kazakhe',
+   'Kényane', 'Kirghize', 'Kiribatienne', 'Kosovare', 'Koweïtienne', 'Laotienne', 'Lesothane',
+   'Lettone', 'Libanaise', 'Libérienne', 'Libyenne', 'Liechtensteinoise', 'Lituanienne',
+   'Luxembourgeoise', 'Macédonienne', 'Malaisienne', 'Malawite', 'Maldivienne', 'Malgache',
+   'Malienne', 'Maltaise', 'Marocaine', 'Marshallaise', 'Mauricienne', 'Mauritanienne', 'Mexicaine',
+   'Micronésienne', 'Moldave', 'Monégasque', 'Mongole', 'Monténégrine', 'Mozambicaine',
+   'Namibienne', 'Nauruane', 'Néerlandaise', 'Néo-zélandaise', 'Népalaise', 'Nicaraguayenne',
+   'Nigériane', 'Nigérienne', 'Nord-coréenne', 'Norvégienne', 'Omanaise', 'Ougandaise', 'Ouzbèke',
+   'Pakistanaise', 'Palaosienne', 'Palestinienne', 'Panaméenne', 'Papouasienne', 'Paraguayenne',
+   'Péruvienne', 'Philippine', 'Polonaise', 'Portugaise', 'Qatarienne', 'Roumaine', 'Russe',
+   'Rwandaise', 'Saint-Lucienne', 'Saint-Marinaise', 'Saint-Vincentaise', 'Christophienne',
+   'Salomonaise', 'Salvadorienne', 'Samoane', 'Santoméenne', 'Saoudienne', 'Sénégalaise', 'Serbe',
+   'Seychelloise', 'Sierra-léonaise', 'Singapourienne', 'Slovaque', 'Slovène', 'Somalienne',
+   'Soudanaise', 'Sud-africaine', 'Sud-coréenne', 'Sud-soudanaise', 'Sri-lankaise', 'Suédoise',
+   'Suisse', 'Surinamaise', 'Syrienne', 'Tadjike', 'Taïwanaise', 'Tanzanienne', 'Tchadienne',
+   'Tchèque', 'Thaïlandaise', 'Timoraise', 'Togolaise', 'Tonguienne', 'Trinidadienne', 'Tunisienne',
+   'Turkmène', 'Turque', 'Tuvaluane', 'Ukrainienne', 'Uruguayenne', 'Vanuatuane', 'Vénézuélienne',
+   'Vietnamienne', 'Yéménite', 'Zambienne', 'Zimbabwéenne',
+];
+
+/** This school's most frequent nationalities, offered first. */
+const FREQUENT = [
+   'Tunisienne', 'Congolaise', 'Djiboutienne', 'Tchadienne', 'Gabonaise', 'Camerounaise',
+   'Libyenne', 'Centrafricaine', 'Ivoirienne', 'Malienne', 'Guinéenne', 'Comorienne',
+   'Mauritanienne', 'Nigérienne', 'Éthiopienne', 'Burkinabè', 'Somalienne', 'Angolaise',
+   'Algérienne', 'Togolaise',
+];
+
 export const NATIONALITIES: string[] = [
-  'Tunisienne', 'Congolaise', 'Djiboutienne', 'Tchadienne', 'Gabonaise', 'Camerounaise',
-  'Libyenne', 'Centrafricaine', 'Ivoirienne', 'Malienne', 'Guinéenne', 'Comorienne',
-  'Mauritanienne', 'Nigérienne', 'Éthiopienne', 'Burkinabè', 'Somalienne', 'Angolaise',
-  'Algérienne', 'Togolaise',
-  ...[
-    'Allemande', 'Américaine', 'Béninoise', 'Belge', 'Britannique', 'Burundaise', 'Canadienne',
-    'Chinoise', 'Égyptienne', 'Équato-guinéenne', 'Érythréenne', 'Espagnole', 'Française',
-    'Ghanéenne', 'Indienne', 'Irakienne', 'Italienne', 'Jordanienne', 'Kényane', 'Libanaise',
-    'Malgache', 'Marocaine', 'Mauricienne', 'Nigériane', 'Ougandaise', 'Pakistanaise',
-    'Palestinienne', 'Rwandaise', 'Saoudienne', 'Sénégalaise', 'Soudanaise', 'Sud-africaine',
-    'Suisse', 'Syrienne', 'Tanzanienne', 'Turque', 'Yéménite',
-  ].sort((a, b) => a.localeCompare(b, 'fr')),
+  ...FREQUENT,
+  ...ALL_NATIONALITIES.filter((n) => !FREQUENT.includes(n)).sort((a, b) => a.localeCompare(b, 'fr')),
 ];
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
