@@ -52,8 +52,6 @@ export function ApplyPage() {
       alive = false;
     };
   }, [schoolCode]);
-  const [docName, setDocName] = useState('');
-  const [docUrl, setDocUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -74,7 +72,6 @@ export function ApplyPage() {
         programId: form.programId.trim(),
         preferredStartDate: form.preferredStartDate || undefined,
         notes: form.notes?.trim() || undefined,
-        documents: docName.trim() && docUrl.trim() ? [{ name: docName.trim(), url: docUrl.trim() }] : undefined,
       };
       await apiSubmitApplication(payload);
       setDone(true);
@@ -167,16 +164,6 @@ export function ApplyPage() {
                 <div>
                   <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Preferred start <span className="text-surface-400">(optional)</span></label>
                   <input className="field" type="date" value={form.preferredStartDate ?? ''} onChange={(e) => set('preferredStartDate', e.target.value)} />
-                </div>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Document name <span className="text-surface-400">(optional)</span></label>
-                  <input className="field" value={docName} onChange={(e) => setDocName(e.target.value)} placeholder="e.g. Transcript" />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Document link <span className="text-surface-400">(optional)</span></label>
-                  <input className="field" value={docUrl} onChange={(e) => setDocUrl(e.target.value)} placeholder="https://…" />
                 </div>
               </div>
               <div>
