@@ -124,6 +124,7 @@ export function AddStudentModal({
   programs,
   academicYearId,
   canCreateLogin,
+  preEnrollment = false,
   onClose,
   onCreated,
 }: {
@@ -131,13 +132,20 @@ export function AddStudentModal({
   academicYearId?: string;
   /** Admin only — the gateway refuses a login from anyone else. */
   canCreateLogin: boolean;
+  /**
+   * Record a PRE-registration (feedback #411): the row is saved with
+   * status `pre_enrolled` and NO login. The login is created by the existing
+   * "Complete registration" step, which is where a pre-registration becomes a
+   * student.
+   */
+  preEnrollment?: boolean;
   onClose: () => void;
   onCreated: () => void;
 }) {
   const { t } = useI18n();
   const [form, setForm] = useState<Record<string, string>>({});
   const [programId, setProgramId] = useState('');
-  const [createLogin, setCreateLogin] = useState(canCreateLogin);
+  const [createLogin, setCreateLogin] = useState(canCreateLogin && !preEnrollment);
   const [password, setPassword] = useState(() => generatePassword());
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -186,6 +194,7 @@ export function AddStudentModal({
           email,
           ...(programId ? { programId } : {}),
           ...(academicYearId ? { academicYearId } : {}),
+          ...(preEnrollment ? { status: 'pre_enrolled' } : {}),
         },
         createLogin ? { sendEmail: true, password } : undefined,
       );
@@ -203,7 +212,7 @@ export function AddStudentModal({
       <div className="w-full max-w-3xl rounded-xl bg-white shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-surface-200 bg-white px-6 py-4 dark:border-surface-800 dark:bg-surface-900">
           <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <UserPlus size={18} className="text-brand-600" /> {t('Add Student')}
+            <UserPlus size={18} className="text-brand-600" /> {preEnrollment ? 'New pre-registration' : t('Add Student')}
           </h2>
           <button type="button" className="btn-icon" onClick={onClose} aria-label={t('Close')}>
             <X size={18} />
@@ -213,7 +222,7 @@ export function AddStudentModal({
         {done ? (
           <div className="space-y-4 p-6">
             <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300">
-              {done.name} — {done.email}: the student record was created.
+              {done.name} — {done.email}: {preEnrollment ? 'the pre-registration was recorded. Complete the registration from the Pré-inscriptions list when the file is accepted.' : 'the student record was created.'}
             </p>
             {done.login && (
               done.login.created || done.login.emailed ? (
@@ -285,6 +294,11 @@ export function AddStudentModal({
               </fieldset>
             ))}
 
+            {preEnrollment ? (
+              <p className="rounded-lg bg-surface-50 px-4 py-3 text-sm text-surface-600 dark:bg-surface-800/60 dark:text-surface-300">
+                No login is created for a pre-registration. It is created, and emailed to the student, when you complete the registration.
+              </p>
+            ) : (
             <fieldset className="rounded-lg border border-surface-200 p-4 dark:border-surface-700">
               <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-surface-500">Student login</legend>
               {canCreateLogin ? (
@@ -315,6 +329,7 @@ export function AddStudentModal({
                 <p className="text-sm text-surface-500">Only an Admin can create a login. The record is saved now; an Admin can add the login later from the key icon on the student's row.</p>
               )}
             </fieldset>
+            )}
 
             {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 

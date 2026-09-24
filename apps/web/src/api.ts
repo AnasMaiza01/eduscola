@@ -382,6 +382,24 @@ export function subdomainRedirectUrl(code: string, path: string): string | null 
   return `${window.location.protocol}//${tenantSlugFromCode(code)}.${domain}${path}${sessionHash()}`;
 }
 
+/**
+ * A school's PUBLIC page URL (e.g. its /pre-enroll form) for sharing with
+ * applicants — deliberately NOT subdomainRedirectUrl, which appends the signed-in
+ * session (`#session=…`) and would hand the admin's token to whoever gets the link.
+ *
+ * On the school's own host, that host. Otherwise its {slug}.<domain> when tenant
+ * subdomains are live. Null when neither exists (dev on localhost, or the apex
+ * with subdomains off), because a public page there cannot tell which school it is
+ * for and the gateway answers 400.
+ */
+export function tenantPublicUrl(code: string, path: string): string | null {
+  if (getTenantCode() === code) return `${window.location.origin}${path}`;
+  if (import.meta.env.VITE_TENANT_SUBDOMAINS !== 'true') return null;
+  const domain = (import.meta.env.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
+  if (!domain) return null;
+  return `${window.location.protocol}//${tenantSlugFromCode(code)}.${domain}${path}`;
+}
+
 /** The `#session=` handoff fragment, empty when there is no session to carry. */
 function sessionHash(): string {
   const token = getToken();

@@ -3,12 +3,12 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Users, GraduationCap, UserPlus, ClipboardList, CalendarClock, CalendarDays, FileText, Inbox, Heart,
   Search, X, Loader2, CheckCircle2, Download, Trash2, Printer,
-  ChevronRight, RefreshCw, KeyRound, Pencil, AlertTriangle, UsersRound, CalendarCheck, ClipboardCheck,
+  ChevronRight, Check, Copy, RefreshCw, KeyRound, Pencil, AlertTriangle, UsersRound, CalendarCheck, ClipboardCheck,
 } from 'lucide-react';
 import {
   apiListStudents, Student, StudentDetail, STUDENT_STATUSES, STUDENT_STATUS_LABELS, StudentStatus,
   apiRegisterStudent, apiBatchReEnroll, apiExportStudents, apiDeleteStudent,
-  apiListPrograms, Program, apiListClasses, ClassItem, apiListCohorts, Cohort,
+  apiListPrograms, Program, tenantPublicUrl, apiListClasses, ClassItem, apiListCohorts, Cohort,
   apiListTeachers, Teacher, apiListStudentRequests, StudentRequest,
   apiOpenDocumentPdf, apiDownloadDocumentPdf, DocumentPdfKind, AdditionalPdfKind,
   apiListExams, Exam, apiListPayments, Payment,
@@ -536,9 +536,33 @@ function StudentsTab() {
 
 function PreEnrollmentsTab() {
   const { t } = useI18n();
+  const { user } = useAuth();
+  const { canWrite } = useSubscription();
   const { academicYearId } = useAcademicYear();
   const [students, setStudents] = useState<Student[] | null>(null);
   const [registering, setRegistering] = useState<Student | null>(null);
+  // Feedback #411: a pre-registration can be ADDED here (taken at the counter),
+  // and the public form applicants fill in themselves is linked for sharing.
+  const [adding, setAdding] = useState(false);
+  const [programs, setPrograms] = useState<Program[]>([]);
+  const [copied, setCopied] = useState(false);
+  const mayWrite = canWrite('students');
+  const publicFormUrl = user?.tenantId ? tenantPublicUrl(user.tenantId, '/pre-enroll') : null;
+
+  useEffect(() => {
+    if (adding && programs.length === 0) apiListPrograms().then(setPrograms).catch(() => setPrograms([]));
+  }, [adding]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function copyLink() {
+    if (!publicFormUrl) return;
+    try {
+      await navigator.clipboard.writeText(publicFormUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }
 
   async function reload() {
     try { setStudents(await apiListStudents({ status: 'pre_enrolled', academicYearId })); } catch { setStudents([]); }
@@ -547,6 +571,26 @@ function PreEnrollmentsTab() {
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {publicFormUrl ? (
+          <div className="flex min-w-0 items-center gap-2 text-sm text-surface-500">
+            <span className="shrink-0">Public form for applicants:</span>
+            <a href={publicFormUrl} target="_blank" rel="noreferrer" className="truncate font-medium text-brand-600 hover:underline dark:text-brand-300" data-no-translate>
+              {publicFormUrl}
+            </a>
+            <button type="button" className="btn-icon shrink-0" onClick={copyLink} title="Copy the link" aria-label="Copy the link">
+              {copied ? <Check size={15} /> : <Copy size={15} />}
+            </button>
+          </div>
+        ) : (
+          <span />
+        )}
+        {mayWrite && (
+          <button className="btn-primary" onClick={() => setAdding(true)}>
+            <UserPlus size={16} className="mr-1.5" /> Add a pre-registration
+          </button>
+        )}
+      </div>
       <div className="card overflow-hidden p-0">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -578,6 +622,16 @@ function PreEnrollmentsTab() {
         </div>
       </div>
       {registering && <RegistrationModal student={registering} onClose={() => setRegistering(null)} onSaved={async () => { setRegistering(null); await reload(); }} />}
+      {adding && (
+        <AddStudentModal
+          preEnrollment
+          programs={programs}
+          academicYearId={academicYearId}
+          canCreateLogin={false}
+          onClose={() => setAdding(false)}
+          onCreated={() => { void reload(); }}
+        />
+      )}
     </div>
   );
 }
