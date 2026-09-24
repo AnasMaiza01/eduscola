@@ -120,6 +120,44 @@ const SECTIONS: { title: string; fields: FieldDef[] }[] = [
   },
 ];
 
+/**
+ * A PRE-registration is an application, not an enrolment (feedback #412: the
+ * full record "looks like adding a new student"). These are exactly the fields
+ * of the public /pre-enroll form (PreEnrollPage → the students plugin's
+ * `preEnroll`), so a pre-registration taken at the counter holds the same
+ * information as one sent online. Everything else is completed at
+ * "Complete registration".
+ */
+const PRE_SECTIONS: { title: string; fields: FieldDef[] }[] = [
+  {
+    title: 'Candidate',
+    fields: [
+      { key: 'first_name', label: 'First name', required: true },
+      { key: 'last_name', label: 'Last name', required: true },
+      { key: 'gender', label: 'Gender', options: GENDERS },
+      { key: 'date_of_birth', label: 'Date of birth', kind: 'date' },
+      { key: 'place_of_birth', label: 'Place of birth' },
+      { key: 'cin', label: 'CIN' },
+    ],
+  },
+  {
+    title: 'Contact',
+    fields: [
+      { key: 'email', label: 'Email', kind: 'email', required: true },
+      { key: 'phone1', label: 'Phone' },
+    ],
+  },
+  {
+    title: 'Prior education',
+    fields: [
+      { key: 'bac_type', label: 'Baccalaureate type' },
+      { key: 'bac_year', label: 'Baccalaureate year', kind: 'number' },
+      { key: 'previous_school', label: 'Previous institution', full: true },
+    ],
+  },
+  { title: 'Desired programme', fields: [] },
+];
+
 export function AddStudentModal({
   programs,
   academicYearId,
@@ -154,6 +192,7 @@ export function AddStudentModal({
   // hand over (shown once, here — it is never retrievable afterwards).
   const [done, setDone] = useState<{ name: string; email: string; login: { created: boolean; emailed: boolean } | null } | null>(null);
 
+  const sections = preEnrollment ? PRE_SECTIONS : SECTIONS;
   const set = (key: string, value: string) => setForm((f) => ({ ...f, [key]: value }));
 
   function regenerate() {
@@ -178,7 +217,7 @@ export function AddStudentModal({
       const first = (form.first_name ?? '').trim();
       const last = (form.last_name ?? '').trim();
       const fields: Record<string, unknown> = {};
-      for (const section of SECTIONS) {
+      for (const section of sections) {
         for (const f of section.fields) {
           const v = (form[f.key] ?? '').trim();
           if (!v) continue;
@@ -209,7 +248,7 @@ export function AddStudentModal({
 
   return (
     <Overlay onClose={onClose}>
-      <div className="w-full max-w-3xl rounded-xl bg-white shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
+      <div className={`w-full ${preEnrollment ? 'max-w-2xl' : 'max-w-3xl'} rounded-xl bg-white shadow-xl dark:bg-surface-900`} onClick={(e) => e.stopPropagation()}>
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-surface-200 bg-white px-6 py-4 dark:border-surface-800 dark:bg-surface-900">
           <h2 className="flex items-center gap-2 text-lg font-semibold">
             <UserPlus size={18} className="text-brand-600" /> {preEnrollment ? 'New pre-registration' : t('Add Student')}
@@ -222,7 +261,14 @@ export function AddStudentModal({
         {done ? (
           <div className="space-y-4 p-6">
             <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300">
-              {done.name} — {done.email}: {preEnrollment ? 'the pre-registration was recorded. Complete the registration from the Pré-inscriptions list when the file is accepted.' : 'the student record was created.'}
+              {done.name} — {done.email}:{' '}
+              {preEnrollment ? (
+                <>
+                  the pre-registration was recorded. When the file is accepted, use <strong>{t('Complete registration')}</strong> in the list.
+                </>
+              ) : (
+                'the student record was created.'
+              )}
             </p>
             {done.login && (
               done.login.created || done.login.emailed ? (
@@ -253,7 +299,15 @@ export function AddStudentModal({
           </div>
         ) : (
           <form onSubmit={onSubmit} className="space-y-6 p-6">
-            {SECTIONS.map((section) => (
+            {preEnrollment && (
+              <p className="rounded-lg bg-brand-50 px-4 py-3 text-sm text-brand-800 dark:bg-brand-500/10 dark:text-brand-200">
+                {/* The step is named with the SAME catalogue label as the list's
+                    button, so the sentence and the button can never disagree. */}
+                An application, not an enrolment: record what the candidate gives you. The full student record, the class and the login come later, with the button{' '}
+                <strong>{t('Complete registration')}</strong>.
+              </p>
+            )}
+            {sections.map((section) => (
               <fieldset key={section.title}>
                 <legend className="mb-3 text-xs font-semibold uppercase tracking-wide text-surface-500">{section.title}</legend>
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -280,25 +334,24 @@ export function AddStudentModal({
                       )}
                     </div>
                   ))}
-                  {section.title === 'Enrolment' && (
+                  {(section.title === 'Enrolment' || section.title === 'Desired programme') && (
                     <div className="sm:col-span-2">
                       <label className="label">{t('Program')}</label>
                       <select className="field" value={programId} onChange={(e) => setProgramId(e.target.value)}>
                         <option value="">{t('None')}</option>
                         {programs.map((p) => (<option key={p.id} value={p.id}>{p.code} — {p.name}</option>))}
                       </select>
-                      <p className="mt-1 text-xs text-surface-500">The class is assigned afterwards, from "Affectation aux classes" or the student's record.</p>
+                      {!preEnrollment && (
+                        <p className="mt-1 text-xs text-surface-500">The class is assigned afterwards, from "Affectation aux classes" or the student's record.</p>
+                      )}
                     </div>
                   )}
                 </div>
               </fieldset>
             ))}
 
-            {preEnrollment ? (
-              <p className="rounded-lg bg-surface-50 px-4 py-3 text-sm text-surface-600 dark:bg-surface-800/60 dark:text-surface-300">
-                No login is created for a pre-registration. It is created, and emailed to the student, when you complete the registration.
-              </p>
-            ) : (
+            {/* No login for a pre-registration — the intro above says when it comes. */}
+            {preEnrollment ? null : (
             <fieldset className="rounded-lg border border-surface-200 p-4 dark:border-surface-700">
               <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-surface-500">Student login</legend>
               {canCreateLogin ? (
@@ -338,7 +391,7 @@ export function AddStudentModal({
                 {t('Cancel')}
               </button>
               <button type="submit" className="btn-primary" disabled={saving}>
-                {saving ? <Loader2 size={16} className="animate-spin" /> : null} {saving ? t('Saving…') : t('Save student')}
+                {saving ? <Loader2 size={16} className="animate-spin" /> : null} {saving ? t('Saving…') : preEnrollment ? 'Save the pre-registration' : t('Save student')}
               </button>
             </div>
           </form>
