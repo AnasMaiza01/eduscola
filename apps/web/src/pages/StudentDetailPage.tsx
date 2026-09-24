@@ -386,6 +386,15 @@ export function StudentDetailPage() {
           : v == null ? '' : String(v);
       }
     }
+    // Some records carry only the full `name` (older creation paths, feedback
+    // #426). Offer it split — first word as Prénom, the rest as Nom, the order
+    // the records use — so the fields are not blank; nothing is written until
+    // the admin saves, and they can correct the split first.
+    if (!next.first_name && !next.last_name && student.name) {
+      const [first, ...rest] = String(student.name).trim().split(/\s+/);
+      next.first_name = first ?? '';
+      next.last_name = rest.join(' ');
+    }
     setForm(next);
     setEditing(true);
   }
