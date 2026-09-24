@@ -3,16 +3,18 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CalendarCheck, GraduationCap, Users2, CalendarClock, CalendarRange, FileSpreadsheet, MessageSquareWarning,
   X, Loader2, CheckCircle2, AlertTriangle,
+  Pencil, Trash2, ListFilter,
 } from 'lucide-react';
 import {
   apiListModules, apiListCourses, Course, Module,
   apiListClasses, ClassItem, apiListTeachers, Teacher,
   apiListCourseTeachers,
+  apiUpdateCourse,
   apiListTeacherAttendance, apiMarkTeacherAttendance, TeacherAttendanceRecord, TeacherAttendanceStatus,
   apiListTimetable, apiCheckConflicts, TimetableSlot, ConflictCheck,
   apiListCalendarEvents, CalendarEvent,
   apiListComplaints, apiUpdateComplaint, Complaint, ComplaintStatus,
-  CourseTeacherAssignment, apiAssignCourseTeacher,
+  apiListAllCourseTeachers, CourseTeacherAssignment, apiAssignCourseTeacher, apiRemoveCourseTeacher,
 } from '../api';
 import { StaffExams } from './ExamsPage';
 import { classStudyYear, programmeCoursesFor } from './ClassesPage';
@@ -21,7 +23,8 @@ import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { TeachersTab } from '../components/TeachersTab';
 import { useAcademicYear } from '../academic-year';
-import { Overlay } from '../components/ui/Modal';
+import { useSubscription } from '../subscription';
+import { Overlay, Modal, ConfirmModal } from '../components/ui/Modal';
 import { EntityPicker } from '../components/EntityPicker';
 import { PageTabs } from '../components/ui/Tabs';
 
@@ -494,6 +497,7 @@ function TeacherAssignment() {
         />
       )}
 
+      <CurrentAffectations courses={courses} classes={classes} teachers={teachers} reloadKey={reloadKey} onChanged={refreshAll} />
     </div>
   );
 }
@@ -638,6 +642,472 @@ function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = 
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Every affectation currently in force (feedback #433, "I want to see all the
+ * current affectations").
+ *
+ * What was there before was a bare <ul> of `courses` carrying a teacher,
+ * hard-capped at `.slice(0, 10)` with no count, no search and no empty state.
+ * On iteam_university it rendered NOTHING AT ALL and said nothing about why:
+ * that list reads `courses__course_teacher`, which is empty in that tenant
+ * (0 of 842 courses carry a teacher), while the school's 112 real affectations
+ * live in `classes__class_course_teacher` — the class+matière+professeur triple
+ * written from the Classes page. So the one screen labelled "Affectation"
+ * showed a blank space beneath the heading.
+ *
+ * Both sources are therefore listed, and the Class column is what tells them
+ * apart: a class-level row names the class it applies to, a course-level one
+ * says "All classes" because that is exactly what it means — the default
+ * teacher for the matière, which is what the Assign control above writes.
+ * Showing only one of the two would misreport the school's state either way.
+ *
+ * Each row is also EDITABLE (feedback #435, "what if I want to remove an
+ * affectation ... I don't have the ability to do it"): the table listed the
+ * school's 112 affectations with no way to act on any of them, while the
+ * endpoints to change or drop one already existed and were reachable only from
+ * other pages. No new server capability — the row just carries enough identity
+ * to call the right one.
+ */
+/** Class-filter value standing for the course-level rows (the "All classes" ones). */
+const COURSE_LEVEL = '__course_level__';
+
+type AffectationRow = {
+  key: string;
+  courseName: string;
+  teacherName: string;
+  className: string | null;
+  /* The two sources need DIFFERENT writes, so the row remembers which it is. */
+  kind: 'class' | 'course';
+  courseId: string;
+  teacherId: string;
+  classId: string | null;
+};
+
+function CurrentAffectations({ courses, classes, teachers, reloadKey, onChanged }: {
+  courses: Course[];
+  /** The selected year's classes — the affectation table is scoped through them. */
+  classes: ClassItem[];
+  teachers: Teacher[];
+  reloadKey: number;
+  onChanged: () => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const { canWrite } = useSubscription();
+  const [assignments, setAssignments] = useState<CourseTeacherAssignment[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  /* Feedback #444 added class/subject/teacher filters + a free-text search;
+     feedback #398 ("I don't want to make search by enseignant or by matiere")
+     removed all but the class filter — with the table grouped by class, the
+     class is the only navigation a coordinator needs here. */
+  const [classFilter, setClassFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [editing, setEditing] = useState<AffectationRow | null>(null);
+  const [removing, setRemoving] = useState<AffectationRow | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  /*
+   * Gated per ROW KIND, not once for the table: the two writes hit different
+   * modules, so a role that may edit courses but not classes would otherwise be
+   * shown a button guaranteed to 403.
+   */
+  const canWriteCourse = canWrite('courses');
+  const canWriteClass = canWrite('classes');
+  const mayEdit = (r: AffectationRow) => (r.kind === 'class' ? canWriteClass : canWriteCourse);
+  const anyEditable = canWriteCourse || canWriteClass;
+
+  useEffect(() => {
+    let live = true;
+    setLoadError(false);
+    apiListAllCourseTeachers()
+      .then((a) => { if (live) setAssignments(a); })
+      .catch(() => { if (live) { setAssignments([]); setLoadError(true); } });
+    return () => { live = false; };
+  }, [reloadKey]);
+
+  /*
+   * One row per (matière, professeur) pair, because that is the unit a reader
+   * is looking for — a course taught by three teachers is three affectations,
+   * not one row listing three names that the search box then can't match.
+   */
+  const rows = useMemo<AffectationRow[]>(() => {
+    const out: AffectationRow[] = [];
+    /*
+     * classes__class_course_teacher has no year column: an affectation belongs
+     * to a year THROUGH its class. `classes` is already the header year's list
+     * (the server's own per-year rule, so nothing is re-derived here), and a
+     * row whose class is not in it belongs to another year. Course-level rows
+     * need no such test — `courses` is year-scoped too, so they follow it.
+     */
+    const inYear = new Set(classes.map((c) => String(c.id)));
+    for (const a of assignments ?? []) {
+      if (!inYear.has(String(a.classId))) continue;
+      out.push({
+        key: `cct-${a.id}`,
+        courseName: a.courseName ?? a.courseId,
+        teacherName: a.teacherName ?? a.teacherId,
+        className: a.className ?? a.classId,
+        kind: 'class',
+        courseId: String(a.courseId),
+        teacherId: String(a.teacherId),
+        classId: String(a.classId),
+      });
+    }
+    for (const c of courses) {
+      for (const tch of c.teachers ?? []) {
+        out.push({
+          key: `crs-${c.id}-${tch.id}`,
+          courseName: c.name,
+          teacherName: tch.name ?? tch.id,
+          className: null,
+          kind: 'course',
+          courseId: String(c.id),
+          teacherId: String(tch.id),
+          classId: null,
+        });
+      }
+    }
+    return out.sort((a, b) => a.courseName.localeCompare(b.courseName) || a.teacherName.localeCompare(b.teacherName));
+  }, [assignments, courses, classes]);
+
+  /* The teacher set a course currently has — course-level writes must PRESERVE
+     the co-teachers, since apiUpdateCourse REPLACES the whole set. */
+  const teacherIdsOf = (courseId: string) =>
+    (courses.find((c) => String(c.id) === courseId)?.teachers ?? []).map((x) => String(x.id));
+
+  async function applyChange(row: AffectationRow, newTeacherId: string) {
+    if (row.kind === 'class') {
+      // Upserts on (class_id, course_id), so assigning again IS the reassign.
+      await apiAssignCourseTeacher(row.classId!, { courseId: row.courseId, teacherId: newTeacherId });
+    } else {
+      const next = teacherIdsOf(row.courseId).map((id) => (id === row.teacherId ? newTeacherId : id));
+      await apiUpdateCourse(row.courseId, { teacherIds: [...new Set(next)] });
+    }
+  }
+
+  async function applyRemove(row: AffectationRow) {
+    if (row.kind === 'class') {
+      await apiRemoveCourseTeacher(row.classId!, row.courseId);
+    } else {
+      await apiUpdateCourse(row.courseId, { teacherIds: teacherIdsOf(row.courseId).filter((id) => id !== row.teacherId) });
+    }
+  }
+
+  async function run(fn: () => Promise<void>, okMessage: string) {
+    setBusy(true);
+    try {
+      await fn();
+      toast(okMessage, 'success');
+      setEditing(null);
+      setRemoving(null);
+      await onChanged();
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /*
+   * The filter lists are built from the ROWS, not from the tenant's catalogues:
+   * an option that matches nothing is worse than no option, and this tenant has
+   * 240 teachers / 842 matières against 112 affectations. Same reason the
+   * pickers are EntityPickers — the lists are short but not guaranteed short.
+   */
+  const classOptions = useMemo(() => {
+    const cls = new Map<string, { label: string; count: number }>();
+    let courseLevel = 0;
+    for (const r of rows) {
+      if (r.classId) {
+        const cur = cls.get(r.classId);
+        cls.set(r.classId, { label: r.className ?? r.classId, count: (cur?.count ?? 0) + 1 });
+      } else courseLevel += 1;
+    }
+    const opts = [...cls].map(([id, v]) => ({ id, label: v.label, count: v.count })).sort((a, b) => a.label.localeCompare(b.label));
+    // Course-level rows apply to every class, so they get their own entry
+    // rather than being silently unreachable from the Class filter.
+    if (courseLevel > 0) opts.push({ id: COURSE_LEVEL, label: t('All classes'), count: courseLevel });
+    return opts;
+  }, [rows, t]);
+  /* Feedback #399 ("select the class with a better way"): one chip per class
+     with its count, a click away — a type-ahead picker is the right control
+     for 188 cohorts, not for the dozen that carry affectations. The picker
+     stays as the fallback past that size. */
+  const CHIP_LIMIT = 40;
+
+  const filtered = classFilter !== '';
+  const matching = rows.filter((r) =>
+    classFilter === '' || (classFilter === COURSE_LEVEL ? r.classId === null : r.classId === classFilter),
+  );
+  /*
+   * Feedback #397 ("improve this page"): grouped BY CLASS. The flat list was
+   * sorted by matière, so "Administration des systèmes" appeared four times in
+   * a row for four classes and a reader had to scan the third column to tell
+   * them apart — while the question is always "what does THIS class have?".
+   * Course-level defaults ("All classes") form the last group. Pagination is
+   * by class, so a group is never cut in two across pages.
+   */
+  const groups = useMemo(() => {
+    const byClass = new Map<string, { id: string; name: string | null; rows: AffectationRow[] }>();
+    for (const r of matching) {
+      const id = r.classId ?? COURSE_LEVEL;
+      const g = byClass.get(id) ?? { id, name: r.className, rows: [] };
+      g.rows.push(r);
+      byClass.set(id, g);
+    }
+    const out = [...byClass.values()];
+    for (const g of out) g.rows.sort((a, b) => a.courseName.localeCompare(b.courseName) || a.teacherName.localeCompare(b.teacherName));
+    return out.sort((a, b) => {
+      if (a.id === COURSE_LEVEL) return 1;
+      if (b.id === COURSE_LEVEL) return -1;
+      return (a.name ?? '').localeCompare(b.name ?? '');
+    });
+  }, [matching]);
+  const PAGE_SIZE = 10;
+  const GROUPS_PER_PAGE = 5;
+  const totalPages = Math.max(1, Math.ceil(groups.length / GROUPS_PER_PAGE));
+  const safePage = Math.min(page, totalPages);
+  const pageGroups = groups.slice((safePage - 1) * GROUPS_PER_PAGE, safePage * GROUPS_PER_PAGE);
+  const rangeStart = groups.length === 0 ? 0 : (safePage - 1) * GROUPS_PER_PAGE + 1;
+  const rangeEnd = Math.min(safePage * GROUPS_PER_PAGE, groups.length);
+  useEffect(() => { setPage(1); }, [classFilter]);
+
+  return (
+    <div className="card">
+      <div className="mb-3 flex flex-wrap items-baseline gap-2">
+        <h3 className="text-sm font-semibold">{t('Current affectations')}</h3>
+        {assignments !== null && <span className="text-sm text-surface-500">({rows.length})</span>}
+      </div>
+
+      {/*
+        One toolbar on its own tinted bar, explicitly labelled "Filtrer par …"
+        (feedback #446) so it cannot be mistaken for a second copy of the
+        Assign form above. Only the class filter remains (feedback #398).
+      */}
+      {rows.length > PAGE_SIZE && (
+        <div className="mb-3 rounded-lg bg-surface-50 p-3 dark:bg-surface-800/40">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-surface-400">
+              <ListFilter size={13} /> {t('Filter')}
+            </p>
+            {filtered && (
+              <button
+                type="button"
+                onClick={() => setClassFilter('')}
+                className="rounded px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
+              >
+                {t('Reset filters')}
+              </button>
+            )}
+          </div>
+          {classOptions.length <= CHIP_LIMIT ? (
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('Filter by class')}>
+              {[{ id: '', label: t('Every class'), count: rows.length }, ...classOptions].map((o) => {
+                const active = classFilter === o.id;
+                return (
+                  <button
+                    key={o.id || '__all__'}
+                    type="button"
+                    onClick={() => setClassFilter(o.id)}
+                    aria-pressed={active}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                      active
+                        ? 'border-brand-600 bg-brand-600 text-white dark:border-brand-500 dark:bg-brand-500'
+                        : 'border-surface-200 bg-white text-surface-700 hover:border-brand-300 hover:bg-brand-50 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-200 dark:hover:border-brand-500/40 dark:hover:bg-brand-500/10'
+                    }`}
+                  >
+                    {o.label}
+                    <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${active ? 'bg-white/20' : 'bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-400'}`}>{o.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="sm:max-w-sm">
+              <EntityPicker
+                label={t('Filter by class')}
+                options={classOptions}
+                value={classFilter}
+                onChange={setClassFilter}
+                placeholder={t('All classes')}
+                emptyText={t('No class matches that search.')}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {assignments === null ? (
+        <p className="py-6 text-center text-sm text-surface-400"><Loader2 size={14} className="mr-1.5 inline animate-spin" />{t('Loading…')}</p>
+      ) : matching.length === 0 ? (
+        <p className="py-6 text-center text-sm text-surface-400">
+          {loadError ? t('Failed to load affectations.') : filtered ? t('No affectation matches that search.') : t('No affectation recorded yet.')}
+        </p>
+      ) : (
+        <>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                  <th className="py-1.5 pr-3 font-medium">{t('Course')}</th>
+                  <th className="py-1.5 pr-3 font-medium">{t('Teacher')}</th>
+                  {anyEditable && <th className="w-20 py-1.5 text-right font-medium">{t('Actions')}</th>}
+                </tr>
+              </thead>
+              {pageGroups.map((g) => (
+                <tbody key={g.id}>
+                  <tr className="bg-surface-50 dark:bg-surface-800/40">
+                    <th colSpan={anyEditable ? 3 : 2} scope="colgroup" className="px-2 py-1.5 text-left text-sm font-semibold text-surface-800 dark:text-surface-100">
+                      {g.id === COURSE_LEVEL ? <span className="text-surface-500">{t('All classes')}</span> : g.name ?? g.id}
+                      <span className="ml-2 text-xs font-normal text-surface-500">{t('{n} affectation(s)').replace('{n}', String(g.rows.length))}</span>
+                    </th>
+                  </tr>
+                  {g.rows.map((r) => (
+                    <tr key={r.key} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                      <td className="py-1.5 pl-2 pr-3">{r.courseName}</td>
+                      <td className="py-1.5 pr-3 text-surface-500">{r.teacherName}</td>
+                      {anyEditable && (
+                        <td className="py-1.5 text-right">
+                          {mayEdit(r) && (
+                            <div className="flex justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setEditing(r)}
+                                className="rounded p-1 text-surface-400 hover:bg-surface-100 hover:text-surface-700 dark:hover:bg-surface-800 dark:hover:text-surface-200"
+                                title={t('Change teacher')}
+                                aria-label={t('Change teacher')}
+                              >
+                                <Pencil size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRemoving(r)}
+                                className="rounded p-1 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"
+                                title={t('Remove affectation')}
+                                aria-label={t('Remove affectation')}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
+            </table>
+          </div>
+          {groups.length > GROUPS_PER_PAGE && (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-3 text-sm">
+              <span className="text-surface-500">
+                {t('Classes {a}–{b} of {n}').replace('{a}', String(rangeStart)).replace('{b}', String(rangeEnd)).replace('{n}', String(groups.length))}
+                {' · '}{matching.length} {t('affectations')}
+                {filtered && ` (${t('filtered from')} ${rows.length})`}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  className="rounded-lg border border-surface-200 px-3 py-1 disabled:opacity-40 dark:border-surface-700"
+                  onClick={() => setPage((pg) => Math.max(1, pg - 1))}
+                  disabled={safePage <= 1}
+                >
+                  {t('Previous')}
+                </button>
+                <span className="text-surface-500">{t('Page')} {safePage} {t('of')} {totalPages}</span>
+                <button
+                  className="rounded-lg border border-surface-200 px-3 py-1 disabled:opacity-40 dark:border-surface-700"
+                  onClick={() => setPage((pg) => Math.min(totalPages, pg + 1))}
+                  disabled={safePage >= totalPages}
+                >
+                  {t('Next')}
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {editing && (
+        <ChangeTeacherModal
+          row={editing}
+          teachers={teachers}
+          busy={busy}
+          onClose={() => setEditing(null)}
+          onSave={(id) => void run(() => applyChange(editing, id), t('Affectation updated'))}
+        />
+      )}
+
+      {removing && (
+        <ConfirmModal
+          title={t('Remove this affectation?')}
+          description={`${removing.courseName} · ${removing.teacherName}${removing.className ? ` · ${removing.className}` : ` · ${t('All classes')}`}`}
+          confirmLabel={t('Remove')}
+          busy={busy}
+          onConfirm={() => void run(() => applyRemove(removing), t('Affectation removed'))}
+          onClose={() => setRemoving(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Reassign one affectation. A picker rather than a <select>: this tenant has
+ * 240 teachers, the same reason StudentPicker/EntityPicker exist at all.
+ *
+ * It changes only the TEACHER — the matière and the class are the row's
+ * identity, and editing those would be creating a different affectation, which
+ * is what the Assign control above already does.
+ */
+function ChangeTeacherModal({ row, teachers, busy, onClose, onSave }: {
+  row: AffectationRow;
+  teachers: Teacher[];
+  busy: boolean;
+  onClose: () => void;
+  onSave: (teacherId: string) => void;
+}) {
+  const { t } = useI18n();
+  const [teacherId, setTeacherId] = useState(row.teacherId);
+  const options = useMemo(
+    () => teachers.map((x) => ({ id: String(x.id), label: x.name, hint: x.email ?? null })),
+    [teachers],
+  );
+  return (
+    <Modal
+      title={t('Change teacher')}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>{t('Cancel')}</button>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={busy || !teacherId || teacherId === row.teacherId}
+            onClick={() => onSave(teacherId)}
+          >
+            {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null}{t('Save')}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-sm">
+          <dt className="text-surface-400">{t('Course')}</dt><dd>{row.courseName}</dd>
+          <dt className="text-surface-400">{t('Class')}</dt><dd>{row.className ?? t('All classes')}</dd>
+        </dl>
+        <EntityPicker
+          label={t('Teacher')}
+          options={options}
+          value={teacherId}
+          onChange={setTeacherId}
+          placeholder={t('Search teachers…')}
+          emptyText={t('No teacher matches that search.')}
+        />
+      </div>
+    </Modal>
   );
 }
 
