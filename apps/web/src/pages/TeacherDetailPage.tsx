@@ -7,7 +7,7 @@ import {
   apiGetTeacher,
   apiUpdateTeacher,
   apiListClasses,
-  apiListCourses,
+  apiListCourses, apiListModules, Module,
   apiTimetableBy,
   apiTeacherHoursSummary,
   apiListTeacherSessions,
@@ -18,6 +18,8 @@ import {
   TeacherSession,
 } from '../api';
 import { useSubscription } from '../subscription';
+import { useI18n } from '../i18n';
+import { EntityPicker, PickerOption } from '../components/EntityPicker';
 import { useAcademicYear } from '../academic-year';
 import { toDateInput, FieldDef } from '../components/RecordDetail';
 
@@ -81,6 +83,9 @@ export function TeacherDetailPage() {
   const [courses, setCourses] = useState<Course[] | null>(null);
   // Every course/subject regardless of year — feeds the Subject multi-select while editing.
   const [allCourses, setAllCourses] = useState<Course[] | null>(null);
+  // The programmes' study plans (every module belongs to one) — the main
+  // source of "subjects known from programmes" (feedback #428).
+  const [allModules, setAllModules] = useState<Module[] | null>(null);
   const [hours, setHours] = useState<{ summary: { totalHours: number; sessionCount: number } | null; sessions: TeacherSession[] | null }>({ summary: null, sessions: null });
 
   useEffect(() => {
@@ -168,18 +173,33 @@ export function TeacherDetailPage() {
   /** Field access by key (TeacherDetail has no index signature). */
   const getVal = (t: TeacherDetail, key: string): unknown => (t as unknown as Record<string, unknown>)[key];
 
-  /** Subjects that belong to a programme (directly or through their module). */
+  /**
+   * Subjects known from the programmes, each with the programme(s) it is taught
+   * in as a hint (feedback #428). Two sources: the modules of every study plan
+   * (each belongs to a programme — this is what makes the list non-empty on a
+   * tenant whose courses carry no programme link) and courses linked to a
+   * programme or module. Same name in several programmes = one entry.
+   */
   const subjectOptions = useMemo(() => {
-    const names = (allCourses ?? [])
-      .filter((c) => c.program_id || c.module_id)
-      .map((c) => c.name.trim())
-      .filter(Boolean);
-    return [...new Set(names)].sort((a, b) => a.localeCompare(b));
-  }, [allCourses]);
+    const byName = new Map<string, Set<string>>();
+    const add = (name: string | null | undefined, programme: string | null | undefined) => {
+      const n = (name ?? '').trim();
+      if (!n) return;
+      const set = byName.get(n) ?? new Set<string>();
+      if (programme) set.add(programme);
+      byName.set(n, set);
+    };
+    for (const m of allModules ?? []) add(m.name, m.programName);
+    for (const c of allCourses ?? []) if (c.program_id || c.module_id) add(c.name, c.program_name ?? c.module_name);
+    return [...byName.entries()]
+      .sort(([a], [b]) => a.localeCompare(b, 'fr'))
+      .map(([name, progs]) => ({ id: name, label: name, hint: [...progs].slice(0, 2).join(' · ') + (progs.size > 2 ? ` +${progs.size - 2}` : '') || null }));
+  }, [allCourses, allModules]);
 
   function startEdit() {
     if (!teacher) return;
     if (!allCourses) apiListCourses().then(setAllCourses).catch(() => setAllCourses([]));
+    if (!allModules) apiListModules().then(setAllModules).catch(() => setAllModules([]));
     const next: Record<string, string> = {};
     for (const s of SECTIONS) for (const f of s.fields) next[f.key] = toFormValue(f, getVal(teacher, f.key));
     setForm(next);
@@ -580,9 +600,10 @@ const SUBJECT_SEP = '; ';
 const splitSubjects = (s: string): string[] => s.split(';').map((x) => x.trim()).filter(Boolean);
 
 /**
- * Multi-select over the subjects that belong to a programme. Chips + an "add one"
- * `<select>` rather than `<select multiple>` (hundreds of subjects). A stored value
- * that is not in the list (legacy free text) stays as a chip so saving never drops it.
+ * Multi-select over the subjects known from the programmes: chosen subjects as
+ * removable chips + a SEARCHABLE "add one" picker (~300 subjects — a plain
+ * `<select>` of that length is unusable). A stored value that is not in the
+ * list (legacy free text) stays as a chip so saving never drops it.
  */
 function SubjectMultiSelect({
   value,
@@ -590,11 +611,12 @@ function SubjectMultiSelect({
   onChange,
 }: {
   value: string;
-  options: string[];
+  options: PickerOption[];
   onChange: (v: string) => void;
 }) {
+  const { t } = useI18n();
   const chosen = splitSubjects(value);
-  const remaining = options.filter((o) => !chosen.includes(o));
+  const remaining = options.filter((o) => !chosen.includes(o.id));
   const commit = (list: string[]) => onChange(list.join(SUBJECT_SEP));
   return (
     <div className="space-y-2">
@@ -618,16 +640,15 @@ function SubjectMultiSelect({
           ))}
         </div>
       )}
-      <select
-        className="field"
+      <EntityPicker
+        label={t('Add a subject')}
+        options={remaining}
         value=""
-        onChange={(e) => e.target.value && commit([...chosen, e.target.value])}
-      >
-        <option value="">{remaining.length === 0 ? 'No more subjects' : 'Add a subject…'}</option>
-        {remaining.map((o) => (
-          <option key={o} value={o}>{o}</option>
-        ))}
-      </select>
+        onChange={(id) => id && commit([...chosen, id])}
+        placeholder={t('Search a subject or a programme…')}
+        emptyText={options.length === 0 ? t('No subject in the study plans yet') : t('No matching subject')}
+        allowClear={false}
+      />
     </div>
   );
 }
