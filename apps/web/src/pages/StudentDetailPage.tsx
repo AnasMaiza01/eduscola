@@ -107,7 +107,7 @@ const SECTIONS: Section[] = [
       { key: 'visa_type', label: 'Visa type' },
       { key: 'visa_expiry', label: 'Visa expiry', kind: 'date' },
       { key: 'equivalence_assessment', label: 'Equivalence assessment' },
-      { key: 'language_proficiency', label: 'Language proficiency' },
+      { key: 'language_proficiency', label: 'French language proficiency' },
       { key: 'previous_student_id', label: 'Previous enrolment (id)' },
     ],
   },

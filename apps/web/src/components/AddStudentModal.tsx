@@ -58,7 +58,7 @@ const LANGUAGE_LEVELS = [
   { value: 'B2', label: 'B2 — Upper intermediate' },
   { value: 'C1', label: 'C1 — Advanced' },
   { value: 'C2', label: 'C2 — Proficient' },
-  { value: 'Native', label: 'Native language' },
+  { value: 'Native', label: 'Native French speaker' },
 ];
 
 const SECTIONS: { title: string; fields: FieldDef[] }[] = [
@@ -115,7 +115,7 @@ const SECTIONS: { title: string; fields: FieldDef[] }[] = [
       { key: 'visa_type', label: 'Visa type' },
       { key: 'visa_expiry', label: 'Visa expiry', kind: 'date' },
       { key: 'equivalence_assessment', label: 'Equivalence assessment' },
-      { key: 'language_proficiency', label: 'Language proficiency', options: LANGUAGE_LEVELS },
+      { key: 'language_proficiency', label: 'French language proficiency', options: LANGUAGE_LEVELS },
     ],
   },
 ];
