@@ -6,14 +6,12 @@ import {
 import {
   apiGetTeacher,
   apiUpdateTeacher,
-  apiListPrograms,
   apiListClasses,
   apiListCourses,
   apiTimetableBy,
   apiTeacherHoursSummary,
   apiListTeacherSessions,
   TeacherDetail,
-  Program,
   ClassItem,
   Course,
   TimetableSlot,
@@ -70,7 +68,6 @@ export function TeacherDetailPage() {
 
   const [tab, setTab] = useState<Tab>('info');
   const [teacher, setTeacher] = useState<TeacherDetail | null>(null);
-  const [programs, setPrograms] = useState<Program[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -92,9 +89,6 @@ export function TeacherDetailPage() {
       .then((t) => { if (live) setTeacher(t); })
       .catch((e) => { if (live) setError((e as Error).message); })
       .finally(() => { if (live) setLoading(false); });
-    // Reference data is best-effort: without it the page still renders, just
-    // with a raw program id instead of its name.
-    apiListPrograms().then((p) => live && setPrograms(p)).catch(() => undefined);
     apiListClasses().then((c) => live && setClasses(c)).catch(() => undefined);
     return () => { live = false; };
   }, [id]);
@@ -123,7 +117,6 @@ export function TeacherDetailPage() {
   const optionsFor = (key: string): Array<{ value: string; label: string }> => {
     if (key === 'title') return TEACHER_TITLES.map((t) => ({ value: t, label: t }));
     if (key === 'type') return TEACHER_TYPES.map((t) => ({ value: t, label: t }));
-    if (key === 'program_id') return programs.map((p) => ({ value: String(p.id), label: `${p.code} — ${p.name}` }));
     return [];
   };
 
@@ -152,7 +145,6 @@ export function TeacherDetailPage() {
         { key: 'specialization', label: 'Specialisation' },
         { key: 'qualification', label: 'Qualification' },
         { key: 'type', label: 'Contract type', kind: 'select', options: optionsFor('type') },
-        { key: 'program_id', label: 'Program', kind: 'select', options: optionsFor('program_id') },
       ],
     },
   ];
