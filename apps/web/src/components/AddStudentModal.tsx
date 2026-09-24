@@ -18,7 +18,10 @@ import { useI18n } from '../i18n';
  *  - arrival_date: a legacy Audexy-import column that nothing reads (1 of
  *    iteam_university's 2 036 students carries one) — feedback #406 asked what
  *    it was for, and on a creation form the honest answer was "nothing". It
- *    still shows on the student record where a value exists.
+ *    still shows on the student record where a value exists;
+ *  - previous_program / previous_level: removed from "Prior education" on
+ *    request (feedback #407); no iteam student carries either, and the school
+ *    and baccalaureate fields already say where the student comes from.
  *
  * The login goes through the SAME call as the record (`credentials.sendEmail`
  * with the generated password): the gateway creates the Student account,
@@ -75,8 +78,6 @@ const SECTIONS: { title: string; fields: FieldDef[] }[] = [
       { key: 'bac_year', label: 'Baccalaureate year', kind: 'number' },
       { key: 'bac_mention', label: 'Mention' },
       { key: 'previous_school', label: 'Previous school' },
-      { key: 'previous_program', label: 'Previous program' },
-      { key: 'previous_level', label: 'Previous level' },
     ],
   },
   {
