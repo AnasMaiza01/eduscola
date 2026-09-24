@@ -147,7 +147,6 @@ function TeacherAbsences() {
         </select>
         <input type="date" className="field" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} required />
         <select className="field" value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value as TeacherAttendanceStatus }))}>
-          <option value="present">{t('Present')}</option>
           <option value="absent">{t('Absent')}</option>
           <option value="late">{t('Late')}</option>
           <option value="justified">{t('Justified')}</option>
