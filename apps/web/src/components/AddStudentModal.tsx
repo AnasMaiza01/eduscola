@@ -29,8 +29,37 @@ import { useI18n } from '../i18n';
  * is Admin-only server-side, so a Manager sees the record form without it.
  */
 
-type Kind = 'text' | 'date' | 'number' | 'email' | 'gender';
-interface FieldDef { key: string; label: string; kind?: Kind; required?: boolean; full?: boolean }
+type Kind = 'text' | 'date' | 'number' | 'email';
+interface FieldDef {
+  key: string;
+  label: string;
+  kind?: Kind;
+  required?: boolean;
+  full?: boolean;
+  /** Renders a <select> of these instead of a free-text input. */
+  options?: { value: string; label: string }[];
+}
+
+const GENDERS = [
+  { value: 'M', label: 'Male' },
+  { value: 'F', label: 'Female' },
+];
+
+/**
+ * Language proficiency as a choice (feedback #408), on the Common European
+ * Framework scale every school and embassy already uses. The column is free
+ * TEXT and no record carried a value, so the stored value is simply the level
+ * code — readable as-is on the student record and in the export.
+ */
+const LANGUAGE_LEVELS = [
+  { value: 'A1', label: 'A1 — Beginner' },
+  { value: 'A2', label: 'A2 — Elementary' },
+  { value: 'B1', label: 'B1 — Intermediate' },
+  { value: 'B2', label: 'B2 — Upper intermediate' },
+  { value: 'C1', label: 'C1 — Advanced' },
+  { value: 'C2', label: 'C2 — Proficient' },
+  { value: 'Native', label: 'Native language' },
+];
 
 const SECTIONS: { title: string; fields: FieldDef[] }[] = [
   {
@@ -38,7 +67,7 @@ const SECTIONS: { title: string; fields: FieldDef[] }[] = [
     fields: [
       { key: 'first_name', label: 'First name', required: true },
       { key: 'last_name', label: 'Last name', required: true },
-      { key: 'gender', label: 'Gender', kind: 'gender' },
+      { key: 'gender', label: 'Gender', options: GENDERS },
       { key: 'nationality', label: 'Nationality' },
       { key: 'date_of_birth', label: 'Date of birth', kind: 'date' },
       { key: 'place_of_birth', label: 'Place of birth' },
@@ -86,7 +115,7 @@ const SECTIONS: { title: string; fields: FieldDef[] }[] = [
       { key: 'visa_type', label: 'Visa type' },
       { key: 'visa_expiry', label: 'Visa expiry', kind: 'date' },
       { key: 'equivalence_assessment', label: 'Equivalence assessment' },
-      { key: 'language_proficiency', label: 'Language proficiency' },
+      { key: 'language_proficiency', label: 'Language proficiency', options: LANGUAGE_LEVELS },
     ],
   },
 ];
@@ -224,11 +253,12 @@ export function AddStudentModal({
                       <label className="label">
                         {f.label} {f.required && <span className="text-red-500">*</span>}
                       </label>
-                      {f.kind === 'gender' ? (
+                      {f.options ? (
                         <select className="field" value={form[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)}>
                           <option value="">—</option>
-                          <option value="M">Male</option>
-                          <option value="F">Female</option>
+                          {f.options.map((o) => (
+                            <option key={o.value} value={o.value}>{o.label}</option>
+                          ))}
                         </select>
                       ) : (
                         <input
