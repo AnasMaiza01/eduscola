@@ -26,6 +26,7 @@ import {
 import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
 import { useToast } from '../toast';
+import { useI18n } from '../i18n';
 import { money } from '../utils/format';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { StudentStatusBadge } from '../components/StudentStatusBadge';
@@ -195,6 +196,7 @@ export function StudentDetailPage() {
   const tabs = TABS.filter((t) => t.id !== 'documents' || hasFeature('documents'));
   const { user } = useAuth();
   const toast = useToast();
+  const { t } = useI18n();
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
 
   const [tab, setTab] = useState<Tab>('info');
@@ -458,14 +460,14 @@ export function StudentDetailPage() {
         <div aria-hidden="true" className="h-20 bg-gradient-to-r from-brand-600/90 via-brand-500/80 to-accent-500/70" />
         <div className="flex flex-wrap items-end justify-between gap-4 px-6 pb-5">
           <div className="flex min-w-0 items-start gap-4">
-            <div className="relative -mt-10 shrink-0 rounded-full ring-4 ring-white dark:ring-surface-900">
+            <div className="relative -mt-10 shrink-0 rounded-full border-4 border-white bg-white dark:border-surface-900 dark:bg-surface-900">
               <StudentAvatar name={student.name} photo={photo} size="2xl" />
               {mayEditPhoto && (
                 <>
                   <input ref={photoInput} type="file" accept={STUDENT_PHOTO_ACCEPT} className="hidden" onChange={onPickPhoto} />
                   <button
                     type="button"
-                    className="absolute bottom-0 right-0 grid h-8 w-8 place-items-center rounded-full bg-brand-600 text-white shadow-md ring-2 ring-white transition hover:bg-brand-700 disabled:opacity-60 dark:ring-surface-900"
+                    className="absolute bottom-0 right-0 grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-brand-600 text-white shadow-md transition hover:bg-brand-700 disabled:opacity-60 dark:border-surface-900"
                     onClick={() => photoInput.current?.click()}
                     disabled={photoBusy}
                     title={photo ? 'Change photo' : 'Add a photo'}
@@ -506,7 +508,9 @@ export function StudentDetailPage() {
               {photoError && <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">{photoError}</p>}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          {/* ml-auto keeps the actions on the right even when they wrap below
+              the name on a narrow window, instead of dropping under the avatar. */}
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             {editing ? (
               <>
                 <button
@@ -515,11 +519,11 @@ export function StudentDetailPage() {
                   onClick={() => { setEditing(false); setError(null); }}
                   disabled={saving}
                 >
-                  <X size={15} className="mr-1.5 inline" /> Cancel
+                  <X size={15} className="mr-1.5 inline" /> {t('Cancel')}
                 </button>
                 <button type="submit" form="student-edit-form" className="btn-primary" disabled={saving}>
                   {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
-                  {saving ? 'Saving…' : 'Save changes'}
+                  {saving ? t('Saving…') : t('Save changes')}
                 </button>
               </>
             ) : (
@@ -570,7 +574,11 @@ export function StudentDetailPage() {
         </div>
         {/* The four facts asked for most, readable without opening a tab. */}
         <dl className="grid grid-cols-2 border-t border-surface-200 dark:border-surface-800 sm:grid-cols-4">
-          <HeaderFact icon={GraduationCap} label="Program" value={student.program_id ? programName(student.program_id) : ''} />
+          <HeaderFact
+            icon={GraduationCap}
+            label="Program"
+            value={student.program_id ? programs.find((p) => String(p.id) === String(student.program_id))?.name ?? programName(student.program_id) : ''}
+          />
           <HeaderFact icon={Users} label="Class" value={student.class_id ? cohortName(student.class_id) || `#${student.class_id}` : ''} />
           <HeaderFact icon={CalendarDays} label="Academic year" value={student.year ?? ''} />
           {/* Not a balance: total_due/total_paid on the record are frozen import
@@ -762,20 +770,22 @@ export function StudentDetailPage() {
             </div>
           ))}
 
-          {/* Solid, not translucent: a blurred bar over the fields read as a
-              control floating on top of the form (feedback #409). */}
-          <div className="sticky bottom-0 z-10 flex justify-end gap-2 rounded-xl border border-surface-200 bg-white px-4 py-3 shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.18)] dark:border-surface-800 dark:bg-surface-900">
+          {/* An ordinary row at the END of the form, not a floating bar
+              (feedback #410): a bar pinned over the fields covered what was
+              being edited and duplicated the header's buttons. Save/Cancel
+              are in the header for the top of the form and here for the end. */}
+          <div className="flex justify-end gap-2 border-t border-surface-200 pt-4 dark:border-surface-800">
             <button
               type="button"
               className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
               onClick={() => { setEditing(false); setError(null); }}
               disabled={saving}
             >
-              <X size={15} className="mr-1.5 inline" /> Cancel
+              {t('Cancel')}
             </button>
             <button type="submit" className="btn-primary" disabled={saving}>
               {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
-              {saving ? 'Saving…' : 'Save changes'}
+              {saving ? t('Saving…') : t('Save changes')}
             </button>
           </div>
         </form>
@@ -845,11 +855,11 @@ function SectionTitle({ title }: { title: string }) {
 
 function HeaderFact({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 border-surface-200 px-6 py-3 dark:border-surface-800 sm:[&:not(:first-child)]:border-l">
-      <Icon size={16} className="shrink-0 text-surface-400" />
+    <div className="flex min-w-0 items-start gap-3 border-surface-200 px-6 py-3 dark:border-surface-800 sm:[&:not(:first-child)]:border-l">
+      <Icon size={16} className="mt-0.5 shrink-0 text-surface-400" />
       <div className="min-w-0">
         <dt className="text-[11px] font-medium uppercase tracking-wide text-surface-400">{label}</dt>
-        <dd className="truncate text-sm font-medium text-surface-800 dark:text-surface-200" title={value || undefined}>
+        <dd className="line-clamp-2 break-words text-sm font-medium leading-snug text-surface-800 dark:text-surface-200" title={value || undefined}>
           {value || '—'}
         </dd>
       </div>
