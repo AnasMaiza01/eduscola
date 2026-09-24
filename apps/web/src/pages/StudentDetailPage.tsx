@@ -29,6 +29,7 @@ import { useToast } from '../toast';
 import { useI18n } from '../i18n';
 import { countryOptions } from '../registration-options';
 import { money } from '../utils/format';
+import { LANGUAGE_LEVELS } from '../components/AddStudentModal';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { StudentStatusBadge } from '../components/StudentStatusBadge';
 import { prepareStudentPhoto, STUDENT_PHOTO_ACCEPT } from '../utils/studentPhoto';
@@ -49,7 +50,7 @@ import { prepareStudentPhoto, STUDENT_PHOTO_ACCEPT } from '../utils/studentPhoto
  * hidden for being empty.
  */
 
-type Kind = 'text' | 'gender' | 'date' | 'number' | 'bool' | 'program' | 'cohort' | 'email' | 'nationality' | 'academicYear';
+type Kind = 'text' | 'gender' | 'date' | 'number' | 'bool' | 'program' | 'cohort' | 'email' | 'nationality' | 'academicYear' | 'languageLevel';
 interface FieldDef {
   key: keyof StudentDetail;
   label: string;
@@ -110,7 +111,7 @@ const SECTIONS: Section[] = [
       { key: 'visa_type', label: 'Visa type' },
       { key: 'visa_expiry', label: 'Visa expiry', kind: 'date' },
       { key: 'equivalence_assessment', label: 'Equivalence assessment' },
-      { key: 'language_proficiency', label: 'French language proficiency' },
+      { key: 'language_proficiency', label: 'French language proficiency', kind: 'languageLevel' },
       { key: 'previous_student_id', label: 'Previous enrolment (id)' },
     ],
   },
@@ -1636,6 +1637,20 @@ function FieldInput({
         {value !== '' && !names.includes(value) && <option value={value}>{value}</option>}
         {names.map((n) => (
           <option key={n} value={n}>{n}</option>
+        ))}
+      </select>
+    );
+  }
+  if (def.kind === 'languageLevel') {
+    // Older records hold free text ("B2 French"); keep an unlisted value
+    // selectable so saving another field cannot clear it.
+    const known = LANGUAGE_LEVELS.some((l) => l.value === value);
+    return (
+      <select className="field" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">—</option>
+        {!known && value !== '' && <option value={value}>{value}</option>}
+        {LANGUAGE_LEVELS.map((l) => (
+          <option key={l.value} value={l.value}>{l.label}</option>
         ))}
       </select>
     );

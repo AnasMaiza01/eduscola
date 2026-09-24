@@ -51,7 +51,7 @@ const GENDERS = [
  * TEXT and no record carried a value, so the stored value is simply the level
  * code — readable as-is on the student record and in the export.
  */
-const LANGUAGE_LEVELS = [
+export const LANGUAGE_LEVELS = [
   { value: 'A1', label: 'A1 — Beginner' },
   { value: 'A2', label: 'A2 — Elementary' },
   { value: 'B1', label: 'B1 — Intermediate' },
