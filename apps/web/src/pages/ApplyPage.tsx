@@ -1,6 +1,6 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { GraduationCap, Loader2, CheckCircle2, Send } from 'lucide-react';
+import { Loader2, CheckCircle2, Send } from 'lucide-react';
 import { apiSubmitApplication, apiGetPrograms, apiGetPublicBranding, getTenantCode, Program, PublicApplicantInput } from '../api';
 import { Logo } from '../components/Logo';
 import { Seo } from '../components/Seo';
@@ -115,11 +115,6 @@ export function ApplyPage() {
         ) : (
           <div className="card">
             <div className="mb-6 flex items-center gap-3">
-              {school?.logoUrl ? (
-                <img src={school.logoUrl} alt="" className="h-11 w-11 rounded-lg object-contain" />
-              ) : (
-                <div className="grid h-11 w-11 place-items-center rounded-lg bg-brand-600 text-white"><GraduationCap size={22} /></div>
-              )}
               <div>
                 <h1 className="text-xl font-bold tracking-tight">Apply for admission</h1>
                 {schoolCode ? (
