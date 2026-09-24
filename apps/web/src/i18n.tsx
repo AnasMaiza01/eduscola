@@ -1026,6 +1026,8 @@ export const FR: Record<string, string> = {
   'Share this link on your website or social media — anyone can apply from it, no account needed. Applications land here.': 'Partagez ce lien sur votre site ou vos réseaux sociaux : toute personne peut candidater depuis ce lien, sans compte. Les candidatures arrivent ici.',
   'Copy the link': 'Copier le lien',
   'Copied': 'Copié',
+  'First name and last name were taken from the full name — check them before saving.': 'Prénom et nom repris du nom complet — vérifiez-les avant d’enregistrer.',
+  'Swap first and last name': 'Inverser prénom et nom',
   'Open the form': 'Ouvrir le formulaire',
   'Edit sessions in Planning': 'Modifier les séances dans Planification',
   'Pick a class to see its week. Sessions and exams are shown together.': 'Choisissez une classe pour voir sa semaine. Les séances et les examens sont affichés ensemble.',

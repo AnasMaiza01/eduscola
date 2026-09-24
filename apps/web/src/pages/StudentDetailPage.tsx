@@ -5,7 +5,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Loader2, Pencil, Save, X, Trash2, AlertTriangle, Repeat, Download, Plus, ArrowRightLeft,
   Camera, Mail, Phone, GraduationCap, Users, CalendarDays, User, Contact, BookOpen, Globe, Wallet, Info,
-  MessageSquare, FileText, ClipboardList, LucideIcon,
+  MessageSquare, FileText, ClipboardList, ArrowLeftRight, LucideIcon,
 } from 'lucide-react';
 import {
   apiGetStudent, apiUpdateStudent, apiDeleteStudent, apiListPrograms, apiListCohorts,
@@ -142,6 +142,23 @@ const SECTIONS: Section[] = [
   },
 ];
 
+/**
+ * Split a full name into Prénom / Nom. Words written in CAPITALS beside words
+ * that are not are the Nom ("Eya JOUINI", "RAHMOUNI Sawsen"); otherwise the
+ * FIRST word is the Nom — the order these records are written in
+ * ("Rahmouni Sawsen" → Nom Rahmouni, Prénom Sawsen; feedback #427).
+ */
+function splitFullName(full: string): { first: string; last: string } {
+  const words = full.trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return { first: words[0] ?? '', last: '' };
+  const isCaps = (w: string) => /\p{L}/u.test(w) && w === w.toUpperCase();
+  const caps = words.filter(isCaps);
+  if (caps.length > 0 && caps.length < words.length) {
+    return { first: words.filter((w) => !isCaps(w)).join(' '), last: caps.join(' ') };
+  }
+  return { first: words.slice(1).join(' '), last: words[0] };
+}
+
 /** `date` inputs need YYYY-MM-DD; Postgres dates arrive as full ISO timestamps. */
 const toDateInput = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 10) : '');
 
@@ -213,6 +230,8 @@ export function StudentDetailPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [editing, setEditing] = useState(false);
+  // Prénom/Nom were GUESSED from the full name (feedback #426/#427) — offer a swap.
+  const [namesGuessed, setNamesGuessed] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -387,14 +406,15 @@ export function StudentDetailPage() {
       }
     }
     // Some records carry only the full `name` (older creation paths, feedback
-    // #426). Offer it split — first word as Prénom, the rest as Nom, the order
-    // the records use — so the fields are not blank; nothing is written until
-    // the admin saves, and they can correct the split first.
-    if (!next.first_name && !next.last_name && student.name) {
-      const [first, ...rest] = String(student.name).trim().split(/\s+/);
-      next.first_name = first ?? '';
-      next.last_name = rest.join(' ');
+    // #426). Offer it split so the fields are not blank; nothing is written
+    // until the admin saves, and an "Inverser" button fixes a wrong guess.
+    const guessed = !next.first_name && !next.last_name && !!student.name;
+    if (guessed) {
+      const split = splitFullName(String(student.name));
+      next.first_name = split.first;
+      next.last_name = split.last;
     }
+    setNamesGuessed(guessed);
     setForm(next);
     setEditing(true);
   }
@@ -805,6 +825,18 @@ export function StudentDetailPage() {
                   </div>
                 ))}
               </div>
+              {namesGuessed && section.fields.some((f) => f.key === 'first_name') && (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+                  <span>{t('First name and last name were taken from the full name — check them before saving.')}</span>
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2 py-1 text-xs font-semibold hover:bg-amber-100 dark:border-amber-500/40 dark:bg-transparent dark:hover:bg-amber-500/20"
+                    onClick={() => setForm((p) => ({ ...p, first_name: p.last_name ?? '', last_name: p.first_name ?? '' }))}
+                  >
+                    <ArrowLeftRight size={13} /> {t('Swap first and last name')}
+                  </button>
+                </div>
+              )}
             </div>
           ))}
 
