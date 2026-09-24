@@ -27,6 +27,7 @@ import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
 import { useToast } from '../toast';
 import { useI18n } from '../i18n';
+import { countryOptions } from '../registration-options';
 import { money } from '../utils/format';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { StudentStatusBadge } from '../components/StudentStatusBadge';
@@ -48,7 +49,7 @@ import { prepareStudentPhoto, STUDENT_PHOTO_ACCEPT } from '../utils/studentPhoto
  * hidden for being empty.
  */
 
-type Kind = 'text' | 'gender' | 'date' | 'number' | 'bool' | 'program' | 'cohort' | 'email';
+type Kind = 'text' | 'gender' | 'date' | 'number' | 'bool' | 'program' | 'cohort' | 'email' | 'nationality';
 interface FieldDef {
   key: keyof StudentDetail;
   label: string;
@@ -71,7 +72,7 @@ const SECTIONS: Section[] = [
       { key: 'first_name', label: 'First name' },
       { key: 'last_name', label: 'Last name' },
       { key: 'gender', label: 'Gender', kind: 'gender' },
-      { key: 'nationality', label: 'Nationality' },
+      { key: 'nationality', label: 'Nationality', kind: 'nationality' },
       { key: 'date_of_birth', label: 'Date of birth', kind: 'date' },
       { key: 'place_of_birth', label: 'Place of birth' },
       { key: 'cin', label: 'CIN' },
@@ -1577,6 +1578,13 @@ function StatusBadge({ status }: { status: 'pending' | 'approved' | 'rejected' }
   );
 }
 
+// Country names in French (the school's working language), built once.
+let NATIONALITY_NAMES: string[] | null = null;
+function nationalityNames(): string[] {
+  if (!NATIONALITY_NAMES) NATIONALITY_NAMES = countryOptions('fr').map((c) => c.label);
+  return NATIONALITY_NAMES;
+}
+
 function FieldInput({
   def, value, programs, cohorts, onChange,
 }: {
@@ -1605,6 +1613,20 @@ function FieldInput({
         {!g && value !== '' && <option value={value}>{value}</option>}
         <option value="M">Male</option>
         <option value="F">Female</option>
+      </select>
+    );
+  }
+  if (def.kind === 'nationality') {
+    // Stored values are free text from older imports ("Tunisienne"); keep an
+    // unlisted one selectable so saving another field cannot clear it.
+    const names = nationalityNames();
+    return (
+      <select className="field" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">—</option>
+        {value !== '' && !names.includes(value) && <option value={value}>{value}</option>}
+        {names.map((n) => (
+          <option key={n} value={n}>{n}</option>
+        ))}
       </select>
     );
   }
