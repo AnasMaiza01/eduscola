@@ -14,7 +14,11 @@ import { useI18n } from '../i18n';
  *  - the CLASS: membership has one write path (classes.setStudentClass), and
  *    `create` does not bind class_id — assign it from "Affectation aux classes"
  *    or the student record afterwards;
- *  - fees (total_due/total_paid): derived by Finances, never typed in.
+ *  - fees (total_due/total_paid): derived by Finances, never typed in;
+ *  - arrival_date: a legacy Audexy-import column that nothing reads (1 of
+ *    iteam_university's 2 036 students carries one) — feedback #406 asked what
+ *    it was for, and on a creation form the honest answer was "nothing". It
+ *    still shows on the student record where a value exists.
  *
  * The login goes through the SAME call as the record (`credentials.sendEmail`
  * with the generated password): the gateway creates the Student account,
@@ -52,7 +56,6 @@ const SECTIONS: { title: string; fields: FieldDef[] }[] = [
   {
     title: 'Enrolment',
     fields: [
-      { key: 'arrival_date', label: 'Arrival date', kind: 'date' },
       { key: 'pre_registration_date', label: 'Pre-registration date', kind: 'date' },
     ],
   },
