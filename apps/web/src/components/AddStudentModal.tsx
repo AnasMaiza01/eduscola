@@ -251,7 +251,7 @@ export function AddStudentModal({
                   {section.fields.map((f) => (
                     <div key={f.key} className={f.full ? 'sm:col-span-2' : undefined}>
                       <label className="label">
-                        {f.label} {f.required && <span className="text-red-500">*</span>}
+                        {t(f.label)} {f.required && <span className="text-red-500">*</span>}
                       </label>
                       {f.options ? (
                         <select className="field" value={form[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)}>

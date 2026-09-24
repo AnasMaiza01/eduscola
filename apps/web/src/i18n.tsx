@@ -12,6 +12,7 @@ export type Lang = 'en' | 'fr';
 const LANG_KEY = 'eduscola.lang';
 
 export const FR: Record<string, string> = {
+  'French language proficiency': 'Niveau de français',
   Dashboard: 'Tableau de bord',
   Programs: 'Filières',
   Modules: 'Modules',
