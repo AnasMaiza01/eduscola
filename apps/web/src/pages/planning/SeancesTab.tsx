@@ -326,6 +326,7 @@ export function SeancesTab() {
           seance={editing.seance}
           defaults={editing.defaults}
           academicYearId={academicYearId}
+          weekMonday={week?.weekStart}
           courses={courses}
           teachers={teachers}
           classes={classes}

@@ -41,6 +41,7 @@ export function SeanceFormModal({
   seance,
   defaults,
   academicYearId,
+  weekMonday,
   courses,
   teachers,
   classes,
@@ -56,6 +57,8 @@ export function SeanceFormModal({
    */
   defaults?: Partial<SeanceInput>;
   academicYearId: string;
+  /** Monday (YYYY-MM-DD) of the week shown in Séances — "Juste cette semaine" lands in it. */
+  weekMonday?: string;
   courses: Course[];
   teachers: Teacher[];
   classes: ClassItem[];
@@ -77,6 +80,23 @@ export function SeanceFormModal({
   const [weekParity, setWeekParity] = useState<'all' | 'even' | 'odd'>(init.weekParity ?? 'all');
   const [validFrom, setValidFrom] = useState(init.validFrom ?? '');
   const [validTo, setValidTo] = useState(init.validTo ?? '');
+  /*
+   * Fréquence (feedback #460): every week, or JUST THIS WEEK. A one-off is the
+   * same recurring template with its validity pinned to ONE date — the chosen
+   * weekday of the week on screen — so nothing new is needed server-side. A
+   * séance saved that way re-opens as "Juste cette semaine".
+   */
+  const [once, setOnce] = useState(!!init.validFrom && init.validFrom === init.validTo);
+  const onceDate = useMemo(() => {
+    const monday = weekMonday ?? init.validFrom ?? '';
+    if (!monday) return '';
+    const d = new Date(`${monday.slice(0, 10)}T00:00:00`);
+    const js = d.getDay();
+    d.setDate(d.getDate() + (js === 0 ? -6 : 1 - js) + (dayOfWeek - 1));
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weekMonday, dayOfWeek]);
   const [notes, setNotes] = useState(init.notes ?? '');
 
   const [saving, setSaving] = useState(false);
@@ -149,6 +169,8 @@ export function SeanceFormModal({
     [rooms],
   );
 
+  const effFrom = once ? onceDate : validFrom;
+  const effTo = once ? onceDate : validTo;
   const timesValid = startTime < endTime;
   const complete = !!(matiereId && professeurId && classeId && academicYearId && timesValid);
 
@@ -171,8 +193,8 @@ export function SeanceFormModal({
         startTime,
         endTime,
         weekParity,
-        ...(validFrom ? { validFrom } : {}),
-        ...(validTo ? { validTo } : {}),
+        ...(effFrom ? { validFrom: effFrom } : {}),
+        ...(effTo ? { validTo: effTo } : {}),
         ...(seance ? { excludeSeanceId: seance.id } : {}),
       })
         .then((r) => {
@@ -192,12 +214,12 @@ export function SeanceFormModal({
       setChecking(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [complete, academicYearId, professeurId, classeId, salleId, dayOfWeek, startTime, endTime, weekParity, validFrom, validTo]);
+  }, [complete, academicYearId, professeurId, classeId, salleId, dayOfWeek, startTime, endTime, weekParity, effFrom, effTo]);
 
   // A changed form is a different question: any previous refusal no longer applies.
   useEffect(() => {
     setRefused(false);
-  }, [matiereId, professeurId, classeId, salleId, dayOfWeek, startTime, endTime, weekParity, validFrom, validTo]);
+  }, [matiereId, professeurId, classeId, salleId, dayOfWeek, startTime, endTime, weekParity, effFrom, effTo]);
 
   async function save(force: boolean) {
     setSaving(true);
@@ -212,8 +234,8 @@ export function SeanceFormModal({
       startTime,
       endTime,
       weekParity,
-      validFrom: validFrom || null,
-      validTo: validTo || null,
+      validFrom: effFrom || null,
+      validTo: effTo || null,
       notes: notes.trim() || null,
       ...(force ? { force: true } : {}),
     };
@@ -310,7 +332,7 @@ export function SeanceFormModal({
           </p>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-[1fr_1fr_1fr_1.35fr]">
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Jour</span>
             <select className="field" value={dayOfWeek} onChange={(e) => setDayOfWeek(Number(e.target.value))}>
@@ -331,19 +353,35 @@ export function SeanceFormModal({
           </label>
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Fréquence</span>
-            <select className="field" value={weekParity} onChange={(e) => setWeekParity(e.target.value as 'all' | 'even' | 'odd')}>
-              {(['all', 'even', 'odd'] as const).map((p) => (
-                <option key={p} value={p}>
-                  {PARITY_LABELS[p]}
-                </option>
-              ))}
+            <select
+              className="field"
+              data-no-translate
+              value={once ? 'once' : weekParity === 'all' ? 'weekly' : weekParity}
+              onChange={(e) => {
+                const v = e.target.value;
+                setOnce(v === 'once');
+                setWeekParity(v === 'even' || v === 'odd' ? v : 'all');
+              }}
+            >
+              <option value="weekly">Toutes les semaines</option>
+              <option value="once">Juste cette semaine</option>
+              {/* Kept only for a séance already saved on alternating weeks. */}
+              {!once && weekParity !== 'all' && <option value={weekParity}>{PARITY_LABELS[weekParity]}</option>}
             </select>
           </label>
         </div>
 
         {!timesValid && <p className="text-sm text-red-600 dark:text-red-400">L'heure de fin doit suivre l'heure de début.</p>}
 
-        {/* Période on a small calendar (feedback #459): first day, then last. */}
+        {/* Période on a small calendar (feedback #459): first day, then last.
+            A one-off has no period — it IS one date, said in words instead. */}
+        {once ? (
+          <p className="rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800 dark:bg-brand-500/10 dark:text-brand-200">
+            {onceDate
+              ? `Une seule séance : le ${DAY_LABELS[dayOfWeek - 1].toLowerCase()} ${onceDate.slice(8, 10)}/${onceDate.slice(5, 7)}/${onceDate.slice(0, 4)}.`
+              : 'Une seule séance, cette semaine.'}
+          </p>
+        ) : (
         <div>
           <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Période</span>
           <PeriodCalendar
@@ -354,6 +392,7 @@ export function SeanceFormModal({
             onChange={(f, tt) => { setValidFrom(f); setValidTo(tt); }}
           />
         </div>
+        )}
 
         <details className="rounded-lg border border-surface-200 px-3 py-2 dark:border-surface-700">
           <summary className="cursor-pointer text-sm font-medium text-surface-700 dark:text-surface-300">Notes (optionnel)</summary>
