@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Users, GraduationCap, UserPlus, ClipboardList, CalendarClock, CalendarDays, FileText, Inbox, Heart,
-  Search, X, Loader2, CheckCircle2, Download, Trash2, Printer,
+  Search, X, Loader2, CheckCircle2, Download, Trash2, Printer, Archive, ArchiveRestore,
   ChevronRight, Check, Copy, RefreshCw, KeyRound, Pencil, AlertTriangle, UsersRound, CalendarCheck, ClipboardCheck,
 } from 'lucide-react';
 import {
   apiListStudents, Student, StudentDetail, STUDENT_STATUSES, STUDENT_STATUS_LABELS, StudentStatus,
-  apiRegisterStudent, apiBatchReEnroll, apiExportStudents, apiDeleteStudent,
+  apiRegisterStudent, apiBatchReEnroll, apiExportStudents, apiDeleteStudent, apiUpdateStudent,
   apiListPrograms, Program, tenantPublicUrl, apiListClasses, ClassItem, apiListCohorts, Cohort,
   apiListTeachers, Teacher, apiListStudentRequests, StudentRequest,
   apiOpenDocumentPdf, apiDownloadDocumentPdf, DocumentPdfKind, AdditionalPdfKind,
@@ -247,6 +247,13 @@ function StudentsTab() {
   const [pwTarget, setPwTarget] = useState<Student | null>(null);
   const [deleting, setDeleting] = useState<Student | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
+  // Feedback #452: a student who drops out is ARCHIVED (status dropped_out),
+  // not deleted — the active list leaves them out, "Archives" lists them, and
+  // permanent deletion only exists there.
+  const [view, setView] = useState<'active' | 'archived'>('active');
+  const [archiving, setArchiving] = useState<Student | null>(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archivedCount, setArchivedCount] = useState<number | null>(null);
 
   useEffect(() => {
     // Unscoped on purpose: a filière is a standing curriculum track, not a per-year
@@ -263,7 +270,8 @@ function StudentsTab() {
     try {
       setStudents(await apiListStudents({
         academicYearId,
-        status: status || undefined,
+        status: view === 'archived' ? 'dropped_out' : status || undefined,
+        excludeStatus: view === 'active' && !status ? ['dropped_out'] : undefined,
         programId: programId || undefined,
         classId: classId || undefined,
         nationality: nationalityFilter || undefined,
@@ -275,7 +283,22 @@ function StudentsTab() {
       setLoading(false);
     }
   }
-  useEffect(() => { reload(); }, [academicYearId, status, programId, classId, nationalityFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { reload(); }, [academicYearId, status, programId, classId, nationalityFilter, view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function reloadArchivedCount() {
+    try { setArchivedCount((await apiListStudents({ academicYearId, status: 'dropped_out' })).length); } catch { setArchivedCount(null); }
+  }
+  useEffect(() => { void reloadArchivedCount(); }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function setArchived(s: Student, archived: boolean) {
+    setError(null);
+    try {
+      await apiUpdateStudent(String(s.id), { status: archived ? 'dropped_out' : 'registered' });
+      await Promise.all([reload(), reloadArchivedCount()]);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
 
   // Search stays client-side (instant, no round trip) over whatever the
   // server-side filters above already narrowed down to.
@@ -346,7 +369,7 @@ function StudentsTab() {
     try {
       await apiDeleteStudent(deleting.id);
       setDeleting(null);
-      await reload();
+      await Promise.all([reload(), reloadArchivedCount()]);
     } catch (e) {
       setError((e as Error).message);
       setDeleting(null);
@@ -355,16 +378,42 @@ function StudentsTab() {
 
   return (
     <div className="space-y-4">
+      <div className="inline-flex rounded-lg border border-surface-200 p-0.5 dark:border-surface-700" role="group" aria-label={t('Students')}>
+        {(['active', 'archived'] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={view === v}
+            onClick={() => { setView(v); setStatus(''); setPage(1); }}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold transition-colors ${
+              view === v ? 'bg-brand-600 text-white' : 'text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
+            }`}
+          >
+            {v === 'active' ? <Users size={15} /> : <Archive size={15} />}
+            {v === 'active' ? t('Active students') : t('Archives')}
+            {v === 'archived' && archivedCount != null && (
+              <span className={`rounded-full px-1.5 text-xs ${view === v ? 'bg-white/20' : 'bg-surface-100 dark:bg-surface-800'}`}>{archivedCount}</span>
+            )}
+          </button>
+        ))}
+      </div>
+      {view === 'archived' && (
+        <p className="rounded-lg bg-surface-50 px-3 py-2 text-sm text-surface-600 dark:bg-surface-800/50 dark:text-surface-300">
+          {t('Students who dropped out. Nothing is deleted: restore a student to put them back in the active list.')}
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[12rem] flex-1">
             <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" />
             <input className="field w-full py-1.5 pl-8" placeholder={t('Search name or email…')} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
           </div>
-          <select className="field w-auto py-1.5" value={status} onChange={(e) => { setStatus(e.target.value as StudentStatus | ''); setPage(1); }}>
-            <option value="">{t('All statuses')}</option>
-            {STUDENT_STATUSES.map((s) => (<option key={s} value={s}>{t(STUDENT_STATUS_LABELS[s])}</option>))}
-          </select>
+          {view === 'active' && (
+            <select className="field w-auto py-1.5" value={status} onChange={(e) => { setStatus(e.target.value as StudentStatus | ''); setPage(1); }}>
+              <option value="">{t('All statuses')}</option>
+              {STUDENT_STATUSES.filter((s) => s !== 'dropped_out').map((s) => (<option key={s} value={s}>{t(STUDENT_STATUS_LABELS[s])}</option>))}
+            </select>
+          )}
           <select className="field w-auto py-1.5" value={programId} onChange={(e) => { setProgramId(e.target.value); setPage(1); }}>
             <option value="">{t('All programs')}</option>
             {programs.map((p) => (<option key={p.id} value={p.id}>{p.name}</option>))}
@@ -395,7 +444,7 @@ function StudentsTab() {
           >
             {exporting ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Download size={16} className="mr-1.5" />} {t('Export')}
           </button>
-          {mayWrite && (
+          {mayWrite && view === 'active' && (
             <button className="btn-primary" onClick={() => setShowForm(true)}>
               <UserPlus size={16} className="mr-1.5" /> {t('Add Student')}
             </button>
@@ -421,7 +470,7 @@ function StudentsTab() {
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <Users size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">{search.trim() ? t('No students match your search.') : t('No students found.')}</p>
+            <p className="text-sm text-surface-500">{search.trim() ? t('No students match your search.') : view === 'archived' ? t('No archived student.') : t('No students found.')}</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -466,9 +515,20 @@ function StudentsTab() {
                             <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title={t('Edit')} onClick={() => navigate(`/dashboard/students/${s.id}`)}>
                               <Pencil size={15} />
                             </button>
-                            <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title={t('Delete')} onClick={() => setDeleting(s)}>
-                              <Trash2 size={15} />
-                            </button>
+                            {view === 'active' ? (
+                              <button className="grid h-8 w-8 place-items-center rounded-lg text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-500/10" title={t('Archive (dropped out)')} onClick={() => setArchiving(s)}>
+                                <Archive size={15} />
+                              </button>
+                            ) : (
+                              <>
+                                <button className="grid h-8 w-8 place-items-center rounded-lg text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10" title={t('Restore to the active list')} onClick={() => void setArchived(s, false)}>
+                                  <ArchiveRestore size={15} />
+                                </button>
+                                <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title={t('Delete permanently')} onClick={() => setDeleting(s)}>
+                                  <Trash2 size={15} />
+                                </button>
+                              </>
+                            )}
                           </>
                         ) : (
                           <span className="text-xs text-surface-400">—</span>
@@ -502,6 +562,31 @@ function StudentsTab() {
       </div>
 
       {pwTarget && <SetPasswordModal person={pwTarget} role="Student" onClose={() => setPwTarget(null)} />}
+
+      {archiving && (
+        <Overlay onClose={() => setArchiving(null)}>
+          <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900" onClick={(e) => e.stopPropagation()}>
+            <h2 className="flex items-center gap-2 text-lg font-semibold">
+              <Archive size={18} className="text-amber-500" /> {t('Archive this student?')}
+            </h2>
+            <p className="text-sm text-surface-600 dark:text-surface-300">
+              <span className="font-medium">{archiving.name}</span> {t('moves to the Archives with the status "Dropped out". Their record, grades and payments are kept, and they can be restored at any time.')}
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => setArchiving(null)} disabled={archiveBusy}>
+                {t('Cancel')}
+              </button>
+              <button
+                className="inline-flex items-center rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+                onClick={async () => { setArchiveBusy(true); await setArchived(archiving, true); setArchiveBusy(false); setArchiving(null); }}
+                disabled={archiveBusy}
+              >
+                {archiveBusy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Archive size={16} className="mr-1.5" />} {t('Archive')}
+              </button>
+            </div>
+          </div>
+        </Overlay>
+      )}
 
       {deleting && (
         <Overlay onClose={() => setDeleting(null)}>

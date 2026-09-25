@@ -929,6 +929,8 @@ export async function apiListStudents(filters?: string | {
   nationality?: string;
   search?: string;
   status?: StudentStatus;
+  /** Statuses to leave out (the default Scolarité list hides archived students). */
+  excludeStatus?: StudentStatus[];
 }): Promise<Student[]> {
   // Back-compat: callers may pass a bare academic-year id (the old signature).
   const normalized = typeof filters === 'string' ? { academicYearId: filters } : (filters ?? {});
@@ -939,6 +941,7 @@ export async function apiListStudents(filters?: string | {
   if (normalized.nationality) qs.set('nationality', normalized.nationality);
   if (normalized.search) qs.set('search', normalized.search);
   if (normalized.status) qs.set('status', normalized.status);
+  if (normalized.excludeStatus?.length) qs.set('excludeStatus', normalized.excludeStatus.join(','));
   const q = qs.toString();
   const res = await fetch(`${BASE}/students${q ? `?${q}` : ''}`, { headers: authHeader() });
   if (!res.ok) {

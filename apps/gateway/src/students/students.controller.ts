@@ -106,6 +106,7 @@ export class StudentsController {
     @Query('nationality') nationality?: string,
     @Query('search') search?: string,
     @Query('status') status?: string,
+    @Query('excludeStatus') excludeStatus?: string,
   ) {
     const ctx = this.context.get();
     const res = await this.bus.request({
@@ -122,6 +123,7 @@ export class StudentsController {
         ...(nationality ? { nationality } : {}),
         ...(search ? { search } : {}),
         ...(status ? { status } : {}),
+        ...(excludeStatus ? { excludeStatus } : {}),
       },
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');

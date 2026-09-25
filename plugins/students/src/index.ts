@@ -1148,6 +1148,11 @@ const students: PluginModule = {
       const classId = p.classId;
       const nationality = p.nationality;
       const status = p.status;
+      // Comma-separated statuses to leave OUT — the Scolarité list hides
+      // archived (dropped_out) students by default (feedback #452).
+      const excludeStatus = typeof p.excludeStatus === 'string'
+        ? p.excludeStatus.split(',').map((x) => x.trim()).filter(Boolean)
+        : [];
       const search = typeof p.search === 'string' ? p.search.trim() : '';
       const cols = 'id, name, email, program_id, created_at, first_name, last_name, class_id, year, academic_year_id, ' +
         'nationality, is_cancelled, is_definitive, is_scholarship, is_redoublant, gender, status, is_international, specialization';
@@ -1174,6 +1179,10 @@ const students: PluginModule = {
       if (status != null && String(status).trim()) {
         params.push(String(status));
         where.push(`COALESCE(e.status, s.status) = $${params.length}`);
+      }
+      if (excludeStatus.length) {
+        params.push(excludeStatus);
+        where.push(`NOT (COALESCE(e.status, s.status, '') = ANY($${params.length}::text[]))`);
       }
       if (search) {
         params.push(`%${search}%`);
