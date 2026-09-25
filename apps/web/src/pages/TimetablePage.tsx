@@ -147,6 +147,10 @@ export function TimetablePage() {
   const moduleTitle = useModuleLabel('timetable');
   const { user } = useAuth();
   const learner = user?.role === 'Student' || user?.role === 'Parent';
+  // Staff pick a class FIRST (feedback #455): the whole school's week is a wall
+  // of overlapping blocks, not a timetable. A Teacher keeps the direct view — the
+  // gateway scopes it to their own classes, which is exactly their week.
+  const mustPickClass = !learner && user?.role !== 'Teacher';
   const mayEdit = useStaffWrite('timetabling');
   const { academicYearId, selected: selectedYear } = useAcademicYear();
 
@@ -186,7 +190,7 @@ export function TimetablePage() {
   }, [academicYearId, learner]);
 
   useEffect(() => {
-    if (!academicYearId) {
+    if (!academicYearId || (mustPickClass && !classeId)) {
       setWeek(null);
       setLoading(false);
       return;
@@ -199,7 +203,7 @@ export function TimetablePage() {
       .catch((e) => { if (!cancelled) setError((e as Error).message); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [academicYearId, weekStart, classeId, weekend]);
+  }, [academicYearId, weekStart, classeId, weekend, mustPickClass]);
 
   // Exams follow the week the planning feed resolved (its real Monday..end),
   // not the raw picked date, so the two can never cover different days.
@@ -377,7 +381,7 @@ export function TimetablePage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
+          <h1 className="text-2xl font-bold tracking-tight">{t(moduleTitle)}</h1>
           <p className="text-sm text-surface-500">{learner ? t('Your weekly schedule.') : t('Pick a class to see its week. Sessions and exams are shown together.')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -397,7 +401,7 @@ export function TimetablePage() {
         <div className="flex flex-wrap items-end gap-4">
           {!learner && (
             <div className="w-full sm:w-80">
-              <EntityPicker label={t('Class')} options={classOptions} value={classeId} onChange={chooseClass} placeholder={t('All classes')} emptyText={t('No class')} />
+              <EntityPicker label={t('Class')} options={classOptions} value={classeId} onChange={chooseClass} placeholder={mustPickClass ? t('Choose a class…') : t('All classes')} emptyText={t('No class')} />
             </div>
           )}
           <WeekPicker value={weekStart} weekend={weekend} today={today} onChange={setWeekStart} />
@@ -440,6 +444,19 @@ export function TimetablePage() {
         <div className="card flex flex-col items-center gap-2 py-16 text-center">
           <CalendarClock size={26} className="text-surface-400" />
           <p className="text-sm text-surface-500">{t('Select an academic year in the header to see the timetable.')}</p>
+        </div>
+      ) : mustPickClass && !classeId ? (
+        <div className="card flex flex-col items-center gap-3 py-14 text-center">
+          <span className="grid h-12 w-12 place-items-center rounded-full bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
+            <CalendarClock size={24} />
+          </span>
+          <div>
+            <p className="font-semibold">{t('Choose a class')}</p>
+            <p className="mt-1 text-sm text-surface-500">{t('Select the class whose timetable you want to see.')}</p>
+          </div>
+          <div className="w-full max-w-md text-left">
+            <EntityPicker label={t('Class')} options={classOptions} value={classeId} onChange={chooseClass} placeholder={t('Choose a class…')} emptyText={t('No class')} autoFocus />
+          </div>
         </div>
       ) : loading && !week ? (
         <div className="flex items-center justify-center gap-2 py-16 text-surface-500">
