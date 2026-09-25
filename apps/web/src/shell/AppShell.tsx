@@ -337,9 +337,12 @@ export function AppShell() {
           // umbrella — those two are just hidden from staff here, who reach
           // the same pages via this page's tabs instead.
           { to: '/dashboard/planning', icon: CalendarCog, label: 'Planning', show: isStaffAdmin && hasFeature('timetabling') },
-          // My Schedule (Teacher/Student/Parent) — NOT isStaffAdmin, staff
-          // reach Timetable via the Planning tab above instead.
-          { to: '/dashboard/timetable', icon: CalendarClock, label: mLabel('timetable'), show: !isStaffAdmin && mShow('timetable') },
+          // The timetable, for EVERY role that may see it — staff included
+          // (feedback #456, "from where can user access the timetable module
+          // directly?!"). Staff used to be sent through a Planning tab that
+          // was retired in #407/#412, which left them no way in but the URL.
+          // Planning is where séances are EDITED; this is where a week is READ.
+          { to: '/dashboard/timetable', icon: CalendarClock, label: mLabel('timetable'), show: mShow('timetable') },
           // Teachers clock their own sessions here — NOT isStaffAdmin, staff
           // reach Teacher Sessions via the Planning tab above instead.
           // 'teacher-portal' is Teacher + staff, never Student/Parent.
