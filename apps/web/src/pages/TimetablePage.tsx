@@ -325,50 +325,54 @@ export function TimetablePage() {
     const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
     const heading = `${esc(className ?? t('All classes'))} — ${esc(t('Week'))} ${week.isoWeek} · ${longDate(week.weekStart)} – ${longDate(week.weekEnd)}${selectedYear ? ` · ${esc(selectedYear.name)}` : ''}`;
     /*
-     * Printed as a real timetable (feedback #454, "the time bar is not clear
-     * enough"): one ROW per time slot with the hours in a bold left column, one
-     * column per day. A slot = a distinct start–end among the week's items, so
-     * a school on fixed blocks (08:30–10:00, 10:15–11:45…) gets exactly those
-     * rows; an odd-length item simply gets its own row.
+     * Printed as the on-screen time grid (feedback #454 + #457: "the time in the
+     * document to print should be from 8:00 to 18:00"): a FIXED time axis — the
+     * same gridStart..gridEnd the page draws, 08:00–18:00 widened only when a
+     * session falls outside — with a labelled line every hour, one column per
+     * day, and each session placed at its real start and height. Overlaps sit
+     * side by side (the page's own lane placement).
      */
-    const slots = [...new Map(allItems.map((it) => [`${it.start}-${it.end}`, { start: it.start, end: it.end }])).values()]
-      .sort((a, b) => a.start - b.start || a.end - b.end);
-    const cell = (it: CalItem) => `<div class="item${it.kind === 'exam' ? ' exam' : ''}${it.cancelled ? ' cancelled' : ''}">
-        <div class="title">${it.kind === 'exam' ? `<span class="tag">${esc(t('Exam'))}</span> ` : ''}${esc(it.title)}</div>
-        ${it.teacher ? `<div class="meta">${esc(it.teacher)}</div>` : ''}${it.room ? `<div class="meta">${esc(t('Room'))} ${esc(it.room)}</div>` : ''}${!className && it.klass ? `<div class="meta">${esc(it.klass)}</div>` : ''}
-      </div>`;
-    const head = `<tr><th class="time">${esc(t('Time'))}</th>${days.map((d) => `<th>${DAY_LABELS[d.dayOfWeek - 1]}<br><small>${shortDate(d.date)}</small></th>`).join('')}</tr>`;
-    const holidayCells = new Set<string>();
-    const rows = slots.length === 0
-      ? `<tr><td class="time">—</td>${days.map((d) => `<td class="${d.holiday ? 'holiday' : 'empty'}">${d.holiday ? esc(d.holiday.title) : '—'}</td>`).join('')}</tr>`
-      : slots.map((sl, i) => `<tr><td class="time">${fmtMin(sl.start)}<span>–</span>${fmtMin(sl.end)}</td>${days.map((d) => {
-          if (d.holiday) {
-            if (holidayCells.has(d.date)) return '';
-            holidayCells.add(d.date);
-            return `<td class="holiday" rowspan="${slots.length}">${esc(d.holiday.title)}</td>`;
-          }
-          const here = (itemsByDate.get(d.date) ?? []).filter((it) => it.start === sl.start && it.end === sl.end);
-          return `<td${i % 2 ? ' class="alt"' : ''}>${here.map(cell).join('')}</td>`;
-        }).join('')}</tr>`).join('');
+    const PX = 60; // px per hour: 10 h = 600 px, fills one A4 landscape page
+    const bodyH = ((gridEnd - gridStart) / 60) * PX;
+    const y = (min: number) => ((min - gridStart) / 60) * PX;
+    const hourLabels = hours.concat(gridEnd).map((h) => `<div class="hl" style="top:${y(h)}px">${fmtMin(h)}</div>`).join('');
+    const hourLines = hours.concat(gridEnd).map((h) => `<div class="line" style="top:${y(h)}px"></div>`).join('');
+    const col = (d: (typeof days)[number]) => {
+      if (d.holiday) return `<div class="day">${hourLines}<div class="holiday">${esc(d.holiday.title)}</div></div>`;
+      const blocks = (placedByDate.get(d.date) ?? []).map((it) => {
+        const w = 100 / it.lanes;
+        const h = Math.max(18, y(it.end) - y(it.start) - 2);
+        return `<div class="item${it.kind === 'exam' ? ' exam' : ''}${it.cancelled ? ' cancelled' : ''}" style="top:${y(it.start) + 1}px;height:${h}px;left:calc(${it.lane * w}% + 2px);width:calc(${w}% - 4px)">
+          <div class="time">${fmtMin(it.start)}–${fmtMin(it.end)}${it.kind === 'exam' ? ` <span class="tag">${esc(t('Exam'))}</span>` : ''}</div>
+          <div class="title">${esc(it.title)}</div>
+          ${it.teacher ? `<div class="meta">${esc(it.teacher)}</div>` : ''}${it.room ? `<div class="meta">${esc(t('Room'))} ${esc(it.room)}</div>` : ''}${!className && it.klass ? `<div class="meta">${esc(it.klass)}</div>` : ''}
+        </div>`;
+      }).join('');
+      return `<div class="day">${hourLines}${blocks}</div>`;
+    };
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${heading}</title><style>
       body{font-family:system-ui,sans-serif;margin:0;color:#111}h1{font-size:15px;margin:0 0 8px}
-      table{width:100%;border-collapse:collapse;table-layout:fixed}
-      th,td{border:1px solid #888;padding:5px;font-size:10.5px;vertical-align:top}
-      th{background:#1e293b;color:#fff;font-size:11.5px;text-align:center}th small{font-weight:normal;color:#cbd5e1}
-      th.time,td.time{width:78px}
-      td.time{background:#e2e8f0;font-weight:700;font-size:12px;text-align:center;vertical-align:middle;white-space:nowrap}
-      td.time span{display:block;line-height:1;color:#475569;font-weight:400}
-      td.alt{background:#f8fafc}
-      tbody td{height:${slots.length > 6 ? 48 : 72}px}
-      .item{border-left:3px solid #334155;background:#f1f5f9;padding:3px 5px;margin-bottom:3px;page-break-inside:avoid}
-      .item .title{font-weight:600}.item .meta{color:#374151}
-      .item.exam{border-left-color:#b45309;background:#fef3c7}.item.cancelled{color:#777;text-decoration:line-through}
-      .tag{font-size:8.5px;text-transform:uppercase;border:1px solid #b45309;border-radius:3px;padding:0 3px;color:#92400e}
-      td.holiday{text-align:center;vertical-align:middle;font-style:italic;color:#555;background:#fffbeb}
-      td.empty{color:#999;text-align:center}
-      tr{page-break-inside:avoid}@page{size:A4 landscape;margin:10mm}
+      .grid{display:grid;grid-template-columns:60px repeat(${days.length},1fr);border:1px solid #888}
+      .head{background:#1e293b;color:#fff;font-weight:700;font-size:11.5px;text-align:center;padding:5px 2px;border-left:1px solid #475569}
+      .head small{display:block;font-weight:400;color:#cbd5e1}
+      .axis,.day{position:relative;height:${bodyH}px}
+      .axis{background:#e2e8f0}
+      .day{border-left:1px solid #888}
+      .hl{position:absolute;right:6px;transform:translateY(-50%);font-size:11px;font-weight:700;color:#1e293b;background:#e2e8f0;padding:0 2px}
+      .hl:first-child{transform:none}.hl:last-child{transform:translateY(-100%)}
+      .line{position:absolute;left:0;right:0;border-top:1px solid #cbd5e1}
+      .item{position:absolute;overflow:hidden;box-sizing:border-box;border:1px solid #64748b;border-left:3px solid #1e293b;background:#f1f5f9;padding:2px 4px;font-size:9.5px;line-height:1.2}
+      .item .time{font-weight:700}.item .title{font-weight:600}.item .meta{color:#374151}
+      .item.exam{border-color:#b45309;border-left-color:#92400e;background:#fef3c7}.item.cancelled{color:#777;text-decoration:line-through}
+      .tag{font-size:8px;text-transform:uppercase;border:1px solid #b45309;border-radius:3px;padding:0 2px;color:#92400e}
+      .holiday{position:absolute;inset:4px;display:flex;align-items:center;justify-content:center;text-align:center;font-style:italic;color:#555;background:#fffbeb;border:1px dashed #d97706}
+      @page{size:A4 landscape;margin:10mm}
       *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    </style></head><body><h1>${heading}</h1><table><thead>${head}</thead><tbody>${rows}</tbody></table></body></html>`;
+    </style></head><body><h1>${heading}</h1>
+      <div class="grid">
+        <div class="head">${esc(t('Time'))}</div>${days.map((d) => `<div class="head">${DAY_LABELS[d.dayOfWeek - 1]}<small>${shortDate(d.date)}</small></div>`).join('')}
+        <div class="axis">${hourLabels}</div>${days.map(col).join('')}
+      </div></body></html>`;
     const w = window.open('', '_blank', 'width=1100,height=750');
     if (!w) { setError(t('The browser blocked the print window. Allow pop-ups for this site and try again.')); return; }
     w.document.write(html);
