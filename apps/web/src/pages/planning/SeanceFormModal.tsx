@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import {
   apiCheckSeanceConflicts,
@@ -18,6 +19,8 @@ import {
 import { Modal } from '../../components/ui/Modal';
 import { EntityPicker } from '../../components/EntityPicker';
 import { useToast } from '../../toast';
+import { useAcademicYear } from '../../academic-year';
+import { PeriodCalendar } from './PeriodCalendar';
 import { DAY_LABELS, PARITY_LABELS, CONFLICT_LABELS } from './constants';
 
 /**
@@ -84,53 +87,59 @@ export function SeanceFormModal({
   const [refused, setRefused] = useState(false);
 
   /*
-   * Feedback #453: the teacher comes from Pédagogiques → Affectation, the
-   * (classe, matière, enseignant) triples. Once the classe and matière are
-   * chosen the assigned teacher is filled in — unless the user already picked
-   * one by hand — and both lists put the class's assignments first.
+   * Feedback #453 → #459: the user chooses only the CLASSE and a MATIÈRE that
+   * class has in Pédagogiques → Affectation (classe, matière, enseignant); the
+   * teacher IS that affectation's, shown read-only. A class with no affectation
+   * yet falls back to free subject/teacher pickers (and says where to add them)
+   * rather than leaving the séance impossible to create.
    */
-  const [affectations, setAffectations] = useState<CourseTeacherAssignment[]>([]);
-  const [teacherAuto, setTeacherAuto] = useState(false);
+  const [affectations, setAffectations] = useState<CourseTeacherAssignment[] | null>(null);
+  const { selected: selectedYear } = useAcademicYear();
   useEffect(() => {
     let live = true;
-    apiListAllCourseTeachers().then((a) => live && setAffectations(a)).catch(() => undefined);
+    apiListAllCourseTeachers().then((a) => live && setAffectations(a)).catch(() => live && setAffectations([]));
     return () => { live = false; };
   }, []);
   const classAffectations = useMemo(
-    () => (classeId ? affectations.filter((a) => String(a.classId) === String(classeId)) : []),
+    () => (classeId ? (affectations ?? []).filter((a) => String(a.classId) === String(classeId)) : []),
     [affectations, classeId],
   );
+  /** The class has affectations → subject list is those only, teacher is derived. */
+  const guided = classAffectations.length > 0;
   const assigned = useMemo(
     () => classAffectations.find((a) => String(a.courseId) === String(matiereId)) ?? null,
     [classAffectations, matiereId],
   );
+  // The teacher follows the (classe, matière) affectation.
   useEffect(() => {
-    if (editing || !assigned) return;
-    if (!professeurId || teacherAuto) {
-      setProfesseurId(String(assigned.teacherId));
-      setTeacherAuto(true);
-    }
+    if (guided && assigned) setProfesseurId(String(assigned.teacherId));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assigned]);
+  }, [guided, assigned]);
+  // Changing class drops a subject that is not one of the new class's.
+  useEffect(() => {
+    if (guided && matiereId && !classAffectations.some((a) => String(a.courseId) === String(matiereId))) setMatiereId('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [classeId, guided]);
 
   const courseOptions = useMemo(() => {
-    const assignedIds = new Set(classAffectations.map((a) => String(a.courseId)));
-    const opts = courses.map((c) => ({
-      id: String(c.id),
-      label: c.name,
-      hint: assignedIds.has(String(c.id)) ? 'Affectée à cette classe' : c.code ?? null,
-    }));
-    return [...opts.filter((o) => assignedIds.has(o.id)), ...opts.filter((o) => !assignedIds.has(o.id))];
-  }, [courses, classAffectations]);
-  const teacherOptions = useMemo(() => {
-    const assignedId = assigned ? String(assigned.teacherId) : null;
-    const opts = teachers.map((t) => ({
-      id: String(t.id),
-      label: t.name,
-      hint: String(t.id) === assignedId ? 'Affecté à cette matière' : t.subject ?? t.email ?? null,
-    }));
-    return assignedId ? [...opts.filter((o) => o.id === assignedId), ...opts.filter((o) => o.id !== assignedId)] : opts;
-  }, [teachers, assigned]);
+    if (guided) {
+      const byId = new Map(courses.map((c) => [String(c.id), c]));
+      const seen = new Set<string>();
+      return classAffectations
+        .filter((a) => !seen.has(String(a.courseId)) && seen.add(String(a.courseId)))
+        .map((a) => ({
+          id: String(a.courseId),
+          label: a.courseName ?? byId.get(String(a.courseId))?.name ?? `#${a.courseId}`,
+          hint: a.teacherName ?? null,
+        }));
+    }
+    return courses.map((c) => ({ id: String(c.id), label: c.name, hint: c.code ?? null }));
+  }, [courses, classAffectations, guided]);
+  const teacherName = assigned?.teacherName ?? teachers.find((t) => String(t.id) === String(professeurId))?.name ?? null;
+  const teacherOptions = useMemo(
+    () => teachers.map((t) => ({ id: String(t.id), label: t.name, hint: t.subject ?? t.email ?? null })),
+    [teachers],
+  );
   const classOptions = useMemo(
     () => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.course_name ?? null })),
     [classes],
@@ -265,35 +274,41 @@ export function SeanceFormModal({
       }
     >
       <div className="space-y-4">
-        {/* Classe → Matière → Professeur (feedback #453): the class narrows the
-            subjects, and the (classe, matière) affectation names the teacher. */}
+        {/* Classe → Matière (the class's affectations) → Enseignant (derived). */}
         <div className="grid gap-4 sm:grid-cols-2">
           <EntityPicker label="Classe" options={classOptions} value={classeId} onChange={setClasseId} required allowClear={false} placeholder="Rechercher une classe…" emptyText="Aucune classe" />
-          <EntityPicker label="Matière" options={courseOptions} value={matiereId} onChange={setMatiereId} required allowClear={false} placeholder="Rechercher une matière…" emptyText="Aucune matière" />
-          <div>
-            <EntityPicker
-              label="Professeur"
-              options={teacherOptions}
-              value={professeurId}
-              onChange={(v) => { setProfesseurId(v); setTeacherAuto(false); }}
-              required
-              allowClear={false}
-              placeholder="Rechercher un professeur…"
-              emptyText="Aucun professeur"
-            />
-            {assigned && (
-              <p className="mt-1 text-xs text-surface-500">
-                {teacherAuto || String(assigned.teacherId) === String(professeurId)
-                  ? `Enseignant affecté à cette matière pour cette classe (Pédagogiques → Affectation).`
-                  : `Affectation : ${assigned.teacherName ?? 'un autre enseignant'} — vous avez choisi un autre professeur.`}
-              </p>
-            )}
-            {classeId && matiereId && !assigned && (
-              <p className="mt-1 text-xs text-surface-500">Aucune affectation pour cette matière dans cette classe — choisissez le professeur.</p>
-            )}
-          </div>
+          <EntityPicker
+            label="Matière"
+            options={courseOptions}
+            value={matiereId}
+            onChange={setMatiereId}
+            required
+            allowClear={false}
+            disabled={!classeId}
+            placeholder={classeId ? 'Rechercher une matière…' : 'Choisissez d’abord la classe'}
+            emptyText="Aucune matière"
+          />
+          {guided || !classeId ? (
+            <div>
+              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Enseignant</span>
+              <div className="field flex min-h-[2.625rem] items-center bg-surface-50 text-surface-700 dark:bg-surface-800/60 dark:text-surface-200">
+                {teacherName ?? <span className="text-surface-400">{classeId ? 'Choisissez la matière' : '—'}</span>}
+              </div>
+              {assigned && <p className="mt-1 text-xs text-surface-500">Enseignant affecté à cette matière pour cette classe.</p>}
+            </div>
+          ) : (
+            <div>
+              <EntityPicker label="Enseignant" options={teacherOptions} value={professeurId} onChange={setProfesseurId} required allowClear={false} placeholder="Rechercher un enseignant…" emptyText="Aucun enseignant" />
+            </div>
+          )}
           <EntityPicker label="Salle (optionnel)" options={roomOptions} value={salleId} onChange={setSalleId} placeholder="Rechercher une salle…" emptyText="Aucune salle" />
         </div>
+        {classeId && affectations !== null && !guided && (
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+            Aucune matière n’est encore affectée à cette classe : choisissez la matière et l’enseignant ci-dessus, ou ajoutez les affectations dans{' '}
+            <Link to="/dashboard/pedagogiques?tab=affectation" className="font-semibold underline">Pédagogiques → Affectation</Link>.
+          </p>
+        )}
 
         <div className="grid gap-4 sm:grid-cols-4">
           <label className="block">
@@ -315,7 +330,7 @@ export function SeanceFormModal({
             <input type="time" className="field" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Période</span>
+            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Fréquence</span>
             <select className="field" value={weekParity} onChange={(e) => setWeekParity(e.target.value as 'all' | 'even' | 'odd')}>
               {(['all', 'even', 'odd'] as const).map((p) => (
                 <option key={p} value={p}>
@@ -328,29 +343,21 @@ export function SeanceFormModal({
 
         {!timesValid && <p className="text-sm text-red-600 dark:text-red-400">L'heure de fin doit suivre l'heure de début.</p>}
 
+        {/* Période on a small calendar (feedback #459): first day, then last. */}
+        <div>
+          <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Période</span>
+          <PeriodCalendar
+            from={validFrom}
+            to={validTo}
+            min={selectedYear?.startDate?.slice(0, 10)}
+            max={selectedYear?.endDate?.slice(0, 10)}
+            onChange={(f, tt) => { setValidFrom(f); setValidTo(tt); }}
+          />
+        </div>
+
         <details className="rounded-lg border border-surface-200 px-3 py-2 dark:border-surface-700">
-          <summary className="cursor-pointer text-sm font-medium text-surface-700 dark:text-surface-300">
-            Dates de validité et notes (optionnel)
-          </summary>
-          <div className="mt-3 space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">À partir du</span>
-                <input type="date" className="field" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} />
-              </label>
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Jusqu'au</span>
-                <input type="date" className="field" value={validTo} onChange={(e) => setValidTo(e.target.value)} />
-              </label>
-            </div>
-            <p className="text-xs text-surface-500">
-              Laissez vide pour que la séance couvre toute l'année académique.
-            </p>
-            <label className="block">
-              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Notes</span>
-              <textarea className="field" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />
-            </label>
-          </div>
+          <summary className="cursor-pointer text-sm font-medium text-surface-700 dark:text-surface-300">Notes (optionnel)</summary>
+          <textarea className="field mt-3" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />
         </details>
 
         {checking && (
