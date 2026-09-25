@@ -378,66 +378,32 @@ function StudentsTab() {
 
   return (
     <div className="space-y-4">
-      <div className="inline-flex rounded-lg border border-surface-200 p-0.5 dark:border-surface-700" role="group" aria-label={t('Students')}>
-        {(['active', 'archived'] as const).map((v) => (
-          <button
-            key={v}
-            type="button"
-            aria-pressed={view === v}
-            onClick={() => { setView(v); setStatus(''); setPage(1); }}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold transition-colors ${
-              view === v ? 'bg-brand-600 text-white' : 'text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
-            }`}
-          >
-            {v === 'active' ? <Users size={15} /> : <Archive size={15} />}
-            {v === 'active' ? t('Active students') : t('Archives')}
-            {v === 'archived' && archivedCount != null && (
-              <span className={`rounded-full px-1.5 text-xs ${view === v ? 'bg-white/20' : 'bg-surface-100 dark:bg-surface-800'}`}>{archivedCount}</span>
-            )}
-          </button>
-        ))}
-      </div>
-      {view === 'archived' && (
-        <p className="rounded-lg bg-surface-50 px-3 py-2 text-sm text-surface-600 dark:bg-surface-800/50 dark:text-surface-300">
-          {t('Students who dropped out. Nothing is deleted: restore a student to put them back in the active list.')}
-        </p>
-      )}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[12rem] flex-1">
-            <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" />
-            <input className="field w-full py-1.5 pl-8" placeholder={t('Search name or email…')} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
-          </div>
-          {view === 'active' && (
-            <select className="field w-auto py-1.5" value={status} onChange={(e) => { setStatus(e.target.value as StudentStatus | ''); setPage(1); }}>
-              <option value="">{t('All statuses')}</option>
-              {STUDENT_STATUSES.filter((s) => s !== 'dropped_out').map((s) => (<option key={s} value={s}>{t(STUDENT_STATUS_LABELS[s])}</option>))}
-            </select>
-          )}
-          <select className="field w-auto py-1.5" value={programId} onChange={(e) => { setProgramId(e.target.value); setPage(1); }}>
-            <option value="">{t('All programs')}</option>
-            {programs.map((p) => (<option key={p.id} value={p.id}>{p.name}</option>))}
-          </select>
-          <select className="field w-auto py-1.5" value={classId} onChange={(e) => { setClassId(e.target.value); setPage(1); }}>
-            <option value="">{t('All classes')}</option>
-            {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
-          </select>
-          <select className="field w-auto py-1.5" value={nationalityFilter} onChange={(e) => { setNationalityFilter(e.target.value); setPage(1); }}>
-            <option value="">{t('All nationalities')}</option>
-            {nationalities.map((n) => (<option key={n} value={n}>{n}</option>))}
-          </select>
-          {(status || programId || classId || nationalityFilter) && (
+      {/* Feedback #458: one header row (view switch left, actions right), then
+          ONE filter panel — search on top, the four filters in an even grid —
+          instead of controls wrapping onto three uneven rows. */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-lg border border-surface-200 p-0.5 dark:border-surface-700" role="group" aria-label={t('Students')}>
+          {(['active', 'archived'] as const).map((v) => (
             <button
-              className="rounded-lg px-3 py-2 text-xs font-semibold text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-              onClick={() => { setStatus(''); setProgramId(''); setClassId(''); setNationalityFilter(''); }}
+              key={v}
+              type="button"
+              aria-pressed={view === v}
+              onClick={() => { setView(v); setStatus(''); setPage(1); }}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold transition-colors ${
+                view === v ? 'bg-brand-600 text-white' : 'text-surface-600 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
+              }`}
             >
-              {t('Clear filters')}
+              {v === 'active' ? <Users size={15} /> : <Archive size={15} />}
+              {v === 'active' ? t('Active students') : t('Archives')}
+              {v === 'archived' && archivedCount != null && (
+                <span className={`rounded-full px-1.5 text-xs ${view === v ? 'bg-white/20' : 'bg-surface-100 dark:bg-surface-800'}`}>{archivedCount}</span>
+              )}
             </button>
-          )}
+          ))}
         </div>
         <div className="flex items-center gap-2">
           <button
-            className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
+            className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
             onClick={exportCsv}
             disabled={exporting}
             title={t('Download every student with all their details')}
@@ -451,7 +417,51 @@ function StudentsTab() {
           )}
         </div>
       </div>
+      {view === 'archived' && (
+        <p className="rounded-lg bg-surface-50 px-3 py-2 text-sm text-surface-600 dark:bg-surface-800/50 dark:text-surface-300">
+          {t('Students who dropped out. Nothing is deleted: restore a student to put them back in the active list.')}
+        </p>
+      )}
 
+      <div className="card space-y-3 p-4">
+        <div className="relative">
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
+          <input className="field w-full pl-9" placeholder={t('Search name or email…')} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        </div>
+        <div className={`grid gap-3 sm:grid-cols-2 ${view === 'active' ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
+          {view === 'active' && (
+            <select className="field w-full" value={status} onChange={(e) => { setStatus(e.target.value as StudentStatus | ''); setPage(1); }} aria-label={t('Status')}>
+              <option value="">{t('All statuses')}</option>
+              {STUDENT_STATUSES.filter((s) => s !== 'dropped_out').map((s) => (<option key={s} value={s}>{t(STUDENT_STATUS_LABELS[s])}</option>))}
+            </select>
+          )}
+          <select className="field w-full truncate" value={programId} onChange={(e) => { setProgramId(e.target.value); setPage(1); }} aria-label={t('Program')}>
+            <option value="">{t('All programs')}</option>
+            {programs.map((p) => (<option key={p.id} value={p.id}>{p.name}</option>))}
+          </select>
+          <select className="field w-full" value={classId} onChange={(e) => { setClassId(e.target.value); setPage(1); }} aria-label={t('Class')}>
+            <option value="">{t('All classes')}</option>
+            {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+          </select>
+          <select className="field w-full" value={nationalityFilter} onChange={(e) => { setNationalityFilter(e.target.value); setPage(1); }} aria-label={t('Nationality')}>
+            <option value="">{t('All nationalities')}</option>
+            {nationalities.map((n) => (<option key={n} value={n}>{n}</option>))}
+          </select>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-100 pt-3 text-sm dark:border-surface-800">
+          <span className="text-surface-500">
+            {loading ? t('Loading…') : `${filtered.length} ${t(filtered.length === 1 ? 'student' : 'students')}`}
+          </span>
+          {(status || programId || classId || nationalityFilter || search) && (
+            <button
+              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
+              onClick={() => { setStatus(''); setProgramId(''); setClassId(''); setNationalityFilter(''); setSearch(''); setPage(1); }}
+            >
+              <X size={13} /> {t('Clear filters')}
+            </button>
+          )}
+        </div>
+      </div>
       {mayWrite && showForm && (
         <AddStudentModal
           programs={programs}
@@ -478,7 +488,6 @@ function StudentsTab() {
               <thead>
                 <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
                   <th className="px-4 py-3 font-medium">{t('Name')}</th>
-                  <th className="px-4 py-3 font-medium">{t('Email')}</th>
                   <th className="px-4 py-3 font-medium">{t('Program')}</th>
                   <th className="px-4 py-3 font-medium">{t('Class')}</th>
                   <th className="px-4 py-3 font-medium">{t('Status')}</th>
@@ -495,14 +504,20 @@ function StudentsTab() {
                     <td className="px-4 py-3 font-medium">
                       <span className="inline-flex items-center gap-2">
                         <StudentAvatar name={s.name} photo={photos[String(s.id)]} size="sm" />
-                        {s.name}
+                        {/* The email sits under the name (feedback #458) — its own
+                            column pushed Actions off the edge of the table. */}
+                        <span className="flex min-w-0 flex-col">
+                          <span>{s.name}</span>
+                          {s.email && <span className="truncate text-xs font-normal text-surface-500">{s.email}</span>}
+                        </span>
                         {s.is_redoublant && <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">{t('Redoublant')}</span>}
                         {s.is_scholarship && <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">{t('Scholarship')}</span>}
                         <ChevronRight size={13} className="text-surface-300 dark:text-surface-600" />
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{s.email}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{programName(s.program_id)}</td>
+                    <td className="max-w-[16rem] px-4 py-3 text-surface-600 dark:text-surface-300">
+                      <span className="line-clamp-2" title={programName(s.program_id)}>{programName(s.program_id)}</span>
+                    </td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{cohortName(s.class_id) || <span className="text-surface-300 dark:text-surface-600">—</span>}</td>
                     <td className="px-4 py-3"><StudentStatusBadge status={s.status} /></td>
                     <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
