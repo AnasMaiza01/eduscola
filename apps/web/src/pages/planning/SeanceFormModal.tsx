@@ -3,6 +3,8 @@ import { AlertTriangle, Loader2 } from 'lucide-react';
 import {
   apiCheckSeanceConflicts,
   apiCreateSeance,
+  apiListAllCourseTeachers,
+  CourseTeacherAssignment,
   apiUpdateSeance,
   Seance,
   SeanceConflict,
@@ -81,14 +83,54 @@ export function SeanceFormModal({
   /** Set once the server has refused this exact form — enables the override. */
   const [refused, setRefused] = useState(false);
 
-  const courseOptions = useMemo(
-    () => courses.map((c) => ({ id: String(c.id), label: c.name, hint: c.code ?? null })),
-    [courses],
+  /*
+   * Feedback #453: the teacher comes from Pédagogiques → Affectation, the
+   * (classe, matière, enseignant) triples. Once the classe and matière are
+   * chosen the assigned teacher is filled in — unless the user already picked
+   * one by hand — and both lists put the class's assignments first.
+   */
+  const [affectations, setAffectations] = useState<CourseTeacherAssignment[]>([]);
+  const [teacherAuto, setTeacherAuto] = useState(false);
+  useEffect(() => {
+    let live = true;
+    apiListAllCourseTeachers().then((a) => live && setAffectations(a)).catch(() => undefined);
+    return () => { live = false; };
+  }, []);
+  const classAffectations = useMemo(
+    () => (classeId ? affectations.filter((a) => String(a.classId) === String(classeId)) : []),
+    [affectations, classeId],
   );
-  const teacherOptions = useMemo(
-    () => teachers.map((t) => ({ id: String(t.id), label: t.name, hint: t.subject ?? t.email ?? null })),
-    [teachers],
+  const assigned = useMemo(
+    () => classAffectations.find((a) => String(a.courseId) === String(matiereId)) ?? null,
+    [classAffectations, matiereId],
   );
+  useEffect(() => {
+    if (editing || !assigned) return;
+    if (!professeurId || teacherAuto) {
+      setProfesseurId(String(assigned.teacherId));
+      setTeacherAuto(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assigned]);
+
+  const courseOptions = useMemo(() => {
+    const assignedIds = new Set(classAffectations.map((a) => String(a.courseId)));
+    const opts = courses.map((c) => ({
+      id: String(c.id),
+      label: c.name,
+      hint: assignedIds.has(String(c.id)) ? 'Affectée à cette classe' : c.code ?? null,
+    }));
+    return [...opts.filter((o) => assignedIds.has(o.id)), ...opts.filter((o) => !assignedIds.has(o.id))];
+  }, [courses, classAffectations]);
+  const teacherOptions = useMemo(() => {
+    const assignedId = assigned ? String(assigned.teacherId) : null;
+    const opts = teachers.map((t) => ({
+      id: String(t.id),
+      label: t.name,
+      hint: String(t.id) === assignedId ? 'Affecté à cette matière' : t.subject ?? t.email ?? null,
+    }));
+    return assignedId ? [...opts.filter((o) => o.id === assignedId), ...opts.filter((o) => o.id !== assignedId)] : opts;
+  }, [teachers, assigned]);
   const classOptions = useMemo(
     () => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.course_name ?? null })),
     [classes],
@@ -223,10 +265,33 @@ export function SeanceFormModal({
       }
     >
       <div className="space-y-4">
+        {/* Classe → Matière → Professeur (feedback #453): the class narrows the
+            subjects, and the (classe, matière) affectation names the teacher. */}
         <div className="grid gap-4 sm:grid-cols-2">
-          <EntityPicker label="Matière" options={courseOptions} value={matiereId} onChange={setMatiereId} required allowClear={false} placeholder="Rechercher une matière…" emptyText="Aucune matière" />
-          <EntityPicker label="Professeur" options={teacherOptions} value={professeurId} onChange={setProfesseurId} required allowClear={false} placeholder="Rechercher un professeur…" emptyText="Aucun professeur" />
           <EntityPicker label="Classe" options={classOptions} value={classeId} onChange={setClasseId} required allowClear={false} placeholder="Rechercher une classe…" emptyText="Aucune classe" />
+          <EntityPicker label="Matière" options={courseOptions} value={matiereId} onChange={setMatiereId} required allowClear={false} placeholder="Rechercher une matière…" emptyText="Aucune matière" />
+          <div>
+            <EntityPicker
+              label="Professeur"
+              options={teacherOptions}
+              value={professeurId}
+              onChange={(v) => { setProfesseurId(v); setTeacherAuto(false); }}
+              required
+              allowClear={false}
+              placeholder="Rechercher un professeur…"
+              emptyText="Aucun professeur"
+            />
+            {assigned && (
+              <p className="mt-1 text-xs text-surface-500">
+                {teacherAuto || String(assigned.teacherId) === String(professeurId)
+                  ? `Enseignant affecté à cette matière pour cette classe (Pédagogiques → Affectation).`
+                  : `Affectation : ${assigned.teacherName ?? 'un autre enseignant'} — vous avez choisi un autre professeur.`}
+              </p>
+            )}
+            {classeId && matiereId && !assigned && (
+              <p className="mt-1 text-xs text-surface-500">Aucune affectation pour cette matière dans cette classe — choisissez le professeur.</p>
+            )}
+          </div>
           <EntityPicker label="Salle (optionnel)" options={roomOptions} value={salleId} onChange={setSalleId} placeholder="Rechercher une salle…" emptyText="Aucune salle" />
         </div>
 
@@ -250,7 +315,7 @@ export function SeanceFormModal({
             <input type="time" className="field" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Semaines</span>
+            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Période</span>
             <select className="field" value={weekParity} onChange={(e) => setWeekParity(e.target.value as 'all' | 'even' | 'odd')}>
               {(['all', 'even', 'odd'] as const).map((p) => (
                 <option key={p} value={p}>
@@ -265,7 +330,7 @@ export function SeanceFormModal({
 
         <details className="rounded-lg border border-surface-200 px-3 py-2 dark:border-surface-700">
           <summary className="cursor-pointer text-sm font-medium text-surface-700 dark:text-surface-300">
-            Période et notes (optionnel)
+            Dates de validité et notes (optionnel)
           </summary>
           <div className="mt-3 space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">

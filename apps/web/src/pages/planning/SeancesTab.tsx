@@ -121,6 +121,14 @@ export function SeancesTab() {
   const teacherOptions = useMemo(() => teachers.map((t) => ({ id: String(t.id), label: t.name, hint: t.subject ?? null })), [teachers]);
   const classOptions = useMemo(() => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.course_name ?? null })), [classes]);
 
+  // A new séance starts from what the filters already say (feedback #453:
+  // "Classe déjà sélectionnée") — the class, subject and teacher being viewed.
+  const filterDefaults: Partial<SeanceInput> = {
+    ...(classeId ? { classeId } : {}),
+    ...(matiereId ? { matiereId } : {}),
+    ...(professeurId ? { professeurId } : {}),
+  };
+
   const total = useMemo(
     () => (week?.days ?? []).reduce((n, d) => n + d.occurrences.length, 0),
     [week],
@@ -218,7 +226,7 @@ export function SeancesTab() {
               <RefreshCw size={15} />
             </button>
             {canWrite && (
-              <button type="button" className="btn-primary" onClick={() => setEditing({ seance: null })}>
+              <button type="button" className="btn-primary" onClick={() => setEditing({ seance: null, defaults: filterDefaults })}>
                 <CalendarPlus size={16} /> Nouvelle séance
               </button>
             )}
@@ -295,7 +303,7 @@ export function SeancesTab() {
                     {canWrite && (
                       <button
                         type="button"
-                        onClick={() => setEditing({ seance: null, defaults: { dayOfWeek: day.dayOfWeek } })}
+                        onClick={() => setEditing({ seance: null, defaults: { ...filterDefaults, dayOfWeek: day.dayOfWeek } })}
                         className="w-full rounded-lg border border-dashed border-surface-300 py-2 text-xs text-surface-500 transition hover:border-brand-400 hover:text-brand-600 dark:border-surface-700 dark:hover:border-brand-500"
                       >
                         + Ajouter
