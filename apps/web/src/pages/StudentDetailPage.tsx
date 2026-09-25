@@ -136,13 +136,10 @@ const SECTIONS: Section[] = [
       { key: 'previous_level', label: 'Previous level' },
     ],
   },
-  {
-    title: 'Fees',
-    fields: [
-      { key: 'total_due', label: 'Total due', kind: 'number' },
-      { key: 'total_paid', label: 'Total paid', kind: 'number' },
-    ],
-  },
+  // No "Fees" section (feedback #451): total_due/total_paid on the record are
+  // frozen import figures the payments ledger never updates, so showing — let
+  // alone editing — them beside the Paiements tab gave two disagreeing
+  // balances. Money lives in Paiements / Finances.
 ];
 
 /** `date` inputs need YYYY-MM-DD; Postgres dates arrive as full ISO timestamps. */
@@ -191,7 +188,6 @@ const SECTION_ICON: Record<string, LucideIcon> = {
   'International student': Globe,
   Family: Users,
   'Prior education': BookOpen,
-  Fees: Wallet,
 };
 
 export function StudentDetailPage() {
@@ -460,7 +456,6 @@ export function StudentDetailPage() {
     if (f.kind === 'date') return toDateInput(v);
     if (f.kind === 'program') return programName(v);
     if (f.kind === 'cohort') return cohortName(v);
-    if (f.key === 'total_due' || f.key === 'total_paid') return money(v);
     return String(v);
   }
 
