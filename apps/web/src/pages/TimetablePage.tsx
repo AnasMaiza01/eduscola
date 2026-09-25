@@ -320,26 +320,51 @@ export function TimetablePage() {
     if (!week) return;
     const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
     const heading = `${esc(className ?? t('All classes'))} — ${esc(t('Week'))} ${week.isoWeek} · ${longDate(week.weekStart)} – ${longDate(week.weekEnd)}${selectedYear ? ` · ${esc(selectedYear.name)}` : ''}`;
-    const cols = days.map((d) => {
-      const list = [...(itemsByDate.get(d.date) ?? [])].sort((a, b) => a.start - b.start);
-      const body = d.holiday
-        ? `<p class="holiday">${esc(d.holiday.title)}</p>`
-        : list.length === 0
-          ? '<p class="empty">—</p>'
-          : list.map((it) => `<div class="item${it.kind === 'exam' ? ' exam' : ''}${it.cancelled ? ' cancelled' : ''}">
-              <b>${fmtMin(it.start)}–${fmtMin(it.end)}</b>${it.kind === 'exam' ? ` <span class="tag">${esc(t('Exam'))}</span>` : ''}<br>${esc(it.title)}
-              ${it.teacher ? `<br><small>${esc(it.teacher)}</small>` : ''}${it.room ? `<br><small>${esc(it.room)}</small>` : ''}${!className && it.klass ? `<br><small>${esc(it.klass)}</small>` : ''}
-            </div>`).join('');
-      return `<td><h3>${DAY_LABELS[d.dayOfWeek - 1]} <small>${shortDate(d.date)}</small></h3>${body}</td>`;
-    }).join('');
+    /*
+     * Printed as a real timetable (feedback #454, "the time bar is not clear
+     * enough"): one ROW per time slot with the hours in a bold left column, one
+     * column per day. A slot = a distinct start–end among the week's items, so
+     * a school on fixed blocks (08:30–10:00, 10:15–11:45…) gets exactly those
+     * rows; an odd-length item simply gets its own row.
+     */
+    const slots = [...new Map(allItems.map((it) => [`${it.start}-${it.end}`, { start: it.start, end: it.end }])).values()]
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+    const cell = (it: CalItem) => `<div class="item${it.kind === 'exam' ? ' exam' : ''}${it.cancelled ? ' cancelled' : ''}">
+        <div class="title">${it.kind === 'exam' ? `<span class="tag">${esc(t('Exam'))}</span> ` : ''}${esc(it.title)}</div>
+        ${it.teacher ? `<div class="meta">${esc(it.teacher)}</div>` : ''}${it.room ? `<div class="meta">${esc(t('Room'))} ${esc(it.room)}</div>` : ''}${!className && it.klass ? `<div class="meta">${esc(it.klass)}</div>` : ''}
+      </div>`;
+    const head = `<tr><th class="time">${esc(t('Time'))}</th>${days.map((d) => `<th>${DAY_LABELS[d.dayOfWeek - 1]}<br><small>${shortDate(d.date)}</small></th>`).join('')}</tr>`;
+    const holidayCells = new Set<string>();
+    const rows = slots.length === 0
+      ? `<tr><td class="time">—</td>${days.map((d) => `<td class="${d.holiday ? 'holiday' : 'empty'}">${d.holiday ? esc(d.holiday.title) : '—'}</td>`).join('')}</tr>`
+      : slots.map((sl, i) => `<tr><td class="time">${fmtMin(sl.start)}<span>–</span>${fmtMin(sl.end)}</td>${days.map((d) => {
+          if (d.holiday) {
+            if (holidayCells.has(d.date)) return '';
+            holidayCells.add(d.date);
+            return `<td class="holiday" rowspan="${slots.length}">${esc(d.holiday.title)}</td>`;
+          }
+          const here = (itemsByDate.get(d.date) ?? []).filter((it) => it.start === sl.start && it.end === sl.end);
+          return `<td${i % 2 ? ' class="alt"' : ''}>${here.map(cell).join('')}</td>`;
+        }).join('')}</tr>`).join('');
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${heading}</title><style>
-      body{font-family:system-ui,sans-serif;margin:16mm;color:#111}h1{font-size:16px;margin:0 0 10px}
-      table{width:100%;border-collapse:collapse;table-layout:fixed}td{vertical-align:top;border:1px solid #bbb;padding:6px;font-size:11px}
-      h3{font-size:12px;margin:0 0 6px;border-bottom:1px solid #999;padding-bottom:3px}h3 small{font-weight:normal;color:#555}
-      .item{border:1px solid #999;border-radius:4px;padding:4px;margin-bottom:5px;page-break-inside:avoid}.item.exam{border-color:#b45309;background:#fef3c7}
-      .item.cancelled{color:#777;text-decoration:line-through}.tag{font-size:9px;text-transform:uppercase;border:1px solid #b45309;border-radius:3px;padding:0 3px}
-      small{color:#444}.empty,.holiday{text-align:center;color:#666}.holiday{font-style:italic}@page{size:landscape;margin:10mm}
-    </style></head><body><h1>${heading}</h1><table><tr>${cols}</tr></table></body></html>`;
+      body{font-family:system-ui,sans-serif;margin:0;color:#111}h1{font-size:15px;margin:0 0 8px}
+      table{width:100%;border-collapse:collapse;table-layout:fixed}
+      th,td{border:1px solid #888;padding:5px;font-size:10.5px;vertical-align:top}
+      th{background:#1e293b;color:#fff;font-size:11.5px;text-align:center}th small{font-weight:normal;color:#cbd5e1}
+      th.time,td.time{width:78px}
+      td.time{background:#e2e8f0;font-weight:700;font-size:12px;text-align:center;vertical-align:middle;white-space:nowrap}
+      td.time span{display:block;line-height:1;color:#475569;font-weight:400}
+      td.alt{background:#f8fafc}
+      tbody td{height:${slots.length > 6 ? 48 : 72}px}
+      .item{border-left:3px solid #334155;background:#f1f5f9;padding:3px 5px;margin-bottom:3px;page-break-inside:avoid}
+      .item .title{font-weight:600}.item .meta{color:#374151}
+      .item.exam{border-left-color:#b45309;background:#fef3c7}.item.cancelled{color:#777;text-decoration:line-through}
+      .tag{font-size:8.5px;text-transform:uppercase;border:1px solid #b45309;border-radius:3px;padding:0 3px;color:#92400e}
+      td.holiday{text-align:center;vertical-align:middle;font-style:italic;color:#555;background:#fffbeb}
+      td.empty{color:#999;text-align:center}
+      tr{page-break-inside:avoid}@page{size:A4 landscape;margin:10mm}
+      *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    </style></head><body><h1>${heading}</h1><table><thead>${head}</thead><tbody>${rows}</tbody></table></body></html>`;
     const w = window.open('', '_blank', 'width=1100,height=750');
     if (!w) { setError(t('The browser blocked the print window. Allow pop-ups for this site and try again.')); return; }
     w.document.write(html);
