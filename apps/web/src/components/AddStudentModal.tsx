@@ -107,7 +107,9 @@ const SECTIONS: { title: string; fields: FieldDef[] }[] = [
       { key: 'bac_type', label: 'Baccalaureate type' },
       { key: 'bac_year', label: 'Baccalaureate year', kind: 'number' },
       { key: 'bac_mention', label: 'Mention' },
-      { key: 'previous_school', label: 'Previous school' },
+      { key: 'previous_school', label: 'Previous institution' },
+      { key: 'previous_diploma', label: 'Diploma obtained' },
+      { key: 'previous_diploma_year', label: 'Year obtained', kind: 'number' },
     ],
   },
   {

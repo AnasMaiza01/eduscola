@@ -130,7 +130,9 @@ const SECTIONS: Section[] = [
       { key: 'bac_type', label: 'Baccalaureate type' },
       { key: 'bac_year', label: 'Baccalaureate year', kind: 'number' },
       { key: 'bac_mention', label: 'Mention' },
-      { key: 'previous_school', label: 'Previous school' },
+      { key: 'previous_school', label: 'Previous institution' },
+      { key: 'previous_diploma', label: 'Diploma obtained' },
+      { key: 'previous_diploma_year', label: 'Year obtained', kind: 'number' },
       { key: 'previous_level', label: 'Previous level' },
     ],
   },
@@ -790,7 +792,7 @@ export function StudentDetailPage() {
                 {section.fields.map((f) => (
                   <div key={String(f.key)}>
                     <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-                      {f.label}
+                      {t(f.label)}
                     </label>
                     <FieldInput
                       def={f}
@@ -859,7 +861,7 @@ export function StudentDetailPage() {
                 <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
                   {filled.map((f) => (
                     <div key={String(f.key)}>
-                      <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{f.label}</dt>
+                      <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t(f.label)}</dt>
                       <dd className="mt-0.5 break-words text-sm text-surface-800 dark:text-surface-200">
                         {display(f, student)}
                       </dd>

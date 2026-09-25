@@ -1224,6 +1224,9 @@ model StudentsStudent {
   previous_school           String?
   previous_program          String?
   previous_level            String?
+  /// Diploma obtained before enrolling + its year (students 0017, feedback #450)
+  previous_diploma          String?
+  previous_diploma_year     Int?
   is_cancelled              Boolean?
   updated_at                DateTime?            @default(now()) @db.Timestamptz(6)
   deleted_at                DateTime?            @db.Timestamptz(6)

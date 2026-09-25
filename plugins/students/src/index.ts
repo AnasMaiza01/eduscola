@@ -55,7 +55,7 @@ const FULL_COLUMNS = [
   'arrival_date::text AS arrival_date', 'pre_registration_date::text AS pre_registration_date',
   'bac_type', 'bac_year', 'bac_mention',
   'total_due', 'total_paid', 'academic_year_id',
-  'previous_school', 'previous_program', 'previous_level',
+  'previous_school', 'previous_program', 'previous_level', 'previous_diploma', 'previous_diploma_year',
   // International-student extras (migration 0006) + re-enrolment link.
   'visa_type', 'visa_expiry::text AS visa_expiry', 'equivalence_assessment', 'language_proficiency',
   'previous_student_id', 'person_id',
@@ -113,7 +113,7 @@ const EDITABLE_COLUMNS = [
   'arrival_date', 'pre_registration_date',
   'bac_type', 'bac_year', 'bac_mention',
   'total_due', 'total_paid', 'academic_year_id',
-  'previous_school', 'previous_program', 'previous_level',
+  'previous_school', 'previous_program', 'previous_level', 'previous_diploma', 'previous_diploma_year',
   'visa_type', 'visa_expiry', 'equivalence_assessment', 'language_proficiency',
   'status', 'is_international', 'specialization',
 ] as const;
@@ -135,7 +135,7 @@ const REENROLL_COLUMNS = [
   'parent_phone', 'parent_email', 'mother_name', 'father_name',
   'arrival_date', 'pre_registration_date',
   'bac_type', 'bac_year', 'bac_mention',
-  'previous_school', 'previous_program', 'previous_level',
+  'previous_school', 'previous_program', 'previous_level', 'previous_diploma', 'previous_diploma_year',
   'visa_type', 'visa_expiry', 'equivalence_assessment', 'language_proficiency',
   'is_international', 'specialization',
 ] as const;
@@ -943,6 +943,18 @@ const students: PluginModule = {
         up: `ALTER TABLE students__student ADD COLUMN IF NOT EXISTS photo_thumb TEXT;`,
         down: `ALTER TABLE students__student DROP COLUMN IF EXISTS photo_thumb;`,
       },
+      {
+        // Prior education names the diploma obtained and its year (feedback
+        // #450, "le diplôme + année d'obtention"), beside the previous
+        // establishment. Free text + integer, like bac_type/bac_year.
+        id: '0017_student_previous_diploma',
+        up: `
+          ALTER TABLE students__student ADD COLUMN IF NOT EXISTS previous_diploma TEXT;
+          ALTER TABLE students__student ADD COLUMN IF NOT EXISTS previous_diploma_year INTEGER;`,
+        down: `
+          ALTER TABLE students__student DROP COLUMN IF EXISTS previous_diploma_year;
+          ALTER TABLE students__student DROP COLUMN IF EXISTS previous_diploma;`,
+      },
     ],
   },
 
@@ -995,6 +1007,8 @@ const students: PluginModule = {
       bind('previous_school', pick(body, 'previousSchool', 'previous_school'));
       bind('previous_program', pick(body, 'previousProgram', 'previous_program'));
       bind('previous_level', pick(body, 'previousLevel', 'previous_level'));
+      bind('previous_diploma', pick(body, 'previousDiploma', 'previous_diploma'));
+      bind('previous_diploma_year', pick(body, 'previousDiplomaYear', 'previous_diploma_year'));
       bind('visa_type', pick(body, 'visaType', 'visa_type'));
       bind('visa_expiry', pick(body, 'visaExpiry', 'visa_expiry'));
       bind('equivalence_assessment', pick(body, 'equivalenceAssessment', 'equivalence_assessment'));
@@ -1526,7 +1540,7 @@ const students: PluginModule = {
           src.parent_phone, src.parent_email, src.mother_name, src.father_name,
           src.arrival_date, src.pre_registration_date,
           src.bac_type, src.bac_year, src.bac_mention,
-          src.previous_school, src.previous_program, src.previous_level,
+          src.previous_school, src.previous_program, src.previous_level, src.previous_diploma, src.previous_diploma_year,
           src.visa_type, src.visa_expiry, src.equivalence_assessment, src.language_proficiency,
           src.is_international, src.specialization,
           yearLabel, academicYearId, id, true,

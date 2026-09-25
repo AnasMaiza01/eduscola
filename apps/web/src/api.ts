@@ -801,6 +801,8 @@ export interface StudentDetail extends Student {
   previous_school?: string | null;
   previous_program?: string | null;
   previous_level?: string | null;
+  previous_diploma?: string | null;
+  previous_diploma_year?: number | null;
   // International students + re-enrolment
   visa_type?: string | null;
   visa_expiry?: string | null;
