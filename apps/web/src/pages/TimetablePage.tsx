@@ -10,6 +10,7 @@ import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAuth } from '../auth';
 import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
+import { useBranding } from '../branding';
 import { EntityPicker } from '../components/EntityPicker';
 import { Modal } from '../components/ui/Modal';
 import { DAY_LABELS, PARITY_LABELS, longDate, shiftDays, shortDate, todayIso } from './planning/constants';
@@ -83,6 +84,17 @@ const SUBJECT_STYLES = [
   { block: 'border-lime-300 bg-lime-100 text-lime-950 dark:border-lime-500/50 dark:bg-lime-500/20 dark:text-lime-50', dot: 'bg-lime-400' },
   { block: 'border-cyan-300 bg-cyan-100 text-cyan-950 dark:border-cyan-500/50 dark:bg-cyan-500/20 dark:text-cyan-50', dot: 'bg-cyan-400' },
 ];
+/** The same ten subject colours for the PRINTED week (fill, accent), in SUBJECT_STYLES order. */
+const PRINT_COLORS: Array<[string, string]> = [
+  ['#e0f2fe', '#0284c7'], ['#ffe4e6', '#e11d48'], ['#d1fae5', '#059669'], ['#ede9fe', '#7c3aed'], ['#ffedd5', '#ea580c'],
+  ['#ccfbf1', '#0d9488'], ['#fae8ff', '#c026d3'], ['#e0e7ff', '#4f46e5'], ['#ecfccb', '#65a30d'], ['#cffafe', '#0891b2'],
+];
+function printColorOf(colorKey: string): [string, string] {
+  let h = 0;
+  for (const ch of colorKey) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return PRINT_COLORS[h % PRINT_COLORS.length];
+}
+
 const EXAM_STYLE = { block: 'border-amber-400 bg-amber-100 text-amber-950 dark:border-amber-500/60 dark:bg-amber-500/25 dark:text-amber-50', dot: 'bg-amber-400' };
 const CANCELLED_STYLE = { block: 'border-surface-300 bg-surface-100 text-surface-500 dark:border-surface-600 dark:bg-surface-800 dark:text-surface-400', dot: 'bg-surface-400' };
 
@@ -153,6 +165,7 @@ export function TimetablePage() {
   const mustPickClass = !learner && user?.role !== 'Teacher';
   const mayEdit = useStaffWrite('timetabling');
   const { academicYearId, selected: selectedYear } = useAcademicYear();
+  const { branding } = useBranding();
 
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [classeId, setClasseId] = useState('');
@@ -323,16 +336,22 @@ export function TimetablePage() {
   const printWeek = () => {
     if (!week) return;
     const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-    const heading = `${esc(className ?? t('All classes'))} — ${esc(t('Week'))} ${week.isoWeek} · ${longDate(week.weekStart)} – ${longDate(week.weekEnd)}${selectedYear ? ` · ${esc(selectedYear.name)}` : ''}`;
     /*
-     * Printed as the on-screen time grid (feedback #454 + #457: "the time in the
-     * document to print should be from 8:00 to 18:00"): a FIXED time axis — the
-     * same gridStart..gridEnd the page draws, 08:00–18:00 widened only when a
-     * session falls outside — with a labelled line every hour, one column per
-     * day, and each session placed at its real start and height. Overlaps sit
-     * side by side (the page's own lane placement).
+     * A school DOCUMENT, not a screenshot of the page (feedback #454 → #457 →
+     * #461): the school's logo and name, the class, its programme, the year and
+     * the week in a header; the week on a fixed 08:00–18:00 time axis with a
+     * labelled line every hour; each subject in the colour it has on screen,
+     * with teacher and room; a subject legend and a "printed on" footer.
      */
-    const PX = 60; // px per hour: 10 h = 600 px, fills one A4 landscape page
+    const schoolName = branding?.name ?? '';
+    const logo = branding?.logoUrl ?? null;
+    const brand = branding?.primaryColor ?? '#1e293b';
+    const klass = classes.find((c) => String(c.id) === String(classeId));
+    const title = className ?? (learner ? t('My timetable') : t('All classes'));
+    const programme = klass?.program_name ?? null;
+    const period = `${esc(t('Week'))} ${week.isoWeek} · ${longDate(week.weekStart)} – ${longDate(week.weekEnd)}`;
+    const printedOn = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeStyle: 'short' }).format(new Date());
+    const PX = 56; // px per hour: 10 h = 560 px, leaves room for header + legend on A4 landscape
     const bodyH = ((gridEnd - gridStart) / 60) * PX;
     const y = (min: number) => ((min - gridStart) / 60) * PX;
     const hourLabels = hours.concat(gridEnd).map((h) => `<div class="hl" style="top:${y(h)}px">${fmtMin(h)}</div>`).join('');
@@ -342,37 +361,69 @@ export function TimetablePage() {
       const blocks = (placedByDate.get(d.date) ?? []).map((it) => {
         const w = 100 / it.lanes;
         const h = Math.max(18, y(it.end) - y(it.start) - 2);
-        return `<div class="item${it.kind === 'exam' ? ' exam' : ''}${it.cancelled ? ' cancelled' : ''}" style="top:${y(it.start) + 1}px;height:${h}px;left:calc(${it.lane * w}% + 2px);width:calc(${w}% - 4px)">
-          <div class="time">${fmtMin(it.start)}–${fmtMin(it.end)}${it.kind === 'exam' ? ` <span class="tag">${esc(t('Exam'))}</span>` : ''}</div>
+        const [fill, accent] = it.kind === 'exam' ? ['#fef3c7', '#b45309'] : it.cancelled ? ['#f1f5f9', '#94a3b8'] : printColorOf(it.colorKey);
+        return `<div class="item${it.cancelled ? ' cancelled' : ''}" style="top:${y(it.start) + 1}px;height:${h}px;left:calc(${it.lane * w}% + 2px);width:calc(${w}% - 4px);background:${fill};border-color:${accent}">
+          <div class="time">${fmtMin(it.start)}–${fmtMin(it.end)}${it.kind === 'exam' ? ` <span class="tag">${esc(t('Exam'))}</span>` : ''}${it.cancelled ? ` <span class="tag grey">${esc(t('Cancelled'))}</span>` : ''}</div>
           <div class="title">${esc(it.title)}</div>
           ${it.teacher ? `<div class="meta">${esc(it.teacher)}</div>` : ''}${it.room ? `<div class="meta">${esc(t('Room'))} ${esc(it.room)}</div>` : ''}${!className && it.klass ? `<div class="meta">${esc(it.klass)}</div>` : ''}
         </div>`;
       }).join('');
       return `<div class="day">${hourLines}${blocks}</div>`;
     };
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${heading}</title><style>
-      body{font-family:system-ui,sans-serif;margin:0;color:#111}h1{font-size:15px;margin:0 0 8px}
-      .grid{display:grid;grid-template-columns:60px repeat(${days.length},1fr);border:1px solid #888}
-      .head{background:#1e293b;color:#fff;font-weight:700;font-size:11.5px;text-align:center;padding:5px 2px;border-left:1px solid #475569}
-      .head small{display:block;font-weight:400;color:#cbd5e1}
+    const legendItems = legend.map((l) => {
+      const key = allItems.find((it) => it.kind === 'seance' && it.title === l.title)?.colorKey ?? l.title;
+      const [fill, accent] = printColorOf(key);
+      return `<span class="lg"><i style="background:${fill};border-color:${accent}"></i>${esc(l.title)}</span>`;
+    }).join('') + (examCount > 0 ? `<span class="lg"><i style="background:#fef3c7;border-color:#b45309"></i>${esc(t('Exam'))}</span>` : '');
+    const sessions = allItems.filter((i) => i.kind === 'seance' && !i.cancelled).length;
+    const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(t('Timetable'))} — ${esc(title)}</title><style>
+      *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;margin:0;color:#0f172a}
+      header{display:flex;align-items:center;gap:14px;padding-bottom:8px;margin-bottom:10px;border-bottom:3px solid ${brand}}
+      header img{height:46px;max-width:140px;object-fit:contain}
+      header .school{font-size:12px;color:#475569;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+      header h1{margin:2px 0 0;font-size:20px;line-height:1.15}
+      header .sub{font-size:12px;color:#334155;margin-top:2px}
+      header .right{margin-left:auto;text-align:right;font-size:12px;color:#334155}
+      header .right b{display:block;font-size:14px;color:#0f172a}
+      .grid{display:grid;grid-template-columns:54px repeat(${days.length},1fr);border:1px solid #94a3b8;border-radius:6px;overflow:hidden}
+      .head{background:${brand};color:#fff;font-weight:700;font-size:12px;text-align:center;padding:6px 2px;border-left:1px solid rgba(255,255,255,.25)}
+      .head:first-child{border-left:0}.head small{display:block;font-weight:400;opacity:.8}
       .axis,.day{position:relative;height:${bodyH}px}
-      .axis{background:#e2e8f0}
-      .day{border-left:1px solid #888}
-      .hl{position:absolute;right:6px;transform:translateY(-50%);font-size:11px;font-weight:700;color:#1e293b;background:#e2e8f0;padding:0 2px}
+      .axis{background:#f1f5f9}
+      .day{border-left:1px solid #cbd5e1}
+      .hl{position:absolute;right:6px;transform:translateY(-50%);font-size:10.5px;font-weight:700;color:#334155;background:#f1f5f9;padding:0 2px}
       .hl:first-child{transform:none}.hl:last-child{transform:translateY(-100%)}
-      .line{position:absolute;left:0;right:0;border-top:1px solid #cbd5e1}
-      .item{position:absolute;overflow:hidden;box-sizing:border-box;border:1px solid #64748b;border-left:3px solid #1e293b;background:#f1f5f9;padding:2px 4px;font-size:9.5px;line-height:1.2}
-      .item .time{font-weight:700}.item .title{font-weight:600}.item .meta{color:#374151}
-      .item.exam{border-color:#b45309;border-left-color:#92400e;background:#fef3c7}.item.cancelled{color:#777;text-decoration:line-through}
-      .tag{font-size:8px;text-transform:uppercase;border:1px solid #b45309;border-radius:3px;padding:0 2px;color:#92400e}
-      .holiday{position:absolute;inset:4px;display:flex;align-items:center;justify-content:center;text-align:center;font-style:italic;color:#555;background:#fffbeb;border:1px dashed #d97706}
-      @page{size:A4 landscape;margin:10mm}
-      *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    </style></head><body><h1>${heading}</h1>
+      .line{position:absolute;left:0;right:0;border-top:1px solid #e2e8f0}
+      .item{position:absolute;overflow:hidden;border:1px solid;border-left-width:4px;border-radius:4px;padding:3px 5px;font-size:9.5px;line-height:1.25}
+      .item .time{font-weight:700;color:#334155}.item .title{font-weight:700;font-size:10.5px}.item .meta{color:#334155}
+      .item.cancelled{color:#64748b;text-decoration:line-through}
+      .tag{font-size:8px;text-transform:uppercase;border:1px solid #b45309;border-radius:3px;padding:0 3px;color:#92400e;text-decoration:none;display:inline-block}
+      .tag.grey{border-color:#94a3b8;color:#475569}
+      .holiday{position:absolute;inset:6px;display:flex;align-items:center;justify-content:center;text-align:center;font-style:italic;color:#92400e;background:#fffbeb;border:1px dashed #d97706;border-radius:4px}
+      .empty{padding:28px;text-align:center;color:#64748b;border:1px dashed #cbd5e1;border-radius:6px;margin-bottom:10px}
+      .legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:10.5px;color:#334155}
+      .lg{display:inline-flex;align-items:center;gap:5px}.lg i{width:12px;height:12px;border:1px solid;border-left-width:3px;border-radius:2px;display:inline-block}
+      footer{display:flex;justify-content:space-between;margin-top:8px;padding-top:5px;border-top:1px solid #e2e8f0;font-size:9.5px;color:#64748b}
+      @page{size:A4 landscape;margin:9mm}
+    </style></head><body>
+      <header>
+        ${logo ? `<img src="${esc(logo)}" alt="">` : ''}
+        <div>
+          ${schoolName ? `<div class="school">${esc(schoolName)}</div>` : ''}
+          <h1>${esc(t('Timetable'))} — ${esc(title)}</h1>
+          ${programme ? `<div class="sub">${esc(programme)}</div>` : ''}
+        </div>
+        <div class="right"><b>${period}</b>${selectedYear ? `${esc(t('Academic year'))} ${esc(selectedYear.name)}` : ''}<br>${sessions} ${esc(t(sessions === 1 ? 'session' : 'sessions'))}${examCount ? ` · ${examCount} ${esc(t(examCount === 1 ? 'exam' : 'exams'))}` : ''}</div>
+      </header>
+      ${allItems.length === 0 && !days.some((d) => d.holiday) ? `<div class="empty">${esc(t('No session or exam this week.'))}</div>` : ''}
       <div class="grid">
         <div class="head">${esc(t('Time'))}</div>${days.map((d) => `<div class="head">${DAY_LABELS[d.dayOfWeek - 1]}<small>${shortDate(d.date)}</small></div>`).join('')}
         <div class="axis">${hourLabels}</div>${days.map(col).join('')}
-      </div></body></html>`;
+      </div>
+      ${legendItems ? `<div class="legend">${legendItems}</div>` : ''}
+      <footer><span>${esc(t('Printed on'))} ${esc(printedOn)}</span><span>EduScola</span></footer>
+    </body></html>`;
     const w = window.open('', '_blank', 'width=1100,height=750');
     if (!w) { setError(t('The browser blocked the print window. Allow pop-ups for this site and try again.')); return; }
     w.document.write(html);
