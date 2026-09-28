@@ -374,7 +374,15 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         </div>
         <div className="w-40">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Type')}</label>
-          <input className="field" value={batchType} onChange={(e) => setBatchType(e.target.value)} placeholder={t('exam, CC…')} />
+          <select className="field" value={batchType} onChange={(e) => setBatchType(e.target.value)}>
+            <option value="exam">{t('Exam')}</option>
+            <option value="cc">CC</option>
+            <option value="tp">TP</option>
+            <option value="quiz">{t('Quiz')}</option>
+            <option value="homework">{t('Homework')}</option>
+            <option value="project">{t('Project')}</option>
+            <option value="rattrapage">{t('Rattrapage')}</option>
+          </select>
         </div>
         <div className="w-40">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Category')}</label>
