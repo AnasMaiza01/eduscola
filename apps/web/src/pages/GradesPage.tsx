@@ -406,8 +406,13 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         </p>
       </div>
 
-      <div className="card flex flex-wrap items-end gap-4">
-        <div className="min-w-[240px] flex-1">
+      {/* Two rows (feedback #441): the four pickers on ONE aligned grid — a
+          helper line under one of them used to push it out of line — then a
+          footer with the subject's coefficient on the left and the actions on
+          the right, instead of buttons wrapping into a ragged second row. */}
+      <div className="card space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.4fr)_9rem_6rem]">
+        <div className="min-w-0">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Class')}</label>
           <select className="field" value={selected} onChange={(e) => loadClass(e.target.value)}>
             {/* An empty list used to show only "Select a class…", which read as a
@@ -421,23 +426,21 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
             ))}
           </select>
         </div>
-        {selected && subjects.length > 0 && (
-          <div className="min-w-[220px] flex-1">
+          <div className="min-w-0">
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Graded subject')}</label>
-            <select className="field" value={selectedCourse} onChange={(e) => { setSelectedCourse(e.target.value); setInputs({}); }}>
-              <option value="">{t('Select a subject…')}</option>
+            <select
+              className="field"
+              value={selectedCourse}
+              onChange={(e) => { setSelectedCourse(e.target.value); setInputs({}); }}
+              disabled={!selected || subjects.length === 0}
+            >
+              <option value="">{!selected ? t('Select a class first') : subjects.length === 0 ? t('No subject assigned to this class') : t('Select a subject…')}</option>
               {subjects.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
-            {selectedCourse && (
-              <p className="mt-1 text-xs text-surface-500">
-                {t('Subject coefficient')} : <span className="font-semibold tabular-nums">{subjectCoefficient ?? 1}</span>
-              </p>
-            )}
           </div>
-        )}
-        <div className="w-40">
+        <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Type')}</label>
           <select className="field" value={batchType} onChange={(e) => setBatchType(e.target.value)}>
             <option value="exam">{t('Exam')}</option>
@@ -448,14 +451,24 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
             <option value="project">{t('Project')}</option>
           </select>
         </div>
-        <div className="w-24">
+        <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Semester')}</label>
           <select className="field" value={batchSemester} onChange={(e) => setBatchSemester(e.target.value)}>
             <option value="S1">S1</option>
             <option value="S2">S2</option>
           </select>
         </div>
-        <div className="flex items-center gap-2">
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-100 pt-4 dark:border-surface-800">
+          <p className="text-sm text-surface-500">
+            {selectedCourse ? (
+              <>
+                {t('Subject coefficient')} :{' '}
+                <span className="rounded-md bg-brand-50 px-2 py-0.5 font-semibold tabular-nums text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">{subjectCoefficient ?? 1}</span>
+              </>
+            ) : null}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
           {/* Export is available to any staff caller, including a read-only
               Manager — reading marks out is not a write. */}
           <button
@@ -481,6 +494,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
               {t('Save all grades')}
             </button>
           )}
+        </div>
         </div>
       </div>
 
