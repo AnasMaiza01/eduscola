@@ -58,6 +58,13 @@ export const FR: Record<string, string> = {
   // the button look covered while it stayed English.
   Logout: 'Déconnexion',
   Cancel: 'Annuler',
+  'This student already has this type of grade for this semester; a new value adds a second one.': 'Cet étudiant a déjà une note de ce type pour ce semestre ; une nouvelle valeur en ajoute une seconde.',
+  'Already graded': 'Déjà noté',
+  'Not saved yet': 'Non enregistrées',
+  'out of range': 'hors échelle',
+  'entered': 'saisies',
+  'Find a student…': 'Rechercher un étudiant…',
+  'Some grades are outside 0–20. Correct the highlighted fields.': 'Certaines notes sont hors de l’échelle 0–20. Corrigez les champs en rouge.',
   'No subject assigned to this class': 'Aucune matière affectée à cette classe',
   'Select a class first': 'Choisissez d’abord une classe',
   'Subject coefficient': 'Coefficient de la matière',

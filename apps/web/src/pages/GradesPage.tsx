@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ClipboardList, Loader2, Save, History, X, Download, Upload, FileUp, CheckCircle2, XCircle } from 'lucide-react';
+import { ClipboardList, Loader2, Save, History, X, Download, Upload, FileUp, CheckCircle2, XCircle, Search, AlertTriangle } from 'lucide-react';
 import {
   apiListClasses,
   apiListCourseTeachers,
@@ -213,6 +213,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   const [batchType, setBatchType] = useState('exam');
   const [batchSemester, setBatchSemester] = useState('S1');
   const [inputs, setInputs] = useState<Record<string, { value: string }>>({});
+  const [studentQuery, setStudentQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -275,6 +276,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
     setSubjects([]);
     setSelectedCourse('');
     setInputs({});
+    setStudentQuery('');
     setError(null);
     setClassAvg(null);
     setPublication(null);
@@ -358,7 +360,26 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   }
   const subjectCoefficient = subjects.find((c) => c.id === selectedCourse)?.coefficient ?? null;
 
+  // Entry-grid helpers (feedback #442).
+  const TYPE_LABELS: Record<string, string> = { exam: t('Exam'), cc: 'CC', tp: 'TP', quiz: t('Quiz'), homework: t('Homework'), project: t('Project') };
+  const typeLabel = (type: string | null) => (type ? TYPE_LABELS[type.toLowerCase()] ?? type : t('Grade'));
+  const invalidValue = (v: string) => v.trim() !== '' && (Number.isNaN(Number(v)) || Number(v) < 0 || Number(v) > 20);
+  const entered = Object.values(inputs).filter((v) => v.value.trim() !== '').length;
+  const invalidCount = Object.values(inputs).filter((v) => invalidValue(v.value)).length;
+  const q = studentQuery.trim().toLowerCase();
+  const shownRoster = q ? roster.filter((r) => `${r.name ?? ''} ${r.email ?? ''}`.toLowerCase().includes(q)) : roster;
+  /** Enter in a mark field jumps to the next student's field, like a spreadsheet. */
+  function focusNext(index: number) {
+    const next = document.querySelector<HTMLInputElement>(`input[data-grade-row="${index + 1}"]`);
+    next?.focus();
+    next?.select();
+  }
+
   async function saveAll() {
+    if (invalidCount > 0) {
+      setError(t('Some grades are outside 0–20. Correct the highlighted fields.'));
+      return;
+    }
     const items = Object.entries(inputs)
       .filter(([, v]) => v.value.trim() !== '' && !Number.isNaN(Number(v.value)))
       .map(([studentId, v]) => ({
@@ -515,22 +536,60 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         ) : roster.length === 0 ? (
           <div className="py-12 text-center text-sm text-surface-500">{t('No students enrolled in this class.')}</div>
         ) : (
+          <>
+            {/* Grid toolbar: find a student + how far the entry has got. */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-200 px-4 py-3 dark:border-surface-800">
+              <div className="relative min-w-[14rem] flex-1 sm:max-w-xs">
+                <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
+                <input
+                  className="field h-9 w-full pl-9"
+                  placeholder={t('Find a student…')}
+                  value={studentQuery}
+                  onChange={(e) => setStudentQuery(e.target.value)}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="rounded-full bg-surface-100 px-2.5 py-1 font-semibold tabular-nums text-surface-600 dark:bg-surface-800 dark:text-surface-300">
+                  {entered} / {roster.length} {t('entered')}
+                </span>
+                {invalidCount > 0 && (
+                  <span className="rounded-full bg-red-50 px-2.5 py-1 font-semibold text-red-700 dark:bg-red-500/10 dark:text-red-300">
+                    {invalidCount} {t('out of range')}
+                  </span>
+                )}
+                {entered > 0 && invalidCount === 0 && (
+                  <span className="rounded-full bg-amber-50 px-2.5 py-1 font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">{t('Not saved yet')}</span>
+                )}
+              </div>
+            </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="w-10 px-4 py-3 font-medium">#</th>
                   <th className="px-4 py-3 font-medium">{t('Student')}</th>
                   <th className="px-4 py-3 font-medium">{t('Existing grades')}</th>
                   <th className="px-4 py-3 font-medium">{t('Avg')}</th>
-                  <th className="px-4 py-3 font-medium">{t('New value')}</th>
+                  <th className="px-4 py-3 font-medium">{t('New value')} <span className="font-normal text-surface-400">({typeLabel(batchType)} · {batchSemester})</span></th>
                   <th className="px-4 py-3" />
                 </tr>
               </thead>
               <tbody>
-                {roster.map((s) => {
+                {shownRoster.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-sm text-surface-500">{t('No student matches this search.')}</td>
+                  </tr>
+                )}
+                {shownRoster.map((s, index) => {
                   const gs = gradesByStudent.get(String(s.id)) ?? [];
+                  const value = inputs[s.id]?.value ?? '';
+                  const bad = invalidValue(value);
+                  // Same type + semester already graded for this subject: a new
+                  // value ADDS a second mark rather than replacing the first.
+                  const already = gs.some((g) => (g.type ?? '').toLowerCase() === batchType.toLowerCase() && (g.semester ?? '') === batchSemester);
                   return (
-                    <tr key={s.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                    <tr key={s.id} className={`border-b border-surface-100 last:border-0 dark:border-surface-800/60 ${value.trim() ? 'bg-brand-50/40 dark:bg-brand-500/5' : ''}`}>
+                      <td className="px-4 py-3 tabular-nums text-surface-400">{index + 1}</td>
                       <td className="px-4 py-3 font-medium">{s.name ?? `#${s.id}`}</td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-1">
@@ -540,31 +599,48 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
                             gs.map((g) => (
                               <span
                                 key={g.id}
-                                className="rounded-md bg-surface-100 px-1.5 py-0.5 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300"
-                                title={`${g.type ?? 'grade'} · coef ${g.coefficient}`}
+                                className="inline-flex items-center gap-1 rounded-md bg-surface-100 px-1.5 py-0.5 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300"
+                                title={`${typeLabel(g.type)} · ${g.semester ?? ''} · coef ${g.coefficient}`}
                               >
-                                {g.value}
+                                <span className="text-surface-400">{typeLabel(g.type)}{g.semester ? ` ${g.semester}` : ''}</span>
+                                <span className="font-semibold tabular-nums">{g.value}</span>
                               </span>
                             ))
                           )}
                         </div>
                       </td>
-                      <td className="px-4 py-3 font-semibold">{fmt(weightedAverage(gs))}</td>
+                      <td className="px-4 py-3 font-semibold tabular-nums">{fmt(weightedAverage(gs))}</td>
                       {/* Only the Save button was gated before, so a read-only
                           caller could type grades into every row and lose the lot
                           on submit. `mayWrite` is canWrite('grades') — it excludes
                           Students/Parents, who do not hold write on `grades`. */}
                       <td className="px-4 py-3">
-                        <input
-                          className="field h-9 w-20"
-                          type="number"
-                          step="0.25"
-                          value={inputs[s.id]?.value ?? ''}
-                          onChange={(e) => setInput(s.id, e.target.value)}
-                          placeholder={mayWrite ? '—' : ''}
-                          readOnly={!mayWrite}
-                          disabled={!mayWrite}
-                        />
+                        <div className="flex items-center gap-2">
+                          <div className="relative">
+                            <input
+                              data-grade-row={index}
+                              className={`field h-9 w-24 pr-9 tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${bad ? 'border-red-400 ring-1 ring-red-300 dark:border-red-500' : ''}`}
+                              type="number"
+                              step="0.25"
+                              min="0"
+                              max="20"
+                              inputMode="decimal"
+                              value={value}
+                              onChange={(e) => setInput(s.id, e.target.value)}
+                              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); focusNext(index); } }}
+                              placeholder={mayWrite ? '—' : ''}
+                              readOnly={!mayWrite}
+                              disabled={!mayWrite}
+                              aria-invalid={bad || undefined}
+                            />
+                            <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-surface-400">/20</span>
+                          </div>
+                          {already && mayWrite && (
+                            <span className="inline-flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400" title={t('This student already has this type of grade for this semester; a new value adds a second one.')}>
+                              <AlertTriangle size={13} /> {t('Already graded')}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-right">
                         <button
@@ -581,6 +657,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 
