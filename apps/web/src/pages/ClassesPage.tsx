@@ -235,8 +235,12 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
                   <span className="text-right text-surface-600 dark:text-surface-300">
                     {c.course_count > 0 ? c.course_count : t('None yet')}
                   </span>
-                  <span className="text-surface-500">{t('Room')}</span>
-                  <span className="text-right text-surface-600 dark:text-surface-300">{c.room}</span>
+                  {c.room && (
+                    <>
+                      <span className="text-surface-500">{t('Room')}</span>
+                      <span className="text-right text-surface-600 dark:text-surface-300">{c.room}</span>
+                    </>
+                  )}
                 </div>
 
                 <div>
@@ -359,7 +363,6 @@ export function ClassModal({
    */
   const [form, setForm] = useState<ClassInput>({
     name: item?.name ?? '',
-    room: item?.room ?? '',
     capacity: item?.capacity ?? 30,
     schedule: item?.schedule ?? '',
     hoursPerWeek: item?.hours_per_week ?? 0,
@@ -525,7 +528,6 @@ export function ClassModal({
         // The class belongs to the year the header is showing.
         academicYearId: academicYearId ?? null,
         name: form.name.trim(),
-        room: form.room.trim(),
         capacity: Number(form.capacity) || 1,
         schedule: (form.schedule ?? '').toString().trim() || null,
         // Never typed: the filière's figure, or — when there is nothing to
@@ -621,10 +623,6 @@ export function ClassModal({
               {t('The programme and level are academic details: they are fixed once the class exists and cannot be changed here.')}
             </p>
           )}
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Room')}</label>
-            <input className="field" value={form.room} onChange={(e) => set('room', e.target.value)} required />
-          </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Capacity')}</label>
             <input className="field" type="number" min={1} value={form.capacity} onChange={(e) => set('capacity', Number(e.target.value))} required />

@@ -1624,7 +1624,8 @@ export interface ClassInput {
   // the server fills the underlying NOT NULL date columns from that year.
   startDate?: string;
   endDate?: string;
-  room: string;
+  // No longer edited on the class form; legacy rows keep whatever they had.
+  room?: string;
   capacity: number;
   schedule?: string | null;
   hoursPerWeek?: number;

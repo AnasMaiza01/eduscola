@@ -35,7 +35,9 @@ export const CreateClassSchema = blankToUndefined(
    */
   startDate: z.string().min(1).optional(),
   endDate: z.string().min(1).optional(),
-  room: z.string().min(1),
+  // No longer asked for on the class form (the room belongs to a séance / exam
+  // seating, not the class group). The column stays NOT NULL, so omitted → ''.
+  room: z.string().default(''),
   capacity: z.number().int().positive(),
   schedule: z.string().min(1).optional(),
   // Weekly teaching hours — drives teacher-payment calculation. Additive & optional (default 0).
