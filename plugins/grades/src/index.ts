@@ -99,6 +99,14 @@ async function resolveGrades(ctx: PluginExecutionContext, rows: GradeRow[]): Pro
     classInfo.set(id, { className: cls?.name ?? null, courseName: cls?.course_name ?? null });
   }
 
+  // The grade's OWN subject wins over the class's legacy single course: since
+  // #439 a mark is entered per (class, matière), and a cohort has no course.
+  const courseNames = new Map<string, string | null>();
+  for (const id of new Set(rows.map((r) => r.course_id).filter((x): x is string => !!x))) {
+    const res = await ctx.request('courses', 'getById', 1, { id });
+    courseNames.set(id, res.ok ? ((res.payload as { course?: { name?: string } }).course?.name ?? null) : null);
+  }
+
   const teacherNames = new Map<string, string | null>();
   for (const id of new Set(rows.map((r) => r.teacher_id).filter((x): x is string => !!x))) {
     const res = await ctx.request('teachers', 'getById', 1, { id });
@@ -124,7 +132,7 @@ async function resolveGrades(ctx: PluginExecutionContext, rows: GradeRow[]): Pro
     date: r.date,
     teacher_id: r.teacher_id,
     class_name: classInfo.get(r.class_id)?.className ?? null,
-    course_name: classInfo.get(r.class_id)?.courseName ?? null,
+    course_name: (r.course_id ? courseNames.get(r.course_id) : null) ?? classInfo.get(r.class_id)?.courseName ?? null,
     student_name: studentNames.get(String(r.student_id)) ?? null,
     teacher_name: r.teacher_id ? teacherNames.get(r.teacher_id) ?? null : null,
     academic_year_id: r.academic_year_id ?? null,
@@ -411,7 +419,7 @@ const grades: PluginModule = {
       }
       const b = parsed.data;
       const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
-      const courseId = await resolveCourseId(ctx, b.classId);
+      const courseId = b.courseId ?? (await resolveCourseId(ctx, b.classId));
       const ids = await ctx.tx(async (t) => {
         const out: string[] = [];
         for (const item of b.grades) {

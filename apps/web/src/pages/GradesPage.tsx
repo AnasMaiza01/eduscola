@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ClipboardList, Loader2, Save, History, X, Download, Upload, FileUp, CheckCircle2, XCircle } from 'lucide-react';
 import {
   apiListClasses,
+  apiListCourseTeachers,
   apiGetClassStudents,
   apiGradesByClass,
   apiGradesByStudent,
@@ -19,6 +20,7 @@ import {
   gradeReportPdfUrl,
   weightedAverage,
   ClassItem,
+  CourseTeacherAssignment,
   RosterStudent,
   Grade,
   GradeCategory,
@@ -200,6 +202,11 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [myTeacherId, setMyTeacherId] = useState<string | null>(null);
   const [selected, setSelected] = useState('');
+  // The SUBJECT being graded (feedback #439): a class takes many matières, so
+  // the class alone cannot say which one a mark is for. Options are the class's
+  // (classe, matière, enseignant) affectations — for a teacher only their own.
+  const [subjects, setSubjects] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedCourse, setSelectedCourse] = useState('');
   const [roster, setRoster] = useState<RosterStudent[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
   const [batchType, setBatchType] = useState('exam');
@@ -222,7 +229,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   const exportClassCsv = () => {
     const cls = classes.find((c) => String(c.id) === String(selected));
     const nameOf = new Map(roster.map((r) => [String(r.id), r.name]));
-    downloadCsv(`grades-${(cls?.name ?? 'class').replace(/[^\w-]+/g, '_')}`, grades, [
+    downloadCsv(`grades-${(cls?.name ?? 'class').replace(/[^\w-]+/g, '_')}`, shownGrades, [
       { header: 'Student', value: (g) => nameOf.get(String(g.student_id)) ?? g.student_name ?? g.student_id },
       { header: 'Class', value: (g) => g.class_name ?? cls?.name ?? '' },
       { header: 'Course', value: (g) => g.course_name },
@@ -264,6 +271,8 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
 
   async function loadClass(classId: string) {
     setSelected(classId);
+    setSubjects([]);
+    setSelectedCourse('');
     setInputs({});
     setError(null);
     setClassAvg(null);
@@ -275,9 +284,21 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
     }
     setLoading(true);
     try {
-      const [r, g] = await Promise.all([apiGetClassStudents(classId), apiGradesByClass(classId, academicYearId)]);
+      const [r, g, affectations] = await Promise.all([
+        apiGetClassStudents(classId),
+        apiGradesByClass(classId, academicYearId),
+        apiListCourseTeachers(classId).catch(() => [] as CourseTeacherAssignment[]),
+      ]);
       setRoster(r);
       setGrades(g);
+      // A teacher sees the subjects THEY teach in this class; if none names them
+      // (e.g. authority via a course-level assignment) every subject is offered.
+      const mine = myTeacherId ? affectations.filter((a) => String(a.teacherId) === String(myTeacherId)) : [];
+      const pool = mine.length ? mine : affectations;
+      const unique = [...new Map(pool.map((a) => [String(a.courseId), { id: String(a.courseId), name: a.courseName ?? `#${a.courseId}` }])).values()]
+        .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+      setSubjects(unique);
+      if (unique.length === 1) setSelectedCourse(unique[0].id);
       apiGetPublication(classId).then((ps) => setPublication(ps?.[0] ?? null)).catch(() => undefined);
     } catch (e) {
       setError((e as Error).message);
@@ -310,15 +331,20 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
     }
   }
 
+  // With a subject chosen, "existing grades" means that subject's marks only.
+  const shownGrades = useMemo(
+    () => (selectedCourse ? grades.filter((g) => String(g.course_id ?? '') === selectedCourse) : grades),
+    [grades, selectedCourse],
+  );
   const gradesByStudent = useMemo(() => {
     const m = new Map<string, Grade[]>();
-    for (const g of grades) {
+    for (const g of shownGrades) {
       const arr = m.get(String(g.student_id)) ?? [];
       arr.push(g);
       m.set(String(g.student_id), arr);
     }
     return m;
-  }, [grades]);
+  }, [shownGrades]);
 
   function setInput(studentId: string, field: 'value' | 'coef', v: string) {
     setInputs((prev) => {
@@ -339,11 +365,16 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
       setError(t('Enter at least one grade value.'));
       return;
     }
+    if (subjects.length > 0 && !selectedCourse) {
+      setError(t('Choose the subject these grades are for.'));
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
       await apiBulkCreateGrades({
         classId: selected,
+        courseId: selectedCourse || undefined,
         type: batchType.trim() || undefined,
         category: categoryForType(batchType),
         semester: batchSemester,
@@ -385,6 +416,17 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
             ))}
           </select>
         </div>
+        {selected && subjects.length > 0 && (
+          <div className="min-w-[220px] flex-1">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Graded subject')}</label>
+            <select className="field" value={selectedCourse} onChange={(e) => { setSelectedCourse(e.target.value); setInputs({}); }}>
+              <option value="">{t('Select a subject…')}</option>
+              {subjects.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="w-40">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Type')}</label>
           <select className="field" value={batchType} onChange={(e) => setBatchType(e.target.value)}>
@@ -409,7 +451,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
           <button
             className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
             onClick={exportClassCsv}
-            disabled={!selected || grades.length === 0}
+            disabled={!selected || shownGrades.length === 0}
             title="Download this class's grades as a CSV (opens in Excel)"
           >
             <Download size={16} className="mr-1.5" /> {t('Export')}
@@ -424,7 +466,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
             </button>
           )}
           {mayWrite && (
-            <button className="btn-primary" onClick={saveAll} disabled={!selected || saving}>
+            <button className="btn-primary" onClick={saveAll} disabled={!selected || saving || (subjects.length > 0 && !selectedCourse)}>
               {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={16} className="mr-1.5" />}
               {t('Save all grades')}
             </button>

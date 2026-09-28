@@ -105,6 +105,12 @@ export type UpdateGradeDto = z.infer<typeof UpdateGradeSchema>;
 /** Bulk entry: one class, many student/value pairs (the essential teacher flow). */
 export const BulkGradeSchema = z.object({
   classId: z.string().min(1),
+  /**
+   * The SUBJECT (course) being graded (feedback #439). A class takes many
+   * subjects, so the class alone cannot say which matière a mark is for; omitted
+   * it still falls back to the class's own (legacy, single) course.
+   */
+  courseId: z.string().min(1).optional(),
   type: z.string().min(1).optional(),
   category: z.enum(GRADE_CATEGORIES).optional(),
   teacherId: z.string().min(1).optional(),

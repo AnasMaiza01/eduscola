@@ -58,6 +58,9 @@ export const FR: Record<string, string> = {
   // the button look covered while it stayed English.
   Logout: 'Déconnexion',
   Cancel: 'Annuler',
+  'Graded subject': 'Matière',
+  'Select a subject…': 'Sélectionner une matière…',
+  'Choose the subject these grades are for.': 'Choisissez la matière de ces notes.',
   'No class for this academic year': 'Aucune classe pour cette année académique',
   'My Course Files': 'Mes supports de cours',
   Cash: 'Caisse',

@@ -174,6 +174,17 @@ async function main(): Promise<void> {
   const byStudent = (await send('GET', `/grades/student/${stu[0].id}`, acme)).body.grades as any[];
   check('getByStudent returns that student\'s grade(s)', byStudent.length === 1 && byStudent[0].student_name === 'Stu 1');
 
+  // A class takes many subjects: bulk entry names the SUBJECT graded (#439).
+  const dbCourse = (await send('POST', '/courses', acme, { name: 'Databases', code: 'CS202', credits: 3 })).body.course;
+  const perSubject = await send('POST', '/grades/bulk', acme, {
+    classId: klass.id, courseId: String(dbCourse.id), type: 'exam', grades: [{ studentId: stu[0].id, value: 14 }],
+  });
+  const subjectGrade = (perSubject.body.grades as any[] | undefined)?.[0];
+  check('bulk with courseId stores THAT subject, not the class course', perSubject.ok && String(subjectGrade?.course_id) === String(dbCourse.id));
+  check('…and reads its name back from the grade\'s own subject', subjectGrade?.course_name === 'Databases');
+  check('bulk WITHOUT courseId still falls back to the class course', byClass.every((g) => String(g.course_id) === String(course.id)));
+  await send('DELETE', `/grades/${subjectGrade?.id}`, acme); // keep the later counts intact
+
   // ==========================================================================
   banner('4. Tenant isolation (acme ↔ globex)');
   const gTeacher = (await send('POST', '/teachers', globex, { name: 'Grace', email: 'grace@globex.test' })).body.teacher;
@@ -199,7 +210,7 @@ async function main(): Promise<void> {
   );
   const acmeDb = Number((await db.tenantQuery<{ c: string }>('acme', 'SELECT count(*)::int AS c FROM grades__grade'))[0]?.c);
   const globexDb = Number((await db.tenantQuery<{ c: string }>('globex', 'SELECT count(*)::int AS c FROM grades__grade'))[0]?.c);
-  check('row counts isolated per schema (t_acme=6 incl. soft-deleted, t_globex=1)', acmeDb === 6 && globexDb === 1);
+  check('row counts isolated per schema (t_acme=7 incl. 2 soft-deleted, t_globex=1)', acmeDb === 7 && globexDb === 1);
 
   // ==========================================================================
   banner('5. Authentication (AuthGuard on every /grades route)');

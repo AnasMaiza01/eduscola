@@ -94,7 +94,7 @@ export function impersonatorSession(): ParkedSession | null {
 }
 
 /** POST /users/impersonate — mint a session as a student/teacher/parent of this school (Admin only). */
-export async function apiImpersonateUser(target: { userId?: string; email?: string }): Promise<{ token: string; user: ImpersonatedUser }> {
+export async function apiImpersonateUser(target: { userId?: string; email?: string; record?: { kind: 'student' | 'teacher' | 'parent'; id: string } }): Promise<{ token: string; user: ImpersonatedUser }> {
   const res = await fetch(`${BASE}/users/impersonate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
@@ -1895,6 +1895,8 @@ export async function apiGradesByStudent(studentId: string, academicYearId?: str
 /** POST /grades/bulk — enter many grades for one class at once. */
 export async function apiBulkCreateGrades(input: {
   classId: string;
+  /** The subject (course) graded — one class takes many (feedback #439). */
+  courseId?: string;
   type?: string;
   category?: GradeCategory;
   semester?: string;
