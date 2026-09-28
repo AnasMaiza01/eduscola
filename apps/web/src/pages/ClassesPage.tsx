@@ -129,8 +129,12 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
           <p className="text-surface-500">{t('Course offerings with a teacher and a student roster.')}</p>
         ) : (
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
-            <p className="mt-1 text-surface-500">{t('Course offerings with a teacher and a student roster.')}</p>
+            {/* t(): the role label ("My Classes") reached the page untranslated and
+                the runtime machine translator rendered it "Mes Cours" (#435). */}
+            <h1 className="text-2xl font-bold tracking-tight">{t(moduleTitle)}</h1>
+            <p className="mt-1 text-surface-500">
+              {mayWrite ? t('Course offerings with a teacher and a student roster.') : t('The classes you are part of this academic year.')}
+            </p>
           </div>
         )}
         {mayWrite && (
@@ -166,7 +170,8 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
       ) : classes.length === 0 ? (
         <div className="card flex flex-col items-center gap-2 py-12 text-center">
           <CalendarDays size={26} className="text-surface-400" />
-          <p className="text-sm text-surface-500">{t('No classes yet. Click “Add Class”.')}</p>
+          {/* Only someone who can add a class is told to click "Add Class" (#435). */}
+          <p className="text-sm text-surface-500">{mayWrite ? t('No classes yet. Click “Add Class”.') : t('You have no class for this academic year.')}</p>
         </div>
       ) : filtered.length === 0 ? (
         <div className="card flex flex-col items-center gap-2 py-12 text-center">

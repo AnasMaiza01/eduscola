@@ -58,6 +58,8 @@ export const FR: Record<string, string> = {
   // the button look covered while it stayed English.
   Logout: 'Déconnexion',
   Cancel: 'Annuler',
+  'No classes yet. Click “Add Class”.': 'Aucune classe pour le moment. Cliquez sur « Ajouter une classe ».',
+  'The classes you are part of this academic year.': 'Les classes dont vous faites partie cette année académique.',
   'The students of the classes you teach, class by class.': 'Les étudiants des classes où vous enseignez, classe par classe.',
   'You have no class for this academic year.': 'Vous n’avez aucune classe pour cette année académique.',
   'Subjects I teach': 'Matières enseignées',
