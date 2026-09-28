@@ -122,7 +122,6 @@ model ClassesClass {
   name                String
   start_date          DateTime              @db.Date
   end_date            DateTime              @db.Date
-  room                String
   capacity            Int
   schedule            String?
   created_at          DateTime              @default(now()) @db.Timestamptz(6)

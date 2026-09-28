@@ -1590,7 +1590,6 @@ export interface ClassItem {
   name: string;
   start_date: string;
   end_date: string;
-  room: string;
   capacity: number;
   schedule: string | null;
   hours_per_week: number;
@@ -1624,8 +1623,6 @@ export interface ClassInput {
   // the server fills the underlying NOT NULL date columns from that year.
   startDate?: string;
   endDate?: string;
-  // No longer edited on the class form; legacy rows keep whatever they had.
-  room?: string;
   capacity: number;
   schedule?: string | null;
   hoursPerWeek?: number;

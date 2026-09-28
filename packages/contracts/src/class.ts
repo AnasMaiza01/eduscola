@@ -35,9 +35,6 @@ export const CreateClassSchema = blankToUndefined(
    */
   startDate: z.string().min(1).optional(),
   endDate: z.string().min(1).optional(),
-  // No longer asked for on the class form (the room belongs to a séance / exam
-  // seating, not the class group). The column stays NOT NULL, so omitted → ''.
-  room: z.string().default(''),
   capacity: z.number().int().positive(),
   schedule: z.string().min(1).optional(),
   // Weekly teaching hours — drives teacher-payment calculation. Additive & optional (default 0).
@@ -61,7 +58,6 @@ export const UpdateClassSchema = z
     name: z.string().min(1).optional(),
     startDate: z.string().min(1).optional(),
     endDate: z.string().min(1).optional(),
-    room: z.string().min(1).optional(),
     capacity: z.number().int().positive().optional(),
     schedule: z.string().min(1).nullable().optional(),
     hoursPerWeek: z.number().nonnegative().optional(),
@@ -96,7 +92,6 @@ export interface ClassResponse {
   name: string;
   start_date: string;
   end_date: string;
-  room: string;
   capacity: number;
   schedule: string | null;
   hours_per_week: number;

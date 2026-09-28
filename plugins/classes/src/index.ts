@@ -29,7 +29,6 @@ interface ClassRow {
   name: string;
   start_date: string;
   end_date: string;
-  room: string;
   capacity: number;
   schedule: string | null;
   hours_per_week: number;
@@ -184,7 +183,6 @@ const toResponse = (row: ClassRow, courseName: string | null, teacherName: strin
   name: row.name,
   start_date: row.start_date,
   end_date: row.end_date,
-  room: row.room,
   capacity: row.capacity,
   schedule: row.schedule,
   hours_per_week: row.hours_per_week,
@@ -204,7 +202,7 @@ const toResponse = (row: ClassRow, courseName: string | null, teacherName: strin
 const SELECT_CLASS = `
   SELECT c.id, c.course_id, c.teacher_id, c.name,
          c.start_date::text AS start_date, c.end_date::text AS end_date,
-         c.room, c.capacity, c.schedule, c.hours_per_week::float8 AS hours_per_week,
+         c.capacity, c.schedule, c.hours_per_week::float8 AS hours_per_week,
          c.program_id, c.level, c.academic_year_id,
          c.created_at, c.updated_at,
          (SELECT count(*)::int FROM classes__class_student cs WHERE cs.class_id = c.id) AS student_count,
@@ -260,7 +258,6 @@ const cohortToResponse = (row: CohortRow, studentCount: number, programName: str
   name: row.name,
   start_date: '',
   end_date: '',
-  room: '',
   capacity: row.capacity ?? 0,
   schedule: null,
   hours_per_week: 0,
@@ -678,6 +675,15 @@ const classes: PluginModule = {
           DROP INDEX IF EXISTS idx_classes__class_academic_year;
           ALTER TABLE classes__class DROP COLUMN IF EXISTS academic_year_id;`,
       },
+      {
+        // A class GROUP has no room of its own (feedback #432): the room belongs
+        // to a séance (planning) or an exam, each of which carries it. The
+        // column was already off the class form and empty on every real
+        // tenant, so it goes.
+        id: '0009_drop_class_room',
+        up: `ALTER TABLE classes__class DROP COLUMN IF EXISTS room;`,
+        down: `ALTER TABLE classes__class ADD COLUMN IF NOT EXISTS room TEXT NOT NULL DEFAULT '';`,
+      },
     ],
   },
 
@@ -696,7 +702,7 @@ const classes: PluginModule = {
 
     reg.onRequest('create', 1, async (payload, ctx) => {
       const parsed = CreateClassSchema.safeParse(payload);
-      if (!parsed.success) throw new Error('name, room and capacity are required');
+      if (!parsed.success) throw new Error('name and capacity are required');
       const c = parsed.data;
       // The year is the class's scope now (the header selector), so it defaults
       // to the active one like every other module's rows.
@@ -707,15 +713,15 @@ const classes: PluginModule = {
       const range = await resolveYearRange(ctx, yearId);
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO classes__class (course_id, teacher_id, name, start_date, end_date, room, capacity, schedule, hours_per_week, program_id, level, academic_year_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+          `INSERT INTO classes__class (course_id, teacher_id, name, start_date, end_date, capacity, schedule, hours_per_week, program_id, level, academic_year_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
           [
             // '' rather than NULL: the columns stay NOT NULL (see 0008) and are
             // a MIRROR of the first assigned subject, written by
             // assignCourseTeacher — never the authority.
             c.courseId ?? '', c.teacherId ?? '', c.name.trim(),
             c.startDate ?? range.start, c.endDate ?? range.end,
-            c.room.trim(), c.capacity,
+            c.capacity,
             c.schedule?.trim() ?? null, c.hoursPerWeek, c.programId ?? null, c.level ?? null, yearId,
           ],
         );
@@ -1157,12 +1163,11 @@ const classes: PluginModule = {
                   name       = COALESCE($4, name),
                   start_date = COALESCE($5::date, start_date),
                   end_date   = COALESCE($6::date, end_date),
-                  room       = COALESCE($7, room),
-                  capacity   = COALESCE($8, capacity),
-                  schedule   = CASE WHEN $9::boolean THEN $10 ELSE schedule END,
-                  hours_per_week = COALESCE($11, hours_per_week),
-                  program_id = CASE WHEN $12::boolean THEN $13 ELSE program_id END,
-                  level      = CASE WHEN $14::boolean THEN $15 ELSE level END,
+                  capacity   = COALESCE($7, capacity),
+                  schedule   = CASE WHEN $8::boolean THEN $9 ELSE schedule END,
+                  hours_per_week = COALESCE($10, hours_per_week),
+                  program_id = CASE WHEN $11::boolean THEN $12 ELSE program_id END,
+                  level      = CASE WHEN $13::boolean THEN $14 ELSE level END,
                   updated_at = now()
             WHERE id = $1
           RETURNING id`,
@@ -1173,7 +1178,6 @@ const classes: PluginModule = {
             p.name ?? null,
             p.startDate ?? null,
             p.endDate ?? null,
-            p.room ?? null,
             p.capacity ?? null,
             p.schedule !== undefined,
             p.schedule ?? null,

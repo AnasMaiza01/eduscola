@@ -182,7 +182,6 @@ export class ClassesController {
       name?: string;
       startDate?: string;
       endDate?: string;
-      room?: string;
       capacity?: number;
       schedule?: string;
       hoursPerWeek?: number;

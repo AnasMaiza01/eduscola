@@ -141,9 +141,9 @@ function ClassesTab() {
   return (
     <Panel data={data} empty="No classes assigned.">
       {(rows: ClassItem[]) => (
-        <Table head={['Class', 'Course', 'Room', 'Students']}>
+        <Table head={['Class', 'Course', 'Students']}>
           {rows.map((c) => (
-            <Row key={c.id} cells={[c.name, c.course_name ?? '—', c.room, `${c.student_count}/${c.capacity}`]} />
+            <Row key={c.id} cells={[c.name, c.course_name ?? '—', `${c.student_count}/${c.capacity}`]} />
           ))}
         </Table>
       )}

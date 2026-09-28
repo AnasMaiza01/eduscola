@@ -156,8 +156,10 @@ async function main(): Promise<void> {
   const listed = (await send('GET', '/classes', acme)).body.classes as any[];
   check('list includes the class with both names resolved', listed.some((c) => c.id === classId && c.course_name === 'Algorithms' && c.teacher_name === 'Ada Lovelace'));
 
-  const upd = await send('PATCH', `/classes/${classId}`, acme, { room: 'B-202', name: 'CS101 Fall (updated)' });
-  check('update patches fields, keeps resolved names', upd.ok && upd.body.class.room === 'B-202' && upd.body.class.teacher_name === 'Ada Lovelace');
+  const upd = await send('PATCH', `/classes/${classId}`, acme, { name: 'CS101 Fall (updated)' });
+  check('update patches fields, keeps resolved names', upd.ok && upd.body.class.name === 'CS101 Fall (updated)' && upd.body.class.teacher_name === 'Ada Lovelace');
+  // Feedback #432: a class has no room of its own any more (séances and exams carry it).
+  check('a class carries no room', !('room' in (upd.body.class ?? {})));
 
   // ==========================================================================
   banner('2. Enrollment (capacity + duplicates) + roster name resolution');

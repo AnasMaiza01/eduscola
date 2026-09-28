@@ -96,7 +96,7 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
     const q = search.trim().toLowerCase();
     if (!q) return classes;
     return classes.filter((c) =>
-      [c.name, c.course_name, c.teacher_name, c.room].some((v) => v?.toLowerCase().includes(q))
+      [c.name, c.course_name, c.teacher_name].some((v) => v?.toLowerCase().includes(q))
     );
   }, [classes, search]);
   useEffect(() => {
@@ -152,7 +152,7 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
               className="field pl-9"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('Search by class, course, teacher or room')}
+              placeholder={t('Search by class, course or teacher')}
               aria-label={t('Search classes')}
             />
           </div>
@@ -235,12 +235,6 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
                   <span className="text-right text-surface-600 dark:text-surface-300">
                     {c.course_count > 0 ? c.course_count : t('None yet')}
                   </span>
-                  {c.room && (
-                    <>
-                      <span className="text-surface-500">{t('Room')}</span>
-                      <span className="text-right text-surface-600 dark:text-surface-300">{c.room}</span>
-                    </>
-                  )}
                 </div>
 
                 <div>

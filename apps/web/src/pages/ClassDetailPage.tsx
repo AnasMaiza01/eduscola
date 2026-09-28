@@ -121,11 +121,6 @@ export function ClassDetailPage() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight">{klass.name}</h1>
-              {klass.room && (
-                <span className="rounded bg-surface-100 px-1.5 py-0.5 text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-300">
-                  {klass.room}
-                </span>
-              )}
             </div>
             <p className="mt-0.5 text-sm text-surface-500">
               {klass.program_name ?? '—'}{klass.level ? ` · ${klass.level}` : ''} ·{' '}
@@ -172,10 +167,6 @@ export function ClassDetailPage() {
             <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Level')}</dt>
               <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{klass.level ?? '—'}</dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Room')}</dt>
-              <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{klass.room || '—'}</dd>
             </div>
             <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Hours / week')}</dt>
