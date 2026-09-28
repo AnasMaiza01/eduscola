@@ -138,10 +138,7 @@ export function TeacherStudentsView() {
       ) : groups && groups.length === 0 ? (
         <div className="card flex flex-col items-center gap-2 p-10 text-center">
           <GraduationCap size={28} className="text-surface-400" />
-          <p className="font-semibold">{t('You are not assigned to any class for this academic year.')}</p>
-          <p className="max-w-md text-sm text-surface-500">
-            {t('Your classes appear here once the administration assigns you a subject in a class (Pédagogiques → Affectation).')}
-          </p>
+          <p className="font-semibold">{t('You have no class for this academic year.')}</p>
         </div>
       ) : groups ? (
         <>
