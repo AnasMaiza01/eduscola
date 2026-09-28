@@ -58,6 +58,10 @@ export const FR: Record<string, string> = {
   // the button look covered while it stayed English.
   Logout: 'Déconnexion',
   Cancel: 'Annuler',
+  'Set on the subject; it weighs the subject against the others at deliberation.': 'Défini sur la matière ; il pondère la matière par rapport aux autres lors de la délibération.',
+  'Weight of this test in the subject average (applied to every mark of this entry).': 'Poids de cette épreuve dans la moyenne de la matière (appliqué à toutes les notes de cette saisie).',
+  'The test coefficient must be a number greater than 0.': 'Le coefficient de l’épreuve doit être un nombre supérieur à 0.',
+  'Test coefficient': 'Coef. de l’épreuve',
   'This student already has this type of grade for this semester; a new value adds a second one.': 'Cet étudiant a déjà une note de ce type pour ce semestre ; une nouvelle valeur en ajoute une seconde.',
   'Already graded': 'Déjà noté',
   'Not saved yet': 'Non enregistrées',

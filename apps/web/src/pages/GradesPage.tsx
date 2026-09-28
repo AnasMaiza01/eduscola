@@ -212,6 +212,11 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   const [grades, setGrades] = useState<Grade[]>([]);
   const [batchType, setBatchType] = useState('exam');
   const [batchSemester, setBatchSemester] = useState('S1');
+  // Weight of THIS test inside the subject's average (feedback #443) — one value
+  // for the whole batch. The SUBJECT's coefficient (on the course) is a
+  // different thing: it weighs the subject against the others at deliberation,
+  // so it is shown for information only and never stamped onto a mark.
+  const [testCoef, setTestCoef] = useState('1');
   const [inputs, setInputs] = useState<Record<string, { value: string }>>({});
   const [studentQuery, setStudentQuery] = useState('');
   const [loading, setLoading] = useState(false);
@@ -376,6 +381,10 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   }
 
   async function saveAll() {
+    if (!(Number(testCoef) > 0)) {
+      setError(t('The test coefficient must be a number greater than 0.'));
+      return;
+    }
     if (invalidCount > 0) {
       setError(t('Some grades are outside 0–20. Correct the highlighted fields.'));
       return;
@@ -385,7 +394,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
       .map(([studentId, v]) => ({
         studentId,
         value: Number(v.value),
-        coefficient: subjectCoefficient && subjectCoefficient > 0 ? subjectCoefficient : undefined,
+        coefficient: Number(testCoef) > 0 ? Number(testCoef) : undefined,
       }));
     if (items.length === 0) {
       setError(t('Enter at least one grade value.'));
@@ -481,14 +490,28 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-100 pt-4 dark:border-surface-800">
-          <p className="text-sm text-surface-500">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-surface-500">
+            <label className="inline-flex items-center gap-2">
+              <span className="font-medium text-surface-700 dark:text-surface-300">{t('Test coefficient')}</span>
+              <input
+                className="field h-9 w-20 tabular-nums"
+                type="number"
+                min="0.25"
+                step="0.25"
+                inputMode="decimal"
+                value={testCoef}
+                onChange={(e) => setTestCoef(e.target.value)}
+                disabled={!mayWrite}
+                title={t('Weight of this test in the subject average (applied to every mark of this entry).')}
+              />
+            </label>
             {selectedCourse ? (
-              <>
+              <span title={t('Set on the subject; it weighs the subject against the others at deliberation.')}>
                 {t('Subject coefficient')} :{' '}
-                <span className="rounded-md bg-brand-50 px-2 py-0.5 font-semibold tabular-nums text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">{subjectCoefficient ?? 1}</span>
-              </>
+                <span className="rounded-md bg-surface-100 px-2 py-0.5 font-semibold tabular-nums text-surface-700 dark:bg-surface-800 dark:text-surface-200">{subjectCoefficient ?? 1}</span>
+              </span>
             ) : null}
-          </p>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
           {/* Export is available to any staff caller, including a read-only
               Manager — reading marks out is not a write. */}
