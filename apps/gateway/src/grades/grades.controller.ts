@@ -3,7 +3,6 @@ import {
   Body,
   Controller,
   Delete,
-  ForbiddenException,
   Get,
   InternalServerErrorException,
   NotFoundException,
@@ -17,7 +16,7 @@ import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
-import { CallerScope, ScopeService } from '../scope/scope.service';
+import { ScopeService } from '../scope/scope.service';
 
 /**
  * Grades routes — CRUD plus bulk entry and the by-class / by-student lookups
@@ -87,7 +86,6 @@ export class GradesController {
   async bulk(@Body() body: { classId?: string; type?: string; teacherId?: string; academicYearId?: string; grades?: unknown }) {
     const scope = await this.scope.resolve();
     this.scope.assertClass(scope, body.classId);
-    this.assertMayEnterGrades(scope);
     const res = await this.call('bulkCreate', { ...body });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'bulk create failed');
     return res.payload; // { grades, count }
@@ -178,7 +176,6 @@ export class GradesController {
   ) {
     const scope = await this.scope.resolve();
     this.scope.assertClass(scope, body.classId);
-    this.assertMayEnterGrades(scope);
     const res = await this.call('create', { ...body });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'create failed');
     return res.payload; // { grade }
@@ -211,26 +208,10 @@ export class GradesController {
   /** For scoped roles: load the grade and 403 unless it belongs to their class/student. */
   private async assertOwnsGrade(id: string): Promise<void> {
     const scope = await this.scope.resolve();
-    this.assertMayEnterGrades(scope);
     if (!scope.scoped) return;
     const look = await this.call('getById', { id });
     const grade = (look.payload as { grade?: { class_id?: unknown; student_id?: unknown } })?.grade;
     if (!grade) throw new NotFoundException('grade not found');
     this.scope.assertClassOrStudent(scope, grade.class_id, grade.student_id);
-  }
-
-  /**
-   * "Saisie des notes" (grade entry) is vacataire-only among teachers, per the
-   * role-dashboard spec — a permanent teacher keeps full read access (list,
-   * class/student lookups, averages, publication) but may not create, edit or
-   * delete a grade. Mirrors the frontend's `mayWrite` gate in GradesPage.tsx
-   * exactly, so a hidden button can never be reached by calling the API
-   * directly. Admin/Manager (kind !== 'teacher') and Student/Parent (already
-   * blocked by FeatureGuard's write permission) are unaffected.
-   */
-  private assertMayEnterGrades(scope: CallerScope): void {
-    if (scope.kind === 'teacher' && scope.teacherType !== 'vacataire') {
-      throw new ForbiddenException('Grade entry is reserved for adjunct (vacataire) teachers');
-    }
   }
 }

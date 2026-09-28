@@ -93,8 +93,8 @@ async function main(): Promise<void> {
   const teacher2 = await send('POST', '/teachers', admin, { name: 'Omar Two', email: 't2@scopet.test', subject: 'Physics' });
   const t1Id = String(teacher1.body.teacher?.id ?? '');
   const t2Id = String(teacher2.body.teacher?.id ?? '');
-  // t1 must be 'vacataire' to exercise the grade-entry write check below
-  // (grade entry is vacataire-only among teachers — see GradesController.assertMayEnterGrades).
+  // t1 is made 'vacataire' (historically required for grade entry; kept so both
+  // teacher types are exercised below).
   await send('PATCH', `/teachers/${t1Id}`, admin, { type: 'vacataire' });
   const mkClass = (name: string, teacherId: string) =>
     send('POST', '/classes', admin, { courseId, teacherId, name, startDate: '2026-01-01', endDate: '2026-12-31', room: 'A1', capacity: 30, hoursPerWeek: 3 });
@@ -135,11 +135,11 @@ async function main(): Promise<void> {
   banner('3. Teacher may write only within their scope');
   check('Teacher POST /grades/bulk for OWN class → 2xx', (await send('POST', '/grades/bulk', t1, { classId: k1, type: 'cc', grades: [{ studentId: s1Id, value: 18 }] })).ok);
   check("Teacher POST /grades/bulk for OTHER class → 404", (await send('POST', '/grades/bulk', t1, { classId: k2, type: 'cc', grades: [{ studentId: s2Id, value: 5 }] })).status === 404);
-  // Grade entry is vacataire-only among teachers: t2 was left 'permanent'
-  // (untyped) and owns k2, so this is a same-class attempt that must still 403.
+  // Every teacher may enter grades in their OWN classes (feedback #438 lifted
+  // the old vacataire-only rule): t2 is left untyped/permanent and owns k2.
   check(
-    'Permanent teacher POST /grades/bulk for OWN class → 403 (vacataire-only)',
-    (await send('POST', '/grades/bulk', t2, { classId: k2, type: 'cc', grades: [{ studentId: s2Id, value: 9 }] })).status === 403,
+    'Permanent teacher POST /grades/bulk for OWN class → 2xx (any teacher may enter grades)',
+    (await send('POST', '/grades/bulk', t2, { classId: k2, type: 'cc', grades: [{ studentId: s2Id, value: 9 }] })).ok,
   );
 
   // -- Student scoped to self -------------------------------------------------

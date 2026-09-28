@@ -199,7 +199,6 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   const { academicYearId } = useAcademicYear();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [myTeacherId, setMyTeacherId] = useState<string | null>(null);
-  const [myTeacherType, setMyTeacherType] = useState<string | null>(null);
   const [selected, setSelected] = useState('');
   const [roster, setRoster] = useState<RosterStudent[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
@@ -243,7 +242,6 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         setClasses(cls);
         const mine = teachers.find((t) => t.email === me.email);
         setMyTeacherId(mine ? mine.id : null);
-        setMyTeacherType(me.teacherType ?? null);
       } catch (e) {
         setError((e as Error).message);
       }
@@ -258,14 +256,11 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   // picker and could not reach their grades at all (feedback #437).
   const visibleClasses = classes;
 
-  // "Saisie des notes" (grade entry) is vacataire-only per the role-dashboard
-  // spec — permanent teachers keep full view access (the grid, averages,
-  // history, publication below) but not the entry controls. Admin/Manager
-  // (myTeacherId null, they're not a resolved teacher at all) are unaffected.
-  // Lowercased for the same reason as AppShell's isPermanentTeacher: imported
-  // teacher rows carry 'Vacataire' (capitalized); an exact-match compare
-  // silently blocked every imported vacataire teacher from entering grades.
-  const mayWrite = canWriteFeature && (!myTeacherId || myTeacherType?.toLowerCase() === 'vacataire');
+  // Every teacher may enter grades for the classes they teach (product-owner
+  // decision on feedback #438 — the old vacataire-only rule left 228 of 239
+  // iteam teachers with greyed-out boxes). Class authority is still enforced
+  // server-side by ScopeService.assertClass; this is only the feature gate.
+  const mayWrite = canWriteFeature;
 
   async function loadClass(classId: string) {
     setSelected(classId);
