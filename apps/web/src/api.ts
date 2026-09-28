@@ -55,6 +55,75 @@ export function loadUser(): SessionUser | null {
 export function clearSession(): void {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  // Logging out while "logged in as" someone drops the parked Admin session too:
+  // a token left behind in storage is a session nobody is watching.
+  localStorage.removeItem(IMPERSONATOR_KEY);
+}
+
+// ---------------------------------------------------------------------------
+// "Log in as" (impersonation). The Admin's OWN session is parked under this key
+// while the impersonated one occupies the normal slot, so every provider and
+// page behaves exactly as it does for that person — the only thing that knows
+// the difference is the banner in AppShell, which reads impersonatorSession().
+// Both transitions are a full navigation, not a state update: subscription,
+// branding, academic year and the scoped caches all boot from storage, and a
+// hot swap would leave half of them describing the previous person.
+// ---------------------------------------------------------------------------
+const IMPERSONATOR_KEY = 'eduscola.impersonator';
+
+export interface ImpersonatedUser extends SessionUser {
+  email: string;
+  fullName: string | null;
+}
+
+interface ParkedSession {
+  token: string;
+  user: SessionUser;
+  /** Who is being viewed — for the banner only. */
+  viewing: ImpersonatedUser;
+}
+
+/** The Admin session parked behind a "log in as" view, or null when not impersonating. */
+export function impersonatorSession(): ParkedSession | null {
+  try {
+    const raw = localStorage.getItem(IMPERSONATOR_KEY);
+    return raw ? (JSON.parse(raw) as ParkedSession) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** POST /users/impersonate — mint a session as a student/teacher/parent of this school (Admin only). */
+export async function apiImpersonateUser(target: { userId?: string; email?: string }): Promise<{ token: string; user: ImpersonatedUser }> {
+  const res = await fetch(`${BASE}/users/impersonate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(target),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(body.message ?? 'Could not open this session');
+  }
+  return (await res.json()) as { token: string; user: ImpersonatedUser };
+}
+
+/** Park the current (Admin) session, adopt the impersonated one and reload into the dashboard. */
+export function startImpersonation(result: { token: string; user: ImpersonatedUser }): void {
+  const token = getToken();
+  const user = loadUser();
+  if (!token || !user) throw new Error('No session to return to');
+  localStorage.setItem(IMPERSONATOR_KEY, JSON.stringify({ token, user, viewing: result.user } satisfies ParkedSession));
+  saveSession(result.token, { userId: result.user.userId, tenantId: result.user.tenantId, school: result.user.school, role: result.user.role });
+  window.location.assign('/dashboard');
+}
+
+/** Drop the impersonated session and restore the parked Admin one. */
+export function endImpersonation(returnTo = '/dashboard/users'): void {
+  const parked = impersonatorSession();
+  localStorage.removeItem(IMPERSONATOR_KEY);
+  if (parked) saveSession(parked.token, parked.user);
+  else clearSession();
+  window.location.assign(parked ? returnTo : '/login');
 }
 
 const DEVICE_KEY = 'eduscola.deviceId';

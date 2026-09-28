@@ -4,11 +4,12 @@ import { Link } from 'react-router-dom';
 import {
   Users, Loader2, RefreshCw, ExternalLink, CheckCircle2, Clock3, XCircle, UserPlus, Wand2, Link2, UserMinus,
   ShieldOff, ShieldCheck, KeyRound, Eye, EyeOff, UserCog, Search, X, MoreHorizontal, ChevronLeft, ChevronRight,
-  ShieldAlert, Crown, Info, ArrowUpDown,
+  ShieldAlert, Crown, Info, ArrowUpDown, LogIn,
 } from 'lucide-react';
 import {
   apiListUsers, apiListRoles, apiCreateUser, apiAddExistingUser, apiRemoveUserFromSchool,
   apiRetryTeamsProvisioning, apiSyncAllTeams, apiSuspendUser, apiUnsuspendUser, apiAdminResetPassword, apiAssignUserRole, Role, UserAccount,
+  apiImpersonateUser, startImpersonation, impersonatorSession,
 } from '../api';
 import { generatePassword } from '../utils/generatePassword';
 import { formatDate } from '../utils/format';
@@ -166,6 +167,16 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
     }
   }
 
+  async function onImpersonate(u: UserAccount) {
+    setBusyId(u.id);
+    try {
+      startImpersonation(await apiImpersonateUser({ userId: u.id }));
+    } catch (e) {
+      toast((e as Error).message, 'error');
+      setBusyId(null);
+    }
+  }
+
   async function onRetry(u: UserAccount) {
     setBusyId(u.id);
     try {
@@ -311,6 +322,13 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
     const items: MenuItem[] = [
       { key: 'role', label: 'Change role', icon: <UserCog size={15} />, onSelect: () => setDialog({ kind: 'role', user: u }), disabled: roles.length === 0 },
     ];
+    // "Log in as": students, teachers, parents (and custom roles) of this
+    // school — never a peer Admin/Manager, a suspended account, or yourself;
+    // the server enforces the same list. Hidden while already viewing as
+    // someone, since that session cannot open another.
+    if (!isMe && !u.isSuspended && u.role !== 'Admin' && u.role !== 'Manager' && !impersonatorSession()) {
+      items.push({ key: 'impersonate', label: 'Log in as this user', icon: <LogIn size={15} />, onSelect: () => void onImpersonate(u), disabled: busy });
+    }
     if (teamsConfigured) {
       items.push(
         u.teamsStatus === 'active'

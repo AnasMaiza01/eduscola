@@ -21,6 +21,7 @@ import { ChildSelector } from '../child-context';
 import { useI18n, LanguageSwitcher } from '../i18n';
 import { AcademicYearSelector } from '../academic-year';
 import { SchoolSwitcher } from '../school-switcher';
+import { ImpersonationBanner } from '../components/ImpersonationBanner';
 import { apiAuthMe, apiPaymentSummary, apiTeacherPaymentSummary, apiUnreadCount, AuthMeResponse } from '../api';
 import { COOKIE_CONSENT_EVENT, CookieConsent, readCookieConsent } from '../cookie-consent';
 
@@ -813,6 +814,7 @@ export function AppShell() {
           the right edge). Same class of bug the header's controls cluster
           already warns about in its own comment below. */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <ImpersonationBanner />
       {/*
         Top bar — full-width WITHIN this column, i.e. beside the sidebar
         rather than above it (see the sidebar's own comment above). It stays

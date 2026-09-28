@@ -26,6 +26,7 @@ import {
 import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
 import { useToast } from '../toast';
+import { ImpersonateButton } from '../components/ImpersonateButton';
 import { useI18n } from '../i18n';
 import { NATIONALITIES, canonicalNationality } from '../utils/nationalities';
 import { splitFullName, sameWords } from '../utils/fullName';
@@ -558,6 +559,7 @@ export function StudentDetailPage() {
               </>
             ) : (
               <>
+                <ImpersonateButton email={student.email} />
                 {isStaff && mayWrite && (
                   <button
                     className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"

@@ -21,7 +21,7 @@ function clientIp(req?: ReqLike): string {
 export class SessionService {
   constructor(private readonly auth: AuthService) {}
 
-  buildToken(user: UserRecord, req?: ReqLike): string {
+  buildToken(user: UserRecord, req?: ReqLike, impersonator?: { userId: string; email: string }): string {
     const fp = fingerprintingEnabled()
       ? sessionFingerprint({ userAgent: req?.headers?.['user-agent'], ip: clientIp(req) })
       : undefined;
@@ -37,7 +37,10 @@ export class SessionService {
       fp,
       mfaEnabled: user.mfa_enabled,
       mfaGraceUntil,
-      isSuperAdmin: user.is_super_admin === true,
+      // An impersonated session never carries the platform-owner flag, whatever
+      // the target account holds: "log in as" must not be a door to the backoffice.
+      isSuperAdmin: impersonator ? false : user.is_super_admin === true,
+      ...(impersonator ? { impersonatorId: impersonator.userId, impersonatorEmail: impersonator.email } : {}),
     });
   }
 }

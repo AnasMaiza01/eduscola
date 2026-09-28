@@ -17,6 +17,7 @@ import {
 } from '../api';
 import { useSubscription } from '../subscription';
 import { useI18n } from '../i18n';
+import { ImpersonateButton } from '../components/ImpersonateButton';
 import { EntityPicker, PickerOption } from '../components/EntityPicker';
 import { splitFullName, sameWords } from '../utils/fullName';
 import { useAcademicYear } from '../academic-year';
@@ -356,11 +357,14 @@ export function TeacherDetailPage() {
                 </button>
               </>
             ) : (
-              mayWrite && (
-                <button className="btn-primary" onClick={startEdit}>
-                  <Pencil size={15} className="mr-1.5" /> Edit teacher
-                </button>
-              )
+              <>
+                <ImpersonateButton email={teacher.email} />
+                {mayWrite && (
+                  <button className="btn-primary" onClick={startEdit}>
+                    <Pencil size={15} className="mr-1.5" /> Edit teacher
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>

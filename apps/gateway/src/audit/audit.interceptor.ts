@@ -45,7 +45,11 @@ export class AuditInterceptor implements NestInterceptor {
     const tenantId = ctx?.tenantId;
     if (!tenantId) return next.handle();
     const correlationId = ctx?.correlationId ?? '';
-    const userEmail: string | undefined = req?.user?.email;
+    // "Log in as": the token is the impersonated person's, but the ACTOR is the
+    // Admin behind it — the trail names the Admin and keeps whose view it was.
+    const impersonatorEmail: string | undefined = req?.user?.impersonatorEmail || undefined;
+    const userEmail: string | undefined = impersonatorEmail ?? req?.user?.email;
+    const onBehalfOf: string | undefined = impersonatorEmail ? req?.user?.email : undefined;
     const ip: string | undefined = req?.ip;
 
     const segments = path.split('/').filter(Boolean);
@@ -68,7 +72,7 @@ export class AuditInterceptor implements NestInterceptor {
               action,
               entityType,
               ...(entityId ? { entityId } : {}),
-              details: { method, path },
+              details: { method, path, ...(onBehalfOf ? { impersonating: onBehalfOf } : {}) },
               ip,
             },
           })

@@ -9,6 +9,28 @@ import { Reflector } from '@nestjs/core';
 import { IS_PUBLIC_KEY } from './public.decorator';
 
 /**
+ * Endpoints an IMPERSONATED session ("log in as", UsersController.impersonate)
+ * may never reach. The token is the student's/teacher's/parent's in every other
+ * respect, so without this list an Admin looking at a student's view could
+ * change that person's password, enrol their TOTP, hop to another school the
+ * person belongs to, or mint a further session — none of which is "seeing what
+ * they see". Matched on the path prefix (originalUrl, see ContextMiddleware).
+ */
+const IMPERSONATION_BLOCKED_PREFIXES = [
+  '/auth/change-password',
+  '/auth/mfa',
+  '/auth/switch-school',
+  '/auth/schools',
+  '/auth/admin',
+  '/auth/resend-verification',
+  '/users',
+];
+
+function requestPath(req: { originalUrl?: string; path?: string }): string {
+  return (req.originalUrl ?? req.path ?? '').split('?')[0];
+}
+
+/**
  * A guard is a bouncer on a door. This one checks that the request already has a
  * valid user attached (put there by the ContextMiddleware after reading a good
  * token). No user → 401 Unauthorized, the request never reaches the handler.
@@ -39,6 +61,12 @@ export class AuthGuard implements CanActivate {
     const adminOnly = process.env.ADMIN_EMAIL_VERIFICATION_ENFORCED === 'true' && req.user.role === 'Admin';
     if ((process.env.EMAIL_VERIFICATION_ENFORCED === 'true' || adminOnly) && req.user.emailVerified === false) {
       throw new ForbiddenException('Please verify your email before accessing this resource.');
+    }
+    if (req.user.impersonatorId) {
+      const path = requestPath(req);
+      if (IMPERSONATION_BLOCKED_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))) {
+        throw new ForbiddenException('This action is not available while viewing the app as another user.');
+      }
     }
     return true;
   }

@@ -34,6 +34,13 @@ export interface UserClaims {
   // at registration; copied into the token at login. A user flagged after their
   // token was minted must re-login to gain backoffice access.
   isSuperAdmin?: boolean;
+  // "Log in as" (impersonation): the Admin whose session minted this token.
+  // Present ONLY on impersonation tokens; everything else about the token
+  // (userId/email/role) is the impersonated person's, so scoping and the
+  // portals see exactly what they would see. The guard uses it to refuse the
+  // account-security endpoints and the audit trail records the real actor.
+  impersonatorId?: string;
+  impersonatorEmail?: string;
   exp: number; // expiry, seconds since epoch (JWT standard)
   iat?: number; // issued-at, seconds since epoch
 }
@@ -49,6 +56,8 @@ export interface TokenSubject {
   mfaEnabled?: boolean;
   mfaGraceUntil?: number;
   isSuperAdmin?: boolean;
+  impersonatorId?: string;
+  impersonatorEmail?: string;
 }
 
 /** Short-lived pre-auth token issued between password success and OTP entry. */
@@ -71,6 +80,7 @@ const ARGON2_OPTS: argon2.Options = {
 const JWT_ALG: jwt.Algorithm = 'HS256';
 const DEFAULT_EXPIRY_SECONDS = 8 * 60 * 60; // 8h
 const DEFAULT_ADMIN_EXPIRY_SECONDS = 15 * 60; // 15 min — short backoffice session
+const DEFAULT_IMPERSONATION_EXPIRY_SECONDS = 60 * 60; // 1h — a "log in as" session is a look, not a workday
 
 @Injectable()
 export class AuthService {
@@ -78,6 +88,8 @@ export class AuthService {
   private readonly expirySeconds: number;
   /** Super-admin sessions are deliberately short (default 15 min, Step 7). */
   private readonly adminExpirySeconds: number;
+  /** Impersonation sessions are short too (IMPERSONATION_JWT_EXPIRY, default 1h). */
+  private readonly impersonationExpirySeconds: number;
 
   constructor() {
     // Fail closed: no insecure default. The gateway refuses to boot without a
@@ -93,6 +105,9 @@ export class AuthService {
 
     const adminRaw = Number(process.env.ADMIN_JWT_EXPIRY ?? DEFAULT_ADMIN_EXPIRY_SECONDS);
     this.adminExpirySeconds = Number.isFinite(adminRaw) && adminRaw > 0 ? adminRaw : DEFAULT_ADMIN_EXPIRY_SECONDS;
+
+    const impRaw = Number(process.env.IMPERSONATION_JWT_EXPIRY ?? DEFAULT_IMPERSONATION_EXPIRY_SECONDS);
+    this.impersonationExpirySeconds = Number.isFinite(impRaw) && impRaw > 0 ? impRaw : DEFAULT_IMPERSONATION_EXPIRY_SECONDS;
   }
 
   // --- passwords -----------------------------------------------------------
@@ -130,10 +145,20 @@ export class AuthService {
         ...(subject.mfaEnabled !== undefined ? { mfaEnabled: subject.mfaEnabled } : {}),
         ...(subject.mfaGraceUntil !== undefined ? { mfaGraceUntil: subject.mfaGraceUntil } : {}),
         ...(subject.isSuperAdmin ? { isSuperAdmin: true } : {}),
+        ...(subject.impersonatorId
+          ? { impersonatorId: subject.impersonatorId, impersonatorEmail: subject.impersonatorEmail ?? '' }
+          : {}),
       },
       this.secret,
-      // Super-admin sessions expire fast; everyone else gets the normal window.
-      { algorithm: JWT_ALG, expiresIn: subject.isSuperAdmin ? this.adminExpirySeconds : this.expirySeconds },
+      // Super-admin and impersonation sessions expire fast; everyone else gets the normal window.
+      {
+        algorithm: JWT_ALG,
+        expiresIn: subject.impersonatorId
+          ? this.impersonationExpirySeconds
+          : subject.isSuperAdmin
+            ? this.adminExpirySeconds
+            : this.expirySeconds,
+      },
     );
   }
 

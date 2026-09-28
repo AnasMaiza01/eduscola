@@ -8,6 +8,7 @@ import {
 } from '../api';
 import { useSubscription } from '../subscription';
 import { RecordDetail, DetailSection } from '../components/RecordDetail';
+import { ImpersonateButton } from '../components/ImpersonateButton';
 
 /**
  * The full record for one parent.
@@ -136,9 +137,12 @@ export function ParentDetailPage() {
       onSave={async (changed) => { setParent(await apiUpdateParent(parent.id, changed)); }}
     >
       <div className="card space-y-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">
-          Children ({children.length})
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">
+            Children ({children.length})
+          </h2>
+          <ImpersonateButton email={parent.email} />
+        </div>
 
         {error && parent && (
           <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>

@@ -11,6 +11,7 @@ import {
   Param,
   Patch,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { v4 as uuid } from 'uuid';
@@ -19,7 +20,8 @@ import { RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
-import { AuthService } from '../auth/auth.service';
+import { AuthService, UserClaims } from '../auth/auth.service';
+import { SessionService } from '../auth/session.service';
 import { TokenBlacklistService } from '../auth/token-blacklist.service';
 import { mustVerifyEmail } from '../auth/auth.controller';
 import { CoreClient, SuspendResult, TeamsSyncSummary, UserRecord } from '../core-client.service';
@@ -65,6 +67,7 @@ export class UsersController {
     private readonly context: RequestContextService,
     private readonly auth: AuthService,
     private readonly blacklist: TokenBlacklistService,
+    private readonly sessions: SessionService,
   ) {}
 
   private tenant(): string {
@@ -340,6 +343,65 @@ export class UsersController {
     const user = await this.core.tenantSuspendUser(this.tenant(), userId, parsed.data.reason);
     this.blacklist.bumpUser(userId);
     return { user };
+  }
+
+  /**
+   * "Log in as" — an Admin opens a session AS a student / teacher / parent of
+   * THIS school, with no password, to see exactly what that person sees. The
+   * token is the target's in every respect (userId/email/role, so ScopeService
+   * and the portals resolve them, not the Admin) plus `impersonatorId`, which
+   * the AuthGuard uses to refuse the account-security endpoints and the
+   * AuditInterceptor to name the Admin as the actor. Refused for Admin/Manager
+   * targets (a peer's session grants nothing you lack and hides who acted),
+   * platform owners, suspended accounts, yourself, and from an already
+   * impersonated session (no chaining). The target is named by id OR by e-mail
+   * (the student/teacher/parent records link to their account by e-mail), and
+   * must be a MEMBER here — getUserForTenant is the fail-closed read, so an
+   * account at another school is a 404, not a session. No cookie is set: the
+   * Admin's own cookie session stays intact for the "back to my account" step.
+   */
+  @Post('impersonate')
+  @HttpCode(200)
+  async impersonate(
+    @Req() req: { user?: UserClaims; headers?: Record<string, string>; ip?: string; socket?: { remoteAddress?: string } },
+    @Body() body: unknown,
+  ): Promise<{ token: string; user: { userId: string; tenantId: string; school: string; role: string | null; email: string; fullName: string | null } }> {
+    const actor = req.user as UserClaims;
+    if (actor.impersonatorId) throw new ForbiddenException('Return to your own account before opening another session.');
+    const b = (body ?? {}) as { userId?: unknown; email?: unknown };
+    const userId = typeof b.userId === 'string' ? b.userId.trim() : '';
+    const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
+    if (!userId && !email) throw new BadRequestException('userId or email is required');
+
+    const tenantId = this.tenant();
+    let member: UserRecord | null = null;
+    try {
+      const id = userId || (await this.core.getUserByEmail(email))?.id;
+      member = id ? await this.core.getUserForTenant(id, tenantId) : null;
+    } catch (e) {
+      throw new BadRequestException((e as Error).message);
+    }
+    if (!member) throw new NotFoundException('No user account for this person in your school');
+    if (member.id === actor.userId) throw new BadRequestException('You cannot log in as yourself');
+    if (member.is_super_admin) throw new ForbiddenException('This account cannot be impersonated');
+    if (member.role === 'Admin' || member.role === 'Manager') {
+      throw new ForbiddenException('Only student, teacher and parent accounts can be opened this way');
+    }
+    if (member.is_suspended) throw new ForbiddenException('This account is suspended');
+
+    const tenant = await this.core.getTenant(tenantId);
+    const token = this.sessions.buildToken(member, req, { userId: actor.userId, email: actor.email });
+    return {
+      token,
+      user: {
+        userId: member.id,
+        tenantId,
+        school: tenant?.name ?? tenantId,
+        role: member.role ?? null,
+        email: member.email,
+        fullName: member.full_name ?? null,
+      },
+    };
   }
 
   @Post(':userId/unsuspend')

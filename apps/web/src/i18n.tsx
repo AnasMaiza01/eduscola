@@ -58,6 +58,11 @@ export const FR: Record<string, string> = {
   // the button look covered while it stayed English.
   Logout: 'Déconnexion',
   Cancel: 'Annuler',
+  'Log in as': 'Se connecter en tant que',
+  'Log in as this user': 'Se connecter en tant que cet utilisateur',
+  'Open the app as this person, without a password': 'Ouvrir l’application comme cette personne, sans mot de passe',
+  'You are viewing the app as': 'Vous consultez l’application en tant que',
+  'Back to my account': 'Revenir à mon compte',
   'Are you sure you want to sign out?': 'Voulez-vous vraiment vous déconnecter ?',
   'Toggle theme': 'Changer de thème',
   'Academic year': 'Année académique',
