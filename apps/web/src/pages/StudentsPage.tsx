@@ -15,6 +15,7 @@ import { downloadCsv } from '../utils/exportCsv';
 import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
 import { useAcademicYear } from '../academic-year';
+import { TeacherStudentsView } from '../components/TeacherStudentsView';
 
 /**
  * Real Students page: lists this tenant's students in a table and lets you add
@@ -25,7 +26,18 @@ import { useAcademicYear } from '../academic-year';
 
 /** Rows per page. The full list is fetched, only a slice is rendered. */
 const PAGE_SIZE = 25;
+/**
+ * A TEACHER gets their students grouped by the classes they teach
+ * (TeacherStudentsView); everyone else the staff list below. The branch sits in
+ * this wrapper, BEFORE the staff page's effects run, so a teacher never fires
+ * the staff-only calls (cohorts, export) on mount.
+ */
 export function StudentsPage() {
+  const { user } = useAuth();
+  return user?.role === 'Teacher' ? <TeacherStudentsView /> : <StaffStudentsPage />;
+}
+
+function StaffStudentsPage() {
   // Whether the caller's role may create/edit students (else the page is read-only).
   const { canWrite } = useSubscription();
   const mayWrite = canWrite('students');
