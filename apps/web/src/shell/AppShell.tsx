@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, AlertTriangle, ChevronRight } from 'lucide-react';
+import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, ChevronRight } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
@@ -129,16 +129,6 @@ export function AppShell() {
 
   const role = me?.role ?? user?.role;
   const isAdmin = role === 'Admin';
-  // 'permanent' | 'vacataire' | 'contractuel' | null — resolved server-side
-  // (/auth/me → ScopeService, JWT email → teacher record). Only `me` (the
-  // fresh /auth/me fetch) carries it; the cached SessionUser does not, so
-  // this is null until `me` loads, same as `role` briefly is on first paint.
-  const teacherType = me?.teacherType ?? null;
-  // Lowercased: imported teacher rows carry 'Permanent'/'Vacataire' (capitalized),
-  // while the app's own TEACHER_TYPES enum (and every value it writes) is
-  // lowercase — an exact-match compare silently hid Réclamations from every
-  // imported permanent teacher.
-  const isPermanentTeacher = role === 'Teacher' && teacherType?.toLowerCase() === 'permanent';
   // The in-app notification bell only makes sense for the portal roles — the
   // notifications plugin addresses users by their teacher/student/parent
   // profile, and Admin/Manager accounts have no such identity.
@@ -432,7 +422,6 @@ export function AppShell() {
         // Réclamations — permanent teachers only (vacataire don't get this per
         // spec); the backend doesn't restrict by type, this is purely which
         // teachers see it by default in their sidebar.
-        { to: '/dashboard/complaints', icon: AlertTriangle, label: 'Réclamations', show: isPermanentTeacher },
         ],
       },
     },

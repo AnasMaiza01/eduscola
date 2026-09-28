@@ -107,7 +107,6 @@ const FeedbackAdminPage = lazy(() => import('./pages/FeedbackAdminPage').then((m
 const MessagesPage = lazy(() => import('./pages/MessagesPage').then((m) => ({ default: m.MessagesPage })));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
 const AnnouncementsPage = lazy(() => import('./pages/NotificationsPage').then((m) => ({ default: m.AnnouncementsPage })));
-const TeacherComplaintsPage = lazy(() => import('./pages/TeacherComplaintsPage').then((m) => ({ default: m.TeacherComplaintsPage })));
 const MyChildPage = lazy(() => import('./pages/MyChildPage').then((m) => ({ default: m.MyChildPage })));
 const InternshipsPage = lazy(() => import('./pages/InternshipsPage').then((m) => ({ default: m.InternshipsPage })));
 const StagesPage = lazy(() => import('./pages/StagesPage').then((m) => ({ default: m.StagesPage })));
@@ -417,11 +416,10 @@ export default function App() {
                 {/* Pédagogiques: curriculum structure, absences, assignments,
                     planning, exams and complaints — staff-only. */}
                 <Route path="pedagogiques" element={<StaffOnly><FeatureGate feature="courses" title="Pédagogiques"><PedagogiquesPage /></FeatureGate></StaffOnly>} />
-                {/* Teacher-facing complaints review (permanent teachers, per
-                    moduleLabels.ts's teacherType split — the sidebar hides this
-                    for vacataire, but the route itself is any-Teacher reachable
-                    since the backend doesn't distinguish by type either). */}
-                <Route path="complaints" element={<FeatureGate feature="complaints" title="Réclamations"><TeacherComplaintsPage /></FeatureGate>} />
+                {/* /dashboard/complaints (the teacher "Réclamations" review) was
+                    DELETED on the product owner's instruction (feedback #445).
+                    Staff still handle complaints in Pédagogiques; a stale link
+                    falls through to the dashboard's catch-all. */}
                 <Route path="programs" element={<FeatureGate feature="programs" title="Programs"><ProgramsPage /></FeatureGate>} />
                 <Route path="programs/:id" element={<FeatureGate feature="programs" title="Programs"><DashboardProgramDetailPage /></FeatureGate>} />
                 <Route path="modules" element={<FeatureGate feature="modules" title="Modules"><ModulesPage /></FeatureGate>} />

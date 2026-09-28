@@ -491,8 +491,9 @@ from its receipts; never set it by hand once receipts exist.
 - Watcher `automation/src/feedback-watcher.js`; scripts `scripts/load-next-feedback.sh`, `update-feedback.sh`, `list-feedback.mjs`
 - Tests `ai-fixer.e2e.ts`; Playwright `feedback-widget.spec.ts`
 
-**Réclamations (teacher complaints)**
-- `TeacherComplaintsPage.tsx`, Pédagogiques → Réclamations; `apps/gateway/src/complaints/`; `plugins/complaints`; tests `complaints.e2e.ts`
+**Réclamations (complaints)**
+- Staff: Pédagogiques → Réclamations; `apps/gateway/src/complaints/`; `plugins/complaints`; tests `complaints.e2e.ts`
+- The teacher page `/dashboard/complaints` (`TeacherComplaintsPage.tsx`) was deleted (feedback #445).
 
 | To do this | Touch these files |
 | :--- | :--- |
