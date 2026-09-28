@@ -58,6 +58,10 @@ export const FR: Record<string, string> = {
   // the button look covered while it stayed English.
   Logout: 'Déconnexion',
   Cancel: 'Annuler',
+  'Delete this grade?': 'Supprimer cette note ?',
+  'The grade must be between 0 and 20.': 'La note doit être comprise entre 0 et 20.',
+  'click to edit': 'cliquer pour modifier',
+  'Edit grade': 'Modifier la note',
   'Set on the subject; it weighs the subject against the others at deliberation.': 'Défini sur la matière ; il pondère la matière par rapport aux autres lors de la délibération.',
   'Weight of this test in the subject average (applied to every mark of this entry).': 'Poids de cette épreuve dans la moyenne de la matière (appliqué à toutes les notes de cette saisie).',
   'The test coefficient must be a number greater than 0.': 'Le coefficient de l’épreuve doit être un nombre supérieur à 0.',

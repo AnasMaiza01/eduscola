@@ -9,6 +9,8 @@ import {
   apiGradesByClass,
   apiGradesByStudent,
   apiBulkCreateGrades,
+  apiUpdateGrade,
+  apiDeleteGrade,
   apiListTeachers,
   apiStudentGrades,
   apiParentChildGrades,
@@ -219,6 +221,8 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   const [testCoef, setTestCoef] = useState('1');
   const [inputs, setInputs] = useState<Record<string, { value: string }>>({});
   const [studentQuery, setStudentQuery] = useState('');
+  // An existing mark being corrected (feedback #444 — value / coefficient / delete).
+  const [editing, setEditing] = useState<{ grade: Grade; student: RosterStudent } | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -620,14 +624,21 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
                             <span className="text-surface-400">—</span>
                           ) : (
                             gs.map((g) => (
-                              <span
+                              // A chip is a button for anyone who may write: a mark
+                              // entered with the wrong value or coefficient could
+                              // not be corrected anywhere in the app (#444).
+                              <button
+                                type="button"
                                 key={g.id}
-                                className="inline-flex items-center gap-1 rounded-md bg-surface-100 px-1.5 py-0.5 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300"
-                                title={`${typeLabel(g.type)} · ${g.semester ?? ''} · coef ${g.coefficient}`}
+                                disabled={!mayWrite}
+                                onClick={() => setEditing({ grade: g, student: s })}
+                                className="inline-flex items-center gap-1 rounded-md bg-surface-100 px-1.5 py-0.5 text-xs text-surface-600 enabled:hover:bg-brand-50 enabled:hover:text-brand-700 enabled:hover:ring-1 enabled:hover:ring-brand-200 dark:bg-surface-800 dark:text-surface-300 dark:enabled:hover:bg-brand-500/10"
+                                title={`${typeLabel(g.type)} · ${g.semester ?? ''} · coef ${g.coefficient}${mayWrite ? ` — ${t('click to edit')}` : ''}`}
                               >
                                 <span className="text-surface-400">{typeLabel(g.type)}{g.semester ? ` ${g.semester}` : ''}</span>
                                 <span className="font-semibold tabular-nums">{g.value}</span>
-                              </span>
+                                {g.coefficient !== 1 && <span className="text-surface-400">×{g.coefficient}</span>}
+                              </button>
                             ))
                           )}
                         </div>
@@ -684,6 +695,19 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         )}
       </div>
 
+      {editing && (
+        <EditGradeModal
+          grade={editing.grade}
+          studentName={editing.student.name ?? `#${editing.student.id}`}
+          typeLabel={typeLabel(editing.grade.type)}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            setEditing(null);
+            setGrades(await apiGradesByClass(selected, academicYearId));
+            setClassAvg(null);
+          }}
+        />
+      )}
       {history && <StudentHistory student={history} onClose={() => setHistory(null)} academicYearId={academicYearId} />}
       {showImport && (
         <GradeImportModal
@@ -962,6 +986,104 @@ function GradeImportModal({ onClose, onImported }: { onClose: () => void; onImpo
 
 
 /** Student Detail: every grade for a student (across classes) + overall average. */
+/** Correct one existing mark: its value, its coefficient, or remove it (#444). */
+function EditGradeModal({
+  grade,
+  studentName,
+  typeLabel,
+  onClose,
+  onSaved,
+}: {
+  grade: Grade;
+  studentName: string;
+  typeLabel: string;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const [value, setValue] = useState(String(grade.value));
+  const [coef, setCoef] = useState(String(grade.coefficient));
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    const v = Number(value);
+    const c = Number(coef);
+    if (value.trim() === '' || Number.isNaN(v) || v < 0 || v > 20) return setError(t('The grade must be between 0 and 20.'));
+    if (!(c > 0)) return setError(t('The test coefficient must be a number greater than 0.'));
+    setBusy(true);
+    setError(null);
+    try {
+      await apiUpdateGrade(grade.id, { value: v, coefficient: c });
+      await onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    try {
+      await apiDeleteGrade(grade.id);
+      await onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Overlay onClose={onClose}>
+      <form onSubmit={save} className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
+        <div>
+          <h2 className="text-lg font-semibold">{t('Edit grade')}</h2>
+          <p className="text-sm text-surface-500">
+            {/* Names are data, not UI copy: keep the runtime translator off them. */}
+            <span data-no-translate>{studentName}</span> · {typeLabel}{grade.semester ? ` ${grade.semester}` : ''}
+            {grade.course_name ? <> · <span data-no-translate>{grade.course_name}</span></> : null}
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Grade')} (/20)</span>
+            <input className="field tabular-nums" type="number" min="0" max="20" step="0.25" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Test coefficient')}</span>
+            <input className="field tabular-nums" type="number" min="0.25" step="0.25" inputMode="decimal" value={coef} onChange={(e) => setCoef(e.target.value)} />
+          </label>
+        </div>
+        {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+        <div className="flex items-center justify-between gap-2 pt-1">
+          {confirmDelete ? (
+            <span className="flex items-center gap-2 text-sm">
+              <span className="text-red-600 dark:text-red-400">{t('Delete this grade?')}</span>
+              <button type="button" className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700" onClick={() => void remove()} disabled={busy}>{t('Delete')}</button>
+              <button type="button" className="text-sm text-surface-500 hover:underline" onClick={() => setConfirmDelete(false)} disabled={busy}>{t('Cancel')}</button>
+            </span>
+          ) : (
+            <button type="button" className="text-sm font-semibold text-red-600 hover:underline dark:text-red-400" onClick={() => setConfirmDelete(true)} disabled={busy}>
+              {t('Delete')}
+            </button>
+          )}
+          {!confirmDelete && (
+            <div className="flex items-center gap-2">
+              <button type="button" className="rounded-lg px-3 py-2 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+              <button type="submit" className="btn-primary" disabled={busy}>
+                {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={16} className="mr-1.5" />} {t('Save')}
+              </button>
+            </div>
+          )}
+        </div>
+      </form>
+    </Overlay>
+  );
+}
+
 function StudentHistory({ student, onClose, academicYearId }: { student: RosterStudent; onClose: () => void; academicYearId?: string }) {
   const { t } = useI18n();
   const [grades, setGrades] = useState<Grade[] | null>(null);
