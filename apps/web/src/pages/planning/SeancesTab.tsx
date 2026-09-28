@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarPlus, ChevronLeft, ChevronRight, Loader2, PartyPopper, RefreshCw } from 'lucide-react';
+import { CalendarPlus, Loader2, PartyPopper, RefreshCw } from 'lucide-react';
 import {
   apiCancelSeanceOccurrence,
   apiDeleteSeance,
@@ -22,9 +22,10 @@ import { useStaffWrite } from '../../hooks/useStaffWrite';
 import { useToast } from '../../toast';
 import { ConfirmModal } from '../../components/ui/Modal';
 import { EntityPicker } from '../../components/EntityPicker';
+import { WeekPicker } from '../../components/WeekPicker';
 import { SeanceCard } from './SeanceCard';
 import { SeanceFormModal } from './SeanceFormModal';
-import { DAY_LABELS, longDate, shiftDays, shortDate, todayIso } from './constants';
+import { DAY_LABELS, longDate, shortDate, todayIso } from './constants';
 
 /**
  * Planning — the séance builder.
@@ -184,31 +185,18 @@ export function SeancesTab() {
     <div className="space-y-4">
       {/* ------------------------------------------------------- filters --- */}
       <div className="card space-y-3 p-4">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className={`grid items-end gap-3 ${canWrite ? 'sm:grid-cols-[1fr_1fr_auto]' : 'sm:grid-cols-2'}`}>
           <EntityPicker label="Classe" options={classOptions} value={classeId} onChange={setClasseId} placeholder="Toutes les classes" emptyText="Aucune classe" />
           <EntityPicker label="Matière" options={courseOptions} value={matiereId} onChange={setMatiereId} placeholder="Toutes les matières" emptyText="Aucune matière" />
+          {canWrite && (
+            <button type="button" className="btn-primary h-[42px] whitespace-nowrap" onClick={() => setEditing({ seance: null, defaults: filterDefaults })}>
+              <CalendarPlus size={16} /> Nouvelle séance
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 pt-3 dark:border-surface-800">
-          <div className="flex items-center gap-1">
-            <button type="button" className="btn-icon" onClick={() => setWeekStart((w) => shiftDays(w, -7))} aria-label="Semaine précédente" title="Semaine précédente">
-              <ChevronLeft size={16} />
-            </button>
-            <div className="min-w-[13rem] text-center">
-              <p className="text-sm font-semibold">
-                {week ? `${shortDate(week.weekStart)} – ${shortDate(week.weekEnd)}` : '—'}
-              </p>
-              <p className="text-xs text-surface-500">
-                {week ? `Semaine ${week.isoWeek} · ${week.weekParity === 'even' ? 'paire' : 'impaire'}` : ' '}
-              </p>
-            </div>
-            <button type="button" className="btn-icon" onClick={() => setWeekStart((w) => shiftDays(w, 7))} aria-label="Semaine suivante" title="Semaine suivante">
-              <ChevronRight size={16} />
-            </button>
-            <button type="button" className="btn-secondary ml-1" onClick={() => setWeekStart(todayIso())}>
-              Aujourd'hui
-            </button>
-          </div>
+          <WeekPicker value={weekStart} weekend={includeWeekend} today={todayIso()} onChange={setWeekStart} />
 
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-1.5 text-sm text-surface-600 dark:text-surface-400">
@@ -222,11 +210,6 @@ export function SeancesTab() {
             <button type="button" className="btn-icon" onClick={() => void reload()} aria-label="Rafraîchir" title="Rafraîchir">
               <RefreshCw size={15} />
             </button>
-            {canWrite && (
-              <button type="button" className="btn-primary" onClick={() => setEditing({ seance: null, defaults: filterDefaults })}>
-                <CalendarPlus size={16} /> Nouvelle séance
-              </button>
-            )}
           </div>
         </div>
       </div>
@@ -245,7 +228,7 @@ export function SeancesTab() {
       ) : week ? (
         <div className="overflow-x-auto">
           <div
-            className="grid min-w-[52rem] gap-3"
+            className={`grid gap-3 ${week.days.length > 5 ? 'min-w-[56rem]' : 'min-w-[34rem]'}`}
             style={{ gridTemplateColumns: `repeat(${week.days.length}, minmax(0, 1fr))` }}
           >
             {week.days.map((day) => (
@@ -297,6 +280,10 @@ export function SeancesTab() {
                       />
                     ))}
 
+                    {day.occurrences.length === 0 && (
+                      <p className="rounded-lg bg-surface-50 py-3 text-center text-xs text-surface-400 dark:bg-surface-800/40">Aucune séance</p>
+                    )}
+
                     {canWrite && (
                       <button
                         type="button"
@@ -307,9 +294,6 @@ export function SeancesTab() {
                       </button>
                     )}
 
-                    {!canWrite && day.occurrences.length === 0 && (
-                      <p className="py-3 text-center text-xs text-surface-400">—</p>
-                    )}
                   </div>
                 )}
               </div>
