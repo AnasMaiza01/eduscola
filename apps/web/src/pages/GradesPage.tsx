@@ -4,6 +4,7 @@ import { ClipboardList, Loader2, Save, History, X, Download, Upload, FileUp, Che
 import {
   apiListClasses,
   apiListCourseTeachers,
+  apiGetCourse,
   apiGetClassStudents,
   apiGradesByClass,
   apiGradesByStudent,
@@ -205,13 +206,13 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   // The SUBJECT being graded (feedback #439): a class takes many matières, so
   // the class alone cannot say which one a mark is for. Options are the class's
   // (classe, matière, enseignant) affectations — for a teacher only their own.
-  const [subjects, setSubjects] = useState<Array<{ id: string; name: string }>>([]);
+  const [subjects, setSubjects] = useState<Array<{ id: string; name: string; coefficient: number | null }>>([]);
   const [selectedCourse, setSelectedCourse] = useState('');
   const [roster, setRoster] = useState<RosterStudent[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
   const [batchType, setBatchType] = useState('exam');
   const [batchSemester, setBatchSemester] = useState('S1');
-  const [inputs, setInputs] = useState<Record<string, { value: string; coef: string }>>({});
+  const [inputs, setInputs] = useState<Record<string, { value: string }>>({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -297,8 +298,14 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
       const pool = mine.length ? mine : affectations;
       const unique = [...new Map(pool.map((a) => [String(a.courseId), { id: String(a.courseId), name: a.courseName ?? `#${a.courseId}` }])).values()]
         .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-      setSubjects(unique);
-      if (unique.length === 1) setSelectedCourse(unique[0].id);
+      // The subject's coefficient is set ONCE on the course (fiche matière) and
+      // applied to every mark entered for it — teachers no longer retype it per
+      // student (feedback #440). Best-effort: unreadable → null → server default 1.
+      const withCoef = await Promise.all(
+        unique.map(async (c) => ({ ...c, coefficient: await apiGetCourse(c.id).then((co) => co.coefficient ?? null).catch(() => null) })),
+      );
+      setSubjects(withCoef);
+      if (withCoef.length === 1) setSelectedCourse(withCoef[0].id);
       apiGetPublication(classId).then((ps) => setPublication(ps?.[0] ?? null)).catch(() => undefined);
     } catch (e) {
       setError((e as Error).message);
@@ -346,12 +353,10 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
     return m;
   }, [shownGrades]);
 
-  function setInput(studentId: string, field: 'value' | 'coef', v: string) {
-    setInputs((prev) => {
-      const curr = prev[studentId] ?? { value: '', coef: '' };
-      return { ...prev, [studentId]: { ...curr, [field]: v } };
-    });
+  function setInput(studentId: string, v: string) {
+    setInputs((prev) => ({ ...prev, [studentId]: { value: v } }));
   }
+  const subjectCoefficient = subjects.find((c) => c.id === selectedCourse)?.coefficient ?? null;
 
   async function saveAll() {
     const items = Object.entries(inputs)
@@ -359,7 +364,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
       .map(([studentId, v]) => ({
         studentId,
         value: Number(v.value),
-        coefficient: v.coef.trim() ? Number(v.coef) : undefined,
+        coefficient: subjectCoefficient && subjectCoefficient > 0 ? subjectCoefficient : undefined,
       }));
     if (items.length === 0) {
       setError(t('Enter at least one grade value.'));
@@ -425,6 +430,11 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
+            {selectedCourse && (
+              <p className="mt-1 text-xs text-surface-500">
+                {t('Subject coefficient')} : <span className="font-semibold tabular-nums">{subjectCoefficient ?? 1}</span>
+              </p>
+            )}
           </div>
         )}
         <div className="w-40">
@@ -499,7 +509,6 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
                   <th className="px-4 py-3 font-medium">{t('Existing grades')}</th>
                   <th className="px-4 py-3 font-medium">{t('Avg')}</th>
                   <th className="px-4 py-3 font-medium">{t('New value')}</th>
-                  <th className="px-4 py-3 font-medium">{t('Coef')}</th>
                   <th className="px-4 py-3" />
                 </tr>
               </thead>
@@ -529,10 +538,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
                       <td className="px-4 py-3 font-semibold">{fmt(weightedAverage(gs))}</td>
                       {/* Only the Save button was gated before, so a read-only
                           caller could type grades into every row and lose the lot
-                          on submit. `mayWrite` is canWrite('grades') AND, for a
-                          resolved Teacher, teacherType === 'vacataire' — permanent
-                          teachers keep the full view (grid/averages/history) but
-                          not entry, per the role-dashboard spec. It also excludes
+                          on submit. `mayWrite` is canWrite('grades') — it excludes
                           Students/Parents, who do not hold write on `grades`. */}
                       <td className="px-4 py-3">
                         <input
@@ -540,21 +546,8 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
                           type="number"
                           step="0.25"
                           value={inputs[s.id]?.value ?? ''}
-                          onChange={(e) => setInput(s.id, 'value', e.target.value)}
+                          onChange={(e) => setInput(s.id, e.target.value)}
                           placeholder={mayWrite ? '—' : ''}
-                          readOnly={!mayWrite}
-                          disabled={!mayWrite}
-                        />
-                      </td>
-                      <td className="px-4 py-3">
-                        <input
-                          className="field h-9 w-16"
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          value={inputs[s.id]?.coef ?? ''}
-                          onChange={(e) => setInput(s.id, 'coef', e.target.value)}
-                          placeholder={mayWrite ? '1' : ''}
                           readOnly={!mayWrite}
                           disabled={!mayWrite}
                         />
