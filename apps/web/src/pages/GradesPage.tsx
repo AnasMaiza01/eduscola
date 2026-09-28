@@ -171,6 +171,20 @@ function MyGrades({ moduleTitle }: { moduleTitle: string }) {
   );
 }
 
+/**
+ * The mark's CATEGORY (what deliberation weights it as) follows from its Type,
+ * so the entry form asks one question instead of two that must agree. Quizzes
+ * and homework are continuous assessment; anything else maps to itself.
+ */
+function categoryForType(type: string): GradeCategory {
+  switch (type) {
+    case 'exam': return 'exam';
+    case 'tp': return 'tp';
+    case 'project': return 'project';
+    default: return 'cc';
+  }
+}
+
 function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   // Students/parents never reach this component (see GradesPage above);
   // `canWrite` still gates a read-only staff role such as a restricted Manager.
@@ -190,7 +204,6 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   const [roster, setRoster] = useState<RosterStudent[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
   const [batchType, setBatchType] = useState('exam');
-  const [batchCategory, setBatchCategory] = useState<GradeCategory>('cc');
   const [batchSemester, setBatchSemester] = useState('S1');
   const [inputs, setInputs] = useState<Record<string, { value: string; coef: string }>>({});
   const [loading, setLoading] = useState(false);
@@ -334,7 +347,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
       await apiBulkCreateGrades({
         classId: selected,
         type: batchType.trim() || undefined,
-        category: batchCategory,
+        category: categoryForType(batchType),
         semester: batchSemester,
         teacherId: myTeacherId ?? undefined,
         academicYearId,
@@ -380,16 +393,6 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
             <option value="tp">TP</option>
             <option value="quiz">{t('Quiz')}</option>
             <option value="homework">{t('Homework')}</option>
-            <option value="project">{t('Project')}</option>
-          </select>
-        </div>
-        <div className="w-40">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Category')}</label>
-          <select className="field" value={batchCategory} onChange={(e) => setBatchCategory(e.target.value as GradeCategory)}>
-            <option value="cc">CC (contrôle continu)</option>
-            <option value="tp">TP</option>
-            <option value="exam">{t('Exam')}</option>
-            <option value="rattrapage">{t('Rattrapage')}</option>
             <option value="project">{t('Project')}</option>
           </select>
         </div>
