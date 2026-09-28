@@ -170,6 +170,32 @@ async function main(): Promise<void> {
     if (r.status === 429) got429 = true;
   }
   check('auth endpoint returns 429 past the limit', got429);
+
+  // Signed-in traffic is counted PER USER (one office NAT used to share one
+  // 100/min budget), with a per-IP ceiling; a bad token gets the anon bucket.
+  process.env.RATE_LIMIT_AUTH = '5';
+  process.env.RATE_LIMIT_AUTH_IP = '30'; // the in-process app makes a few background calls of its own
+  process.env.RATE_LIMIT_ANON = '3';
+  const authSvc = app.get(AuthService);
+  const tokFor = (userId: string) => authSvc.issueToken({ userId, email: `${userId}@rl.test`, tenantId: 'acme', role: 'Teacher' });
+  const burst = async (tok: string, n: number) => {
+    let first429 = -1;
+        for (let i = 0; i < n; i++) { const c = (await get('/auth/me', tok)).status; if (c === 429 && first429 < 0) first429 = i; }
+    return first429;
+  };
+  const u1 = tokFor(crypto.randomUUID());
+  const u2 = tokFor(crypto.randomUUID());
+  check('a signed-in user is limited at their OWN budget (6th call → 429)', (await burst(u1, 6)) === 5);
+  check('a second user on the SAME IP still has a full budget', (await burst(u2, 5)) === -1);
+  let capped = false;
+  for (let k = 0; k < 8 && !capped; k++) capped = (await burst(tokFor(crypto.randomUUID()), 5)) >= 0;
+  check('the per-IP ceiling still caps everyone together', capped);
+  process.env.RATE_LIMIT_AUTH_IP = '100000'; // isolate the anon bucket from the ceiling just spent
+  const forgedAt = await burst(u1.slice(0, -4) + 'AAAA', 6);
+  check('a forged token gets the small ANON bucket, not a fresh user budget', forgedAt >= 0 && forgedAt <= 3);
+  delete process.env.RATE_LIMIT_AUTH;
+  delete process.env.RATE_LIMIT_AUTH_IP;
+  delete process.env.RATE_LIMIT_ANON;
   delete process.env.RATE_LIMIT;
   delete process.env.RATE_LIMIT_LOGIN;
 
