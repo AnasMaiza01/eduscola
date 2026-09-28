@@ -33,6 +33,7 @@ interface SessionRow {
   time: string | null;
   teacher_id: string | null;
   academic_year_id: string | null;
+  seance_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -45,7 +46,7 @@ interface RecordRow {
   duration: string | null;
 }
 
-const SESSION_COLS = `id, class_id, date::text AS date, to_char(time, 'HH24:MI') AS time, teacher_id, academic_year_id::text AS academic_year_id, created_at, updated_at`;
+const SESSION_COLS = `id, class_id, date::text AS date, to_char(time, 'HH24:MI') AS time, teacher_id, academic_year_id::text AS academic_year_id, seance_id, created_at, updated_at`;
 
 /** The tenant's active academic year, best-effort over the bus (see programs). */
 async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string | null> {
@@ -93,6 +94,7 @@ async function resolveSessions(
       courseName: info?.courseName ?? null,
       teacherName: info?.teacherName ?? null,
       academicYearId: s.academic_year_id ?? null,
+      seanceId: s.seance_id ?? null,
       date: s.date,
       time: s.time,
       records,
@@ -177,6 +179,30 @@ const attendance: PluginModule = {
             DROP COLUMN IF EXISTS notes,
             DROP COLUMN IF EXISTS duration;`,
       },
+      {
+        // Roll call PER SÉANCE (teacher "Faire l'appel"): a class with three
+        // séances on a Monday needs three sessions that day, which the original
+        // UNIQUE (class_id, date) refused. The key becomes (class, date, séance)
+        // with a NULL séance still counting as "the class's one session that
+        // day" (COALESCE), so every existing screen behaves exactly as before.
+        // An EXPRESSION index — like the partial ones — is not declared in the
+        // Prisma template; it lives here and in the migration folder.
+        id: '0004_session_per_seance',
+        up: `
+          ALTER TABLE attendance__session ADD COLUMN IF NOT EXISTS seance_id TEXT;
+          ALTER TABLE attendance__session DROP CONSTRAINT IF EXISTS attendance__session_class_id_date_key;
+          CREATE UNIQUE INDEX IF NOT EXISTS uniq_attendance__session_class_date_seance
+            ON attendance__session (class_id, date, COALESCE(seance_id, ''));`,
+      },
+      {
+        // 0004 dropped the CONSTRAINT form of the old (class_id, date)
+        // uniqueness, which is what runtime-provisioned tenants have — but a
+        // Prisma-built tenant has it as a unique INDEX of the same name (the
+        // template's @@unique), which DROP CONSTRAINT does not touch. Appended
+        // rather than editing 0004, which was already in migration_ledger.
+        id: '0005_drop_session_class_date_index',
+        up: `DROP INDEX IF EXISTS attendance__session_class_id_date_key;`,
+      },
     ],
   },
 
@@ -208,15 +234,18 @@ const attendance: PluginModule = {
     reg.onRequest('createSession', 1, async (payload, ctx) => {
       const parsed = CreateSessionSchema.safeParse(payload);
       if (!parsed.success) throw new Error('classId and date are required');
-      const { classId, date, time, teacherId } = parsed.data;
+      const { classId, date, time, teacherId, seanceId } = parsed.data;
       const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       const id = await ctx.tx(async (t) => {
-        const dup = await t.query('SELECT 1 FROM attendance__session WHERE class_id = $1 AND date = $2::date', [classId, date]);
-        if (dup.length) throw new Error('a session already exists for this class on this date');
+        const dup = await t.query(
+          'SELECT 1 FROM attendance__session WHERE class_id = $1 AND date = $2::date AND seance_id IS NOT DISTINCT FROM $3',
+          [classId, date, seanceId ?? null],
+        );
+        if (dup.length) throw new Error(seanceId ? 'a session already exists for this séance on this date' : 'a session already exists for this class on this date');
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO attendance__session (class_id, date, time, teacher_id, academic_year_id)
-           VALUES ($1, $2::date, $3::time, $4, $5) RETURNING id`,
-          [classId, date, time ?? null, teacherId ?? null, academicYearId],
+          `INSERT INTO attendance__session (class_id, date, time, teacher_id, academic_year_id, seance_id)
+           VALUES ($1, $2::date, $3::time, $4, $5, $6) RETURNING id`,
+          [classId, date, time ?? null, teacherId ?? null, academicYearId, seanceId ?? null],
         );
         t.emit('attendance.session.created', 1, { id: rows[0].id, classId, date });
         return rows[0].id;
@@ -489,6 +518,7 @@ const attendance: PluginModule = {
       if (f.academicYearId) { params.push(f.academicYearId); where.push(`academic_year_id = $${params.length}`); }
       if (f.from) { params.push(f.from); where.push(`date >= $${params.length}::date`); }
       if (f.to) { params.push(f.to); where.push(`date <= $${params.length}::date`); }
+      if (f.seanceId) { params.push(f.seanceId); where.push(`seance_id = $${params.length}`); }
       const sql = `SELECT ${SESSION_COLS} FROM attendance__session ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY date DESC, id DESC`;
       const sessions = await ctx.db.query<SessionRow>(sql, params);
       return { sessions: await resolveSessions(ctx, sessions, await loadRecords(ctx, sessions.map((s) => s.id))) };

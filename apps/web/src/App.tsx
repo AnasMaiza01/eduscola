@@ -77,6 +77,7 @@ const ClassCoursePage = lazy(() => import('./pages/ClassCoursePage').then((m) =>
 const GradesPage = lazy(() => import('./pages/GradesPage').then((m) => ({ default: m.GradesPage })));
 const TranscriptsPage = lazy(() => import('./pages/TranscriptsPage').then((m) => ({ default: m.TranscriptsPage })));
 const AttendancePage = lazy(() => import('./pages/AttendancePage').then((m) => ({ default: m.AttendancePage })));
+const RollCallPage = lazy(() => import('./pages/RollCallPage').then((m) => ({ default: m.RollCallPage })));
 const ExamsPage = lazy(() => import('./pages/ExamsPage').then((m) => ({ default: m.ExamsPage })));
 const ProgramsPage = lazy(() => import('./pages/ProgramsPage').then((m) => ({ default: m.ProgramsPage })));
 const AcademicsPage = lazy(() => import('./pages/AcademicsPage').then((m) => ({ default: m.AcademicsPage })));
@@ -373,6 +374,8 @@ export default function App() {
                 <Route path="grades" element={<MergedIntoScolarite tab="grades"><FeatureGate feature={withClasses('grades')} title="Grades"><GradesPage /></FeatureGate></MergedIntoScolarite>} />
                 <Route path="transcripts" element={<FeatureGate feature={['transcripts', 'students']} title="Transcripts"><TranscriptsPage /></FeatureGate>} />
                 <Route path="attendance" element={<FeatureGate feature={withClasses('attendance')} title="Attendance"><AttendancePage /></FeatureGate>} />
+                {/* Teacher roll call per séance ("Faire l'appel"): cards, all present by default. */}
+                <Route path="roll-call" element={<FeatureGate feature={withClasses('attendance')} title="Roll call"><RollCallPage /></FeatureGate>} />
                 <Route path="exams" element={<FeatureGate feature={withClasses('exams')} title="Exams"><ExamsRoute /></FeatureGate>} />
                 <Route path="payments" element={<FeatureGate feature="student-payments" title="Student Payments"><MergedIntoFinances tab="payments"><PaymentsPage /></MergedIntoFinances></FeatureGate>} />
                 <Route path="teacher-payments" element={<FeatureGate feature="teacher-payments" title="Teacher Payments"><MergedIntoFinances tab="payroll"><TeacherPaymentsPage /></MergedIntoFinances></FeatureGate>} />

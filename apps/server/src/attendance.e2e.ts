@@ -140,6 +140,19 @@ async function main(): Promise<void> {
   const dupe = await send('POST', '/attendance/sessions', acme, { classId: klass.id, date: today });
   check('duplicate session (same class + date) → 409', dupe.status === 409);
 
+  // Roll call PER SÉANCE (teacher "Faire l'appel", migration 0004): the same
+  // class may hold one session per séance on one day; the same séance twice is
+  // still a 409, and the séance-less rule above is unchanged.
+  const farDay = '2099-01-05';
+  const sA = await send('POST', '/attendance/sessions', acme, { classId: klass.id, date: farDay, time: '08:30', seanceId: 'e2e-seance-A' });
+  const sB = await send('POST', '/attendance/sessions', acme, { classId: klass.id, date: farDay, time: '10:15', seanceId: 'e2e-seance-B' });
+  check('two séances of one class on one day → two sessions', sA.ok && sB.ok && sA.body.session?.id !== sB.body.session?.id);
+  check('the session carries its séance id', sA.body.session?.seanceId === 'e2e-seance-A');
+  check('the same séance twice on one day → 409', (await send('POST', '/attendance/sessions', acme, { classId: klass.id, date: farDay, seanceId: 'e2e-seance-A' })).status === 409);
+  const bySeance = (await send('GET', `/attendance/sessions?classId=${klass.id}&seanceId=e2e-seance-B&from=${farDay}&to=${farDay}`, acme)).body.sessions as any[];
+  check('GET /attendance/sessions?seanceId= returns exactly that séance\'s session', bySeance.length === 1 && bySeance[0].seanceId === 'e2e-seance-B');
+  await db.tenantQuery('acme', `DELETE FROM attendance__session WHERE date = '2099-01-05'`); // keep the later counts intact
+
   // ==========================================================================
   banner('2. markAttendance (present list → others absent) + resolution');
   const marked = await send('POST', `/attendance/sessions/${sid}/mark`, acme, { presentStudentIds: [stu[0].id, stu[1].id] });

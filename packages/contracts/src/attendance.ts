@@ -17,6 +17,12 @@ export const CreateSessionSchema = blankToUndefined(
   time: z.string().min(1).optional(), // 'HH:MM' / 'HH:MM:SS'
   teacherId: z.string().min(1).optional(), // resolved from the JWT by the caller
   academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
+  /**
+   * The planning séance this roll call is for (teacher "Faire l'appel"). A
+   * class may then have one session PER SÉANCE per day; without it, still one
+   * per (class, date) as before.
+   */
+  seanceId: z.string().min(1).optional(),
 }),
 );
 export type CreateSessionDto = z.infer<typeof CreateSessionSchema>;
@@ -48,6 +54,7 @@ export const GetSessionsByClassSchema = z.object({
   from: z.string().min(1).optional(),
   to: z.string().min(1).optional(),
   academicYearId: z.string().min(1).optional(),
+  seanceId: z.string().min(1).optional(),
 });
 export type GetSessionsByClassDto = z.infer<typeof GetSessionsByClassSchema>;
 
@@ -145,6 +152,8 @@ export interface SessionResponse {
   teacherName: string | null;
   /** The scheduling__academic_year this session belongs to (null when un-scoped). */
   academicYearId: string | null;
+  /** The planning séance this roll call belongs to, when taken per séance. */
+  seanceId: string | null;
   date: string;
   time: string | null;
   records: AttendanceRecordEntry[];

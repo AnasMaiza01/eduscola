@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, ChevronRight } from 'lucide-react';
+import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, ChevronRight, UserCheck } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
@@ -33,7 +33,7 @@ import { COOKIE_CONSENT_EVENT, CookieConsent, readCookieConsent } from '../cooki
 export function AppShell() {
   const { user, logout } = useAuth();
   const { branding } = useBranding();
-  const { hasFeature } = useSubscription();
+  const { hasFeature, canWrite } = useSubscription();
   const { t, lang } = useI18n();
   const mainRef = useRef<HTMLElement>(null);
   // Start in step with the tenant theme: BrandingProvider may already have added
@@ -306,6 +306,7 @@ export function AppShell() {
           // ExamsRoute in App.tsx); Teacher/Student/Parent keep this entry.
           { to: '/dashboard/exams', icon: FileSpreadsheet, label: mLabel('exams'), show: mShow('exams') && !isAdmin },
           { to: '/dashboard/attendance', icon: CalendarCheck, label: mLabel('attendance'), show: mShow('attendance') },
+          { to: '/dashboard/roll-call', icon: UserCheck, label: 'Roll call', show: role === 'Teacher' && canWrite('attendance') },
           // Course documents. mShow() already excludes Parent (ROLE_MODULES)
           // and any role the tenant has not granted `course-materials`.
           { to: '/dashboard/elearning', icon: MonitorPlay, label: mLabel('elearning'), show: mShow('elearning') },

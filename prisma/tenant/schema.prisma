@@ -89,11 +89,15 @@ model AttendanceSession {
   time             DateTime?          @db.Time(6)
   teacher_id       String?
   academic_year_id String?
+  /// The planning séance a roll call belongs to (per-séance attendance). The
+  /// uniqueness (class_id, date, COALESCE(seance_id,'')) is an EXPRESSION index,
+  /// which Prisma cannot express: it lives in the migration SQL + the plugin's
+  /// runtime migration 0004 only (same rule as the partial indexes).
+  seance_id        String?
   created_at       DateTime           @default(now()) @db.Timestamptz(6)
   updated_at       DateTime           @default(now()) @db.Timestamptz(6)
   attendanceRecord AttendanceRecord[]
 
-  @@unique([class_id, date])
   @@index([academic_year_id], map: "idx_attendance__session_academic_year")
   @@map("attendance__session")
 }

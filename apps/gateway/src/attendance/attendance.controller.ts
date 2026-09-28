@@ -52,7 +52,7 @@ export class AttendanceController {
   }
 
   @Post('sessions')
-  async createSession(@Body() body: { classId?: string; date?: string; time?: string; teacherId?: string; academicYearId?: string }) {
+  async createSession(@Body() body: { classId?: string; date?: string; time?: string; teacherId?: string; academicYearId?: string; seanceId?: string }) {
     this.scope.assertClass(await this.scope.resolve(), body.classId);
     const res = await this.call('createSession', { ...body });
     if (!res.ok) {
@@ -64,13 +64,14 @@ export class AttendanceController {
   }
 
   @Get('sessions')
-  async listSessions(@Query('classId') classId?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('academicYearId') academicYearId?: string) {
+  async listSessions(@Query('classId') classId?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('academicYearId') academicYearId?: string, @Query('seanceId') seanceId?: string) {
     if (classId) this.scope.assertClass(await this.scope.resolve(), classId);
     const res = await this.call('listSessions', {
       ...(classId ? { classId } : {}),
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
       ...(academicYearId ? { academicYearId } : {}),
+      ...(seanceId ? { seanceId } : {}),
     });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     const scope = await this.scope.resolve();

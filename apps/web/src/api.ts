@@ -2160,6 +2160,7 @@ export interface AttendanceSession {
   date: string;
   time: string | null;
   academicYearId: string | null;
+  seanceId?: string | null;
   records: AttendanceRecordEntry[];
   presentCount: number;
   absentCount: number;
@@ -2172,10 +2173,13 @@ async function attendanceError(res: Response, fallback: string): Promise<never> 
 }
 
 /** GET /attendance/sessions?classId= — sessions (optionally for one class). */
-export async function apiListSessions(filters?: { classId?: string; academicYearId?: string }): Promise<AttendanceSession[]> {
+export async function apiListSessions(filters?: { classId?: string; academicYearId?: string; seanceId?: string; from?: string; to?: string }): Promise<AttendanceSession[]> {
   const qs = new URLSearchParams();
   if (filters?.classId) qs.set('classId', filters.classId);
   if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
+  if (filters?.seanceId) qs.set('seanceId', filters.seanceId);
+  if (filters?.from) qs.set('from', filters.from);
+  if (filters?.to) qs.set('to', filters.to);
   const q = qs.toString();
   const res = await fetch(`${BASE}/attendance/sessions${q ? `?${q}` : ''}`, { headers: authHeader() });
   if (!res.ok) return attendanceError(res, 'Failed to load sessions');
@@ -2197,6 +2201,8 @@ export async function apiCreateSession(input: {
   time?: string;
   teacherId?: string;
   academicYearId?: string;
+  /** The planning séance this roll call is for (one session per séance per day). */
+  seanceId?: string;
 }): Promise<AttendanceSession> {
   const res = await fetch(`${BASE}/attendance/sessions`, {
     method: 'POST',
