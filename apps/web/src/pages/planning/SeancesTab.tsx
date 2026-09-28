@@ -52,7 +52,6 @@ export function SeancesTab() {
 
   // Filters
   const [classeId, setClasseId] = useState('');
-  const [professeurId, setProfesseurId] = useState('');
   const [matiereId, setMatiereId] = useState('');
 
   // Reference data for the pickers
@@ -100,7 +99,6 @@ export function SeancesTab() {
           {
             academicYearId,
             ...(classeId ? { classeId } : {}),
-            ...(professeurId ? { professeurId } : {}),
             ...(matiereId ? { matiereId } : {}),
           },
           includeWeekend,
@@ -111,22 +109,22 @@ export function SeancesTab() {
     } finally {
       setLoading(false);
     }
-  }, [academicYearId, weekStart, classeId, professeurId, matiereId, includeWeekend]);
+  }, [academicYearId, weekStart, classeId, matiereId, includeWeekend]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
 
   const courseOptions = useMemo(() => courses.map((c) => ({ id: String(c.id), label: c.name, hint: c.code ?? null })), [courses]);
-  const teacherOptions = useMemo(() => teachers.map((t) => ({ id: String(t.id), label: t.name, hint: t.subject ?? null })), [teachers]);
   const classOptions = useMemo(() => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.course_name ?? null })), [classes]);
 
   // A new séance starts from what the filters already say (feedback #453:
-  // "Classe déjà sélectionnée") — the class, subject and teacher being viewed.
+  // "Classe déjà sélectionnée") — the class and subject being viewed. There is no
+  // teacher filter: the teacher is the (classe, matière) affectation's, derived
+  // by the form.
   const filterDefaults: Partial<SeanceInput> = {
     ...(classeId ? { classeId } : {}),
     ...(matiereId ? { matiereId } : {}),
-    ...(professeurId ? { professeurId } : {}),
   };
 
   const total = useMemo(
@@ -186,9 +184,8 @@ export function SeancesTab() {
     <div className="space-y-4">
       {/* ------------------------------------------------------- filters --- */}
       <div className="card space-y-3 p-4">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <EntityPicker label="Classe" options={classOptions} value={classeId} onChange={setClasseId} placeholder="Toutes les classes" emptyText="Aucune classe" />
-          <EntityPicker label="Professeur" options={teacherOptions} value={professeurId} onChange={setProfesseurId} placeholder="Tous les professeurs" emptyText="Aucun professeur" />
           <EntityPicker label="Matière" options={courseOptions} value={matiereId} onChange={setMatiereId} placeholder="Toutes les matières" emptyText="Aucune matière" />
         </div>
 
