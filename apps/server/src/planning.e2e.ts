@@ -328,6 +328,23 @@ async function main(): Promise<void> {
   check('Monday column carries dayOfWeek 1 and a real date', monday?.dayOfWeek === 1 && /^\d{4}-\d{2}-\d{2}$/.test(monday?.date ?? ''));
   check('Monday 09:00 séance expands onto the week', (monday?.occurrences ?? []).some((o: any) => o.seance.id === seanceId));
 
+  // A TEACHER sees only the séances they teach (feedback #446), never a
+  // colleague's session in the same class.
+  const asTeacher = async (email: string, path: string) => {
+    const tok = jwt.sign({ userId: `e2e-t-${email}`, email, tenantId: TENANT, role: 'Teacher' }, secret, { algorithm: 'HS256', expiresIn: 600 });
+    const r = await fetch(`${B}${path}`, { headers: { Authorization: `Bearer ${tok}` } });
+    return { ok: r.ok, body: (await r.json().catch(() => ({}))) as any };
+  };
+  const allSeances = ((await send('GET', `/planning/seances?academicYearId=${yearId}`)).body?.seances ?? []) as any[];
+  const dupont = ((await asTeacher('dupont@planning-e2e.test', `/planning/seances?academicYearId=${yearId}`)).body?.seances ?? []) as any[];
+  const martin = ((await asTeacher('martin@planning-e2e.test', `/planning/seances?academicYearId=${yearId}`)).body?.seances ?? []) as any[];
+  check('teacher view: Dupont sees only séances he teaches',
+    dupont.length > 0 && dupont.every((x) => String(x.professeurId) === profId) && dupont.length === allSeances.filter((x) => String(x.professeurId) === profId).length);
+  check('teacher view: Martin sees none of Dupont\'s séances', martin.every((x) => String(x.professeurId) === prof2Id));
+  const dupontWeek = await asTeacher('dupont@planning-e2e.test', `/planning/week?weekStart=${evenWeek}&academicYearId=${yearId}`);
+  check('teacher week view carries only their own occurrences',
+    dupontWeek.ok && (dupontWeek.body?.days ?? []).every((d: any) => (d.occurrences ?? []).every((o: any) => String(o.seance.professeurId) === profId)));
+
   const wednesdayEven = weekA.body?.days?.[2];
   const evenIds = (wednesdayEven?.occurrences ?? []).map((o: any) => String(o.seance.id));
   check('even week shows the even séance only', evenIds.includes(evenId) && !evenIds.includes(oddId));

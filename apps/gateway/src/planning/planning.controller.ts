@@ -82,19 +82,24 @@ export class PlanningController {
    * CLOSED, i.e. silently show a scoped user an empty timetable. So the rows are
    * projected onto the shape it expects and matched back by id.
    *
-   * A teacher additionally always sees a séance they personally teach, even if
-   * its class is not among the classes assigned to them.
+   * A TEACHER sees only the séances THEY teach (feedback #446, product-owner
+   * decision) — not every séance of the classes they teach in: their timetable
+   * is their own teaching load, and colleagues' sessions in a shared class were
+   * noise. Fail-closed like the rest of the scope: a teacher with no resolved
+   * record sees nothing. Students/parents keep class MEMBERSHIP (their class's
+   * whole week).
    */
   private visible(scope: CallerScope, seances: SeanceResponse[]): SeanceResponse[] {
     if (!scope.scoped) return seances;
+    if (scope.kind === 'teacher') {
+      return scope.teacherId == null ? [] : seances.filter((s) => String(s.professeurId) === String(scope.teacherId));
+    }
     const byClass = new Set(
       this.scope
         .filterTimetable(scope, seances.map((s) => ({ id: s.id, classId: s.classeId })))
         .map((r) => r.id),
     );
-    return seances.filter(
-      (s) => byClass.has(s.id) || (scope.kind === 'teacher' && scope.teacherId != null && String(s.professeurId) === String(scope.teacherId)),
-    );
+    return seances.filter((s) => byClass.has(s.id));
   }
 
   // ------------------------------------------------------------------ reads --
