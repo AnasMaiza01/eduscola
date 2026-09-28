@@ -1026,6 +1026,8 @@ export const FR: Record<string, string> = {
   'Share this link on your website or social media — anyone can apply from it, no account needed. Applications land here.': 'Partagez ce lien sur votre site ou vos réseaux sociaux : toute personne peut candidater depuis ce lien, sans compte. Les candidatures arrivent ici.',
   'Copy the link': 'Copier le lien',
   'Copied': 'Copié',
+  'Member since': 'Membre depuis le',
+  'Connected on': 'Connecté le',
   'Printed on': 'Imprimé le',
   'My timetable': 'Mon emploi du temps',
   'students': 'étudiants',

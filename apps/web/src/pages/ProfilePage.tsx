@@ -15,7 +15,7 @@ import { MfaCard } from '../components/MfaCard';
 import { Badge, BadgeTone } from '../components/ui/Badge';
 import { ErrorState } from '../components/ui/States';
 import { Skeleton } from '../components/Skeleton';
-import { formatDate } from '../utils/format';
+import { useI18n } from '../i18n';
 import { initialsOf } from '../utils/studentPhoto';
 
 const ROLE_TONES: Record<string, BadgeTone> = {
@@ -32,8 +32,21 @@ const ROLE_TONES: Record<string, BadgeTone> = {
  * integration is not configured the Teams card degrades to a "Not configured"
  * note.
  */
+/** A date in the interface language ("13 juil. 2026" in French — the shared
+ *  formatDate is English-only, which printed "13 Jul 2026" in a French sentence). */
+function useLocalDate() {
+  const { lang } = useI18n();
+  return (value: unknown): string => {
+    if (value == null || value === '') return '—';
+    const d = new Date(String(value));
+    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  };
+}
+
 export function ProfilePage() {
   const { user } = useAuth();
+  const { t } = useI18n();
+  const formatDate = useLocalDate();
   const [profile, setProfile] = useState<MyProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [photo, setPhoto] = useState<string | null>(null);
@@ -93,26 +106,30 @@ export function ProfilePage() {
 
       {/* Identity hero. */}
       <section className="overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-card dark:border-surface-800 dark:bg-surface-900">
-        <div className="relative h-28 bg-gradient-to-br from-brand-600 via-brand-500 to-accent-500">
+        {/* overflow-hidden: the decorative circles spilled out of the banner and
+            painted a stray disc over the identity row (feedback #462). */}
+        <div className="relative h-28 overflow-hidden bg-gradient-to-br from-brand-600 via-brand-500 to-accent-500">
           <div className="absolute -right-10 -top-12 h-40 w-40 rounded-full bg-white/10" aria-hidden="true" />
           <div className="absolute right-24 top-10 h-24 w-24 rounded-full bg-white/10" aria-hidden="true" />
         </div>
         {/* `relative`: the hero above is positioned (for its decorative circles), so
             without this the avatar's negative-margin overlap paints BEHIND it. */}
         <div className="relative px-6 pb-6">
-          <div className="-mt-12 flex flex-wrap items-end gap-4">
+          {/* Only the AVATAR overlaps the banner; the name sits below it on white
+              (it used to be pulled up too and ran over the banner's edge). */}
+          <div className="flex flex-wrap items-start gap-4">
             {!profile ? (
-              <Skeleton className="h-24 w-24 rounded-full ring-4 ring-white dark:ring-surface-900" />
+              <Skeleton className="-mt-12 h-24 w-24 rounded-full ring-4 ring-white dark:ring-surface-900" />
             ) : photo ? (
-              <div className="rounded-full shadow-md ring-4 ring-white dark:ring-surface-900">
+              <div className="-mt-12 rounded-full shadow-md ring-4 ring-white dark:ring-surface-900">
                 <StudentAvatar name={displayName} photo={photo} size="lg" />
               </div>
             ) : (
-              <div className="grid h-24 w-24 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand-500 to-accent-500 text-3xl font-semibold text-white shadow-md ring-4 ring-white dark:ring-surface-900">
+              <div className="-mt-12 grid h-24 w-24 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand-500 to-accent-500 text-3xl font-semibold text-white shadow-md ring-4 ring-white dark:ring-surface-900">
                 {initials || <UserRound size={38} />}
               </div>
             )}
-            <div className="min-w-0 flex-1 pb-1">
+            <div className="min-w-0 flex-1 pt-3">
               {!profile ? (
                 <div className="space-y-2"><Skeleton className="h-6 w-48" /><Skeleton className="h-4 w-64" /></div>
               ) : (
@@ -126,7 +143,7 @@ export function ProfilePage() {
                     {user?.school && (
                       <span className="inline-flex items-center gap-1"><Building2 size={13} /> {user.school}</span>
                     )}
-                    <span className="inline-flex items-center gap-1"><CalendarDays size={13} /> Member since {formatDate(profile.createdAt)}</span>
+                    <span className="inline-flex items-center gap-1"><CalendarDays size={13} /> {t('Member since')} {formatDate(profile.createdAt)}</span>
                   </div>
                 </>
               )}
@@ -330,6 +347,8 @@ function MySchoolsCard({ currentTenantId }: { currentTenantId: string | null }) 
 }
 
 function TeamsCard({ profile }: { profile: MyProfile | null }) {
+  const formatDate = useLocalDate();
+  const { t } = useI18n();
   const teams = profile?.teams;
   const badge = !profile ? (
     <Skeleton className="h-6 w-20 rounded-full" />
@@ -364,7 +383,7 @@ function TeamsCard({ profile }: { profile: MyProfile | null }) {
       ) : teams.status === 'active' ? (
         <div className="space-y-2">
           {teams.provisionedAt && (
-            <p className="text-xs text-surface-400">Connected on {formatDate(teams.provisionedAt)}</p>
+            <p className="text-xs text-surface-400">{t('Connected on')} {formatDate(teams.provisionedAt)}</p>
           )}
           <a href="https://teams.microsoft.com" target="_blank" rel="noreferrer" className="btn-primary inline-flex w-fit items-center">
             <ExternalLink size={15} /> Open Teams
