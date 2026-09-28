@@ -250,10 +250,13 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
     })();
   }, [academicYearId]);
 
-  const visibleClasses = useMemo(
-    () => (myTeacherId ? classes.filter((c) => c.teacher_id === myTeacherId) : classes),
-    [classes, myTeacherId],
-  );
+  // No client-side "my classes" filter: GET /classes is ALREADY scoped to the
+  // classes a teacher teaches (ScopeService — incl. the per-subject
+  // (classe, matière, enseignant) affectations). The old filter kept only rows
+  // whose legacy `teacher_id` scalar named the teacher, which is always empty
+  // on a cohort (iteam_university) — so every teacher saw an EMPTY class
+  // picker and could not reach their grades at all (feedback #437).
+  const visibleClasses = classes;
 
   // "Saisie des notes" (grade entry) is vacataire-only per the role-dashboard
   // spec — permanent teachers keep full view access (the grid, averages,
@@ -376,7 +379,9 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         <div className="min-w-[240px] flex-1">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Class')}</label>
           <select className="field" value={selected} onChange={(e) => loadClass(e.target.value)}>
-            <option value="">{t('Select a class…')}</option>
+            {/* An empty list used to show only "Select a class…", which read as a
+                broken picker (#437) — say why there is nothing to pick. */}
+            <option value="">{visibleClasses.length === 0 ? t('No class for this academic year') : t('Select a class…')}</option>
             {visibleClasses.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}

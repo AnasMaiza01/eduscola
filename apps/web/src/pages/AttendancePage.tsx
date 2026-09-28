@@ -228,10 +228,10 @@ function SessionsTab() {
     })();
   }, [academicYearId]);
 
-  const visibleClasses = useMemo(
-    () => (myTeacherId ? classes.filter((c) => c.teacher_id === myTeacherId) : classes),
-    [classes, myTeacherId],
-  );
+  // GET /classes is already scoped to the teacher's classes; filtering on the
+  // legacy `teacher_id` scalar (always empty on a cohort) emptied the picker
+  // for every iteam_university teacher — same bug as GradesPage (#437).
+  const visibleClasses = classes;
 
   async function loadSessions(classId: string) {
     setSelectedClass(classId);

@@ -401,7 +401,7 @@ export function TimetablePage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">{t(moduleTitle)}</h1>
+          <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
           <p className="text-sm text-surface-500">{learner ? t('Your weekly schedule.') : t('Pick a class to see its week. Sessions and exams are shown together.')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

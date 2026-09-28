@@ -129,9 +129,7 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
           <p className="text-surface-500">{t('Course offerings with a teacher and a student roster.')}</p>
         ) : (
           <div>
-            {/* t(): the role label ("My Classes") reached the page untranslated and
-                the runtime machine translator rendered it "Mes Cours" (#435). */}
-            <h1 className="text-2xl font-bold tracking-tight">{t(moduleTitle)}</h1>
+            <h1 className="text-2xl font-bold tracking-tight">{moduleTitle}</h1>
             <p className="mt-1 text-surface-500">
               {mayWrite ? t('Course offerings with a teacher and a student roster.') : t('The classes you are part of this academic year.')}
             </p>

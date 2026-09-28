@@ -1,5 +1,6 @@
 import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
+import { useI18n } from '../i18n';
 import {
   ModuleId, MODULES, moduleLabel, moduleFeature, modulesForRole, modulePath,
 } from '../utils/moduleLabels';
@@ -18,10 +19,18 @@ import {
  *     get a nav item that 403s (or lose one an Admin deliberately granted).
  */
 
-/** The label the current user should see for a module, e.g. "My Courses". */
+/**
+ * The label the current user should see for a module, e.g. "My Courses" —
+ * ALREADY TRANSLATED. Every caller renders it as a page title, and returning
+ * the raw English left it to the runtime machine translator, which invented
+ * "Mes Cours" / "Mes Notes de Mes Cours" beside a sidebar that said "Mes
+ * classes" / "Notes de mes classes" (feedback #435, #437). The FR catalogue
+ * already carries every role label; it just was never consulted here.
+ */
 export function useModuleLabel(id: ModuleId): string {
   const { user } = useAuth();
-  return moduleLabel(id, user?.role);
+  const { t } = useI18n();
+  return t(moduleLabel(id, user?.role));
 }
 
 /**
