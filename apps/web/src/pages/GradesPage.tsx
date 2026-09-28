@@ -381,7 +381,6 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
             <option value="quiz">{t('Quiz')}</option>
             <option value="homework">{t('Homework')}</option>
             <option value="project">{t('Project')}</option>
-            <option value="rattrapage">{t('Rattrapage')}</option>
           </select>
         </div>
         <div className="w-40">
