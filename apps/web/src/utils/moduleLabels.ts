@@ -188,8 +188,12 @@ const BY_ID = new Map<ModuleId, ModuleDef>(MODULES.map((m) => [m.id, m]));
  * this map (custom tenant roles) get every module, filtered by permissions.
  */
 const ROLE_MODULES: Record<RoleName, ModuleId[]> = {
-  Admin: MODULES.map((m) => m.id),
-  Manager: MODULES.map((m) => m.id),
+  // No 'grades' for staff (feedback #455): grade entry for Admin/Manager is
+  // Scolarité → Notes, and /dashboard/grades already redirects them there
+  // (MergedIntoScolarite), so the sidebar "Notes" was a second door to the
+  // same screen. Teachers/students/parents keep theirs.
+  Admin: MODULES.map((m) => m.id).filter((id) => id !== 'grades'),
+  Manager: MODULES.map((m) => m.id).filter((id) => id !== 'grades'),
   Teacher: [
     'dashboard', 'students', 'courses', 'classes', 'grades', 'attendance',
     'exams', 'timetable', 'documents', 'messages', 'competencies', 'elearning',
