@@ -561,10 +561,6 @@ function ExamModal({
             <input className="field" type="date" value={form.date} onChange={(e) => set('date', e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Room</label>
-            <input className="field" value={form.room ?? ''} onChange={(e) => set('room', e.target.value)} />
-          </div>
-          <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Start</label>
             <input className="field" type="time" value={form.startTime} onChange={(e) => set('startTime', e.target.value)} required />
           </div>
