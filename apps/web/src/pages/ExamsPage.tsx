@@ -648,15 +648,6 @@ function ExamModal({
               <option value="S2">S2</option>
             </select>
           </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
-            <select className="field" value={form.status ?? 'scheduled'} onChange={(e) => set('status', e.target.value)}>
-              <option value="scheduled">Scheduled</option>
-              <option value="in_progress">In progress</option>
-              <option value="completed">Completed</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
-          </div>
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
