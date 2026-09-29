@@ -12,7 +12,7 @@ import {
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts';
 import {
   apiAuthMe, apiUnreadCount, AuthMeResponse,
-  apiTeacherClasses, apiTeacherStudents, apiStudentClasses, apiStudentGrades, apiStudentAttendance,
+  apiGetClassStudents, apiStudentClasses, apiStudentGrades, apiStudentAttendance,
   apiStudentSchedule, apiInbox, Grade, AttendanceSession, Message,
   apiParentPortalChildren, weightedAverage,
   apiTeacherDashboard, apiParentDashboard,
@@ -1004,8 +1004,21 @@ function ManagerDashboard() {
 function TeacherDashboard() {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const classes = useScopedValue(() => apiTeacherClasses().then((r) => r.classes));
-  const students = useScopedValue(() => apiTeacherStudents().then((r) => r.students));
+  // Classes and students of the HEADER year, from the same scoped endpoints as
+  // "Mes classes" / "Mes étudiants" (feedback #457): the portal lists counted
+  // every year the teacher ever taught, so the tile said 2 while the page
+  // showed 1. Students = distinct ids across the year's class rosters.
+  const { academicYearId } = useAcademicYear();
+  const classes = useScopedValue(() => apiListClasses(academicYearId), [academicYearId]);
+  const students = useScopedValue(async () => {
+    const list = await apiListClasses(academicYearId);
+    const ids = new Set<string>();
+    for (let i = 0; i < list.length; i += 5) {
+      const rosters = await Promise.all(list.slice(i, i + 5).map((c) => apiGetClassStudents(String(c.id)).catch(() => [])));
+      for (const r of rosters) for (const st of r) ids.add(String(st.id));
+    }
+    return [...ids];
+  }, [academicYearId]);
   // Aggregated summary: today's sessions, upcoming slots, honoraires.
   const summary = useScopedValue(() => apiTeacherDashboard());
   const supervised = useScopedValue(() => apiMyInternships('teacher'));
