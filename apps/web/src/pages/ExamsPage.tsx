@@ -649,13 +649,6 @@ function ExamModal({
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Session</label>
-            <select className="field" value={form.session ?? 'normal'} onChange={(e) => set('session', e.target.value)}>
-              <option value="normal">Normal</option>
-              <option value="retake">Retake (rattrapage)</option>
-            </select>
-          </div>
-          <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
             <select className="field" value={form.status ?? 'scheduled'} onChange={(e) => set('status', e.target.value)}>
               <option value="scheduled">Scheduled</option>
