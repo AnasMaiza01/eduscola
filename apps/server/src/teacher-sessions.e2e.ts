@@ -93,8 +93,9 @@ async function main(): Promise<void> {
     });
   }
 
-  const token = (tenantId: string, email = `${tenantId}@e2e.test`) =>
-    jwt.sign({ userId: `e2e-${email}`, email, tenantId }, secret, { algorithm: 'HS256', expiresIn: 3600 });
+  // The staff token is an ADMIN: marking teacher attendance is Admin/Manager-only (#461).
+  const token = (tenantId: string, email = `${tenantId}@e2e.test`, role: string | undefined = 'Admin') =>
+    jwt.sign({ userId: `e2e-${email}`, email, tenantId, ...(role ? { role } : {}) }, secret, { algorithm: 'HS256', expiresIn: 3600 });
   const acme = token('acme');
   const globex = token('globex');
 
@@ -176,6 +177,22 @@ async function main(): Promise<void> {
   check('owner starts own session via portal', selfStart.ok && selfStart.body.session.status === 'in-progress');
   const selfEnd = await send('POST', `/portal/teacher/sessions/${mine.id}/end`, profToken);
   check('owner ends own session via portal', selfEnd.ok && selfEnd.body.session.status === 'completed');
+
+  // Module routes as a real TEACHER role (feedback #461): everything is pinned
+  // to the caller's own teacher record, whatever the request names.
+  const asTeacher = token('acme', 'prof@acme.test', 'Teacher');
+  const theirs = (await send('POST', '/teacher-sessions', acme, { teacherId: other.id, date: '2026-07-05' })).body.session;
+  const tList = await send('GET', '/teacher-sessions', asTeacher);
+  check('teacher: GET /teacher-sessions lists only their own', tList.ok && (tList.body.sessions as any[]).length > 0 && (tList.body.sessions as any[]).every((x) => String(x.teacherId) === String(prof.id)));
+  const tFilter = await send('GET', `/teacher-sessions?teacherId=${other.id}`, asTeacher);
+  check("teacher: ?teacherId=<colleague> still returns only their own", tFilter.ok && (tFilter.body.sessions as any[]).every((x) => String(x.teacherId) === String(prof.id)));
+  check("teacher: cannot read a colleague's session by id → 404", (await send('GET', `/teacher-sessions/${theirs.id}`, asTeacher)).status === 404);
+  const tCreate = await send('POST', '/teacher-sessions', asTeacher, { teacherId: other.id, date: '2026-07-06' });
+  check("teacher: a session booked in a colleague's name is pinned to themselves", tCreate.ok && String(tCreate.body.session.teacherId) === String(prof.id));
+  check('teacher: cannot mark teacher attendance → 403', (await send('POST', '/teacher-attendance', asTeacher, { teacherId: prof.id, date: '2026-07-02', status: 'present' })).status === 403);
+  const tAtt = await send('GET', '/teacher-attendance', asTeacher);
+  check('teacher: attendance list is their own only', tAtt.ok && (tAtt.body.attendance as any[]).every((a) => String(a.teacherId) === String(prof.id)));
+  check('student: /teacher-sessions refused → 403', (await send('GET', '/teacher-sessions', token('acme', 'kid@acme.test', 'Student'))).status === 403);
 
   // ==========================================================================
   banner('5. Tenant isolation + auth');

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ForbiddenException,
   Controller,
   Delete,
   Get,
@@ -14,6 +15,8 @@ import {
 import { EventBus, RequestContextService } from '@eduscola/bus';
 import { AuthGuard } from '../auth/auth.guard';
 import { ScopeService } from '../scope/scope.service';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 
 /** Shared bus-forwarding base for the two teacher-sessions controllers. */
 abstract class TeacherSessionsBase {
@@ -35,6 +38,19 @@ abstract class TeacherSessionsBase {
     });
     if (!res.ok) this.fail(res.error?.message ?? `${operation} failed`);
     return res.payload as any;
+  }
+
+  /**
+   * The teacher id a SCOPED caller is pinned to (feedback #461): a Teacher sees
+   * and books only their own sessions / attendance, whatever `teacherId` the
+   * query names; a Student/Parent has no business here at all. `undefined` =
+   * unscoped (Admin/Manager), the query's own filter applies.
+   */
+  protected async pinnedTeacher(scope: ScopeService): Promise<string | undefined> {
+    const s = await scope.resolve();
+    if (!s.scoped) return undefined;
+    if (s.kind === 'teacher' && s.teacherId) return s.teacherId;
+    throw new ForbiddenException('Teachers only');
   }
 
   protected fail(msg: string): never {
@@ -87,8 +103,11 @@ export class TeacherSessionsController extends TeacherSessionsBase {
     this.scope.assertTeacher(scope, teacherId);
   }
 
+  // Reads are pinned to the caller's own sessions for a Teacher (#461): these
+  // routes used to hand any signed-in user every teacher's sessions and hours.
   @Get()
-  list(@Query('teacherId') teacherId?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('status') status?: string) {
+  async list(@Query('teacherId') teacherId?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('status') status?: string) {
+    teacherId = (await this.pinnedTeacher(this.scope)) ?? teacherId;
     return this.call('listSessions', {
       ...(teacherId ? { teacherId } : {}),
       ...(from ? { from } : {}),
@@ -98,23 +117,29 @@ export class TeacherSessionsController extends TeacherSessionsBase {
   }
 
   @Get('today')
-  today(@Query('teacherId') teacherId?: string) {
+  async today(@Query('teacherId') teacherId?: string) {
+    teacherId = (await this.pinnedTeacher(this.scope)) ?? teacherId;
     return this.call('getToday', teacherId ? { teacherId } : {});
   }
 
   @Get('hours-summary')
-  hours(@Query('teacherId') teacherId?: string, @Query('from') from?: string, @Query('to') to?: string) {
+  async hours(@Query('teacherId') teacherId?: string, @Query('from') from?: string, @Query('to') to?: string) {
+    teacherId = (await this.pinnedTeacher(this.scope)) ?? teacherId;
     return this.call('getHoursSummary', { teacherId, ...(from ? { from } : {}), ...(to ? { to } : {}) });
   }
 
   @Get(':id')
-  getById(@Param('id') id: string) {
+  async getById(@Param('id') id: string) {
+    await this.assertOwnSession(id);
     return this.call('getSessionById', { id });
   }
 
+  // A Teacher may plan only their OWN session — clocked hours feed pay, so
+  // booking one in a colleague's name was a way to move their salary (#461).
   @Post()
-  create(@Body() body: Record<string, unknown>) {
-    return this.call('createSession', body);
+  async create(@Body() body: Record<string, unknown>) {
+    const own = await this.pinnedTeacher(this.scope);
+    return this.call('createSession', own ? { ...body, teacherId: own } : body);
   }
 
   @Post(':id/start')
@@ -146,12 +171,14 @@ export class TeacherSessionsController extends TeacherSessionsBase {
 @Controller('teacher-attendance')
 @UseGuards(AuthGuard)
 export class TeacherAttendanceController extends TeacherSessionsBase {
-  constructor(bus: EventBus, context: RequestContextService) {
+  constructor(bus: EventBus, context: RequestContextService, private readonly scope: ScopeService) {
     super(bus, context);
   }
 
+  // A Teacher reads their OWN attendance only (#461).
   @Get()
-  list(@Query('teacherId') teacherId?: string, @Query('from') from?: string, @Query('to') to?: string) {
+  async list(@Query('teacherId') teacherId?: string, @Query('from') from?: string, @Query('to') to?: string) {
+    teacherId = (await this.pinnedTeacher(this.scope)) ?? teacherId;
     return this.call('listAttendance', {
       ...(teacherId ? { teacherId } : {}),
       ...(from ? { from } : {}),
@@ -160,11 +187,16 @@ export class TeacherAttendanceController extends TeacherSessionsBase {
   }
 
   @Get('stats')
-  stats(@Query('teacherId') teacherId?: string) {
+  async stats(@Query('teacherId') teacherId?: string) {
+    teacherId = (await this.pinnedTeacher(this.scope)) ?? teacherId;
     return this.call('attendanceStats', teacherId ? { teacherId } : {});
   }
 
+  // Recording whether a TEACHER was present is the school's call, not the
+  // teacher's own — any signed-in user could mark anyone present/late (#461).
   @Post()
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
   mark(@Body() body: Record<string, unknown>) {
     return this.call('markAttendance', body);
   }

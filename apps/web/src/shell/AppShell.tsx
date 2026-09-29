@@ -338,7 +338,9 @@ export function AppShell() {
           // Teachers clock their own sessions here — NOT isStaffAdmin, staff
           // reach Teacher Sessions via the Planning tab above instead.
           // 'teacher-portal' is Teacher + staff, never Student/Parent.
-          { to: '/dashboard/teacher-sessions', icon: Timer, label: 'Teacher Sessions', show: !isStaffAdmin && hasFeature('teacher-portal') },
+          // A teacher's own session clock (#461) — never a student's or parent's
+          // menu (the gateway refuses them anyway).
+          { to: '/dashboard/teacher-sessions', icon: Timer, label: 'My teaching sessions', show: role === 'Teacher' && hasFeature('teacher-portal') },
         ],
       },
     },
