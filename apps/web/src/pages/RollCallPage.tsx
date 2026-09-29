@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, ChevronLeft, ChevronRight, Clock, Loader2, RotateCcw, Save, UserX } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, Clock, History, Loader2, RotateCcw, Save, UserCheck, UserX } from 'lucide-react';
 import {
   apiCreateSession,
   apiGetClassStudents,
@@ -17,6 +17,8 @@ import { useSubscription } from '../subscription';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { useStudentPhotos } from '../hooks/useStudentPhotos';
 import { shiftDays, todayIso } from './planning/constants';
+import { ProfileTabs } from '../components/ProfileLayout';
+import { RollCallsOverview } from '../components/RollCallsOverview';
 
 /**
  * "Faire l'appel" — a teacher's roll call for ONE séance of their timetable.
@@ -43,7 +45,41 @@ const dayLabel = (iso: string) => {
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
 
+/**
+ * The teacher's ONE attendance module (feedback #463): take the roll call of a
+ * séance, or review the ones already taken — who was absent, and when. The
+ * older by-hand "Présences de mes classes" (create a session per class+date)
+ * duplicated the first half, so it left the teacher's menu; its review half is
+ * the History tab (the same overview staff get, scoped server-side to the
+ * teacher's classes).
+ */
 export function RollCallPage() {
+  const { t } = useI18n();
+  const [tab, setTab] = useState<'take' | 'history'>('take');
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">{t('Roll call')}</h1>
+        <p className="mt-1 text-surface-500">
+          {tab === 'take'
+            ? t('Everyone is present by default — tap the students who are absent, then save.')
+            : t('The roll calls already taken in your classes, and who was absent.')}
+        </p>
+      </div>
+      <ProfileTabs
+        tabs={[
+          { id: 'take' as const, label: t('Roll call'), icon: UserCheck },
+          { id: 'history' as const, label: t('History'), icon: History },
+        ]}
+        active={tab}
+        onChange={setTab}
+      />
+      {tab === 'take' ? <TakeRollCall /> : <RollCallsOverview />}
+    </div>
+  );
+}
+
+function TakeRollCall() {
   const { t } = useI18n();
   const toast = useToast();
   const { academicYearId } = useAcademicYear();
@@ -161,12 +197,7 @@ export function RollCallPage() {
   const total = roster?.length ?? 0;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">{t('Roll call')}</h1>
-        <p className="mt-1 text-surface-500">{t('Everyone is present by default — tap the students who are absent, then save.')}</p>
-      </div>
-
+    <div className="space-y-6">
       {/* Day + séance */}
       <div className="card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

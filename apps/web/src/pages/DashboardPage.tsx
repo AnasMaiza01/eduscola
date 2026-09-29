@@ -1030,7 +1030,7 @@ function TeacherDashboard() {
       icon: <CalendarCheck size={16} />,
       text: s.courseName ?? s.className ?? `Session #${s.id}`,
       meta: `${formatDay(s.date)} · ${s.presentCount}/${s.presentCount + s.absentCount} present`,
-      to: '/dashboard/attendance' as string | undefined,
+      to: '/dashboard/roll-call' as string | undefined,
     }));
     const slots = (summary?.upcomingSlots ?? []).map((s) => ({
       icon: <CalendarClock size={16} />,
@@ -1056,7 +1056,7 @@ function TeacherDashboard() {
       actions={[
         { label: 'My Classes', icon: <GraduationCap size={18} />, to: '/dashboard/classes' },
         { label: 'Grades', icon: <ClipboardList size={18} />, to: '/dashboard/grades' },
-        { label: 'Attendance', icon: <CalendarCheck size={18} />, to: '/dashboard/attendance' },
+        { label: 'Roll call', icon: <CalendarCheck size={18} />, to: '/dashboard/roll-call' },
         { label: 'Exams', icon: <FileSpreadsheet size={18} />, to: '/dashboard/exams' },
         { label: 'Timetable', icon: <CalendarClock size={18} />, to: '/dashboard/timetable' },
         { label: 'Messages', icon: <Mail size={18} />, to: '/dashboard/messages' },

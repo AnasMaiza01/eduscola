@@ -194,8 +194,11 @@ const ROLE_MODULES: Record<RoleName, ModuleId[]> = {
   // same screen. Teachers/students/parents keep theirs.
   Admin: MODULES.map((m) => m.id).filter((id) => id !== 'grades'),
   Manager: MODULES.map((m) => m.id).filter((id) => id !== 'grades'),
+  // No 'attendance' for a Teacher (feedback #463): "Faire l'appel" (roll call
+  // per séance + its History tab) is their attendance module; the by-hand
+  // class-session page duplicated it. /dashboard/attendance still resolves.
   Teacher: [
-    'dashboard', 'students', 'courses', 'classes', 'grades', 'attendance',
+    'dashboard', 'students', 'courses', 'classes', 'grades',
     'exams', 'timetable', 'documents', 'messages', 'competencies', 'elearning',
   ],
   // No 'classes' for a Student (feedback #448/#449): their class and its

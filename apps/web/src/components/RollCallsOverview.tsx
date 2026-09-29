@@ -40,11 +40,16 @@ export function RollCallsOverview() {
   const [open, setOpen] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([]));
+    // `live`: switching year fires this twice in quick succession, and the
+    // previous year's answer arriving LAST used to overwrite the right one —
+    // every roll call then showed "No subject" (seen while fixing #463).
+    let live = true;
+    apiListClasses(academicYearId).then((c) => live && setClasses(c)).catch(() => live && setClasses([]));
     // Best-effort: without Planning the list still works, just without subjects.
     apiListSeances(academicYearId ? { academicYearId } : undefined)
-      .then((rows) => setSeances(new Map(rows.map((s) => [String(s.id), s]))))
-      .catch(() => setSeances(new Map()));
+      .then((rows) => live && setSeances(new Map(rows.map((s) => [String(s.id), s]))))
+      .catch(() => live && setSeances(new Map()));
+    return () => { live = false; };
   }, [academicYearId]);
 
   useEffect(() => {
