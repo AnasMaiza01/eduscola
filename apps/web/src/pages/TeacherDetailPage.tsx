@@ -8,7 +8,7 @@ import {
   apiGetTeacher,
   apiUpdateTeacher,
   apiListCourses, apiListModules, Module,
-  apiPlanningWeek, apiListAllCourseTeachers, CourseTeacherAssignment, PlanningWeek,
+  apiPlanningWeek, apiListAllCourseTeachers, apiListSeances, CourseTeacherAssignment, PlanningWeek,
   apiTeacherHoursSummary,
   apiListTeacherSessions,
   TeacherDetail,
@@ -91,6 +91,9 @@ export function TeacherDetailPage() {
   // (class, subject) pairs this teacher is assigned to in Pédagogiques → Affectation.
   const [affectations, setAffectations] = useState<CourseTeacherAssignment[] | null>(null);
   const [courses, setCourses] = useState<Course[] | null>(null);
+  // Matières this teacher teaches in Planning séances, every academic year —
+  // the other place an admin "assigns" a teacher to a subject (feedback #454).
+  const [seanceSubjects, setSeanceSubjects] = useState<string[]>([]);
   // Every course/subject regardless of year — feeds the Subject multi-select while editing.
   const [allCourses, setAllCourses] = useState<Course[] | null>(null);
   // The programmes' study plans (every module belongs to one) — the main
@@ -110,8 +113,29 @@ export function TeacherDetailPage() {
     apiListAllCourseTeachers()
       .then((a) => live && setAffectations(a.filter((x) => String(x.teacherId) === String(id))))
       .catch(() => live && setAffectations([]));
+    apiListSeances({ professeurId: id })
+      .then((rows) => live && setSeanceSubjects(rows.map((r) => r.matiereName ?? '').filter(Boolean)))
+      .catch(() => live && setSeanceSubjects([]));
     return () => { live = false; };
   }, [id]);
+
+  /**
+   * The subjects the admin has ALREADY given this teacher elsewhere — the
+   * (classe, matière, enseignant) affectations and the Planning séances
+   * (feedback #454). Pre-filled into the Matière field on edit and shown in
+   * read mode when nothing was typed, so the admin does not re-enter them.
+   */
+  const assignedSubjects = useMemo(() => {
+    const names = [...(affectations ?? []).map((a) => a.courseName ?? ''), ...seanceSubjects]
+      .map((n) => n.trim())
+      .filter((n) => n && !/^non sp[ée]cifi[ée]e$/i.test(n));
+    return [...new Set(names)].sort((a, b) => a.localeCompare(b, 'fr'));
+  }, [affectations, seanceSubjects]);
+  /** Stored subjects ∪ assigned ones — what the teacher actually teaches. */
+  const effectiveSubjects = useMemo(() => {
+    const stored = splitSubjects(teacher?.subject ?? '');
+    return [...stored, ...assignedSubjects.filter((a) => !stored.includes(a))];
+  }, [teacher?.subject, assignedSubjects]);
 
   // Load the active tab's payload once (and the courses tab re-loads when the
   // selected academic year changes).
@@ -230,6 +254,9 @@ export function TeacherDetailPage() {
     // Nearly half the teachers carry only the full name (feedback #430): offer
     // it split so Prénom/Nom are not blank. Nothing is written until the admin
     // saves, and the note below the fields offers a one-click swap.
+    // Subjects already assigned (affectations + séances) arrive pre-selected;
+    // saving stores them, removing a chip still works (feedback #454).
+    next.subject = effectiveSubjects.join(SUBJECT_SEP);
     const guessed = !next.first_name && !next.last_name && !!teacher.name;
     if (guessed) {
       const split = splitFullName(teacher.name);
@@ -274,9 +301,10 @@ export function TeacherDetailPage() {
 
   /** What a stored value looks like in read mode ('' means "no value → hide"). */
   function display(f: FieldDef, t: TeacherDetail): string {
+    // Subjects include the assigned ones even when none was typed (#454).
+    if (f.key === 'subject') return effectiveSubjects.join(SUBJECT_SEP);
     const v = getVal(t, f.key);
     if (v == null || v === '') return '';
-    if (f.key === 'subject') return splitSubjects(String(v)).join(SUBJECT_SEP);
     if (f.kind === 'bool') return v ? 'Yes' : 'No';
     if (f.kind === 'date') return toDateInput(v);
     if (f.kind === 'select') return optionsFor(f.key).find((o) => o.value.toLowerCase() === String(v).trim().toLowerCase())?.label ?? String(v);
@@ -373,7 +401,7 @@ export function TeacherDetailPage() {
         facts={
           <>
           <HeaderFact icon={Briefcase} label="Contract type" value={teacher.type ? CONTRACT_LABEL[teacher.type.toLowerCase()] ?? teacher.type : ''} />
-          <HeaderFact icon={BookMarked} label="Subjects" value={splitSubjects(teacher.subject ?? '').length ? String(splitSubjects(teacher.subject ?? '').length) : ''} />
+          <HeaderFact icon={BookMarked} label="Subjects" value={effectiveSubjects.length ? String(effectiveSubjects.length) : ''} />
           <HeaderFact icon={Users} label="Classes" value={affectations && affectations.length ? String(new Set(affectations.map((a) => a.classId)).size) : ''} />
           <HeaderFact icon={GraduationCap} label="Qualification" value={teacher.qualification ?? ''} />
           </>
@@ -401,7 +429,7 @@ export function TeacherDetailPage() {
                       <SubjectMultiSelect
                         value={form[f.key] ?? ''}
                         options={subjectOptions}
-                        suggestions={[...new Set((affectations ?? []).map((a) => a.courseName ?? '').filter(Boolean))]}
+                        suggestions={assignedSubjects}
                         onChange={(v) => setForm((p) => ({ ...p, [f.key]: v }))}
                       />
                     ) : (
@@ -456,7 +484,7 @@ export function TeacherDetailPage() {
                       <dd className="mt-1 break-words text-sm text-surface-800 dark:text-surface-200">
                         {f.key === 'subject' ? (
                           <span className="flex flex-wrap gap-1.5">
-                            {splitSubjects(String(teacher.subject ?? '')).map((sub) => (
+                            {effectiveSubjects.map((sub) => (
                               <span key={sub} className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
                                 {sub}
                               </span>
