@@ -1071,7 +1071,7 @@ function StudentHeader({ name, classLabel, school }: { name: string | null; clas
   const time = now.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   const date = now.toLocaleDateString(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   const links: Array<{ label: string; icon: React.ReactNode; to: string }> = [
-    { label: 'My Classes', icon: <BookMarked size={16} />, to: '/dashboard/classes' },
+    { label: 'My Courses', icon: <BookMarked size={16} />, to: '/dashboard/academics' },
     { label: 'My Schedule', icon: <CalendarClock size={16} />, to: '/dashboard/timetable' },
     { label: 'My Grades', icon: <ClipboardList size={16} />, to: '/dashboard/grades' },
     { label: 'My Payments', icon: <Wallet size={16} />, to: '/dashboard/payments' },

@@ -193,8 +193,11 @@ const ROLE_MODULES: Record<RoleName, ModuleId[]> = {
     'dashboard', 'students', 'courses', 'classes', 'grades', 'attendance',
     'exams', 'timetable', 'documents', 'messages', 'competencies', 'elearning',
   ],
+  // No 'classes' for a Student (feedback #448/#449): their class and its
+  // subjects live in "Mes cours" (StudentCoursesView); a one-card "Mes classes"
+  // page added nothing. ModuleGuard now sends /dashboard/classes back home.
   Student: [
-    'dashboard', 'courses', 'classes', 'grades', 'attendance', 'exams',
+    'dashboard', 'courses', 'grades', 'attendance', 'exams',
     'timetable', 'payments', 'documents', 'messages', 'competencies', 'elearning',
   ],
   Parent: [
