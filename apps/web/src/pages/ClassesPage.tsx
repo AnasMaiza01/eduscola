@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CalendarDays, Plus, Loader2, Pencil, Trash2, Users, ChevronLeft, ChevronRight, X, UserPlus, BookOpen, Search } from 'lucide-react';
+import { CalendarDays, Plus, Loader2, Pencil, Trash2, ChevronLeft, ChevronRight, UserPlus, Search } from 'lucide-react';
 import {
   apiListClasses,
   apiCreateClass,
@@ -35,7 +35,6 @@ import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
 import { ConfirmModal, Modal, Overlay } from '../components/ui/Modal';
-import { PageTabs } from '../components/ui/Tabs';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { StudentPicker } from '../components/StudentPicker';
 import { useStudentPhotos } from '../hooks/useStudentPhotos';
@@ -70,10 +69,6 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [search, setSearch] = useState('');
 
   const [editing, setEditing] = useState<{ item: ClassItem | null } | null>(null);
-  // One modal for the whole "who's in this class" question (teachers +
-  // students as two tabs) — it used to be two separate icons/modals
-  // (Roster, Course assignments), which split one task across two clicks.
-  const [managing, setManaging] = useState<ClassItem | null>(null);
   const [deleting, setDeleting] = useState<ClassItem | null>(null);
 
   async function reload() {
@@ -210,13 +205,6 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
                     <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
                         className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                        title={t('Manage teachers & students')}
-                        onClick={() => setManaging(c)}
-                      >
-                        <Users size={15} />
-                      </button>
-                      <button
-                        className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
                         title={t('Edit')}
                         onClick={() => setEditing({ item: c })}
                       >
@@ -304,15 +292,6 @@ export function ClassesPage({ embedded = false }: { embedded?: boolean } = {}) {
             setEditing(null);
             await reload();
           }}
-          academicYearId={academicYearId}
-        />
-      )}
-
-      {managing && (
-        <ManageClassModal
-          klass={managing}
-          onClose={() => setManaging(null)}
-          onChanged={reload}
           academicYearId={academicYearId}
         />
       )}
@@ -744,64 +723,8 @@ export function ClassModal({
   );
 }
 
-/**
- * Everything about who's in a class, in one place: which teachers cover which
- * of its courses (a cohort can take several) and which students are enrolled.
- * These used to be two separate icon buttons/modals (Roster, Course
- * assignments) — merged because they answer the same question ("who's in
- * this class?") and an admin routinely needs both in the same sitting.
- * `orientation="horizontal"` because this is a record-level sub-navigation
- * (like a student/course detail page's tabs), not page-level — a vertical
- * rail here would dwarf the modal.
- */
-function ManageClassModal({
-  klass,
-  onClose,
-  onChanged,
-  academicYearId,
-}: {
-  klass: ClassItem;
-  onClose: () => void;
-  onChanged: () => void | Promise<void>;
-  academicYearId?: string;
-}) {
-  const { t } = useI18n();
-  const [tab, setTab] = useState<'teachers' | 'students'>('teachers');
-
-  return (
-    <Overlay onClose={onClose}>
-      <div className="w-full max-w-2xl space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-lg font-semibold">{klass.name}</h2>
-            {klass.course_name && <p className="text-sm text-surface-500">{klass.course_name}</p>}
-          </div>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close">
-            <X size={18} />
-          </button>
-        </div>
-
-        <PageTabs
-          label={t('Class management sections')}
-          orientation="horizontal"
-          value={tab}
-          onChange={setTab}
-          tabs={[
-            { key: 'teachers', label: t('Courses'), icon: <BookOpen size={16} /> },
-            { key: 'students', label: t('Students'), icon: <Users size={16} /> },
-          ]}
-        >
-          {tab === 'teachers' ? (
-            <ClassTeachersSection klass={klass} academicYearId={academicYearId} />
-          ) : (
-            <ClassStudentsSection klass={klass} onChanged={onChanged} academicYearId={academicYearId} />
-          )}
-        </PageTabs>
-      </div>
-    </Overlay>
-  );
-}
-
+// The quick "Gérer la classe" dialog (ManageClassModal) was deleted on the
+// product owner's instruction (feedback #465) — see the class list above.
 /** The study year a class's free-text level names ('2ème année', '2A', 'L2', '2') — null when it names none. */
 export function classStudyYear(level: string | null): number | null {
   const m = /[1-9]/.exec(level ?? '');

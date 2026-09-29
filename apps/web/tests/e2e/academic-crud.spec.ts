@@ -122,12 +122,16 @@ test.describe('academic CRUD', () => {
     await expect(reloaded.getByRole('cell', { name: new RegExp(coTeacher.name) })).toBeVisible();
   });
 
-  test('create a Class and enroll a Student into its roster', async ({ adminPage, seedData }) => {
+  // The quick "Gérer la classe" (manage teachers & students) dialog was deleted
+  // (feedback #465): subjects are assigned in Pédagogiques → Affectation and
+  // students via Scolarité → Affectation aux classes / the student record, all
+  // through the same server write path — roster enrolment is covered by
+  // `npm run e2e:classes` §9–§10. This spec keeps the create-class journey.
+  test('create a Class', async ({ adminPage, seedData }) => {
     const s = stamp();
     const name = `UI Class ${s}`;
     const course = seedData.courses[0];
     const teacher = seedData.teachers[0];
-    const student = seedData.students[4]; // not enrolled anywhere by the seed
 
     await adminPage.goto('/dashboard/classes');
     await adminPage.getByRole('button', { name: 'Add Class' }).click();
@@ -138,31 +142,10 @@ test.describe('academic CRUD', () => {
     await selectByText(fieldByLabel(modal, 'Teacher'), teacher.name);
     await fieldByLabel(modal, 'Start date').fill('2026-01-05');
     await fieldByLabel(modal, 'End date').fill('2026-06-30');
-    await fieldByLabel(modal, 'Room').fill('C303');
     await modal.getByRole('button', { name: 'Create class' }).click();
 
     const row = adminPage.locator('tr', { hasText: name });
     await expect(row).toBeVisible();
     await expect(row.getByRole('cell', { name: '0/30' })).toBeVisible();
-
-    // --- enroll via the Students tab of the merged manage-class modal ------
-    await row.getByTitle('Manage teachers & students').click();
-    const roster = adminPage.locator(OVERLAY);
-    await expect(roster.getByRole('heading', { name, level: 2 })).toBeVisible();
-    await roster.getByRole('tab', { name: 'Students' }).click();
-    await expect(roster.getByText('No students enrolled yet.')).toBeVisible();
-
-    // The roster picker is StudentPicker (a searchable combobox), not a
-    // `<select>` — same idiom as payments.spec.ts: type, then click the option.
-    await fieldByLabel(roster, 'Add a student').fill(student.name);
-    await roster.getByRole('option', { name: student.name }).first().click();
-    await roster.getByRole('button', { name: 'Enroll' }).click();
-
-    await expect(roster.getByText(student.name)).toBeVisible();
-    await expect(roster.getByText('1/30 enrolled')).toBeVisible();
-
-    // The roster count on the row reflects the enrollment after a reload.
-    await adminPage.reload();
-    await expect(adminPage.locator('tr', { hasText: name }).getByRole('cell', { name: '1/30' })).toBeVisible();
   });
 });
