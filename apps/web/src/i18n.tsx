@@ -58,6 +58,9 @@ export const FR: Record<string, string> = {
   // the button look covered while it stayed English.
   Logout: 'Déconnexion',
   Cancel: 'Annuler',
+  'Your report cards, as issued by the school.': 'Vos bulletins scolaires, tels qu’émis par l’établissement.',
+  "My Children's Transcripts": 'Relevés de notes de mes enfants',
+  'My transcripts': 'Mes relevés de notes',
   'Course files': 'Supports de cours',
   'Teacher not assigned yet': 'Enseignant non encore affecté',
   'Coef.': 'Coef.',

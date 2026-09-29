@@ -12,6 +12,8 @@ import {
   Transcript,
 } from '../api';
 import { useStaffWrite } from '../hooks/useStaffWrite';
+import { useAuth } from '../auth';
+import { useI18n } from '../i18n';
 
 const fmt = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n.toFixed(2));
 const when = (iso: string) => iso.replace('T', ' ').slice(0, 16);
@@ -29,6 +31,13 @@ export function TranscriptsPage() {
    * previously rendered for every caller.
    */
   const mayWrite = useStaffWrite('transcripts');
+  // A Student/Parent sees ONLY their own report cards (feedback #450): the list
+  // is already filtered server-side (TranscriptsController → filterByStudent),
+  // so the student picker — "All students (admin)" — is staff furniture and is
+  // not rendered for them, nor is the student list fetched.
+  const { user } = useAuth();
+  const learner = user?.role === 'Student' || user?.role === 'Parent';
+  const { t } = useI18n();
   const [students, setStudents] = useState<Student[]>([]);
   const [studentId, setStudentId] = useState('');
   const [studentQuery, setStudentQuery] = useState('');
@@ -39,8 +48,9 @@ export function TranscriptsPage() {
   const [viewing, setViewing] = useState<Transcript | null>(null);
 
   useEffect(() => {
+    if (learner) return;
     apiListStudents().then(setStudents).catch(() => setStudents([]));
-  }, []);
+  }, [learner]);
 
   async function reload() {
     setLoading(true);
@@ -102,10 +112,11 @@ export function TranscriptsPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Transcripts</h1>
-        <p className="mt-1 text-surface-500">Generate and view student report cards.</p>
+        <h1 className="text-2xl font-bold tracking-tight">{learner ? t(user?.role === 'Parent' ? "My Children's Transcripts" : 'My transcripts') : 'Transcripts'}</h1>
+        <p className="mt-1 text-surface-500">{learner ? t('Your report cards, as issued by the school.') : 'Generate and view student report cards.'}</p>
       </div>
 
+      {!learner && (
       <div className="card flex flex-wrap items-end gap-4">
         <div className="min-w-[240px] flex-1">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Student</label>
@@ -137,6 +148,7 @@ export function TranscriptsPage() {
           </button>
         )}
       </div>
+      )}
 
       {error && (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
