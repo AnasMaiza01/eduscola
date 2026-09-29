@@ -1,9 +1,12 @@
 import { ReactNode, useState, FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Loader2, Pencil, Save, X } from 'lucide-react';
+import { ArrowLeft, Info, Loader2, LucideIcon, Pencil, Save, X } from 'lucide-react';
+import { HeaderFact, InitialsAvatar, ProfileHeader, ProfileTabs, SectionTitle } from './ProfileLayout';
 
 /**
- * A record detail page: read view, edit form, save-only-what-changed.
+ * A record detail page: read view, edit form, save-only-what-changed — drawn
+ * with the shared profile anatomy (ProfileLayout), so it looks like the student
+ * and teacher records.
  *
  * Extracted so the Teacher and Parent detail pages are field definitions rather
  * than 400 lines of near-identical form plumbing each. StudentDetailPage still
@@ -35,6 +38,22 @@ export interface FieldDef {
 export interface DetailSection {
   title: string;
   fields: FieldDef[];
+  icon?: LucideIcon;
+}
+
+/** An extra tab beside "Informations" (the record's own sections). */
+export interface DetailTab {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  content: ReactNode;
+}
+
+/** A header fact (see ProfileLayout's HeaderFact). */
+export interface DetailFact {
+  icon: LucideIcon;
+  label: string;
+  value: string;
 }
 
 /** `date` inputs need YYYY-MM-DD; Postgres timestamps arrive as full ISO strings. */
@@ -62,9 +81,12 @@ export function RecordDetail({
   onSave,
   backTo,
   backLabel,
-  icon,
   title,
-  subtitle,
+  badges,
+  contact,
+  actions,
+  facts,
+  tabs,
   emptyMessage,
   children,
 }: {
@@ -75,11 +97,16 @@ export function RecordDetail({
   onSave: (changed: Record<string, unknown>) => Promise<void>;
   backTo: string;
   backLabel: string;
-  icon: ReactNode;
   title: string;
-  subtitle?: ReactNode;
+  badges?: ReactNode;
+  contact?: ReactNode;
+  /** Extra header actions, shown before the Edit button. */
+  actions?: ReactNode;
+  facts?: DetailFact[];
+  /** Tabs after "Informations"; without any, no tab bar is drawn. */
+  tabs?: DetailTab[];
   emptyMessage?: string;
-  /** Related data (a roster, a list of children) rendered below the sections. */
+  /** Related data rendered below the Informations sections (when there are no tabs). */
   children?: ReactNode;
 }) {
   const navigate = useNavigate();
@@ -87,6 +114,7 @@ export function RecordDetail({
   const [form, setForm] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState('info');
 
   function startEdit() {
     const next: Record<string, string> = {};
@@ -134,8 +162,11 @@ export function RecordDetail({
 
   const nothingFilled = sections.every((s) => s.fields.every((f) => display(f) === ''));
 
+  const allTabs = tabs?.length ? [{ id: 'info', label: 'Informations', icon: Info }, ...tabs] : null;
+  const extra = allTabs && tab !== 'info' ? tabs!.find((x) => x.id === tab) : undefined;
+
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-6">
       <button
         onClick={() => navigate(backTo)}
         className="inline-flex items-center gap-1.5 text-sm font-medium text-surface-500 hover:text-surface-800 dark:hover:text-surface-200"
@@ -143,30 +174,50 @@ export function RecordDetail({
         <ArrowLeft size={15} /> {backLabel}
       </button>
 
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-100 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
-            {icon}
-          </span>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
-            {subtitle && <p className="mt-0.5 text-sm text-surface-500">{subtitle}</p>}
-          </div>
-        </div>
-        {mayWrite && !editing && (
-          <button className="btn-primary" onClick={startEdit}>
-            <Pencil size={15} className="mr-1.5" /> {editLabel}
-          </button>
-        )}
-      </div>
+      <ProfileHeader
+        avatar={<InitialsAvatar name={title} />}
+        title={title}
+        badges={badges}
+        contact={contact}
+        actions={
+          editing ? (
+            <>
+              <button
+                type="button"
+                className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
+                onClick={() => { setEditing(false); setError(null); }}
+                disabled={saving}
+              >
+                <X size={15} className="mr-1.5 inline" /> Cancel
+              </button>
+              <button type="submit" form="record-edit-form" className="btn-primary" disabled={saving}>
+                {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
+                {saving ? 'Saving…' : 'Save changes'}
+              </button>
+            </>
+          ) : actions || mayWrite ? (
+            <>
+              {actions}
+              {mayWrite && (
+                <button className="btn-primary" onClick={startEdit}>
+                  <Pencil size={15} className="mr-1.5" /> {editLabel}
+                </button>
+              )}
+            </>
+          ) : undefined
+        }
+        facts={facts?.length ? facts.map((f) => <HeaderFact key={f.label} icon={f.icon} label={f.label} value={f.value} />) : undefined}
+      />
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
+      {!editing && allTabs && <ProfileTabs tabs={allTabs} active={tab} onChange={setTab} />}
+
       {editing ? (
-        <form onSubmit={submit} className="space-y-6">
+        <form id="record-edit-form" onSubmit={submit} className="space-y-6">
           {sections.map((section) => (
             <div key={section.title} className="card space-y-4">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{section.title}</h2>
+              <SectionTitle title={section.title} icon={section.icon} />
               <div className="grid gap-4 sm:grid-cols-2">
                 {section.fields.map((f) => (
                   <div key={f.key}>
@@ -177,52 +228,53 @@ export function RecordDetail({
               </div>
             </div>
           ))}
-          <div className="sticky bottom-0 flex gap-2 border-t border-surface-200 bg-surface-50/95 py-3 backdrop-blur dark:border-surface-800 dark:bg-surface-900/95">
-            <button type="submit" className="btn-primary" disabled={saving}>
-              {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
-              {saving ? 'Saving…' : 'Save changes'}
-            </button>
+          <div className="flex justify-end gap-2 border-t border-surface-200 pt-4 dark:border-surface-800">
             <button
               type="button"
               className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
               onClick={() => { setEditing(false); setError(null); }}
               disabled={saving}
             >
-              <X size={15} className="mr-1.5 inline" /> Cancel
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary" disabled={saving}>
+              {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
+              {saving ? 'Saving…' : 'Save changes'}
             </button>
           </div>
         </form>
+      ) : extra ? (
+        extra.content
       ) : (
-        <div className="space-y-6">
-          {sections.map((section) => {
-            const filled = section.fields.filter((f) => display(f) !== '');
-            if (!filled.length) return null; // an all-empty section is noise
-            return (
-              <div key={section.title} className="card space-y-4">
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{section.title}</h2>
-                <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-                  {filled.map((f) => (
-                    <div key={f.key}>
-                      <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{f.label}</dt>
-                      <dd className="mt-0.5 break-words text-sm text-surface-800 dark:text-surface-200">{display(f)}</dd>
-                    </div>
-                  ))}
-                </dl>
+        <>
+          <div className="grid gap-6 lg:grid-cols-2">
+            {sections.map((section) => {
+              const filled = section.fields.filter((f) => display(f) !== '');
+              if (!filled.length) return null; // an all-empty section is noise
+              return (
+                <div key={section.title} className="card space-y-4">
+                  <SectionTitle title={section.title} icon={section.icon} />
+                  <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+                    {filled.map((f) => (
+                      <div key={f.key}>
+                        <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{f.label}</dt>
+                        <dd className="mt-0.5 break-words text-sm text-surface-800 dark:text-surface-200">{display(f)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              );
+            })}
+            {nothingFilled && emptyMessage && (
+              <div className="card py-10 text-center text-sm text-surface-500 lg:col-span-2">
+                {emptyMessage}
+                {mayWrite && ` Use “${editLabel}” to fill it in.`}
               </div>
-            );
-          })}
-          {nothingFilled && emptyMessage && (
-            <div className="card py-10 text-center text-sm text-surface-500">
-              {emptyMessage}
-              {mayWrite && ` Use “${editLabel}” to fill it in.`}
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+          {children}
+        </>
       )}
-
-      {/* Related data stays visible in both modes: it is context for the edit,
-          and it is not part of this record's own columns. */}
-      {children}
     </div>
   );
 }

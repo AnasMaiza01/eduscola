@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   UserRound, Loader2, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, ShieldCheck, MailCheck, MailX, BadgeCheck,
-  Users, KeyRound, Building2, Home, ArrowRightLeft, CalendarDays, Settings, Lock,
+  Users, KeyRound, Building2, Home, ArrowRightLeft, CalendarDays, Settings, Lock, Info, Mail, GraduationCap, Briefcase,
+  LucideIcon,
 } from 'lucide-react';
 import {
-  apiProfile, apiStudentMe, apiGetStudentPhoto, apiListMyMemberships, apiSwitchSchool, landAfterSchoolSwitch,
+  apiProfile, apiStudentMe, apiTeacherMe, apiParentMe, apiGetStudentPhoto, apiListMyMemberships, apiSwitchSchool, landAfterSchoolSwitch,
   MyProfile, SchoolMembership,
 } from '../api';
 import { useAuth } from '../auth';
@@ -16,7 +17,13 @@ import { Badge, BadgeTone } from '../components/ui/Badge';
 import { ErrorState } from '../components/ui/States';
 import { Skeleton } from '../components/Skeleton';
 import { useI18n } from '../i18n';
-import { initialsOf } from '../utils/studentPhoto';
+import {
+  HeaderFact, InfoSection, InitialsAvatar, ProfileHeader, ProfileTab, ProfileTabs, SectionTitle,
+} from '../components/ProfileLayout';
+
+type ProfileTabId = 'info' | 'security';
+/** The person RECORD behind the account (student/teacher/parent), best-effort. */
+type LinkedRecord = { title: string; icon: LucideIcon; rows: Array<{ label: string; value: string }> };
 
 const ROLE_TONES: Record<string, BadgeTone> = {
   Admin: 'accent',
@@ -52,6 +59,8 @@ export function ProfilePage() {
   const [photo, setPhoto] = useState<string | null>(null);
   const [changingPassword, setChangingPassword] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [tab, setTab] = useState<ProfileTabId>('info');
+  const [record, setRecord] = useState<LinkedRecord | null>(null);
 
   useEffect(() => {
     setError(null);
@@ -66,12 +75,43 @@ export function ProfilePage() {
   // best-effort: /portal/student/me is enterprise-gated and the account may not
   // match a student row at all, and neither case is worth an error here.
   useEffect(() => {
-    if (user?.role !== 'Student') return;
     let live = true;
-    apiStudentMe()
-      .then(({ student }) => apiGetStudentPhoto(String(student.id)))
-      .then((p) => { if (live) setPhoto(p.photo); })
-      .catch(() => undefined);
+    const role = user?.role;
+    if (role === 'Student') {
+      apiStudentMe()
+        .then(({ student }) => {
+          if (!live) return;
+          setRecord({
+            title: 'Student record',
+            icon: GraduationCap,
+            rows: [
+              { label: 'First name', value: student.first_name ?? '' },
+              { label: 'Last name', value: student.last_name ?? '' },
+              { label: 'Gender', value: student.gender ?? '' },
+              { label: 'Nationality', value: student.nationality ?? '' },
+              { label: 'Specialization', value: student.specialization ?? '' },
+            ],
+          });
+          return apiGetStudentPhoto(String(student.id)).then((p) => { if (live) setPhoto(p.photo); });
+        })
+        .catch(() => undefined);
+    } else if (role === 'Teacher') {
+      apiTeacherMe()
+        .then(({ teacher }) => live && setRecord({
+          title: 'Teacher record',
+          icon: Briefcase,
+          rows: [{ label: 'Name', value: teacher.name }, { label: 'Email', value: teacher.email }, { label: 'Subjects', value: teacher.subject ?? '' }],
+        }))
+        .catch(() => undefined);
+    } else if (role === 'Parent') {
+      apiParentMe()
+        .then(({ parent }) => live && setRecord({
+          title: 'Parent record',
+          icon: Users,
+          rows: [{ label: 'Name', value: parent.name }, { label: 'Email', value: parent.email }, { label: 'Phone', value: parent.phone ?? '' }],
+        }))
+        .catch(() => undefined);
+    }
     return () => { live = false; };
   }, [user?.role]);
 
@@ -88,109 +128,81 @@ export function ProfilePage() {
   }
 
   const displayName = profile ? (profile.fullName?.trim() || profile.email) : '';
-  const initials = initialsOf(profile?.fullName) || (profile ? profile.email[0]!.toUpperCase() : '');
+
+  const tabs: ProfileTab<ProfileTabId>[] = [
+    { id: 'info', label: 'Informations', icon: Info },
+    { id: 'security', label: 'Security', icon: Lock },
+  ];
+  const facts = [
+    { icon: BadgeCheck, label: 'Role', value: profile?.role ?? '' },
+    { icon: Building2, label: 'School', value: user?.school ?? '' },
+    { icon: profile?.emailVerified ? MailCheck : MailX, label: 'Email', value: profile ? t(profile.emailVerified ? 'Verified' : 'Unverified') : '' },
+    { icon: ShieldCheck, label: 'Two-factor', value: profile ? t(profile.mfaEnabled ? 'Enabled' : 'Off') : '' },
+  ];
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 pb-8">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">My Profile</h1>
-          <p className="mt-1 text-surface-500">Your account, its security and the services connected to it.</p>
-        </div>
-        {user?.role === 'Admin' && (
-          <Link to="/dashboard/administration?tab=users" className="btn-secondary whitespace-nowrap">
-            <Users size={16} /> Manage users
-          </Link>
-        )}
-      </div>
-
-      {/* Identity hero. */}
-      <section className="overflow-hidden rounded-2xl border border-surface-200 bg-white shadow-card dark:border-surface-800 dark:bg-surface-900">
-        {/* overflow-hidden: the decorative circles spilled out of the banner and
-            painted a stray disc over the identity row (feedback #462). */}
-        <div className="relative h-28 overflow-hidden bg-gradient-to-br from-brand-600 via-brand-500 to-accent-500">
-          <div className="absolute -right-10 -top-12 h-40 w-40 rounded-full bg-white/10" aria-hidden="true" />
-          <div className="absolute right-24 top-10 h-24 w-24 rounded-full bg-white/10" aria-hidden="true" />
-        </div>
-        {/* `relative`: the hero above is positioned (for its decorative circles), so
-            without this the avatar's negative-margin overlap paints BEHIND it. */}
-        <div className="relative px-6 pb-6">
-          {/* Only the AVATAR overlaps the banner; the name sits below it on white
-              (it used to be pulled up too and ran over the banner's edge). */}
-          <div className="flex flex-wrap items-start gap-4">
-            {!profile ? (
-              <Skeleton className="-mt-12 h-24 w-24 rounded-full ring-4 ring-white dark:ring-surface-900" />
-            ) : photo ? (
-              <div className="-mt-12 rounded-full shadow-md ring-4 ring-white dark:ring-surface-900">
-                <StudentAvatar name={displayName} photo={photo} size="lg" />
-              </div>
-            ) : (
-              <div className="-mt-12 grid h-24 w-24 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand-500 to-accent-500 text-3xl font-semibold text-white shadow-md ring-4 ring-white dark:ring-surface-900">
-                {initials || <UserRound size={38} />}
-              </div>
+    <div className="mx-auto max-w-5xl space-y-6 pb-8">
+      {/* The same anatomy as every person record (ProfileLayout): whoever is
+          signed in — student, teacher, parent, manager or admin — sees their
+          own profile laid out like the student record page. */}
+      <ProfileHeader
+        avatar={
+          !profile ? (
+            <Skeleton className="h-20 w-20 rounded-full" />
+          ) : photo ? (
+            <StudentAvatar name={displayName} photo={photo} size="2xl" />
+          ) : (
+            <InitialsAvatar name={profile.fullName || profile.email} />
+          )
+        }
+        title={profile ? displayName : <Skeleton className="h-7 w-48" />}
+        badges={profile?.role ? <Badge tone={ROLE_TONES[profile.role] ?? 'neutral'}>{profile.role}</Badge> : null}
+        contact={
+          profile ? (
+            <>
+              <span className="inline-flex items-center gap-1.5"><Mail size={14} /> {profile.email}</span>
+              <span className="inline-flex items-center gap-1.5"><CalendarDays size={14} /> {t('Member since')} {formatDate(profile.createdAt)}</span>
+            </>
+          ) : null
+        }
+        actions={
+          <>
+            <button type="button" className="btn-secondary whitespace-nowrap" onClick={() => setChangingPassword(true)}>
+              <KeyRound size={16} /> Change password
+            </button>
+            {user?.role === 'Admin' && (
+              <Link to="/dashboard/administration?tab=users" className="btn-secondary whitespace-nowrap">
+                <Users size={16} /> Manage users
+              </Link>
             )}
-            <div className="min-w-0 flex-1 pt-3">
-              {!profile ? (
-                <div className="space-y-2"><Skeleton className="h-6 w-48" /><Skeleton className="h-4 w-64" /></div>
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="truncate text-xl font-semibold leading-tight">{displayName}</h2>
-                    {profile.role && <Badge tone={ROLE_TONES[profile.role] ?? 'neutral'}>{profile.role}</Badge>}
-                  </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-surface-500">
-                    <span className="truncate">{profile.email}</span>
-                    {user?.school && (
-                      <span className="inline-flex items-center gap-1"><Building2 size={13} /> {user.school}</span>
-                    )}
-                    <span className="inline-flex items-center gap-1"><CalendarDays size={13} /> {t('Member since')} {formatDate(profile.createdAt)}</span>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
+          </>
+        }
+        facts={facts.map((f) => <HeaderFact key={f.label} icon={f.icon} label={f.label} value={f.value} />)}
+      />
 
-          <dl className="mt-6 grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
-            <FactTile
-              icon={<BadgeCheck size={20} />}
-              tone="brand"
-              label="Role"
-              value={profile ? (profile.role ?? '—') : null}
-              hint={profile?.role ? 'in this school' : 'no role assigned yet'}
-            />
-            <FactTile
-              icon={profile?.emailVerified ? <MailCheck size={20} /> : <MailX size={20} />}
-              tone={!profile ? 'neutral' : profile.emailVerified ? 'success' : 'warning'}
-              label="Email"
-              value={profile ? (profile.emailVerified ? 'Verified' : 'Unverified') : null}
-              hint={profile?.emailVerified ? 'address confirmed' : 'activation link in your inbox'}
-            />
-            <FactTile
-              icon={<ShieldCheck size={20} />}
-              tone={!profile ? 'neutral' : profile.mfaEnabled ? 'success' : 'neutral'}
-              label="Two-factor"
-              value={profile ? (profile.mfaEnabled ? 'Enabled' : 'Off') : null}
-              hint={profile?.mfaEnabled ? 'app code at sign-in' : 'set it up below'}
-            />
-          </dl>
+      <ProfileTabs tabs={tabs} active={tab} onChange={setTab} />
+
+      {tab === 'info' ? (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <InfoSection
+            title="Account"
+            icon={UserRound}
+            rows={[
+              { label: 'Full name', value: profile?.fullName ?? '' },
+              { label: 'Email', value: profile?.email ?? '' },
+              { label: 'Role', value: profile?.role ?? '' },
+              { label: 'School', value: user?.school ?? '' },
+              { label: 'Member since', value: profile ? formatDate(profile.createdAt) : '' },
+            ]}
+          />
+          {record && record.rows.some((r) => r.value) && <InfoSection title={record.title} icon={record.icon} rows={record.rows} />}
+          <MySchoolsCard currentTenantId={user?.tenantId ?? null} />
+          <TeamsCard profile={profile} />
         </div>
-      </section>
-
-      <div className="grid gap-6 lg:grid-cols-5">
-        {/* Security column. */}
-        <div className="space-y-6 lg:col-span-3">
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-2">
           <section className="card space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-200">
-                  <Lock size={20} />
-                </span>
-                <div>
-                  <h2 className="text-lg font-semibold leading-tight">Password</h2>
-                  <p className="text-sm text-surface-500">Choose a new password for this account. Your current one is required.</p>
-                </div>
-              </div>
-            </div>
+            <SectionTitle title="Password" icon={Lock} />
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-surface-200 bg-surface-50 px-4 py-3 dark:border-surface-700 dark:bg-surface-800/60">
               <div className="min-w-0 text-sm">
                 <div className="font-medium">Sign-in password</div>
@@ -201,46 +213,11 @@ export function ProfilePage() {
               </button>
             </div>
           </section>
-
           <MfaCard onChange={(enabled) => setProfile((p) => (p ? { ...p, mfaEnabled: enabled } : p))} />
         </div>
-
-        {/* Memberships + connected services column. */}
-        <div className="space-y-6 lg:col-span-2">
-          <MySchoolsCard currentTenantId={user?.tenantId ?? null} />
-          <TeamsCard profile={profile} />
-        </div>
-      </div>
+      )}
 
       {changingPassword && <ChangePasswordModal onClose={() => setChangingPassword(false)} />}
-    </div>
-  );
-}
-
-const FACT_TONES = {
-  neutral: 'bg-surface-100 text-surface-500 dark:bg-surface-700 dark:text-surface-300',
-  brand: 'bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-200',
-  success: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300',
-  warning: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300',
-} as const;
-
-function FactTile({
-  icon, tone, label, value, hint,
-}: {
-  icon: React.ReactNode; tone: keyof typeof FACT_TONES; label: string; value: string | null; hint?: string;
-}) {
-  return (
-    <div className="flex items-start gap-3 rounded-xl border border-surface-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md dark:border-surface-700 dark:bg-surface-800/60">
-      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${FACT_TONES[tone]}`} aria-hidden="true">{icon}</span>
-      <div className="min-w-0">
-        <dt className="text-xs font-medium uppercase tracking-wide text-surface-500">{label}</dt>
-        {value === null ? (
-          <Skeleton className="mt-1.5 h-5 w-20" />
-        ) : (
-          <dd className="mt-1 truncate font-semibold">{value}</dd>
-        )}
-        {hint && value !== null && <dd className="mt-0.5 truncate text-xs text-surface-400">{hint}</dd>}
-      </div>
     </div>
   );
 }

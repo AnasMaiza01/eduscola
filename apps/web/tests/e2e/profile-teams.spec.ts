@@ -14,7 +14,8 @@ test.describe('profile — Teams card', () => {
 
   test('an active account shows the Active badge and an Open Teams button', async ({ adminPage }) => {
     await adminPage.goto('/dashboard/profile');
-    await expect(adminPage.getByRole('heading', { name: 'My Profile', level: 1 })).toBeVisible();
+    // Same anatomy as a person record: the h1 is the account's name, not a page title.
+    await expect(adminPage.locator('main').getByRole('heading', { level: 1 })).toBeVisible();
 
     const card = adminPage.locator('section', { hasText: 'Microsoft Teams' });
     await expect(card.getByRole('heading', { name: 'Microsoft Teams' })).toBeVisible();

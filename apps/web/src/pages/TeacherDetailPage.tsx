@@ -22,6 +22,7 @@ import { EntityPicker, PickerOption } from '../components/EntityPicker';
 import { splitFullName, sameWords } from '../utils/fullName';
 import { useAcademicYear } from '../academic-year';
 import { toDateInput, FieldDef } from '../components/RecordDetail';
+import { ProfileHeader, HeaderFact, ProfileTabs, InitialsAvatar, SectionTitle as ProfileSectionTitle } from '../components/ProfileLayout';
 
 /**
  * The full record for one teacher, organised into tabs: the record itself
@@ -49,8 +50,6 @@ const TABS: Array<{ id: Tab; label: string; icon: LucideIcon }> = [
 
 const SECTION_ICON: Record<string, LucideIcon> = { Identity: User, Contact, Teaching: BookOpen };
 const CONTRACT_LABEL: Record<string, string> = { permanent: 'Permanent', vacataire: 'Vacataire', contractuel: 'Contractuel' };
-const initialsOf = (name: string) =>
-  name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('') || '?';
 
 const TEACHER_TYPES = ['permanent', 'vacataire', 'contractuel'];
 const TEACHER_TITLES = ['M.', 'Mme', 'Dr.', 'Prof.'];
@@ -304,19 +303,16 @@ export function TeacherDetailPage() {
 
       {/* Header card — same anatomy as the student record (#409): banner,
           initials, identity + status, actions, then the facts asked for most. */}
-      <div className="card overflow-hidden p-0">
-        <div className="h-20 bg-gradient-to-r from-brand-700 via-brand-500 to-accent-500 dark:from-brand-800 dark:via-brand-600 dark:to-accent-600" />
-        <div className="flex flex-wrap items-start justify-between gap-4 px-6 pb-5">
-          <div className="flex min-w-0 items-start gap-4">
-            <span className="-mt-10 grid h-20 w-20 shrink-0 place-items-center rounded-full border-4 border-white bg-brand-100 text-2xl font-bold text-brand-700 dark:border-surface-900 dark:bg-brand-500/20 dark:text-brand-200">
-              {initialsOf(teacher.name)}
-            </span>
-            <div className="min-w-0 pt-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="truncate text-2xl font-bold tracking-tight">
+      <ProfileHeader
+        avatar={<InitialsAvatar name={teacher.name} />}
+        title={
+          <>
                   {teacher.title ? <span className="font-medium text-surface-500">{teacher.title} </span> : null}
                   {teacher.name}
-                </h1>
+          </>
+        }
+        badges={
+          <>
                 <span
                   className={
                     'rounded-full px-2 py-0.5 text-xs font-semibold ' +
@@ -332,15 +328,17 @@ export function TeacherDetailPage() {
                     {CONTRACT_LABEL[teacher.type.toLowerCase()] ?? teacher.type}
                   </span>
                 )}
-              </div>
-              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-surface-500">
+          </>
+        }
+        contact={
+          <>
                 <span className="inline-flex items-center gap-1"><Mail size={13} /> {teacher.email}</span>
                 {teacher.phone && <span className="inline-flex items-center gap-1"><Phone size={13} /> {teacher.phone}</span>}
                 <span className="text-surface-400">#{teacher.id}</span>
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 pt-3">
+          </>
+        }
+        actions={
+          <>
             {editing ? (
               <>
                 <button
@@ -366,37 +364,24 @@ export function TeacherDetailPage() {
                 )}
               </>
             )}
-          </div>
-        </div>
-        <dl className="grid grid-cols-2 border-t border-surface-200 dark:border-surface-800 sm:grid-cols-4">
+          </>
+        }
+        facts={
+          <>
           <HeaderFact icon={Briefcase} label="Contract type" value={teacher.type ? CONTRACT_LABEL[teacher.type.toLowerCase()] ?? teacher.type : ''} />
           <HeaderFact icon={BookMarked} label="Subjects" value={splitSubjects(teacher.subject ?? '').length ? String(splitSubjects(teacher.subject ?? '').length) : ''} />
           <HeaderFact icon={Users} label="Classes" value={affectations && affectations.length ? String(new Set(affectations.map((a) => a.classId)).size) : ''} />
           <HeaderFact icon={GraduationCap} label="Qualification" value={teacher.qualification ?? ''} />
-        </dl>
-      </div>
+          </>
+        }
+      />
 
       {error && (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
       )}
 
       {!editing && (
-        <div className="card flex gap-1 overflow-x-auto p-1.5">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              className={
-                'inline-flex shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ' +
-                (tab === t.id
-                  ? 'bg-brand-600 text-white shadow-sm'
-                  : 'text-surface-500 hover:bg-surface-100 hover:text-surface-800 dark:hover:bg-surface-800 dark:hover:text-surface-200')
-              }
-              onClick={() => setTab(t.id)}
-            >
-              <t.icon size={15} /> {t.label}
-            </button>
-          ))}
-        </div>
+        <ProfileTabs tabs={TABS} active={tab} onChange={setTab} />
       )}
 
       {editing ? (
@@ -840,27 +825,5 @@ function FieldInput({ def, value, onChange }: { def: FieldDef; value: string; on
 }
 
 function SectionTitle({ title }: { title: string }) {
-  const Icon = SECTION_ICON[title] ?? Info;
-  return (
-    <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-surface-500">
-      <span className="grid h-7 w-7 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
-        <Icon size={15} />
-      </span>
-      {title}
-    </h2>
-  );
-}
-
-function HeaderFact({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
-  return (
-    <div className="flex min-w-0 items-start gap-3 border-surface-200 px-6 py-3 dark:border-surface-800 sm:[&:not(:first-child)]:border-l">
-      <Icon size={16} className="mt-0.5 shrink-0 text-surface-400" />
-      <div className="min-w-0">
-        <dt className="text-[11px] font-medium uppercase tracking-wide text-surface-400">{label}</dt>
-        <dd className="line-clamp-2 break-words text-sm font-medium leading-snug text-surface-800 dark:text-surface-200" title={value || undefined}>
-          {value || '—'}
-        </dd>
-      </div>
-    </div>
-  );
+  return <ProfileSectionTitle title={title} icon={SECTION_ICON[title] ?? Info} />;
 }

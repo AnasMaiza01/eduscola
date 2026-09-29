@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   UserRound, Loader2, ArrowLeft, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, ShieldCheck, ShieldOff,
-  MailCheck, MailX, KeyRound, RefreshCw, Link2, UserMinus, CalendarDays,
+  MailCheck, MailX, KeyRound, RefreshCw, Link2, UserMinus, CalendarDays, Mail, BadgeCheck,
 } from 'lucide-react';
 import {
   apiGetUser, apiTeamsConfig, apiRetryTeamsProvisioning, apiSuspendUser, apiUnsuspendUser, apiRemoveUserFromSchool,
@@ -11,6 +11,7 @@ import {
 import { useToast } from '../toast';
 import { useAuth } from '../auth';
 import { ResetPasswordModal } from './UsersPage';
+import { HeaderFact, InfoSection, InitialsAvatar, ProfileHeader, SectionTitle } from '../components/ProfileLayout';
 
 /**
  * One account's full detail — reached from the Users list (every row links
@@ -152,136 +153,123 @@ export function UserProfilePage() {
     </span>
   );
 
+  const memberSince = new Date(user.createdAt).toLocaleDateString();
+
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-6">
       <BackLink />
 
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">{user.fullName ?? user.email}</h1>
-          <p className="mt-1 text-surface-500">{user.email}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {user.isGuest && (
-            <span
-              className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2.5 py-1 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300"
-              title="This account belongs to another school and was added here"
-            >
-              <Link2 size={12} /> Added account
-            </span>
-          )}
-          {user.isSuspended && (
-            <span
-              className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 dark:bg-red-500/10 dark:text-red-300"
-              title={user.suspendedReason ?? undefined}
-            >
-              <ShieldOff size={12} /> Suspended
-            </span>
-          )}
-        </div>
-      </div>
-
-      <section className="card space-y-4">
-        <div className="flex items-center gap-3">
-          <div className="grid h-12 w-12 place-items-center rounded-full bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
-            <UserRound size={22} />
-          </div>
-          <div>
-            <div className="font-semibold">{user.fullName ?? user.email}</div>
-            <div className="text-sm text-surface-500">{user.role ?? '—'}</div>
-          </div>
-        </div>
-        <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
-          <div>
-            <dt className="text-surface-500">Role in this school</dt>
-            <dd className="mt-0.5 font-medium">{user.role ?? '—'}</dd>
-          </div>
-          <div>
-            <dt className="text-surface-500">Email</dt>
-            <dd className="mt-0.5 inline-flex items-center gap-1 font-medium">
-              {user.emailVerified ? (
-                <>
-                  <MailCheck size={14} className="text-emerald-500" /> Verified
-                </>
+      {/* The same anatomy as every person record (ProfileLayout) — an Admin or
+          Manager account looks like a student or teacher record. */}
+      <ProfileHeader
+        avatar={<InitialsAvatar name={user.fullName ?? user.email} />}
+        title={user.fullName ?? user.email}
+        badges={
+          <>
+            {user.role && (
+              <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-200">{user.role}</span>
+            )}
+            {user.isGuest && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2 py-0.5 text-xs font-semibold text-surface-600 dark:bg-surface-800 dark:text-surface-300"
+                title="This account belongs to another school and was added here"
+              >
+                <Link2 size={12} /> Added account
+              </span>
+            )}
+            {user.isSuspended && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                title={user.suspendedReason ?? undefined}
+              >
+                <ShieldOff size={12} /> Suspended
+              </span>
+            )}
+          </>
+        }
+        contact={
+          <>
+            <a href={`mailto:${user.email}`} className="inline-flex items-center gap-1.5 hover:text-brand-600">
+              <Mail size={14} /> {user.email}
+            </a>
+            <span className="inline-flex items-center gap-1.5"><CalendarDays size={14} /> Member since {memberSince}</span>
+          </>
+        }
+        actions={
+          <>
+            {!user.isGuest && !isSelf && (
+              <button className="btn-secondary" onClick={() => setResetting(true)}>
+                <KeyRound size={16} className="mr-1.5" /> Reset password
+              </button>
+            )}
+            {!user.isGuest && !isSelf && (
+              user.isSuspended ? (
+                <button className="inline-flex items-center rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-emerald-600 hover:bg-emerald-50 disabled:opacity-50 dark:border-surface-700 dark:text-emerald-300 dark:hover:bg-emerald-500/10" onClick={onUnsuspend} disabled={suspending}>
+                  {suspending ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <ShieldCheck size={16} className="mr-1.5" />} Unsuspend
+                </button>
               ) : (
-                <>
-                  <MailX size={14} className="text-amber-500" /> Unverified
-                </>
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-surface-500">Two-factor</dt>
-            <dd className="mt-0.5 inline-flex items-center gap-1 font-medium">
-              <ShieldCheck size={14} className={user.mfaEnabled ? 'text-emerald-500' : 'text-surface-400'} />
-              {user.mfaEnabled ? 'Enabled' : 'Off'}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-surface-500">Member since</dt>
-            <dd className="mt-0.5 inline-flex items-center gap-1 font-medium">
-              <CalendarDays size={14} className="text-surface-400" /> {new Date(user.createdAt).toLocaleDateString()}
-            </dd>
-          </div>
-        </dl>
-      </section>
+                <button className="inline-flex items-center rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-surface-700 dark:text-red-300 dark:hover:bg-red-500/10" onClick={onSuspend} disabled={suspending}>
+                  {suspending ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <ShieldOff size={16} className="mr-1.5" />} Suspend
+                </button>
+              )
+            )}
+            {user.isGuest && (
+              <button className="inline-flex items-center rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-surface-700 dark:text-red-300 dark:hover:bg-red-500/10" onClick={onRemoveFromSchool} disabled={removing}>
+                {removing ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <UserMinus size={16} className="mr-1.5" />} Remove from school
+              </button>
+            )}
+          </>
+        }
+        facts={
+          <>
+            <HeaderFact icon={BadgeCheck} label="Role" value={user.role ?? ''} />
+            <HeaderFact icon={user.emailVerified ? MailCheck : MailX} label="Email" value={user.emailVerified ? 'Verified' : 'Unverified'} />
+            <HeaderFact icon={ShieldCheck} label="Two-factor" value={user.mfaEnabled ? 'Enabled' : 'Off'} />
+            <HeaderFact icon={CalendarDays} label="Member since" value={memberSince} />
+          </>
+        }
+      />
 
-      <section className="card space-y-3">
-        <h2 className="text-lg font-semibold">Account actions</h2>
-        <div className="flex flex-wrap gap-2">
-          {!user.isGuest && !isSelf && (
-            <button className="btn-secondary" onClick={() => setResetting(true)}>
-              <KeyRound size={16} className="mr-1.5" /> Reset password
+      {isSelf && (
+        <p className="text-xs text-surface-400">
+          This is your own account — manage your password and two-factor settings from{' '}
+          <Link to="/dashboard/profile" className="font-medium text-brand-600 hover:underline dark:text-brand-300">My Profile</Link> instead.
+        </p>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <InfoSection
+          title="Account"
+          icon={UserRound}
+          rows={[
+            { label: 'Full name', value: user.fullName ?? '' },
+            { label: 'Email', value: user.email },
+            { label: 'Role in this school', value: user.role ?? '' },
+            { label: 'Suspension reason', value: user.isSuspended ? user.suspendedReason ?? '' : '' },
+          ]}
+        />
+
+        <section className="card space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <SectionTitle title="Microsoft Teams" icon={ExternalLink} />
+            {teamsBadge}
+          </div>
+          {!teamsConfigured ? (
+            <p className="text-sm text-surface-500">
+              Teams provisioning is not configured for this platform yet.
+            </p>
+          ) : user.teamsStatus === 'active' ? (
+            <a href="https://teams.microsoft.com" target="_blank" rel="noreferrer" className="btn-primary inline-flex w-fit items-center">
+              <ExternalLink size={15} className="mr-1.5" /> Open Teams
+            </a>
+          ) : (
+            <button className="btn-secondary" onClick={onRetry} disabled={retrying}>
+              {retrying ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <RefreshCw size={16} className="mr-1.5" />}
+              {user.teamsStatus === 'failed' ? 'Retry Teams Provisioning' : 'Provision now'}
             </button>
           )}
-          {!user.isGuest && !isSelf && (
-            user.isSuspended ? (
-              <button className="inline-flex items-center rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-emerald-600 hover:bg-emerald-50 disabled:opacity-50 dark:border-surface-700 dark:text-emerald-300 dark:hover:bg-emerald-500/10" onClick={onUnsuspend} disabled={suspending}>
-                {suspending ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <ShieldCheck size={16} className="mr-1.5" />} Unsuspend
-              </button>
-            ) : (
-              <button className="inline-flex items-center rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-surface-700 dark:text-red-300 dark:hover:bg-red-500/10" onClick={onSuspend} disabled={suspending}>
-                {suspending ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <ShieldOff size={16} className="mr-1.5" />} Suspend
-              </button>
-            )
-          )}
-          {user.isGuest && (
-            <button className="inline-flex items-center rounded-lg border border-surface-200 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-surface-700 dark:text-red-300 dark:hover:bg-red-500/10" onClick={onRemoveFromSchool} disabled={removing}>
-              {removing ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <UserMinus size={16} className="mr-1.5" />} Remove from school
-            </button>
-          )}
-        </div>
-        {isSelf && (
-          <p className="text-xs text-surface-400">
-            This is your own account — manage your password and two-factor settings from{' '}
-            <Link to="/dashboard/settings" className="font-medium text-brand-600 hover:underline dark:text-brand-300">Settings</Link> instead.
-          </p>
-        )}
-      </section>
-
-      <section className="card space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold">Microsoft Teams</h2>
-            <p className="text-sm text-surface-500">Teams account, provisioned automatically.</p>
-          </div>
-          {teamsBadge}
-        </div>
-        {!teamsConfigured ? (
-          <p className="text-sm text-surface-500">
-            Teams provisioning is not configured for this platform yet.
-          </p>
-        ) : user.teamsStatus === 'active' ? (
-          <a href="https://teams.microsoft.com" target="_blank" rel="noreferrer" className="btn-primary inline-flex w-fit items-center">
-            <ExternalLink size={15} className="mr-1.5" /> Open Teams
-          </a>
-        ) : (
-          <button className="btn-secondary" onClick={onRetry} disabled={retrying}>
-            {retrying ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <RefreshCw size={16} className="mr-1.5" />}
-            {user.teamsStatus === 'failed' ? 'Retry Teams Provisioning' : 'Provision now'}
-          </button>
-        )}
-      </section>
+        </section>
+      </div>
 
       {resetting && <ResetPasswordModal user={user} onClose={() => setResetting(false)} onDone={() => setResetting(false)} />}
     </div>

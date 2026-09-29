@@ -33,6 +33,7 @@ import { NATIONALITIES, canonicalNationality } from '../utils/nationalities';
 import { splitFullName, sameWords } from '../utils/fullName';
 import { money } from '../utils/format';
 import { LANGUAGE_LEVELS } from '../components/AddStudentModal';
+import { ProfileHeader, HeaderFact, ProfileTabs, SectionTitle as ProfileSectionTitle } from '../components/ProfileLayout';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { StudentStatusBadge } from '../components/StudentStatusBadge';
 import { prepareStudentPhoto, STUDENT_PHOTO_ACCEPT } from '../utils/studentPhoto';
@@ -491,11 +492,9 @@ export function StudentDetailPage() {
           sits ON the avatar instead of dangling under it. While editing, Save
           and Cancel live here too, so they are reachable without scrolling to
           the bottom of a 40-field form. */}
-      <div className="card relative overflow-hidden p-0">
-        <div aria-hidden="true" className="h-20 bg-gradient-to-r from-brand-600/90 via-brand-500/80 to-accent-500/70" />
-        <div className="flex flex-wrap items-end justify-between gap-4 px-6 pb-5">
-          <div className="flex min-w-0 items-start gap-4">
-            <div className="relative -mt-10 shrink-0 rounded-full border-4 border-white bg-white dark:border-surface-900 dark:bg-surface-900">
+      <ProfileHeader
+        avatar={
+          <>
               <StudentAvatar name={student.name} photo={photo} size="2xl" />
               {mayEditPhoto && (
                 <>
@@ -512,10 +511,11 @@ export function StudentDetailPage() {
                   </button>
                 </>
               )}
-            </div>
-            <div className="min-w-0 pt-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="truncate text-2xl font-bold tracking-tight">{student.name}</h1>
+          </>
+        }
+        title={student.name}
+        badges={
+          <>
                 <StudentStatusBadge status={student.status} />
                 {student.is_redoublant && (
                   <span className="rounded-md bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">Redoublant</span>
@@ -523,8 +523,10 @@ export function StudentDetailPage() {
                 {student.is_scholarship && (
                   <span className="rounded-md bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">Scholarship</span>
                 )}
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-surface-500">
+          </>
+        }
+        contact={
+          <>
                 {student.email && (
                   <a href={`mailto:${student.email}`} className="inline-flex items-center gap-1.5 hover:text-brand-600">
                     <Mail size={14} /> {student.email}
@@ -534,18 +536,20 @@ export function StudentDetailPage() {
                   <span className="inline-flex items-center gap-1.5"><Phone size={14} /> {student.phone1}</span>
                 )}
                 <span className="text-surface-400">#{student.id}</span>
-              </div>
+          </>
+        }
+        below={
+          <>
               {photo && mayEditPhoto && !photoBusy && (
                 <button className="mt-1 text-xs text-surface-500 hover:text-red-600 hover:underline" onClick={onRemovePhoto}>
                   Remove photo
                 </button>
               )}
               {photoError && <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">{photoError}</p>}
-            </div>
-          </div>
-          {/* ml-auto keeps the actions on the right even when they wrap below
-              the name on a narrow window, instead of dropping under the avatar. */}
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          </>
+        }
+        actions={
+          <>
             {editing ? (
               <>
                 <button
@@ -606,10 +610,10 @@ export function StudentDetailPage() {
                 )}
               </>
             )}
-          </div>
-        </div>
-        {/* The four facts asked for most, readable without opening a tab. */}
-        <dl className="grid grid-cols-2 border-t border-surface-200 dark:border-surface-800 sm:grid-cols-4">
+          </>
+        }
+        facts={
+          <>
           <HeaderFact
             icon={GraduationCap}
             label="Program"
@@ -623,8 +627,9 @@ export function StudentDetailPage() {
               figures the payments ledger never updates, so a header "balance"
               would contradict the Paiements tab. */}
           <HeaderFact icon={Globe} label="Nationality" value={canonicalNationality(student.nationality) ?? student.nationality ?? ''} />
-        </dl>
-      </div>
+          </>
+        }
+      />
 
       {confirmingDelete && createPortal(
         <div
@@ -766,22 +771,7 @@ export function StudentDetailPage() {
       )}
 
       {!editing && (
-        <div className="flex gap-1 overflow-x-auto rounded-xl border border-surface-200 bg-white p-1 dark:border-surface-800 dark:bg-surface-900">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              className={
-                'inline-flex shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ' +
-                (tab === t.id
-                  ? 'bg-brand-600 text-white shadow-sm'
-                  : 'text-surface-500 hover:bg-surface-100 hover:text-surface-800 dark:hover:bg-surface-800 dark:hover:text-surface-200')
-              }
-              onClick={() => setTab(t.id)}
-            >
-              <t.icon size={15} /> {t.label}
-            </button>
-          ))}
-        </div>
+        <ProfileTabs tabs={tabs} active={tab} onChange={setTab} />
       )}
 
       {editing ? (
@@ -904,32 +894,8 @@ export function StudentDetailPage() {
 }
 
 function SectionTitle({ title }: { title: string }) {
-  const Icon = SECTION_ICON[title] ?? Info;
-  return (
-    <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-surface-500">
-      <span className="grid h-7 w-7 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
-        <Icon size={15} />
-      </span>
-      {title}
-    </h2>
-  );
+  return <ProfileSectionTitle title={title} icon={SECTION_ICON[title] ?? Info} />;
 }
-
-function HeaderFact({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
-  return (
-    <div className="flex min-w-0 items-start gap-3 border-surface-200 px-6 py-3 dark:border-surface-800 sm:[&:not(:first-child)]:border-l">
-      <Icon size={16} className="mt-0.5 shrink-0 text-surface-400" />
-      <div className="min-w-0">
-        <dt className="text-[11px] font-medium uppercase tracking-wide text-surface-400">{label}</dt>
-        <dd className="line-clamp-2 break-words text-sm font-medium leading-snug text-surface-800 dark:text-surface-200" title={value || undefined}>
-          {value || '—'}
-        </dd>
-      </div>
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------ Requests --
 
 function RequestsTab({ studentId, staff }: { studentId: string; staff: boolean }) {
   const [requests, setRequests] = useState<StudentRequest[]>([]);

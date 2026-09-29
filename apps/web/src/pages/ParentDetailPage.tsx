@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { Users, Loader2, UserPlus, Trash2, ChevronRight } from 'lucide-react';
+import { Users, Loader2, UserPlus, Trash2, ChevronRight, Contact, Mail, Phone, CalendarDays } from 'lucide-react';
 import {
   apiGetParent, apiUpdateParent, apiParentChildren, apiListStudents,
   apiLinkParentStudent, apiUnlinkParentStudent,
@@ -8,6 +8,7 @@ import {
 } from '../api';
 import { useSubscription } from '../subscription';
 import { RecordDetail, DetailSection } from '../components/RecordDetail';
+import { SectionTitle } from '../components/ProfileLayout';
 import { ImpersonateButton } from '../components/ImpersonateButton';
 
 /**
@@ -26,6 +27,7 @@ import { ImpersonateButton } from '../components/ImpersonateButton';
 const SECTIONS: DetailSection[] = [
   {
     title: 'Contact',
+    icon: Contact,
     fields: [
       { key: 'name', label: 'Full name' },
       { key: 'email', label: 'Email', kind: 'email' },
@@ -123,6 +125,61 @@ export function ParentDetailPage() {
   }
   if (!parent) return null;
 
+  const childrenCard = (
+    <div className="card space-y-3">
+      <SectionTitle title={`Children (${children.length})`} icon={Users} />
+
+      {error && parent && (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
+      )}
+
+      {children.length === 0 ? (
+        <p className="text-sm text-surface-500">No students are linked to this parent.</p>
+      ) : (
+        <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+          {children.map((c) => (
+            <li key={c.id} className="flex items-center justify-between gap-3 py-2.5">
+              <Link
+                to={`/dashboard/students/${c.id}`}
+                className="group flex min-w-0 flex-col text-sm hover:text-brand-700 dark:hover:text-brand-300"
+              >
+                <span className="truncate font-medium">
+                  {c.name ?? `#${c.id}`}
+                  <ChevronRight size={13} className="ml-0.5 inline opacity-0 transition group-hover:opacity-100" />
+                </span>
+                {c.email && <span className="truncate text-xs text-surface-500">{c.email}</span>}
+              </Link>
+              {mayWrite && (
+                <button
+                  onClick={() => unlink(String(c.id))}
+                  disabled={busy}
+                  title="Unlink this child"
+                  className="rounded-lg p-1.5 text-surface-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:hover:bg-red-500/10"
+                >
+                  <Trash2 size={15} />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {mayWrite && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-surface-100 pt-3 dark:border-surface-800">
+          <select className="field max-w-xs" value={linking} onChange={(e) => setLinking(e.target.value)}>
+            <option value="">Link another child…</option>
+            {linkable.map((s) => (
+              <option key={s.id} value={s.id}>{s.name}{s.email ? ` · ${s.email}` : ''}</option>
+            ))}
+          </select>
+          <button className="btn-primary" onClick={link} disabled={!linking || busy}>
+            {busy ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <UserPlus size={15} className="mr-1.5" />} Link
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <RecordDetail
       record={parent as unknown as Record<string, unknown>}
@@ -131,68 +188,27 @@ export function ParentDetailPage() {
       editLabel="Edit parent"
       backTo="/dashboard/scolarite?tab=parents"
       backLabel="Back to parents"
-      icon={<Users size={18} />}
       title={parent.name}
-      subtitle={<>{parent.email} · <span className="text-surface-400">#{parent.id}</span></>}
+      contact={
+        <>
+          {parent.email && (
+            <a href={`mailto:${parent.email}`} className="inline-flex items-center gap-1.5 hover:text-brand-600">
+              <Mail size={14} /> {parent.email}
+            </a>
+          )}
+          {parent.phone && <span className="inline-flex items-center gap-1.5"><Phone size={14} /> {parent.phone}</span>}
+          <span className="text-surface-400">#{parent.id}</span>
+        </>
+      }
+      actions={<ImpersonateButton email={parent.email} kind="parent" recordId={parent.id} />}
+      facts={[
+        { icon: Users, label: 'Children', value: String(children.length) },
+        { icon: Phone, label: 'Phone', value: parent.phone ?? '' },
+        { icon: Mail, label: 'Email', value: parent.email ?? '' },
+        { icon: CalendarDays, label: 'Created', value: parent.createdAt ? new Date(parent.createdAt).toLocaleDateString() : '' },
+      ]}
       onSave={async (changed) => { setParent(await apiUpdateParent(parent.id, changed)); }}
-    >
-      <div className="card space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">
-            Children ({children.length})
-          </h2>
-          <ImpersonateButton email={parent.email} kind="parent" recordId={parent.id} />
-        </div>
-
-        {error && parent && (
-          <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
-        )}
-
-        {children.length === 0 ? (
-          <p className="text-sm text-surface-500">No students are linked to this parent.</p>
-        ) : (
-          <ul className="divide-y divide-surface-100 dark:divide-surface-800">
-            {children.map((c) => (
-              <li key={c.id} className="flex items-center justify-between gap-3 py-2.5">
-                <Link
-                  to={`/dashboard/students/${c.id}`}
-                  className="group flex min-w-0 flex-col text-sm hover:text-brand-700 dark:hover:text-brand-300"
-                >
-                  <span className="truncate font-medium">
-                    {c.name ?? `#${c.id}`}
-                    <ChevronRight size={13} className="ml-0.5 inline opacity-0 transition group-hover:opacity-100" />
-                  </span>
-                  {c.email && <span className="truncate text-xs text-surface-500">{c.email}</span>}
-                </Link>
-                {mayWrite && (
-                  <button
-                    onClick={() => unlink(String(c.id))}
-                    disabled={busy}
-                    title="Unlink this child"
-                    className="rounded-lg p-1.5 text-surface-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:hover:bg-red-500/10"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {mayWrite && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-surface-100 pt-3 dark:border-surface-800">
-            <select className="field max-w-xs" value={linking} onChange={(e) => setLinking(e.target.value)}>
-              <option value="">Link another child…</option>
-              {linkable.map((s) => (
-                <option key={s.id} value={s.id}>{s.name}{s.email ? ` · ${s.email}` : ''}</option>
-              ))}
-            </select>
-            <button className="btn-primary" onClick={link} disabled={!linking || busy}>
-              {busy ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <UserPlus size={15} className="mr-1.5" />} Link
-            </button>
-          </div>
-        )}
-      </div>
-    </RecordDetail>
+      tabs={[{ id: 'children', label: `Children (${children.length})`, icon: Users, content: childrenCard }]}
+    />
   );
 }

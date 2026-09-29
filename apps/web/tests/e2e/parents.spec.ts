@@ -49,6 +49,8 @@ test.describe('parents administration', () => {
     await row.click();
     await expect(adminPage).toHaveURL(new RegExp(`/dashboard/parents/${seedData.parent.id}$`));
     await expect(adminPage.getByRole('heading', { name: seedData.parent.name, level: 1 })).toBeVisible();
+    // Children live on their own tab of the record (shared profile layout).
+    await adminPage.getByRole('button', { name: /^Children \(/ }).click();
     // The one child the seed linked (Sami Student).
     const firstChild = seedData.students[0];
     const secondChild = seedData.students[1];
