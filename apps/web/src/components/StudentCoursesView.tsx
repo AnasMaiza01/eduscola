@@ -12,6 +12,7 @@ import {
 import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
 import { useSubscription } from '../subscription';
+import { ChildSelector, useChild } from '../child-context';
 
 /**
  * "Mes cours" for a STUDENT (feedback #448): the subjects of the class they are
@@ -25,6 +26,11 @@ import { useSubscription } from '../subscription';
  * (teacher unknown). Everything is already scoped server-side — `GET /classes`
  * is the student's own class, `GET /courses` the courses they follow — so this
  * adds no endpoint. Each subject links to its course files in E-Learning.
+ *
+ * A PARENT gets the same view (feedback #452): scope already narrows their
+ * classes/courses to their children's, and the child selector picks whose
+ * class is shown. Parents have no E-Learning access, so `filesAllowed` is
+ * false for them and the files link does not render.
  */
 type Subject = { course: Course; teacherName: string | null; classId: string };
 
@@ -32,7 +38,8 @@ export function StudentCoursesView({ title }: { title: string }) {
   const { t } = useI18n();
   const { academicYearId, selected } = useAcademicYear();
   const { hasFeature } = useSubscription();
-  const [classes, setClasses] = useState<ClassItem[] | null>(null);
+  const { isParent, children, selectedChildId } = useChild();
+  const [allClasses, setClasses] = useState<ClassItem[] | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -62,6 +69,15 @@ export function StudentCoursesView({ title }: { title: string }) {
       live = false;
     };
   }, [academicYearId]);
+
+  // For a parent, the selected child's class only. A child whose class is not
+  // known keeps every class the scope returned rather than blanking the page.
+  const childClassId = isParent ? children.find((c) => String(c.id) === selectedChildId)?.class_id ?? null : null;
+  const classes = useMemo(() => {
+    if (!allClasses || !childClassId) return allClasses;
+    const own = allClasses.filter((k) => String(k.id) === String(childClassId));
+    return own.length ? own : allClasses;
+  }, [allClasses, childClassId]);
 
   const subjects = useMemo(() => {
     const byId = new Map(courses.map((c) => [String(c.id), c]));
@@ -101,14 +117,16 @@ export function StudentCoursesView({ title }: { title: string }) {
         <p className="mt-1 text-surface-500">
           {myClass ? (
             <>
-              {t('The subjects of your class')} <span className="font-medium text-surface-700 dark:text-surface-200" data-no-translate>{myClass.name}</span>
+              {t(isParent ? "The subjects of your child's class" : 'The subjects of your class')} <span className="font-medium text-surface-700 dark:text-surface-200" data-no-translate>{myClass.name}</span>
               {selected ? <span className="text-surface-400"> · {selected.name}</span> : null}
             </>
           ) : (
-            t('The subjects of your class.')
+            t(isParent ? "The subjects of your child's class." : 'The subjects of your class.')
           )}
         </p>
       </div>
+
+      <ChildSelector />
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
@@ -119,7 +137,7 @@ export function StudentCoursesView({ title }: { title: string }) {
       ) : classes.length === 0 ? (
         <div className="card flex flex-col items-center gap-2 p-10 text-center">
           <BookOpen size={28} className="text-surface-400" />
-          <p className="font-semibold">{t('You are not in a class for this academic year.')}</p>
+          <p className="font-semibold">{t(isParent ? 'Your child is not in a class for this academic year.' : 'You are not in a class for this academic year.')}</p>
         </div>
       ) : (
         <>
@@ -144,7 +162,7 @@ export function StudentCoursesView({ title }: { title: string }) {
           </div>
 
           {subjects.length === 0 ? (
-            <p className="card p-8 text-center text-sm text-surface-500">{t('No subject is listed for your class yet.')}</p>
+            <p className="card p-8 text-center text-sm text-surface-500">{t(isParent ? "No subject is listed for your child's class yet." : 'No subject is listed for your class yet.')}</p>
           ) : shown.length === 0 ? (
             <p className="card p-8 text-center text-sm text-surface-500">{t('No subject matches this search.')}</p>
           ) : (

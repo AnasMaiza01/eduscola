@@ -38,7 +38,9 @@ import { Overlay } from '../components/ui/Modal';
 export function AcademicsPage() {
   const { user } = useAuth();
   const title = useModuleLabel('courses');
-  return user?.role === 'Student' ? <StudentCoursesView title={title} /> : <StaffAcademicsPage />;
+  // A parent sees what their child sees (feedback #452) — the class's subjects,
+  // not the staff curriculum browser of every filière.
+  return user?.role === 'Student' || user?.role === 'Parent' ? <StudentCoursesView title={title} /> : <StaffAcademicsPage />;
 }
 
 function StaffAcademicsPage() {
