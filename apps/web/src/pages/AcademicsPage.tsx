@@ -8,6 +8,9 @@ import {
   Program, Module, Course, courseTeacherNames,
 } from '../api';
 import { useSubscription } from '../subscription';
+import { useAuth } from '../auth';
+import { useModuleLabel } from '../hooks/useModuleLabel';
+import { StudentCoursesView } from '../components/StudentCoursesView';
 import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
 import { ProgramModal } from '../components/ProgramModal';
@@ -27,7 +30,18 @@ import { Overlay } from '../components/ui/Modal';
  * every level for staff who hold the corresponding `canWrite` permission. The
  * legacy routes (/programs, /modules, /courses) keep working for bookmarks.
  */
+/**
+ * A STUDENT gets their own class's subjects ("Mes cours", feedback #448), not
+ * the staff curriculum browser — branched here, before the staff page's
+ * effects, so a student never loads every programme of the school.
+ */
 export function AcademicsPage() {
+  const { user } = useAuth();
+  const title = useModuleLabel('courses');
+  return user?.role === 'Student' ? <StudentCoursesView title={title} /> : <StaffAcademicsPage />;
+}
+
+function StaffAcademicsPage() {
   const { t, lang } = useI18n();
   const { canWrite } = useSubscription();
   const { academicYearId, years, selected: selectedYear, select: selectYear } = useAcademicYear();

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { BookMarked, ChevronDown, ChevronRight, ExternalLink, Hash, Loader2, MonitorPlay, Search, Users } from 'lucide-react';
 import {
   apiListCourses, Course, apiListClasses, ClassItem, apiListAllCourseTeachers, CourseTeacherAssignment,
@@ -50,6 +50,14 @@ export function ElearningPage() {
   const [query, setQuery] = useState('');
   const [openClassId, setOpenClassId] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ classId: string; courseId: string } | null>(null);
+  // ?class=&course= opens one subject's channel directly (the student's
+  // "Mes cours" cards link here, feedback #448). Consumed once, on first load.
+  const [searchParams] = useSearchParams();
+  const [deepLink, setDeepLink] = useState<{ classId: string; courseId: string } | null>(() => {
+    const classId = searchParams.get('class');
+    const courseId = searchParams.get('course');
+    return classId && courseId ? { classId, courseId } : null;
+  });
   /* Programme modules per class, fetched lazily when a staff member opens a
      class — needed only to list the subjects nobody has been assigned to. */
   const [modulesByProgram, setModulesByProgram] = useState<Map<string, Module[]>>(new Map());
@@ -61,7 +69,10 @@ export function ElearningPage() {
     setModulesByProgram(new Map());
     Promise.all([
       apiListClasses(academicYearId),
-      apiListCourses(academicYearId ? { academicYearId } : undefined),
+      // Not year-filtered: GET /courses is already scoped to what the caller
+      // teaches/follows, and a class's subjects often point at a course stamped
+      // with an earlier year (iteam's Audexy import) — the filter hid 11 of 12.
+      apiListCourses(),
       // Affectations are optional context: without them the channels are the
       // subjects the caller may open, just with no teacher named.
       apiListAllCourseTeachers().catch(() => [] as CourseTeacherAssignment[]),
@@ -73,6 +84,11 @@ export function ElearningPage() {
         setAssignments(asg);
         setOpenClassId((prev) => (prev && cls.some((c) => String(c.id) === prev) ? prev : cls[0] ? String(cls[0].id) : null));
         setSelected(null);
+        if (deepLink && cls.some((c) => String(c.id) === deepLink.classId)) {
+          setOpenClassId(deepLink.classId);
+          setSelected(deepLink);
+          setDeepLink(null);
+        }
       })
       .catch((e) => { if (live) setError((e as Error).message); })
       .finally(() => { if (live) setLoading(false); });

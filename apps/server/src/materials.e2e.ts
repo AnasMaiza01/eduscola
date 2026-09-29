@@ -169,6 +169,12 @@ async function main(): Promise<void> {
   check('Sam cannot upload → 403', (await send('POST', '/materials', samToken, { courseId: course.id, title: 'x', originalName: 'x.pdf', data: bytes(8) })).status === 403);
   check('Sam cannot delete → 403', (await send('DELETE', `/materials/${adaMat.id}`, samToken)).status === 403);
   check('a student not enrolled sees the course as missing → 404', (await send('GET', `/materials?courseId=${otherCourse.id}`, samToken)).status === 404);
+  // The E-Learning CHANNEL read (course + class): membership suffices for a
+  // student's OWN class (#448 — class authority refused every student), but a
+  // class they are not in stays closed.
+  check('Sam reads his own class\'s channel (courseId + classId) → 2xx', (await send('GET', `/materials?courseId=${course.id}&classId=${cls.id}`, samToken)).ok);
+  const cls2 = (await send('POST', '/classes', acmeAdmin, { courseId: course.id, teacherId: ada.id, name: 'CS101 B', startDate: '2026-09-01', endDate: '2026-12-15', capacity: 30 })).body.class;
+  check('…but not another class\'s channel of the same course → 404', (await send('GET', `/materials?courseId=${course.id}&classId=${cls2.id}`, samToken)).status === 404);
 
   // ==========================================================================
   banner('4. Validation');

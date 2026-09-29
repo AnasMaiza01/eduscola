@@ -173,7 +173,26 @@ export class ScopeService {
     scope.studentIds.add(String(s.id));
     const { classes } = await this.ask('classes', 'getByStudent', { studentId: s.id });
     ScopeService.indexClasses(classes as any[], scope.classIds, scope.courseIds);
+    await this.addClassSubjects(scope);
     return scope;
+  }
+
+  /**
+   * The subjects a student/parent FOLLOWS are the ones assigned to their class
+   * (classes__class_course_teacher) — not only the class's legacy single
+   * `course_id`, which is always empty on a cohort. Without this every
+   * iteam_university student had ZERO readable courses: an empty "Mes cours"
+   * (feedback #448) and no course files. Course-level only (a subject, its
+   * files) — it grants nothing about classmates. Only ever ADDS ids;
+   * best-effort (a failed lookup leaves the scope as it was, fail-closed).
+   */
+  private async addClassSubjects(scope: CallerScope): Promise<void> {
+    for (const classId of scope.classIds) {
+      const { assignments } = await this.ask('classes', 'listCourseTeachers', { classId });
+      for (const a of (assignments as any[] | undefined) ?? []) {
+        if (a?.courseId != null) scope.courseIds.add(String(a.courseId));
+      }
+    }
   }
 
   private async resolveParent(email: string): Promise<CallerScope> {
@@ -187,6 +206,7 @@ export class ScopeService {
       const { classes } = await this.ask('classes', 'getByStudent', { studentId });
       ScopeService.indexClasses(classes as any[], scope.classIds, scope.courseIds);
     }
+    await this.addClassSubjects(scope);
     return scope;
   }
 

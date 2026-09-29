@@ -70,7 +70,12 @@ export class MaterialsController {
     if (!courseId) throw new BadRequestException('courseId is required');
     const scope = await this.scope.resolve();
     this.scope.assertCourse(scope, courseId);
-    if (classId) this.scope.assertClass(scope, classId);
+    // READ = class MEMBERSHIP (a student reads their own class's channel), not
+    // class AUTHORITY: assertClass refused every student, so E-Learning showed
+    // "classe non trouvée" on the one page students use (feedback #448). A
+    // teacher is still limited to the classes they teach (their classIds);
+    // uploads below keep assertClass.
+    if (classId) this.scope.assertEnrolledClass(scope, classId);
     const res = await this.call('list', { courseId, ...(classId ? { classId } : {}) });
     if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'list failed');
     return res.payload; // { materials }
