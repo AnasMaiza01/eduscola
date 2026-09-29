@@ -569,10 +569,6 @@ function ExamModal({
             <input className="field" type="time" value={form.endTime} onChange={(e) => set('endTime', e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Coefficient</label>
-            <input className="field" type="number" min={0} step="0.5" value={form.coefficient} onChange={(e) => set('coefficient', Number(e.target.value))} />
-          </div>
-          <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Exam room <span className="text-surface-400">(for seating capacity)</span></label>
             <select className="field" value={form.roomId ?? ''} onChange={(e) => set('roomId', e.target.value || null)}>
               <option value="">—</option>
