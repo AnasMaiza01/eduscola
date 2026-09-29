@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
-import { CalendarCheck, Loader2, Plus, CheckCircle2, XCircle, X, Sun, History, Search, ShieldCheck, BarChart3, TrendingUp, AlertTriangle, Award } from 'lucide-react';
+import { CalendarCheck, UserCheck, Loader2, Plus, CheckCircle2, XCircle, X, Sun, History, Search, ShieldCheck, BarChart3, TrendingUp, AlertTriangle, Award } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, LineChart, Line, CartesianGrid } from 'recharts';
 import {
   apiListClasses,
@@ -32,6 +32,7 @@ import { useAcademicYear } from '../academic-year';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { useStudentPhotos } from '../hooks/useStudentPhotos';
 import { PageTabs } from '../components/ui/Tabs';
+import { RollCallsOverview } from '../components/RollCallsOverview';
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
@@ -173,7 +174,11 @@ function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
   // scoped Teacher outright (see attendance.controller.ts), so the tab is
   // hidden for them rather than showing a dead end.
   const canSeeAnalytics = user?.role === 'Admin' || user?.role === 'Manager';
-  const [tab, setTab] = useState<'sessions' | 'history' | 'analytics'>('sessions');
+  // Roll calls taken by teachers ("Faire l'appel"), school-wide: when, which
+  // class/subject/teacher, and who was absent. Admin/Manager only — a teacher's
+  // own calls are on their roll-call page. First tab for them since it is the
+  // question staff come here with.
+  const [tab, setTab] = useState<'rollcalls' | 'sessions' | 'history' | 'analytics'>(canSeeAnalytics ? 'rollcalls' : 'sessions');
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
@@ -185,12 +190,13 @@ function StaffAttendance({ moduleTitle }: { moduleTitle: string }) {
         value={tab}
         onChange={setTab}
         tabs={[
+          ...(canSeeAnalytics ? [{ key: 'rollcalls' as const, label: 'Roll calls', icon: <UserCheck size={16} /> }] : []),
           { key: 'sessions' as const, label: 'Sessions', icon: <CalendarCheck size={16} /> },
           { key: 'history' as const, label: 'History', icon: <History size={16} /> },
           ...(canSeeAnalytics ? [{ key: 'analytics' as const, label: 'Analytics', icon: <BarChart3 size={16} /> }] : []),
         ]}
       >
-        {tab === 'sessions' ? <SessionsTab /> : tab === 'history' ? <HistoryTab /> : <AnalyticsTab />}
+        {tab === 'rollcalls' ? <RollCallsOverview /> : tab === 'sessions' ? <SessionsTab /> : tab === 'history' ? <HistoryTab /> : <AnalyticsTab />}
       </PageTabs>
     </div>
   );
