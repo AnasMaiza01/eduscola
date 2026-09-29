@@ -66,11 +66,21 @@ export function StudentAbsences() {
     }
   }
 
-  async function onLoadReport() {
-    if (!reportStudentId) return;
+  // The report loads as soon as a student is picked (feedback #464 — there
+  // used to be a "Load" button to press after choosing). `stale` drops the
+  // answer for a previous pick that lands after a newer one.
+  const [reportLoading, setReportLoading] = useState(false);
+  useEffect(() => {
     setReportSessions(null);
-    try { setReportSessions(await apiAttendanceByStudent(reportStudentId, { academicYearId })); } catch { setReportSessions([]); }
-  }
+    if (!reportStudentId) return;
+    let stale = false;
+    setReportLoading(true);
+    apiAttendanceByStudent(reportStudentId, { academicYearId })
+      .then((r) => { if (!stale) setReportSessions(r); })
+      .catch(() => { if (!stale) setReportSessions([]); })
+      .finally(() => { if (!stale) setReportLoading(false); });
+    return () => { stale = true; };
+  }, [reportStudentId, academicYearId]);
 
   const reportAbsenceCount = useMemo(() => (reportSessions ?? []).reduce((n, s) => n + (s.records.find((r) => r.studentId === reportStudentId)?.status === 'absent' ? 1 : 0), 0), [reportSessions, reportStudentId]);
 
@@ -115,7 +125,7 @@ export function StudentAbsences() {
             <option value="">{t('Select a student')}</option>
             {students.map((s) => (<option key={s.id} value={String(s.id)}>{s.name}</option>))}
           </select>
-          <button className="btn-primary" onClick={onLoadReport} disabled={!reportStudentId}>{t('Load')}</button>
+          {reportLoading && <span className="pb-2 text-xs text-surface-400">{t('Loading…')}</span>}
         </div>
         {reportSessions !== null && (
           <p className="mt-3 text-sm">
