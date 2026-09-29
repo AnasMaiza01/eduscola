@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import { ClipboardList, Loader2, Save, History, X, Download, Upload, FileUp, CheckCircle2, XCircle, Search, AlertTriangle } from 'lucide-react';
 import {
   apiListClasses,
@@ -617,7 +618,17 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
                   return (
                     <tr key={s.id} className={`border-b border-surface-100 last:border-0 dark:border-surface-800/60 ${value.trim() ? 'bg-brand-50/40 dark:bg-brand-500/5' : ''}`}>
                       <td className="px-4 py-3 tabular-nums text-surface-400">{index + 1}</td>
-                      <td className="px-4 py-3 font-medium">{s.name ?? `#${s.id}`}</td>
+                      <td className="px-4 py-3 font-medium">
+                        {/* Staff open the student's full grade table (#464); the
+                            record itself is Admin/Manager-only, so teachers get text. */}
+                        {user?.role === 'Admin' || user?.role === 'Manager' ? (
+                          <Link to={`/dashboard/students/${s.id}?tab=notes`} className="hover:text-brand-600 hover:underline" title={t('Open this student\'s grades')}>
+                            {s.name ?? `#${s.id}`}
+                          </Link>
+                        ) : (
+                          s.name ?? `#${s.id}`
+                        )}
+                      </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-1">
                           {gs.length === 0 ? (

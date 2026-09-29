@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, ChangeEvent, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useI18n as useNotesI18n } from '../i18n';
 import {
   ArrowLeft, Loader2, Pencil, Save, X, Trash2, AlertTriangle, Repeat, Download, Plus, ArrowRightLeft,
   Camera, Mail, Phone, GraduationCap, Users, CalendarDays, User, Contact, BookOpen, Globe, Wallet, Info,
@@ -205,7 +206,10 @@ export function StudentDetailPage() {
   const { t } = useI18n();
   const isStaff = user?.role === 'Admin' || user?.role === 'Manager';
 
-  const [tab, setTab] = useState<Tab>('info');
+  // ?tab=notes (etc.) opens a section directly — the grades grid links here (#464).
+  const [searchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab');
+  const [tab, setTab] = useState<Tab>(TABS.some((t) => t.id === initialTab) ? (initialTab as Tab) : 'info');
   const [student, setStudent] = useState<StudentDetail | null>(null);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [cohorts, setCohorts] = useState<Cohort[]>([]);
@@ -559,7 +563,7 @@ export function StudentDetailPage() {
               </>
             ) : (
               <>
-                <ImpersonateButton email={student.email} />
+                <ImpersonateButton email={student.email} kind="student" recordId={student.id} />
                 {isStaff && mayWrite && (
                   <button
                     className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
@@ -882,7 +886,7 @@ export function StudentDetailPage() {
       ) : tab === 'documents' ? (
         <DocumentsTab studentId={student.id} staff={isStaff} />
       ) : (
-        <NotesTab studentId={student.id} />
+        <NotesTab studentId={student.id} academicYearId={student.academic_year_id != null ? String(student.academic_year_id) : undefined} />
       )}
     </div>
   );
@@ -1544,66 +1548,187 @@ function DocumentsTab({ studentId, staff }: { studentId: string; staff: boolean 
 
 // --------------------------------------------------------------------- Notes --
 
-function NotesTab({ studentId }: { studentId: string }) {
+/**
+ * A student's grades as a TABLE (feedback #464): one row per SUBJECT, one
+ * column per kind of mark (CC / TP / Examen / Rattrapage) listing every mark
+ * with its test coefficient, then the subject average and who entered it. It
+ * follows the header academic year and can be narrowed to a semester; the raw
+ * list stays available underneath. The average is the coefficient-weighted
+ * mean of the subject's marks — the same figure the grades grid shows — not
+ * the deliberation formula (CC/EX weights), which is the jury's computation.
+ */
+const NOTE_COLUMNS: Array<{ key: string; label: string; match: (c: string) => boolean }> = [
+  { key: 'cc', label: 'CC', match: (c) => c === 'cc' || c === 'project' },
+  { key: 'tp', label: 'TP', match: (c) => c === 'tp' },
+  { key: 'exam', label: 'Examen', match: (c) => c === 'exam' },
+  { key: 'rattrapage', label: 'Rattrapage', match: (c) => c === 'rattrapage' },
+];
+
+function NotesTab({ studentId, academicYearId }: { studentId: string; academicYearId?: string }) {
+  // The RECORD's own year, not the header's: a student row is one academic year
+  // (re-enrolment copies it forward), so the header year would show an empty
+  // table for every record of another year.
+  const { t } = useNotesI18n();
   const [grades, setGrades] = useState<Grade[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [semester, setSemester] = useState<'' | 'S1' | 'S2'>('');
+  const [showRaw, setShowRaw] = useState(false);
 
   useEffect(() => {
     let live = true;
     setLoading(true);
-    apiGradesByStudent(studentId)
+    setError(null);
+    apiGradesByStudent(studentId, academicYearId)
       .then((g) => { if (live) setGrades(g); })
       .catch((e) => { if (live) setError((e as Error).message); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [studentId]);
+  }, [studentId, academicYearId]);
+
+  const shown = useMemo(() => (semester ? grades.filter((g) => (g.semester ?? '') === semester) : grades), [grades, semester]);
+  const rows = useMemo(() => {
+    const m = new Map<string, { name: string; grades: Grade[]; teachers: Set<string> }>();
+    for (const g of shown) {
+      const key = g.course_id ?? `class:${g.class_id}`;
+      const row = m.get(key) ?? { name: g.course_name ?? g.class_name ?? '—', grades: [], teachers: new Set<string>() };
+      row.grades.push(g);
+      if (g.teacher_name) row.teachers.add(g.teacher_name);
+      m.set(key, row);
+    }
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  }, [shown]);
 
   if (loading) {
-    return <div className="flex items-center justify-center gap-2 py-10 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>;
+    return <div className="flex items-center justify-center gap-2 py-10 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>;
   }
 
-  const average = weightedAverage(grades);
+  const subjectAverages = rows.map((r) => weightedAverage(r.grades)).filter((v): v is number => v !== null);
+  const overall = subjectAverages.length ? subjectAverages.reduce((a, b) => a + b, 0) / subjectAverages.length : null;
+  const avgClass = (v: number | null) => (v === null ? 'text-surface-400' : v >= 10 ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-600 dark:text-red-400');
 
   return (
     <div className="space-y-4">
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
-      {average !== null && (
-        <div className="card">
-          <p className="text-xs font-medium uppercase tracking-wide text-surface-400">Weighted average</p>
-          <p className="mt-1 text-2xl font-semibold">{average.toFixed(2)}</p>
+
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="grid grid-cols-3 gap-3">
+          <div className="card px-4 py-3">
+            <p className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Subjects')}</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums">{rows.length}</p>
+          </div>
+          <div className="card px-4 py-3">
+            <p className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Marks')}</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums">{shown.length}</p>
+          </div>
+          <div className="card px-4 py-3" title={t('Mean of the subject averages (indicative — the jury applies the programme formula).')}>
+            <p className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Overall average')}</p>
+            <p className={`mt-1 text-xl font-semibold tabular-nums ${avgClass(overall)}`}>{overall === null ? '—' : overall.toFixed(2)}</p>
+          </div>
         </div>
-      )}
-      {grades.length === 0 ? (
-        <div className="card py-10 text-center text-sm text-surface-500">No grades recorded yet.</div>
+        <div className="flex items-center gap-2 text-sm">
+          <select className="field h-9 w-auto" value={semester} onChange={(e) => setSemester(e.target.value as '' | 'S1' | 'S2')} aria-label={t('Semester')}>
+            <option value="">{t('Both semesters')}</option>
+            <option value="S1">S1</option>
+            <option value="S2">S2</option>
+          </select>
+        </div>
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="card py-10 text-center text-sm text-surface-500">{t('No grades recorded for this academic year.')}</div>
       ) : (
         <div className="card overflow-hidden p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
-                  <th className="px-4 py-3 font-medium">Course</th>
-                  <th className="px-4 py-3 font-medium">Type</th>
-                  <th className="px-4 py-3 font-medium">Category</th>
-                  <th className="px-4 py-3 font-medium text-right">Coef</th>
-                  <th className="px-4 py-3 font-medium text-right">Value</th>
-                  <th className="px-4 py-3 font-medium">Date</th>
+                <tr className="border-b border-surface-200 bg-surface-50 text-left text-surface-500 dark:border-surface-800 dark:bg-surface-800/40">
+                  <th className="px-4 py-3 font-medium">{t('Graded subject')}</th>
+                  {NOTE_COLUMNS.map((c) => (
+                    <th key={c.key} className="px-4 py-3 font-medium">{c.label}</th>
+                  ))}
+                  <th className="whitespace-nowrap px-4 py-3 text-right font-medium">{t('Average')}</th>
+                  <th className="whitespace-nowrap px-4 py-3 font-medium">{t('Entered by')}</th>
                 </tr>
               </thead>
               <tbody>
-                {grades.map((g) => (
-                  <tr key={g.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
-                    <td className="px-4 py-3 font-medium">{g.course_name ?? g.class_name ?? '—'}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{g.type ?? '—'}</td>
-                    <td className="px-4 py-3 uppercase text-surface-600 dark:text-surface-300">{g.category}</td>
-                    <td className="px-4 py-3 text-right text-surface-600 dark:text-surface-300">{g.coefficient}</td>
-                    <td className="px-4 py-3 text-right font-semibold">{g.value.toFixed(2)}</td>
-                    <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{g.date}</td>
-                  </tr>
-                ))}
+                {rows.map((r) => {
+                  const avg = weightedAverage(r.grades);
+                  return (
+                    <tr key={r.name + r.grades[0]?.id} className="border-b border-surface-100 align-top last:border-0 dark:border-surface-800/60">
+                      <td className="px-4 py-3 font-medium" data-no-translate>{r.name}</td>
+                      {NOTE_COLUMNS.map((c) => {
+                        const marks = r.grades.filter((g) => c.match(g.category));
+                        return (
+                          <td key={c.key} className="px-4 py-3">
+                            {marks.length === 0 ? (
+                              <span className="text-surface-300 dark:text-surface-600">—</span>
+                            ) : (
+                              <div className="flex flex-wrap gap-1">
+                                {marks.map((g) => (
+                                  <span
+                                    key={g.id}
+                                    className="rounded-md bg-surface-100 px-1.5 py-0.5 text-xs tabular-nums dark:bg-surface-800"
+                                    title={`${g.type ?? ''} ${g.semester ?? ''} · ${g.date}${g.teacher_name ? ` · ${g.teacher_name}` : ''}`}
+                                  >
+                                    <span className="font-semibold">{g.value}</span>
+                                    {g.coefficient !== 1 && <span className="text-surface-400"> ×{g.coefficient}</span>}
+                                    {!semester && g.semester && <span className="text-surface-400"> {g.semester}</span>}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td className={`px-4 py-3 text-right font-semibold tabular-nums ${avgClass(avg)}`}>{avg === null ? '—' : avg.toFixed(2)}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300" data-no-translate>{[...r.teachers].join(', ') || '—'}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {shown.length > 0 && (
+        <div>
+          <button type="button" className="text-sm font-semibold text-brand-600 hover:underline dark:text-brand-400" onClick={() => setShowRaw((v) => !v)}>
+            {showRaw ? t('Hide the detail of every mark') : t('Show the detail of every mark')}
+          </button>
+          {showRaw && (
+            <div className="card mt-3 overflow-hidden p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                      <th className="px-4 py-3 font-medium">{t('Graded subject')}</th>
+                      <th className="px-4 py-3 font-medium">{t('Type')}</th>
+                      <th className="px-4 py-3 font-medium">{t('Semester')}</th>
+                      <th className="px-4 py-3 text-right font-medium">{t('Test coefficient')}</th>
+                      <th className="px-4 py-3 text-right font-medium">{t('Grade')}</th>
+                      <th className="px-4 py-3 font-medium">{t('Entered by')}</th>
+                      <th className="px-4 py-3 font-medium">{t('Date')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((g) => (
+                      <tr key={g.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                        <td className="px-4 py-3 font-medium" data-no-translate>{g.course_name ?? g.class_name ?? '—'}</td>
+                        <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{g.type ?? g.category}</td>
+                        <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{g.semester ?? '—'}</td>
+                        <td className="px-4 py-3 text-right tabular-nums text-surface-600 dark:text-surface-300">{g.coefficient}</td>
+                        <td className="px-4 py-3 text-right font-semibold tabular-nums">{g.value.toFixed(2)}</td>
+                        <td className="px-4 py-3 text-surface-600 dark:text-surface-300" data-no-translate>{g.teacher_name ?? '—'}</td>
+                        <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{g.date?.slice(0, 10)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
