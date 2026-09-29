@@ -179,6 +179,8 @@ export function RecordDetail({
         title={title}
         badges={badges}
         contact={contact}
+        // Distinct keys on Edit vs Save (feedback #453) — otherwise React reuses
+        // the clicked Edit button as the form's submit and the click submits it.
         actions={
           editing ? (
             <>
@@ -190,7 +192,7 @@ export function RecordDetail({
               >
                 <X size={15} className="mr-1.5 inline" /> Cancel
               </button>
-              <button type="submit" form="record-edit-form" className="btn-primary" disabled={saving}>
+              <button key="save" type="submit" form="record-edit-form" className="btn-primary" disabled={saving}>
                 {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
                 {saving ? 'Saving…' : 'Save changes'}
               </button>
@@ -199,7 +201,7 @@ export function RecordDetail({
             <>
               {actions}
               {mayWrite && (
-                <button className="btn-primary" onClick={startEdit}>
+                <button key="edit" type="button" className="btn-primary" onClick={startEdit}>
                   <Pencil size={15} className="mr-1.5" /> {editLabel}
                 </button>
               )}

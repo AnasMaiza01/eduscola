@@ -560,7 +560,7 @@ export function StudentDetailPage() {
                 >
                   <X size={15} className="mr-1.5 inline" /> {t('Cancel')}
                 </button>
-                <button type="submit" form="student-edit-form" className="btn-primary" disabled={saving}>
+                <button key="save" type="submit" form="student-edit-form" className="btn-primary" disabled={saving}>
                   {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
                   {saving ? t('Saving…') : t('Save changes')}
                 </button>
@@ -594,7 +594,7 @@ export function StudentDetailPage() {
                   </button>
                 )}
                 {mayWrite && (
-                  <button className="btn-primary" onClick={startEdit}>
+                  <button key="edit" type="button" className="btn-primary" onClick={startEdit}>
                     <Pencil size={15} className="mr-1.5" /> Edit student
                   </button>
                 )}

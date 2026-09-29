@@ -337,6 +337,10 @@ export function TeacherDetailPage() {
                 <span className="text-surface-400">#{teacher.id}</span>
           </>
         }
+        // The Edit and Save buttons carry distinct KEYS (feedback #453): without
+        // them React reuses the clicked Edit <button> as the type="submit" Save
+        // of the form it just rendered, so the same click submits that form —
+        // onSave finds nothing changed and closes edit mode instantly.
         actions={
           <>
             {editing ? (
@@ -349,7 +353,7 @@ export function TeacherDetailPage() {
                 >
                   <X size={15} className="mr-1.5 inline" /> {t('Cancel')}
                 </button>
-                <button type="submit" form="teacher-edit-form" className="btn-primary" disabled={saving}>
+                <button key="save" type="submit" form="teacher-edit-form" className="btn-primary" disabled={saving}>
                   {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={15} className="mr-1.5" />}
                   {saving ? 'Saving…' : 'Save changes'}
                 </button>
@@ -358,7 +362,7 @@ export function TeacherDetailPage() {
               <>
                 <ImpersonateButton email={teacher.email} kind="teacher" recordId={teacher.id} />
                 {mayWrite && (
-                  <button className="btn-primary" onClick={startEdit}>
+                  <button key="edit" type="button" className="btn-primary" onClick={startEdit}>
                     <Pencil size={15} className="mr-1.5" /> Edit teacher
                   </button>
                 )}
