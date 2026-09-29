@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   UserRound, Loader2, ArrowLeft, ExternalLink, CheckCircle2, Clock3, XCircle, CloudOff, ShieldCheck, ShieldOff,
-  MailCheck, MailX, KeyRound, RefreshCw, Link2, UserMinus, CalendarDays, Mail, BadgeCheck,
+  MailCheck, MailX, KeyRound, RefreshCw, Link2, UserMinus, CalendarDays, Mail, BadgeCheck, LogIn,
 } from 'lucide-react';
 import {
   apiGetUser, apiTeamsConfig, apiRetryTeamsProvisioning, apiSuspendUser, apiUnsuspendUser, apiRemoveUserFromSchool,
+  apiImpersonateUser, startImpersonation, impersonatorSession,
   UserAccount,
 } from '../api';
 import { useToast } from '../toast';
@@ -36,6 +37,7 @@ export function UserProfilePage() {
   const [suspending, setSuspending] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [impersonating, setImpersonating] = useState(false);
 
   async function reload() {
     if (!id) return;
@@ -67,6 +69,19 @@ export function UserProfilePage() {
       toast((e as Error).message, 'error');
     } finally {
       setRetrying(false);
+    }
+  }
+
+  // Same door as the Users list row menu (feedback #456) — the server applies
+  // the same refusals (Admin/Manager, suspended, self, no chaining).
+  async function onImpersonate() {
+    if (!user) return;
+    setImpersonating(true);
+    try {
+      startImpersonation(await apiImpersonateUser({ userId: user.id }));
+    } catch (e) {
+      toast((e as Error).message, 'error');
+      setImpersonating(false);
     }
   }
 
@@ -197,6 +212,11 @@ export function UserProfilePage() {
         }
         actions={
           <>
+            {me?.role === 'Admin' && !isSelf && !user.isSuspended && user.role !== 'Admin' && user.role !== 'Manager' && !impersonatorSession() && (
+              <button className="btn-secondary" onClick={() => void onImpersonate()} disabled={impersonating} title="Open the app as this person, without a password">
+                {impersonating ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <LogIn size={16} className="mr-1.5" />} Log in as
+              </button>
+            )}
             {!user.isGuest && !isSelf && (
               <button className="btn-secondary" onClick={() => setResetting(true)}>
                 <KeyRound size={16} className="mr-1.5" /> Reset password
