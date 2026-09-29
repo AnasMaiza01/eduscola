@@ -228,6 +228,7 @@ export const FR: Record<string, string> = {
   'My Classes': 'Mes classes',
   'My Grades': 'Mes notes',
   'My Attendance': 'Mes présences',
+  'My Absences': 'Mes absences',
   'My Exams': 'Mes examens',
   'My Schedule': 'Mon emploi du temps',
   'My Payments': 'Mes paiements',

@@ -88,7 +88,8 @@ export const MODULES: readonly ModuleDef[] = [
   {
     id: 'attendance', path: 'attendance', feature: 'attendance', group: 'academic',
     labels: {
-      default: 'Attendance', Teacher: "My Classes' Attendance", Student: 'My Attendance',
+      // Student: "Mes absences" — what a student checks here is their absences (feedback #451).
+      default: 'Attendance', Teacher: "My Classes' Attendance", Student: 'My Absences',
       Parent: "My Children's Attendance",
     },
   },
