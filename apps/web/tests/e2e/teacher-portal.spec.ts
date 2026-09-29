@@ -43,7 +43,9 @@ test.describe('teacher portal', () => {
     const row = teacherPage.locator('tr', { hasText: student.name });
     await expect(row).toBeVisible();
 
-    await row.locator('input[type="number"]').first().fill('17.5');
+    // Mark fields are decimal TEXT inputs since #459 (a French "17,5" broke
+    // type=number); the comma is normalised, and the saved chip reads 17.5.
+    await row.locator('input[data-grade-row]').fill('17,5');
     // .first(): once a mark is typed the grid's sticky bar repeats the button (#458).
     await teacherPage.getByRole('button', { name: 'Save all grades' }).first().click();
 

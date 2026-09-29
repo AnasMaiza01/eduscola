@@ -182,6 +182,14 @@ function MyGrades({ moduleTitle }: { moduleTitle: string }) {
  * so the entry form asks one question instead of two that must agree. Quizzes
  * and homework are continuous assessment; anything else maps to itself.
  */
+/**
+ * Marks and coefficients are typed as TEXT with a decimal keypad, not number
+ * inputs (feedback #459): a French teacher types "12,5", which Firefox keeps on
+ * screen while reporting an EMPTY value (the grade silently vanished: "0 / 20
+ * saisies") and Chrome turns into "125". Accept both separators.
+ */
+const decimalInput = (v: string): string => v.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+
 function categoryForType(type: string): GradeCategory {
   switch (type) {
     case 'exam': return 'exam';
@@ -516,12 +524,10 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
               <span className="font-medium text-surface-700 dark:text-surface-300">{t('Test coefficient')}</span>
               <input
                 className="field h-9 w-20 tabular-nums"
-                type="number"
-                min="0.25"
-                step="0.25"
+                type="text"
                 inputMode="decimal"
                 value={testCoef}
-                onChange={(e) => setTestCoef(e.target.value)}
+                onChange={(e) => setTestCoef(decimalInput(e.target.value))}
                 disabled={!mayWrite}
                 title={t('Weight of this test in the subject average (applied to every mark of this entry).')}
               />
@@ -710,14 +716,12 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
                           <div className="relative">
                             <input
                               data-grade-row={index}
-                              className={`field h-9 w-24 pr-9 tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${bad ? 'border-red-400 ring-1 ring-red-300 dark:border-red-500' : ''}`}
-                              type="number"
-                              step="0.25"
-                              min="0"
-                              max="20"
+                              className={`field h-9 w-24 pr-9 tabular-nums ${bad ? 'border-red-400 ring-1 ring-red-300 dark:border-red-500' : ''}`}
+                              type="text"
                               inputMode="decimal"
+                              autoComplete="off"
                               value={value}
-                              onChange={(e) => setInput(s.id, e.target.value)}
+                              onChange={(e) => setInput(s.id, decimalInput(e.target.value))}
                               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); focusNext(index); } }}
                               placeholder={mayWrite ? '—' : ''}
                               readOnly={!mayWrite}
@@ -1132,11 +1136,11 @@ function EditGradeModal({
         <div className="grid grid-cols-2 gap-3">
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Grade')} (/20)</span>
-            <input className="field tabular-nums" type="number" min="0" max="20" step="0.25" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
+            <input className="field tabular-nums" type="text" inputMode="decimal" value={value} onChange={(e) => setValue(decimalInput(e.target.value))} />
           </label>
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Test coefficient')}</span>
-            <input className="field tabular-nums" type="number" min="0.25" step="0.25" inputMode="decimal" value={coef} onChange={(e) => setCoef(e.target.value)} />
+            <input className="field tabular-nums" type="text" inputMode="decimal" value={coef} onChange={(e) => setCoef(decimalInput(e.target.value))} />
           </label>
         </div>
         {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
