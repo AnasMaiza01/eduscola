@@ -366,11 +366,13 @@ function AttendanceTab({ self }: { self: boolean }) {
   return (
     <div className="flex flex-col gap-3">
       {stats && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className={`grid grid-cols-2 gap-3 ${self ? 'sm:grid-cols-3' : 'sm:grid-cols-4'}`}>
           {[
             { label: 'Present', value: stats.present },
             { label: 'Absent', value: stats.absent },
-            { label: 'Late', value: stats.late },
+            // No "Late" tile in a teacher's own view (feedback #462); staff,
+            // who record lateness, keep it.
+            ...(self ? [] : [{ label: 'Late', value: stats.late }]),
             { label: 'Justified', value: stats.justified },
           ].map((c) => (
             <div key={c.label} className="rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
