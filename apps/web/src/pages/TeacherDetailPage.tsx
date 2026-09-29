@@ -358,7 +358,7 @@ export function TeacherDetailPage() {
               </>
             ) : (
               <>
-                <ImpersonateButton email={teacher.email} />
+                <ImpersonateButton email={teacher.email} kind="teacher" recordId={teacher.id} />
                 {mayWrite && (
                   <button className="btn-primary" onClick={startEdit}>
                     <Pencil size={15} className="mr-1.5" /> Edit teacher

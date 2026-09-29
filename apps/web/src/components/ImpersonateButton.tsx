@@ -9,11 +9,20 @@ import { useToast } from '../toast';
  * "Log in as this person" — shown to Admins on a student / teacher / parent
  * record, whose account is linked by e-mail. Hidden for anyone else, when the
  * record has no e-mail, and while already viewing as someone (no chaining —
- * the server refuses it too). The server answers 404 when no account exists
- * for the e-mail; that is surfaced as a toast, not hidden up front, because
- * checking would cost a request per record view.
+ * the server refuses it too). The server resolves the account from the RECORD
+ * and creates it on first use when the person never had a login (#434).
  */
-export function ImpersonateButton({ email, className }: { email: string | null | undefined; className?: string }) {
+export function ImpersonateButton({
+  email,
+  kind,
+  recordId,
+  className,
+}: {
+  email: string | null | undefined;
+  kind: 'student' | 'teacher' | 'parent';
+  recordId: string | number;
+  className?: string;
+}) {
   const { user } = useAuth();
   const { t } = useI18n();
   const toast = useToast();
@@ -23,7 +32,7 @@ export function ImpersonateButton({ email, className }: { email: string | null |
   async function open() {
     setBusy(true);
     try {
-      startImpersonation(await apiImpersonateUser({ email: email as string }));
+      startImpersonation(await apiImpersonateUser({ record: { kind, id: String(recordId) } }));
     } catch (e) {
       toast((e as Error).message, 'error');
       setBusy(false);

@@ -16,7 +16,8 @@ import {
 } from '@nestjs/common';
 import { v4 as uuid } from 'uuid';
 import { AttachMemberSchema, CreateUserSchema, SuspendUserSchema, validatePassword } from '@eduscola/contracts';
-import { RequestContextService } from '@eduscola/bus';
+import { EventBus, RequestContextService } from '@eduscola/bus';
+import { randomBytes } from 'crypto';
 import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
@@ -68,6 +69,7 @@ export class UsersController {
     private readonly auth: AuthService,
     private readonly blacklist: TokenBlacklistService,
     private readonly sessions: SessionService,
+    private readonly bus: EventBus,
   ) {}
 
   private tenant(): string {
@@ -368,17 +370,26 @@ export class UsersController {
   ): Promise<{ token: string; user: { userId: string; tenantId: string; school: string; role: string | null; email: string; fullName: string | null } }> {
     const actor = req.user as UserClaims;
     if (actor.impersonatorId) throw new ForbiddenException('Return to your own account before opening another session.');
-    const b = (body ?? {}) as { userId?: unknown; email?: unknown };
+    const b = (body ?? {}) as { userId?: unknown; email?: unknown; record?: { kind?: unknown; id?: unknown } };
     const userId = typeof b.userId === 'string' ? b.userId.trim() : '';
     const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
-    if (!userId && !email) throw new BadRequestException('userId or email is required');
+    const recordKind = typeof b.record?.kind === 'string' ? b.record.kind : '';
+    const recordId = b.record?.id !== undefined && b.record?.id !== null ? String(b.record.id).trim() : '';
+    if (!userId && !email && !(recordKind && recordId)) throw new BadRequestException('userId, email or record is required');
 
     const tenantId = this.tenant();
     let member: UserRecord | null = null;
     try {
-      const id = userId || (await this.core.getUserByEmail(email))?.id;
-      member = id ? await this.core.getUserForTenant(id, tenantId) : null;
+      if (recordKind && recordId) {
+        // From a student/teacher/parent RECORD (feedback #434): the record may
+        // predate accounts, so its account is created here on first use.
+        member = await this.accountForRecord(tenantId, recordKind, recordId);
+      } else {
+        const id = userId || (await this.core.getUserByEmail(email))?.id;
+        member = id ? await this.core.getUserForTenant(id, tenantId) : null;
+      }
     } catch (e) {
+      if (e instanceof NotFoundException || e instanceof ForbiddenException) throw e;
       throw new BadRequestException((e as Error).message);
     }
     if (!member) throw new NotFoundException('No user account for this person in your school');
@@ -402,6 +413,54 @@ export class UsersController {
         fullName: member.full_name ?? null,
       },
     };
+  }
+
+  /**
+   * The account behind a student / teacher / parent RECORD of this school,
+   * created on first use (feedback #434 — "No user account for this person"
+   * on a record whose person had simply never been given a login). The e-mail
+   * and name are read from the record over the bus, never taken from the
+   * client, so this cannot mint an account for an arbitrary address.
+   *
+   *  - no account for the e-mail → one is created with this school as HOME,
+   *    the kind's role, and a random password nobody knows (nothing is mailed;
+   *    the person signs in via "forgot password" or an Admin sets one);
+   *  - an account exists but is not a member here → it is ENROLLED with the
+   *    kind's role (same as POST /users/members); its password, name and other
+   *    schools are untouched;
+   *  - already a member → returned as is (its role is never changed here).
+   */
+  private async accountForRecord(tenantId: string, kind: string, id: string): Promise<UserRecord | null> {
+    const spec: Record<string, { plugin: string; op: string; key: string; role: string }> = {
+      student: { plugin: 'students', op: 'get', key: 'student', role: 'Student' },
+      teacher: { plugin: 'teachers', op: 'getById', key: 'teacher', role: 'Teacher' },
+      parent: { plugin: 'parents', op: 'getById', key: 'parent', role: 'Parent' },
+    };
+    const k = spec[kind];
+    if (!k) throw new BadRequestException('record.kind must be student, teacher or parent');
+    const ctx = this.context.get();
+    const res = await this.bus.request({
+      targetPlugin: k.plugin, operation: k.op, version: 1, tenantId, source: 'gateway', correlationId: ctx.correlationId, payload: { id },
+    });
+    const row = res.ok ? ((res.payload as Record<string, unknown>)?.[k.key] as Record<string, unknown> | null) : null;
+    if (!row) throw new NotFoundException(`${k.role} record not found`);
+    const email = String(row.email ?? '').trim().toLowerCase();
+    if (!email) throw new BadRequestException('This record has no e-mail address, so it cannot have an account');
+    const name = String(row.name ?? row.full_name ?? '').trim() || null;
+
+    const existing = await this.core.getUserByEmail(email);
+    if (existing) {
+      const here = await this.core.getUserForTenant(existing.id, tenantId);
+      if (here) return here;
+      const role = (await this.core.getRoleByName(tenantId, k.role)) ?? (await this.core.createRole(tenantId, k.role, null));
+      await this.core.addMembership(existing.id, tenantId, role.id);
+      return this.core.getUserForTenant(existing.id, tenantId);
+    }
+    const newId = uuid();
+    await this.core.insertUser(newId, email, await this.auth.hashPassword(randomBytes(24).toString('base64url')), tenantId, name);
+    if (!(await this.core.getRoleByName(tenantId, k.role))) await this.core.createRole(tenantId, k.role, null);
+    await this.core.assignRoleByName(tenantId, newId, k.role);
+    return this.core.getUserForTenant(newId, tenantId);
   }
 
   @Post(':userId/unsuspend')

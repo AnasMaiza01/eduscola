@@ -1,7 +1,9 @@
 import 'reflect-metadata';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { PlatformModule, loadDotenv, MigrationRunner, ProvisioningService, ControlPlaneRepo, Database } from '@eduscola/core';
+import { PlatformModule, loadDotenv, MigrationRunner, ProvisioningService, ControlPlaneRepo, Database, MailService, PluginRuntime } from '@eduscola/core';
+import studentsPlugin from '@eduscola/plugin-students';
+import teachersPlugin from '@eduscola/plugin-teachers';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 import { AuthService } from '../../gateway/src/auth/auth.service';
 
@@ -34,7 +36,9 @@ const STUDENT = 'student@impers.test';
 const PARENT = 'parent@impers.test';
 const OTHER = 'other@impers.test'; // Student at B
 const PASSWORD = 'Imp3rsonat!on-pass';
-const EMAILS = [ADMIN, MANAGER, TEACHER, STUDENT, PARENT, OTHER];
+const NOACCT_STUDENT = 'noacct.student@impers.test'; // a record that never had a login (#434)
+const NOACCT_TEACHER = 'noacct.teacher@impers.test';
+const EMAILS = [ADMIN, MANAGER, TEACHER, STUDENT, PARENT, OTHER, NOACCT_STUDENT, NOACCT_TEACHER];
 
 const results: Record<string, boolean> = {};
 function check(criterion: string, ok: boolean) {
@@ -63,6 +67,8 @@ async function main(): Promise<void> {
   const provisioning = app.get(ProvisioningService);
   const db = app.get(Database);
   const auth = app.get(AuthService);
+  const mail = app.get(MailService);
+  const runtime = app.get(PluginRuntime);
 
   await migrations.runControlPlane();
 
@@ -88,7 +94,7 @@ async function main(): Promise<void> {
     if (!r.ok) throw new Error(`login ${email}@${tenantCode} failed: ${r.status} ${JSON.stringify(r.body)}`);
     return r.body.token as string;
   };
-  const impersonate = (tok: string, target: { userId?: string; email?: string }) => send('POST', '/users/impersonate', tok, target);
+  const impersonate = (tok: string, target: { userId?: string; email?: string; record?: { kind: string; id: string } }) => send('POST', '/users/impersonate', tok, target);
 
   try {
     const hash = await auth.hashPassword(PASSWORD);
@@ -99,6 +105,11 @@ async function main(): Promise<void> {
       tenantName: 'Other School', tenantCode: B, email: 'x' + OTHER, passwordHash: hash, userId: crypto.randomUUID(),
     });
     EMAILS.push('x' + OTHER);
+
+    // The record path (§5) reads student/teacher records over the bus.
+    const plugins = [teachersPlugin, studentsPlugin];
+    for (const p of plugins) await runtime.register(p).catch(() => undefined);
+    for (const p of plugins) { await repo.grantEntitlement(A, p.manifest.entitlement); await runtime.enableForTenant(A, p.manifest.id); }
 
     const admin = await login(ADMIN, A);
     const roles = ((await send('GET', '/roles', admin)).body.roles ?? []) as Array<{ id: string; name: string }>;
@@ -189,6 +200,33 @@ async function main(): Promise<void> {
     check('the student\'s password is untouched', Boolean(pw) && (await auth.verifyPassword(pw!.password_hash, PASSWORD)));
     const back = await login(STUDENT, A);
     check('the student can still sign in normally afterwards', typeof back === 'string' && claims(back).userId === studentId);
+
+    // ======================================================================
+    banner('5. From a RECORD whose person never had a login (feedback #434)');
+    const mailBefore = mail.sentLog.length;
+    const sRec = await send('POST', '/students', admin, { name: 'No Account Student', email: NOACCT_STUDENT });
+    const sId = String(sRec.body.student?.id ?? '');
+    check('fixture: a student record with no account', sRec.ok && Boolean(sId) && !(await repo.getUserByEmail(NOACCT_STUDENT)));
+    const fromRec = await impersonate(admin, { record: { kind: 'student', id: sId } });
+    check('POST /users/impersonate {record} → 200 (account created on first use)', fromRec.status === 200);
+    const rc = claims(fromRec.body.token ?? '');
+    check('the session is the record\'s person, as a Student', rc.email === NOACCT_STUDENT && rc.role === 'Student' && rc.impersonatorEmail === ADMIN);
+    const created = await repo.getUserByEmail(NOACCT_STUDENT);
+    check('the account now exists, homed at this school, named after the record', created?.tenant_id === A && created?.full_name === 'No Account Student');
+    check('nothing was e-mailed', !mail.sentLog.slice(mailBefore).some((m) => m.to === NOACCT_STUDENT));
+    const again = await impersonate(admin, { record: { kind: 'student', id: sId } });
+    check('a second use reuses the SAME account (no duplicate)', again.status === 200 && claims(again.body.token).userId === created?.id);
+    const tRec = await send('POST', '/teachers', admin, { name: 'No Account Teacher', email: NOACCT_TEACHER });
+    const tId = String(tRec.body.teacher?.id ?? '');
+    const fromT = await impersonate(admin, { record: { kind: 'teacher', id: tId } });
+    check('a teacher record → a Teacher account and session', fromT.status === 200 && claims(fromT.body.token).role === 'Teacher');
+    check('an unknown record → 404', (await impersonate(admin, { record: { kind: 'student', id: '999999999' } })).status === 404);
+    check('an unknown record kind → 400', (await impersonate(admin, { record: { kind: 'admin', id: sId } })).status === 400);
+    const mgrRec = await send('POST', '/teachers', admin, { name: 'Manager As Teacher', email: MANAGER });
+    const fromMgr = await impersonate(admin, { record: { kind: 'teacher', id: String(mgrRec.body.teacher?.id ?? '') } });
+    check('a record whose e-mail is a Manager here is still refused (role never changed) → 403', fromMgr.status === 403);
+    const asT = await login(TEACHER, A);
+    check('a Teacher cannot use the record path either → 403', (await impersonate(asT, { record: { kind: 'student', id: sId } })).status === 403);
   } finally {
     await cleanup();
   }

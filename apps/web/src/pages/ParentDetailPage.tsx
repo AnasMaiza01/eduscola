@@ -141,7 +141,7 @@ export function ParentDetailPage() {
           <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">
             Children ({children.length})
           </h2>
-          <ImpersonateButton email={parent.email} />
+          <ImpersonateButton email={parent.email} kind="parent" recordId={parent.id} />
         </div>
 
         {error && parent && (
