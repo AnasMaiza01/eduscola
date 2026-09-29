@@ -37,15 +37,15 @@ test.describe('teacher portal', () => {
 
     await teacherPage.goto('/dashboard/grades');
     await expect(teacherPage.getByRole('heading', { name: 'Grades', level: 1 })).toBeVisible();
-    await expect(teacherPage.getByText('Pick a class to enter grades.')).toBeVisible();
-
-    // Class must be chosen before the roster appears.
+    // No "Pick a class" assertion: a teacher with ONE class for the year lands
+    // straight on its roster (#458); choosing it again is harmless either way.
     await selectByText(teacherPage.locator('select').first(), klass.name);
     const row = teacherPage.locator('tr', { hasText: student.name });
     await expect(row).toBeVisible();
 
     await row.locator('input[type="number"]').first().fill('17.5');
-    await teacherPage.getByRole('button', { name: 'Save all grades' }).click();
+    // .first(): once a mark is typed the grid's sticky bar repeats the button (#458).
+    await teacherPage.getByRole('button', { name: 'Save all grades' }).first().click();
 
     // The saved grade shows up in the student's existing grades after reload.
     await teacherPage.reload();

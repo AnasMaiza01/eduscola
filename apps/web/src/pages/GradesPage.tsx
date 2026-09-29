@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { ClipboardList, Loader2, Save, History, X, Download, Upload, FileUp, CheckCircle2, XCircle, Search, AlertTriangle } from 'lucide-react';
+import { ClipboardList, Loader2, Save, History, X, Download, Upload, FileUp, CheckCircle2, XCircle, Search, AlertTriangle, Users, ChevronRight } from 'lucide-react';
 import {
   apiListClasses,
   apiListCourseTeachers,
@@ -231,6 +231,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   const [classAvg, setClassAvg] = useState<ClassAverage | null>(null);
   const [publication, setPublication] = useState<Publication | null>(null);
   const [averaging, setAveraging] = useState(false);
+  const [classesLoaded, setClassesLoaded] = useState(false);
 
   /**
    * Per-CLASS export: one row per (student, grade) for the selected class, which
@@ -255,12 +256,14 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
 
   // Load classes + resolve "am I a teacher?" for the Teacher-View filter.
   useEffect(() => {
+    setClassesLoaded(false);
     (async () => {
       try {
         const [cls, me, teachers] = await Promise.all([apiListClasses(academicYearId), apiAuthMe(), apiListTeachers({ academicYearId })]);
         setClasses(cls);
         const mine = teachers.find((t) => t.email === me.email);
         setMyTeacherId(mine ? mine.id : null);
+        setClassesLoaded(true);
       } catch (e) {
         setError((e as Error).message);
       }
@@ -275,11 +278,24 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   // picker and could not reach their grades at all (feedback #437).
   const visibleClasses = classes;
 
+  // A teacher with ONE class for the year lands straight on its roster instead
+  // of an empty page behind a one-option dropdown (#458). Runs after the
+  // "am I a teacher" lookup so the subject list is filtered to theirs.
+  useEffect(() => {
+    if (classesLoaded && !selected && visibleClasses.length === 1) void loadClass(String(visibleClasses[0].id));
+  }, [classesLoaded, visibleClasses]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Every teacher may enter grades for the classes they teach (product-owner
   // decision on feedback #438 — the old vacataire-only rule left 228 of 239
   // iteam teachers with greyed-out boxes). Class authority is still enforced
   // server-side by ScopeService.assertClass; this is only the feature gate.
   const mayWrite = canWriteFeature;
+
+  /** Typed-but-unsaved marks are lost on a class/subject switch — ask first (#458). */
+  function confirmDiscard(): boolean {
+    const pending = Object.values(inputs).filter((v) => v.value.trim() !== '').length;
+    return pending === 0 || window.confirm(t('You have unsaved grades. Switch anyway and discard them?'));
+  }
 
   async function loadClass(classId: string) {
     setSelected(classId);
@@ -449,7 +465,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.4fr)_9rem_6rem]">
         <div className="min-w-0">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Class')}</label>
-          <select className="field" value={selected} onChange={(e) => loadClass(e.target.value)}>
+          <select className="field" value={selected} onChange={(e) => { if (confirmDiscard()) void loadClass(e.target.value); }}>
             {/* An empty list used to show only "Select a class…", which read as a
                 broken picker (#437) — say why there is nothing to pick. */}
             <option value="">{visibleClasses.length === 0 ? t('No class for this academic year') : t('Select a class…')}</option>
@@ -466,7 +482,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
             <select
               className="field"
               value={selectedCourse}
-              onChange={(e) => { setSelectedCourse(e.target.value); setInputs({}); }}
+              onChange={(e) => { if (confirmDiscard()) { setSelectedCourse(e.target.value); setInputs({}); } }}
               disabled={!selected || subjects.length === 0}
             >
               <option value="">{!selected ? t('Select a class first') : subjects.length === 0 ? t('No subject assigned to this class') : t('Select a subject…')}</option>
@@ -551,12 +567,42 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>
       )}
 
-      <div className="card p-0 overflow-hidden">
+      {/* overflow-clip, not -hidden: hidden makes this a scroll container and
+          the sticky save bar below would stick to the card, not the viewport. */}
+      <div className="card p-0 overflow-clip">
         {!selected ? (
-          <div className="flex flex-col items-center gap-2 py-12 text-center">
-            <ClipboardList size={26} className="text-surface-400" />
-            <p className="text-sm text-surface-500">{t('Pick a class to enter grades.')}</p>
-          </div>
+          visibleClasses.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 py-12 text-center">
+              <ClipboardList size={26} className="text-surface-400" />
+              <p className="text-sm text-surface-500">{classesLoaded ? t('No class for this academic year') : t('Loading…')}</p>
+            </div>
+          ) : (
+            // One click per class instead of a dropdown-then-wait (#458).
+            <div className="space-y-3 p-4">
+              <p className="text-sm font-medium text-surface-600 dark:text-surface-300">{t('Pick a class to enter grades.')}</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {visibleClasses.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => void loadClass(String(c.id))}
+                    className="group flex items-center gap-3 rounded-xl border border-surface-200 p-4 text-left transition hover:border-brand-300 hover:bg-brand-50/50 dark:border-surface-700 dark:hover:border-brand-500/40 dark:hover:bg-brand-500/5"
+                  >
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
+                      <Users size={18} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold" data-no-translate>{c.name}</span>
+                      <span className="block truncate text-xs text-surface-500">
+                        {[c.program_name, c.student_count ? `${c.student_count} ${t(c.student_count === 1 ? 'student' : 'students')}` : null].filter(Boolean).join(' · ') || '\u00a0'}
+                      </span>
+                    </span>
+                    <ChevronRight size={16} className="shrink-0 text-surface-300 transition group-hover:translate-x-0.5 group-hover:text-brand-500" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )
         ) : loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-surface-500">
             <Loader2 size={18} className="animate-spin" /> {t('Loading…')}
@@ -702,6 +748,31 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
               </tbody>
             </table>
           </div>
+          {/* Save where the typing happens (#458): on a 40-student roster the
+              header's button is a long scroll away. Sticks to the bottom of the
+              viewport only while there is something unsaved. */}
+          {mayWrite && entered > 0 && (
+            <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-surface-800 dark:bg-surface-900/95">
+              <span className="text-sm text-surface-600 dark:text-surface-300">
+                <span className="font-semibold tabular-nums">{entered}</span> {t(entered === 1 ? 'grade not saved yet' : 'grades not saved yet')}
+                {invalidCount > 0 && <span className="ml-2 font-semibold text-red-600 dark:text-red-400">· {invalidCount} {t('out of range')}</span>}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="rounded-lg px-3 py-2 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
+                  onClick={() => setInputs({})}
+                  disabled={saving}
+                >
+                  {t('Clear')}
+                </button>
+                <button className="btn-primary" onClick={saveAll} disabled={saving || (subjects.length > 0 && !selectedCourse)}>
+                  {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Save size={16} className="mr-1.5" />}
+                  {t('Save all grades')}
+                </button>
+              </div>
+            </div>
+          )}
           </>
         )}
       </div>
