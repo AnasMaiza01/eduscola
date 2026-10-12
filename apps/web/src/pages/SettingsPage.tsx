@@ -55,25 +55,28 @@ export function SettingsPage() {
   const currentLogo = logo !== undefined ? logo : branding?.logoUrl ?? null;
   const currentFavicon = favicon !== undefined ? favicon : branding?.faviconUrl ?? null;
   const currentBackground = background !== undefined ? background : branding?.loginBackground ?? null;
-  // The colours the app is ACTUALLY painted with: when the tenant has a logo but
-  // never chose colours (and no dark theme), BrandingProvider derives them from
-  // the logo, so the pickers must show those hex codes, not the stock indigo/cyan
-  // the stored values fall back to (feedback #478). A theme's colours already
-  // arrive in `branding.primaryColor`, so only the logo case needs deriving here.
+  // The school's OWN palette — the colour pickers and the "Current theme" card.
+  // Independent of the selected theme: a theme overrides what the app is painted
+  // with, but must not rewrite what these show (feedback #478, and switching to
+  // "Default" used to turn the "Current theme" card blue). When the school never
+  // chose colours and has a logo, its palette is the one derived from the logo,
+  // exactly what BrandingProvider paints under "Current theme".
+  const ownPrimary = branding?.customPrimaryColor ?? branding?.primaryColor ?? DEFAULT_PRIMARY_COLOR;
+  const ownSecondary = branding?.customSecondaryColor ?? branding?.secondaryColor ?? DEFAULT_SECONDARY_COLOR;
   const [logoPalette, setLogoPalette] = useState<LogoPalette | null>(null);
   const storedIsDefault =
-    (branding?.primaryColor ?? DEFAULT_PRIMARY_COLOR).toLowerCase() === DEFAULT_PRIMARY_COLOR.toLowerCase() &&
-    (branding?.secondaryColor ?? DEFAULT_SECONDARY_COLOR).toLowerCase() === DEFAULT_SECONDARY_COLOR.toLowerCase();
-  const deriveFromLogo = storedIsDefault && !branding?.dark && (!branding?.theme || branding.theme === 'default') && !!(logo !== undefined ? logo : branding?.logoUrl);
+    ownPrimary.toLowerCase() === DEFAULT_PRIMARY_COLOR.toLowerCase() &&
+    ownSecondary.toLowerCase() === DEFAULT_SECONDARY_COLOR.toLowerCase();
   const logoForPalette = logo !== undefined ? logo : branding?.logoUrl ?? null;
+  const deriveFromLogo = storedIsDefault && !!logoForPalette;
   useEffect(() => {
     let live = true;
     if (!deriveFromLogo) { setLogoPalette(null); return; }
     void extractLogoPalette(logoForPalette).then((p) => { if (live) setLogoPalette(p); });
     return () => { live = false; };
   }, [deriveFromLogo, logoForPalette]);
-  const currentPrimary = primary ?? (deriveFromLogo ? logoPalette?.primary : undefined) ?? branding?.primaryColor ?? DEFAULT_PRIMARY_COLOR;
-  const currentSecondary = secondary ?? (deriveFromLogo ? logoPalette?.secondary ?? undefined : undefined) ?? branding?.secondaryColor ?? DEFAULT_SECONDARY_COLOR;
+  const currentPrimary = primary ?? (deriveFromLogo ? logoPalette?.primary : undefined) ?? ownPrimary;
+  const currentSecondary = secondary ?? (deriveFromLogo ? logoPalette?.secondary ?? undefined : undefined) ?? ownSecondary;
   const currentShowOnDocuments = showOnDocuments !== undefined ? showOnDocuments : branding?.showLogoOnDocuments ?? true;
   const dirty =
     logo !== undefined ||

@@ -5175,6 +5175,9 @@ export interface Branding {
   dark: boolean;
   /** Whether generated documents (attestations, receipts, …) carry the logo. Default true. */
   showLogoOnDocuments: boolean;
+  /** The school's own stored colours, independent of the selected theme (see BrandingResponse). */
+  customPrimaryColor?: string;
+  customSecondaryColor?: string;
 }
 
 /** Mirrors the contract defaults (the web app deliberately does not import

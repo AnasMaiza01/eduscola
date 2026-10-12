@@ -173,6 +173,7 @@ async function main(): Promise<void> {
     const forest = await putTheme('acme', 'forest');
     check('a real theme OVERRIDES the custom colour', (await getBranding('acme')).body.branding?.primaryColor === '#15803D');
     check('forest mode reported light', forest.body.mode === 'light');
+    check('…while the school\'s OWN colour is still reported as customPrimaryColor', (await getBranding('acme')).body.branding?.customPrimaryColor === '#1A56DB');
     await putTheme('acme', 'default');
     check('switching back to default restores the custom colour', (await getBranding('acme')).body.branding?.primaryColor === '#1A56DB');
     await putTheme('acme', 'eduscola');

@@ -62,6 +62,8 @@ export class BrandingController {
       // NOT NULL DEFAULT true in the DB; falls back to true here only for a row
       // read before migration 0047 ran (a stubbed record in a test, e.g.).
       showLogoOnDocuments: t.show_logo_on_documents ?? true,
+      customPrimaryColor: t.primary_color ?? DEFAULT_PRIMARY_COLOR,
+      customSecondaryColor: t.secondary_color ?? DEFAULT_SECONDARY_COLOR,
     };
   }
 

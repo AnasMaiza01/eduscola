@@ -64,6 +64,14 @@ export interface BrandingResponse {
   dark: boolean;
   /** Whether generated documents (PDFKit layout + a school's own template) carry the logo. Default true. */
   showLogoOnDocuments: boolean;
+  /**
+   * The school's OWN stored colours, whichever theme is selected. `primaryColor`
+   * above is the EFFECTIVE one (a real theme overrides it), so the Settings page
+   * needs these to keep showing "Current theme" / the brand colour pickers as the
+   * school's own palette while another theme is active. Authenticated response only.
+   */
+  customPrimaryColor?: string;
+  customSecondaryColor?: string;
 }
 
 /**
