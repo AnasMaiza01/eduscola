@@ -2,6 +2,7 @@ import { useRef, useState, useEffect, ChangeEvent, FormEvent } from 'react';
 import { Image as ImageIcon, Upload, Trash2, Loader2, Check, GraduationCap, AlertCircle, KeyRound, Mail, Lock, Palette } from 'lucide-react';
 import { apiUpdateBranding, DEFAULT_PRIMARY_COLOR, DEFAULT_SECONDARY_COLOR, apiAdminResetPassword, apiResendVerification, apiListThemes, apiSetTheme, ThemeListEntry } from '../api';
 import { useBranding } from '../branding';
+import { extractLogoPalette, LogoPalette } from '../logoTheme';
 import { useToast } from '../toast';
 import { MfaCard } from '../components/MfaCard';
 
@@ -54,8 +55,25 @@ export function SettingsPage() {
   const currentLogo = logo !== undefined ? logo : branding?.logoUrl ?? null;
   const currentFavicon = favicon !== undefined ? favicon : branding?.faviconUrl ?? null;
   const currentBackground = background !== undefined ? background : branding?.loginBackground ?? null;
-  const currentPrimary = primary ?? branding?.primaryColor ?? DEFAULT_PRIMARY_COLOR;
-  const currentSecondary = secondary ?? branding?.secondaryColor ?? DEFAULT_SECONDARY_COLOR;
+  // The colours the app is ACTUALLY painted with: when the tenant has a logo but
+  // never chose colours (and no dark theme), BrandingProvider derives them from
+  // the logo, so the pickers must show those hex codes, not the stock indigo/cyan
+  // the stored values fall back to (feedback #478). A theme's colours already
+  // arrive in `branding.primaryColor`, so only the logo case needs deriving here.
+  const [logoPalette, setLogoPalette] = useState<LogoPalette | null>(null);
+  const storedIsDefault =
+    (branding?.primaryColor ?? DEFAULT_PRIMARY_COLOR).toLowerCase() === DEFAULT_PRIMARY_COLOR.toLowerCase() &&
+    (branding?.secondaryColor ?? DEFAULT_SECONDARY_COLOR).toLowerCase() === DEFAULT_SECONDARY_COLOR.toLowerCase();
+  const deriveFromLogo = storedIsDefault && !branding?.dark && !!(logo !== undefined ? logo : branding?.logoUrl);
+  const logoForPalette = logo !== undefined ? logo : branding?.logoUrl ?? null;
+  useEffect(() => {
+    let live = true;
+    if (!deriveFromLogo) { setLogoPalette(null); return; }
+    void extractLogoPalette(logoForPalette).then((p) => { if (live) setLogoPalette(p); });
+    return () => { live = false; };
+  }, [deriveFromLogo, logoForPalette]);
+  const currentPrimary = primary ?? (deriveFromLogo ? logoPalette?.primary : undefined) ?? branding?.primaryColor ?? DEFAULT_PRIMARY_COLOR;
+  const currentSecondary = secondary ?? (deriveFromLogo ? logoPalette?.secondary ?? undefined : undefined) ?? branding?.secondaryColor ?? DEFAULT_SECONDARY_COLOR;
   const currentShowOnDocuments = showOnDocuments !== undefined ? showOnDocuments : branding?.showLogoOnDocuments ?? true;
   const dirty =
     logo !== undefined ||
