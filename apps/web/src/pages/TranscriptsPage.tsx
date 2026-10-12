@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
+import { StudentPicker } from '../components/StudentPicker';
 import { FileText, Loader2, FilePlus2, Eye, Trash2, X, Printer } from 'lucide-react';
 import {
   apiListStudents,
@@ -40,7 +41,6 @@ export function TranscriptsPage() {
   const { t } = useI18n();
   const [students, setStudents] = useState<Student[]>([]);
   const [studentId, setStudentId] = useState('');
-  const [studentQuery, setStudentQuery] = useState('');
   const [transcripts, setTranscripts] = useState<Transcript[]>([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
@@ -94,21 +94,6 @@ export function TranscriptsPage() {
 
   const studentName = useMemo(() => students.find((s) => String(s.id) === studentId)?.name, [students, studentId]);
 
-  /**
-   * Keyword filter for the student picker. A plain <select> listing every
-   * student is unusable once a school has thousands of them (iTeam University
-   * has ~2k), which is what the report on this page was about.
-   *
-   * The currently-selected student is always kept in the list: filtering it out
-   * would leave the <select> with a value matching no option, which silently
-   * renders as blank and looks like the selection was lost.
-   */
-  const filteredStudents = useMemo(() => {
-    const q = studentQuery.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter((s) => String(s.id) === studentId || (s.name ?? '').toLowerCase().includes(q));
-  }, [students, studentQuery, studentId]);
-
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
@@ -119,27 +104,13 @@ export function TranscriptsPage() {
       {!learner && (
       <div className="card flex flex-wrap items-end gap-4">
         <div className="min-w-[240px] flex-1">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Student</label>
-          <input
-            className="field mb-2"
-            value={studentQuery}
-            onChange={(e) => setStudentQuery(e.target.value)}
-            placeholder="Search students by name…"
-            aria-label="Search students by name"
+          {/* Empty = every student's transcripts (the list below); picking one narrows it and enables Generate. */}
+          <StudentPicker
+            students={students}
+            value={studentId}
+            onChange={setStudentId}
+            placeholder="All students: type a name or class to pick one…"
           />
-          <select className="field" value={studentId} onChange={(e) => setStudentId(e.target.value)}>
-            <option value="">All students (admin)</option>
-            {filteredStudents.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-          {studentQuery && (
-            <p className="mt-1 text-xs text-surface-400">
-              {filteredStudents.length} of {students.length} students
-            </p>
-          )}
         </div>
         {mayWrite && (
           <button className="btn-primary" onClick={generate} disabled={!studentId || generating}>
