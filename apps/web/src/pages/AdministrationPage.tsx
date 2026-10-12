@@ -11,7 +11,10 @@ import {
   apiGetTenantDatabaseStatus, TenantDatabaseStatus,
   apiGetBackupStatus, BackupStatus,
   apiListArchivedDocumentRequests, apiRestoreDocumentRequest, DocumentRequest,
+  apiListStudents, apiUpdateStudent, Student,
 } from '../api';
+import { Link } from 'react-router-dom';
+import { useSubscription } from '../subscription';
 import { useToast } from '../toast';
 import { PageTabs } from '../components/ui/Tabs';
 
@@ -189,6 +192,114 @@ function UsersRolesTab() {
 
 /* ============================ 3. Archivage ============================ */
 
+/**
+ * Archived STUDENTS (status dropped_out, feedback #452/#466): Scolarité's
+ * Archives view only reaches them through the student list, so an Admin looking
+ * for them under Administration → Archivage found nothing but document requests.
+ * Same mechanism as Scolarité — restoring is a status change, nothing is deleted —
+ * and deliberately NOT scoped to the header academic year: an archive spans years.
+ */
+function ArchivedStudentsSection() {
+  const [items, setItems] = useState<Student[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [restoring, setRestoring] = useState<string | null>(null);
+  const toast = useToast();
+  const { canWrite } = useSubscription();
+  const mayWrite = canWrite('students');
+
+  async function reload() {
+    setLoading(true);
+    setError(null);
+    try {
+      setItems(await apiListStudents({ status: 'dropped_out' }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => { void reload(); }, []);
+
+  async function onRestore(s: Student) {
+    setRestoring(String(s.id));
+    try {
+      await apiUpdateStudent(String(s.id), { status: 'registered' });
+      toast('Student restored.', 'success');
+      await reload();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setRestoring(null);
+    }
+  }
+
+  const q = search.trim().toLowerCase();
+  const shown = q
+    ? items.filter((s) => (s.name ?? '').toLowerCase().includes(q) || (s.email ?? '').toLowerCase().includes(q))
+    : items;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold">Archived students{!loading && ` (${items.length})`}</h2>
+        <input
+          className="field w-full sm:w-72"
+          placeholder="Search archived students"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </div>
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+      <div className="card p-0 overflow-hidden">
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
+        ) : shown.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center">
+            <Archive size={26} className="text-surface-400" />
+            <p className="text-sm text-surface-500">No archived students.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
+                  <th className="px-4 py-3 font-medium">Student</th>
+                  <th className="px-4 py-3 font-medium">Email</th>
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((s) => (
+                  <tr key={s.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
+                    <td className="px-4 py-3 font-medium">
+                      <Link to={`/dashboard/students/${s.id}`} className="hover:underline">{s.name ?? '—'}</Link>
+                    </td>
+                    <td className="px-4 py-3 text-surface-500">{s.email ?? '—'}</td>
+                    <td className="px-4 py-3 text-right">
+                      {mayWrite && (
+                        <button
+                          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-600 hover:bg-brand-50 disabled:opacity-50 dark:text-brand-300 dark:hover:bg-brand-500/10"
+                          onClick={() => onRestore(s)}
+                          disabled={restoring === String(s.id)}
+                        >
+                          {restoring === String(s.id) ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />}
+                          Restore
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Reuses the documents plugin's existing archive/restore mechanism — no parallel system. */
 function ArchiveTab() {
   const [items, setItems] = useState<DocumentRequest[]>([]);
@@ -224,7 +335,9 @@ function ArchiveTab() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-8">
+      <ArchivedStudentsSection />
+      <h2 className="text-lg font-semibold">Archived document requests</h2>
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
       <div className="card p-0 overflow-hidden">
         {loading ? (
