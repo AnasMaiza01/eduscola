@@ -293,7 +293,7 @@ function RequestsTab() {
                               {s === 'ready' ? t('Mark ready') : s === 'delivered' ? t('Mark delivered') : t('Reject')}
                             </button>
                           ))}
-                          {(r.status === 'delivered' || r.status === 'rejected') && mayManage && (
+                          {mayManage && (
                             <button
                               onClick={() => archive(r)}
                               title={t('Archive')}

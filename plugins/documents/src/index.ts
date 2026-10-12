@@ -585,21 +585,18 @@ const documents: PluginModule = {
       return { requests: await resolve(ctx, rows) };
     });
 
-    /** Archive a delivered/rejected request (soft-hide; the row and its data are kept). */
+    /** Archive a request of any status (soft-hide; the row, its status and its data are kept — restore returns it as it was). */
     reg.onRequest('archive', 1, async (payload, ctx) => {
       const parsed = ArchiveDocumentRequestSchema.safeParse(payload);
       if (!parsed.success) throw new Error('id is required');
       const id = parsed.data.id;
       await ctx.tx(async (t) => {
-        const cur = await t.query<{ status: DocumentRequestStatus; archived_at: string | null }>(
-          'SELECT status, archived_at FROM documents__document_request WHERE id = $1',
+        const cur = await t.query<{ archived_at: string | null }>(
+          'SELECT archived_at FROM documents__document_request WHERE id = $1',
           [id],
         );
         if (!cur[0]) throw new Error('document request not found');
         if (cur[0].archived_at) throw new Error('document request is already archived');
-        if (cur[0].status !== 'delivered' && cur[0].status !== 'rejected') {
-          throw new Error('only delivered or rejected requests can be archived');
-        }
         await t.query(`UPDATE documents__document_request SET archived_at = now(), updated_at = now() WHERE id = $1`, [id]);
       });
       ctx.logger.info('document request archived', { id });
