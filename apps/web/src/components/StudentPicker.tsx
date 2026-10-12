@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ChevronDown, X } from 'lucide-react';
 import type { Student } from '../api';
 import { modalHost } from './ui/Modal';
+import { useClassNames } from '../hooks/useClassNames';
 
 /**
  * ONE control to pick a student out of thousands: a searchable combobox.
@@ -48,6 +49,8 @@ export function StudentPicker({
   disabled?: boolean;
 }) {
   const id = useId();
+  const classNames = useClassNames();
+  const classOf = (s: Student) => (s.class_id ? classNames.get(String(s.class_id)) ?? '' : '');
   const selected = useMemo(() => students.find((s) => String(s.id) === String(value)) ?? null, [students, value]);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -59,13 +62,13 @@ export function StudentPicker({
 
   // What the input displays: the chosen student's name while closed, the
   // search text while the user is typing.
-  const shown = open ? query : (selected?.name ?? '');
+  const shown = open ? query : (selected ? `${classOf(selected) ? `${classOf(selected)} · ` : ''}${selected.name}` : '');
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return students;
     return students.filter((s) => {
-      const hay = `${s.name ?? ''} ${s.email ?? ''} ${s.id ?? ''}`.toLowerCase();
+      const hay = `${classOf(s)} ${s.name ?? ''} ${s.email ?? ''} ${s.id ?? ''}`.toLowerCase();
       return q.split(/\s+/).every((part) => hay.includes(part));
     });
   }, [students, query]);
@@ -219,7 +222,10 @@ export function StudentPicker({
                   (i === active ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200' : 'text-surface-800 dark:text-surface-100')
                 }
               >
-                <span className="truncate font-medium">{s.name}</span>
+                <span className="truncate font-medium">
+                  {classOf(s) && <span className="mr-1.5 rounded bg-surface-100 px-1.5 py-0.5 text-xs font-semibold text-surface-600 dark:bg-surface-800 dark:text-surface-300">{classOf(s)}</span>}
+                  {s.name}
+                </span>
                 <span className="shrink-0 truncate text-xs text-surface-400">{s.email ?? `#${s.id}`}</span>
               </li>
             ))

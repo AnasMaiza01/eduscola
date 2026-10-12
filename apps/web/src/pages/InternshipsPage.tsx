@@ -2,6 +2,8 @@ import { useEffect, useState, FormEvent } from 'react';
 import { useAcademicYear } from '../academic-year';
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
+import { StudentPicker } from '../components/StudentPicker';
+import { EntityPicker } from '../components/EntityPicker';
 import { Award, Briefcase, CheckCircle2, Download, FileText, Loader2, PenLine, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import {
   apiCreateInternship,
@@ -571,6 +573,7 @@ function InternshipModal({ internship, onClose, onSaved }: { internship: Interns
     }
   }
 
+  const teacherOptions = teachers.map((t) => ({ id: String(t.id), label: t.name, hint: t.email ?? null }));
   const input = 'mt-1 w-full rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800';
 
   return createPortal(
@@ -582,26 +585,22 @@ function InternshipModal({ internship, onClose, onSaved }: { internship: Interns
         </div>
 
         {!internship && (
-          <label className="text-sm font-medium">
-            Student
-            <select value={form.studentId} onChange={(e) => setForm({ ...form, studentId: e.target.value })} required className={input}>
-              <option value="">Select a student…</option>
-              {students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </label>
+          <StudentPicker
+            students={students}
+            value={form.studentId}
+            onChange={(id) => setForm({ ...form, studentId: id })}
+            required
+          />
         )}
 
-        <label className="text-sm font-medium">
-          Supervising teacher (optional)
-          <select
-            value={form.supervisorTeacherId ?? ''}
-            onChange={(e) => setForm({ ...form, supervisorTeacherId: e.target.value || undefined })}
-            className={input}
-          >
-            <option value="">None</option>
-            {teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-        </label>
+        <EntityPicker
+          label="Supervising teacher (optional)"
+          options={teacherOptions}
+          value={form.supervisorTeacherId ?? ''}
+          onChange={(id) => setForm({ ...form, supervisorTeacherId: id || undefined })}
+          placeholder="Type a teacher's name…"
+          emptyText="No teacher matches"
+        />
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium">
