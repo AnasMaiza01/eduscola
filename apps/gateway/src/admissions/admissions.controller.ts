@@ -55,7 +55,7 @@ export class AdmissionsController {
 
   private fail(msg: string): never {
     if (msg.includes('not found')) throw new NotFoundException(msg);
-    if (msg.includes('already exists')) throw new ConflictException(msg);
+    if (msg.includes('already exists') || msg.includes('existe déjà')) throw new ConflictException(msg);
     throw new BadRequestException(msg);
   }
 

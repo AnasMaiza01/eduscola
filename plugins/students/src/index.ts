@@ -382,12 +382,14 @@ function pick(payload: Record<string, unknown>, camel: string, snake: string): u
  * act on. The raw text ("duplicate key value violates unique constraint
  * \"students__student_email_active_key\"", localised by the server) names an
  * index, which tells a non-technical user nothing. Anything else passes through.
- * "already exists" is the phrase the gateway maps to a 409.
+ * The gateway maps "existe déjà" / "already exists" to a 409. Written in French because the schools using this are French-speaking and a runtime translation of an error banner is not guaranteed.
  */
+const STUDENT_EMAIL_TAKEN = 'Un étudiant avec cette adresse e-mail existe déjà. Utilisez une autre adresse, ou ouvrez la fiche de l\'étudiant existant.';
+
 function friendlyDbError(e: unknown): unknown {
   const msg = e instanceof Error ? e.message : String(e);
   if (msg.includes('students__student_email_active_key')) {
-    return new Error('A student with this email address already exists. Use a different email, or open the existing student record.');
+    return new Error(STUDENT_EMAIL_TAKEN);
   }
   return e;
 }
@@ -1054,7 +1056,7 @@ const students: PluginModule = {
         // message is meaningless to whoever is looking at a bulk-import
         // failure row.
         const dup = await t.query('SELECT 1 FROM students__student WHERE email = $1 AND deleted_at IS NULL', [email]);
-        if (dup.length) throw new Error('a student with that email already exists');
+        if (dup.length) throw new Error(STUDENT_EMAIL_TAKEN);
         const placeholders = values.map((_, i) => `$${i + 1}`).join(', ');
         const rows = await t.query<{ id: string }>(
           `INSERT INTO students__student (${columns.join(', ')}) VALUES (${placeholders}) RETURNING id`,

@@ -493,8 +493,11 @@ async function main(): Promise<void> {
   check('…and are two distinct student rows', recA?.id !== recB?.id);
   // Feedback #469: a clashing email must read as a sentence, not as an index name.
   const clash = await call('create', { name: 'Same Email', email: dupAEmail, academicYearId: '2026-2027' });
-  check('creating a student with a taken email fails with a readable message (no index name)',
-    clash.ok === false && /already exists/i.test(String(clash.error?.message)) && !/students__student|contrainte|constraint/i.test(String(clash.error?.message)));
+  const readable = (m: unknown) => /existe déjà/i.test(String(m)) && !/students__student|contrainte|constraint/i.test(String(m));
+  check('creating a student with a taken email fails with a readable message (no index name)', clash.ok === false && readable(clash.error?.message));
+  // The path that reaches the unique index itself (not the pre-check): changing an email onto a taken one.
+  const clashUpdate = await call('update', { id: recB?.id, email: dupAEmail });
+  check('changing a student email onto a taken one fails with a readable message (no index name)', clashUpdate.ok === false && readable(clashUpdate.error?.message));
 
   const oneEnc = ((await call('listEnrollments', { studentId: recB?.id })).payload?.enrollments ?? []) as Array<{ id: string; program_id: string }>;
   const personEnc = await db.tenantQuery<{ c: string }>(

@@ -91,7 +91,7 @@ export class StudentsController {
     if (!res.ok) {
       const message = res.error?.message ?? `${operation} failed`;
       if (/not found/i.test(message)) throw new NotFoundException(message);
-      if (/already/i.test(message)) throw new ConflictException(message);
+      if (/already|existe déjà/i.test(message)) throw new ConflictException(message);
       if (/required|must be|invalid/i.test(message)) throw new BadRequestException(message);
       throw new InternalServerErrorException(message);
     }
