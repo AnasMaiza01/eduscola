@@ -56,7 +56,7 @@ export class EmailVerificationRpc implements OnModuleInit {
     const token = randomBytes(32).toString('hex');
     await this.repo.setVerificationToken(userId, token, new Date(Date.now() + EmailVerificationRpc.TTL_MS));
     const link = this.verificationLink(user.tenant_id, token);
-    return this.mail.sendVerificationEmail(user.email, link, await this.fullName(userId));
+    return this.mail.sendVerificationEmail(user.email, link, await this.fullName(userId), user.tenant_id);
   }
 
   /** Resend flow: silent no-op for unknown/already-verified accounts. */

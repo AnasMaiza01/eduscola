@@ -92,6 +92,27 @@ async function main(): Promise<void> {
   );
   check('message.sent event produced a notification email to the recipient', notified);
 
+  banner('3. Shared layout + signature (feedback: improve emails, add a signature)');
+  const pre = mail.sentLog.length;
+  await mail.send({ to: 'a@acme.test', subject: 'S', text: 'Bonjour Ada', school: { name: 'École <Test>', logoUrl: 'https://school.example/api/tenants/logo', color: '#112233' } });
+  await mail.send({ to: 'b@acme.test', subject: 'S', text: 'Hello Bob', lang: 'en' });
+  await mail.send({ to: 'c@acme.test', subject: 'S', text: 'internal alert', plain: true });
+  await mail.send({ to: 'd@acme.test', subject: 'S', text: 'x', school: { name: 'Data', logoUrl: 'data:image/png;base64,AAAA' } });
+  const fr = mail.sentLog.slice(pre).find((m) => m.to === 'a@acme.test');
+  const en = mail.sentLog.slice(pre).find((m) => m.to === 'b@acme.test');
+  const plain = mail.sentLog.slice(pre).find((m) => m.to === 'c@acme.test');
+  const data = mail.sentLog.slice(pre).find((m) => m.to === 'd@acme.test');
+  check('school mail is signed "L’équipe <school>" in text', !!fr && fr.text.includes('Cordialement,') && fr.text.includes('L’équipe École <Test>'));
+  check('school name is HTML-escaped in the header and signature', !!fr?.html && !fr.html.includes('École <Test>') && fr.html.includes('École &lt;Test&gt;'));
+  check('https logo is rendered as an <img>, accent colour applied', !!fr?.html && fr.html.includes('<img src="https://school.example/api/tenants/logo"') && fr.html.includes('#112233'));
+  check('platform mail (no school) is signed by EduScola', !!en && en.text.includes('The EduScola team'));
+  check('English mail gets the English sign-off', !!en && en.text.includes('Kind regards,'));
+  // The footer asks not to reply only when no Reply-To inbox is configured (the env may set one).
+  const noteShown = !!fr && fr.text.includes('Ceci est un message automatique');
+  check('no-reply footer shown exactly when there is no Reply-To', noteShown === !process.env.BREVO_REPLY_TO);
+  check('plain mails are sent exactly as given (no signature)', !!plain && plain.text === 'internal alert' && plain.html === undefined);
+  check('a data: URI logo is never put in an email (text wordmark instead)', !!data?.html && !data.html.includes('data:image') && data.html.includes('>Data<'));
+
   banner('Mail + notifications — E2E');
   const allPass = Object.values(results).every(Boolean);
   console.log(allPass ? '\nALL CHECKS PASSED ✅' : '\nSOME CHECKS FAILED ❌');

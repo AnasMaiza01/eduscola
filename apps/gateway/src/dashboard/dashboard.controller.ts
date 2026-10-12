@@ -115,8 +115,10 @@ export class DashboardController {
             .sendMail({
               to: r.email,
               subject,
-              text: `Hello ${r.name || ''},\n\n${bodyText}\n\n— ${school}`.trim(),
+              text: `Hello ${r.name || ''},\n\n${bodyText}`.trim(),
               html: this.renderHtml(school, r.name, details, dto.message?.trim() ?? null),
+              schoolCode: ctx.tenantId,
+              lang: 'en',
             })
             .catch(() => false),
         ),
@@ -127,7 +129,7 @@ export class DashboardController {
     return { recipientCount: recipients.length, sent, failed };
   }
 
-  private renderHtml(school: string, name: string, details: string[], customMessage: string | null): string {
+  private renderHtml(_school: string, name: string, details: string[], customMessage: string | null): string {
     const greeting = `Hello${name ? ` <strong>${escapeHtml(name)}</strong>` : ''},`;
     const detailRows = details
       .map((line) => {
@@ -140,8 +142,7 @@ export class DashboardController {
       `<h2 style="margin:0 0 12px">Exam convocation</h2>` +
       `<p>${greeting}</p>` +
       (customMessage ? `<p>${escapeHtml(customMessage)}</p>` : '') +
-      `<table style="border-collapse:collapse;margin:16px 0">${detailRows}</table>` +
-      `<p style="color:#6b7280;font-size:13px">${escapeHtml(school)}</p></div>`
+      `<table style="border-collapse:collapse;margin:16px 0">${detailRows}</table></div>`
     );
   }
 

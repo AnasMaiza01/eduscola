@@ -87,14 +87,13 @@ export class PreEnrollController {
     const text =
       `Hello ${firstName},\n\n` +
       `We've received your pre-enrollment request at ${school}. ` +
-      `Our admissions team will review it and get back to you with the next steps.\n\n` +
-      `— ${school}`;
+      `Our admissions team will review it and get back to you with the next steps.`;
     const html =
       `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:520px;margin:auto;color:#1f2937">` +
       `<h2 style="margin:0 0 12px">Pre-enrollment received</h2>` +
       `<p>Hello <strong>${firstName}</strong>, we've received your pre-enrollment request at ${school}.</p>` +
       `<p>Our admissions team will review it and get back to you with the next steps.</p>` +
-      `<p style="color:#6b7280;font-size:13px">${school}</p></div>`;
-    await this.core.sendMail({ to: email, subject, text, html });
+      `</div>`;
+    await this.core.sendMail({ to: email, subject, text, html, schoolCode: tenantId, lang: 'en' });
   }
 }

@@ -230,7 +230,7 @@ export class StudentsController {
       `<td style="padding:4px 0"><code style="background:#f3f4f6;padding:2px 6px;border-radius:4px">${password}</code></td></tr></table>` +
       `<p><a href="${appUrl}" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Sign in</a></p>` +
       `<p style="color:#6b7280;font-size:13px">For your security, change this password right after signing in.</p></div>`;
-    return this.core.sendMail({ to: email, subject, text, html });
+    return this.core.sendMail({ to: email, subject, text, html, schoolCode: tenantId, lang: 'en' });
   }
 
   /**
@@ -356,13 +356,13 @@ export class StudentsController {
     const tenant = await this.core.getTenant(tenantId).catch(() => null);
     const school = tenant?.name ?? 'your school';
     const subject = `Your re-enrollment at ${school}`;
-    const text = `Hello${name ? ` ${name}` : ''},\n\nYou have been re-enrolled at ${school} for the new academic year.\n\n— ${school}`;
+    const text = `Hello${name ? ` ${name}` : ''},\n\nYou have been re-enrolled at ${school} for the new academic year.`;
     const html =
       `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:520px;margin:auto;color:#1f2937">` +
       `<h2 style="margin:0 0 12px">Re-enrollment confirmed</h2>` +
       `<p>Hello${name ? ` <strong>${name}</strong>` : ''}, you have been re-enrolled at ${school} for the new academic year.</p>` +
-      `<p style="color:#6b7280;font-size:13px">${school}</p></div>`;
-    return this.core.sendMail({ to: email, subject, text, html });
+      `</div>`;
+    return this.core.sendMail({ to: email, subject, text, html, schoolCode: tenantId, lang: 'en' });
   }
 
   /**

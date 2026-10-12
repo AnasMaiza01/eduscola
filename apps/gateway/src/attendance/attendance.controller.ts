@@ -156,8 +156,10 @@ export class AttendanceController {
           .sendMail({
             to: parent.email,
             subject: `Absence alert — ${school}`,
-            text: `Hello ${parent.name},\n\nYour child has reached ${absenceCount} recorded absence(s) at ${school}. Please contact the school for details.\n\n— ${school}`,
-            html: `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:520px;margin:auto;color:#1f2937"><h2>Absence alert</h2><p>Hello <strong>${parent.name}</strong>, your child has reached <strong>${absenceCount}</strong> recorded absence(s) at ${school}. Please contact the school for details.</p><p style="color:#6b7280;font-size:13px">${school}</p></div>`,
+            text: `Hello ${parent.name},\n\nYour child has reached ${absenceCount} recorded absence(s) at ${school}. Please contact the school for details.`,
+            html: `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:520px;margin:auto;color:#1f2937"><h2>Absence alert</h2><p>Hello <strong>${parent.name}</strong>, your child has reached <strong>${absenceCount}</strong> recorded absence(s) at ${school}. Please contact the school for details.</p></div>`,
+            schoolCode: ctx.tenantId,
+            lang: 'en',
           })
           .catch(() => undefined);
       }

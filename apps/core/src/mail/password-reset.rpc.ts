@@ -143,7 +143,7 @@ export class PasswordResetRpc implements OnModuleInit {
       `<p style="margin:20px 0"><a href="${esc(link)}" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Choisir un nouveau mot de passe</a></p>` +
       `<p style="color:#6b7280;font-size:13px">Ou copiez ce lien&nbsp;:<br><a href="${esc(link)}">${esc(link)}</a></p>` +
       `<p style="color:#6b7280;font-size:13px">Si vous n'êtes pas à l'origine de cette demande, ignorez cet email&nbsp;: votre mot de passe reste inchangé.</p></div>`;
-    return this.mail.send({ to: email, subject, text, html });
+    return this.mail.send({ to: email, subject, text, html, school: schoolName ? { name: schoolName } : undefined, lang: 'fr' });
   }
 
   private async handle(

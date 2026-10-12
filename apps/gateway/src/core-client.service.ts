@@ -250,7 +250,15 @@ export class CoreClient {
     return ((await this.call('removeMembership', { userId, tenantId })).memberships as MembershipRecord[]) ?? [];
   }
   /** Dispatch an email through core's MailService (Brevo/SMTP/log). Returns whether transported. */
-  async sendMail(mail: { to: string; subject: string; text: string; html?: string; replyTo?: string }): Promise<boolean> {
+  async sendMail(mail: {
+    to: string; subject: string; text: string; html?: string; replyTo?: string;
+    /** The school the mail is sent for (tenant code): its name/logo head the mail and sign it. Omit for platform mail. */
+    schoolCode?: string;
+    /** Language of the signature/footer ('fr' default) — set 'en' when the body is English. */
+    lang?: 'fr' | 'en';
+    /** Send as given, with no shared layout or signature (internal notifications). */
+    plain?: boolean;
+  }): Promise<boolean> {
     return Boolean((await this.call('sendMail', { ...mail })).transported);
   }
 

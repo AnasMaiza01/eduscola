@@ -68,9 +68,8 @@ export class AdminSubscriptionRequestsController {
               ? `${request.tenantName ?? request.tenantId} is now on the ${request.requestedTier} plan.`
               : `We could not switch ${request.tenantName ?? request.tenantId} to the ${request.requestedTier} plan for now.`,
             ...(request.reviewNote ? ['', request.reviewNote] : []),
-            '',
-            '— The EduScola team',
           ].join('\n'),
+          lang: 'en',
         })
         .catch(() => false);
     }

@@ -3,6 +3,8 @@ import * as nodemailer from 'nodemailer';
 import { EventBus, LoggerService } from '@eduscola/bus';
 import { eventSubscriptionSubject, RequestEnvelope, ResponseEnvelope } from '@eduscola/contracts';
 import { v4 as uuid } from 'uuid';
+import { MailLang, MailSchool, renderEmail, schoolLogoUrl } from './email-layout';
+import { ControlPlaneRepo } from '../control-plane/control-plane.repo';
 
 /**
  * Outbound email (iteam/Audexy parity: their nodemailer MailService), now with a
@@ -34,6 +36,14 @@ export interface OutgoingMail {
   /** Optional Reply-To; defaults to BREVO_REPLY_TO. Useful when sending from an
    *  unmonitored noreply@ address so recipients' replies reach a real inbox. */
   replyTo?: string;
+  /** The school the mail is sent on behalf of (by code); shown in the header and signature. Platform mail omits it. */
+  schoolCode?: string;
+  /** Already-resolved school (skips the lookup). */
+  school?: MailSchool;
+  /** Language of the signature/footer; the body is the caller's own. Default 'fr'. */
+  lang?: MailLang;
+  /** Send exactly as given — no shared layout or signature (internal notifications). */
+  plain?: boolean;
 }
 
 const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
@@ -102,7 +112,7 @@ export class MailService {
    * 24h verification link. Best-effort like every other send. A plain-text
    * fallback accompanies the HTML for non-HTML clients.
    */
-  async sendVerificationEmail(userEmail: string, verificationLink: string, userName?: string): Promise<boolean> {
+  async sendVerificationEmail(userEmail: string, verificationLink: string, userName?: string, schoolCode?: string): Promise<boolean> {
     const name = userName?.trim() || userEmail;
     const subject = 'Vérifiez votre adresse email – EduScola';
     const text =
@@ -118,11 +128,35 @@ export class MailService {
       `<p style="margin:20px 0"><a href="${escapeHtml(verificationLink)}" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px">Activer mon compte</a></p>` +
       `<p style="color:#6b7280;font-size:13px">Ou copiez ce lien&nbsp;: <br><a href="${escapeHtml(verificationLink)}">${escapeHtml(verificationLink)}</a></p>` +
       `<p style="color:#6b7280;font-size:13px">Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.</p></div>`;
-    return this.send({ to: userEmail, subject, text, html });
+    return this.send({ to: userEmail, subject, text, html, schoolCode, lang: 'fr' });
+  }
+
+  /** Looks a school up by code for the header/signature; registered by MailRpc (which can reach the control plane). */
+  private schoolResolver: ((code: string) => Promise<MailSchool | undefined>) | null = null;
+  setSchoolResolver(fn: (code: string) => Promise<MailSchool | undefined>): void {
+    this.schoolResolver = fn;
+  }
+
+  /** Wrap the caller's content in the shared layout + signature (unless `plain`). */
+  private async compose(mail: OutgoingMail): Promise<OutgoingMail> {
+    if (mail.plain) return mail;
+    let school = mail.school;
+    if (!school && mail.schoolCode && this.schoolResolver) {
+      school = await this.schoolResolver(mail.schoolCode).catch(() => undefined);
+    }
+    const { text, html } = renderEmail({
+      text: mail.text,
+      html: mail.html,
+      school,
+      lang: mail.lang,
+      replyable: Boolean(this.replyToFor(mail)),
+    });
+    return { ...mail, text, html };
   }
 
   /** Best-effort send: never throws; returns whether the mail was actually transported. */
-  async send(mail: OutgoingMail): Promise<boolean> {
+  async send(raw: OutgoingMail): Promise<boolean> {
+    const mail = await this.compose(raw);
     let transported = false;
     if (this.brevoKey) {
       transported = await this.sendViaBrevo(mail);
@@ -196,14 +230,32 @@ export class MailRpc implements OnModuleInit {
   constructor(
     private readonly bus: EventBus,
     private readonly mail: MailService,
+    private readonly repo: ControlPlaneRepo,
   ) {}
 
   async onModuleInit(): Promise<void> {
+    // Header + signature name the school a mail is sent for. Best-effort: an
+    // unknown/unreadable school just means the EduScola signature.
+    this.mail.setSchoolResolver(async (code) => {
+      const t = await this.repo.getTenant(code);
+      if (!t?.name) return undefined;
+      return {
+        name: t.name,
+        logoUrl: t.logo_url ? schoolLogoUrl(code) : null,
+        color: t.primary_color ?? null,
+      };
+    });
     await this.bus.respond('core', 'sendMail', 1, async (req: RequestEnvelope): Promise<ResponseEnvelope> => {
-      const p = (req.payload ?? {}) as { to?: string; subject?: string; text?: string; html?: string };
+      const p = (req.payload ?? {}) as {
+        to?: string; subject?: string; text?: string; html?: string; replyTo?: string;
+        schoolCode?: string; lang?: 'fr' | 'en'; plain?: boolean;
+      };
       try {
         if (!p.to || !p.subject) throw new Error('sendMail requires "to" and "subject"');
-        const transported = await this.mail.send({ to: p.to, subject: p.subject, text: p.text ?? '', html: p.html });
+        const transported = await this.mail.send({
+          to: p.to, subject: p.subject, text: p.text ?? '', html: p.html, replyTo: p.replyTo,
+          schoolCode: p.schoolCode, lang: p.lang, plain: p.plain,
+        });
         return { id: uuid(), correlationId: req.correlationId, ok: true, payload: { transported } };
       } catch (err) {
         return {
@@ -244,6 +296,7 @@ export class NotificationsService implements OnModuleInit {
         to: p.recipientEmail,
         subject: 'You have a new message',
         text: `You received a new internal message${p.senderEmail ? ` from ${p.senderEmail}` : ''}. Log in to read it.`,
+        lang: 'en',
       });
     });
     await this.bus.subscribe(eventSubscriptionSubject('documents.request.signed', 1), async (env) => {
@@ -253,6 +306,7 @@ export class NotificationsService implements OnModuleInit {
         to: p.signerEmail,
         subject: 'Document signed',
         text: `Your electronic signature on document request #${p.id ?? ''} has been recorded.`,
+        lang: 'en',
       });
     });
     this.log.info('event → email notifications subscribed');

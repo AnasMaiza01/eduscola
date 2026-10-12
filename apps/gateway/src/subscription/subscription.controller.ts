@@ -118,6 +118,7 @@ export class SubscriptionController {
             'Approve or reject it in the backoffice under Plan Requests.',
           ].join('\n'),
           ...(request.requestedByEmail ? { replyTo: request.requestedByEmail } : {}),
+          plain: true,
         })
         .catch(() => false);
       return { request };

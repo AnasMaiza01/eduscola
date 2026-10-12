@@ -1,4 +1,5 @@
-import { Controller, Get, NotFoundException, Req } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Req, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   DEFAULT_PRIMARY_COLOR,
   DEFAULT_SECONDARY_COLOR,
@@ -62,5 +63,27 @@ export class PublicBrandingController {
       // suppressed here.
       dark: false,
     };
+  }
+
+  /**
+   * `GET /tenants/logo` — the school's logo as an image, for the header of its
+   * emails. A mail client cannot render the `data:` URI the logo is stored as, so
+   * it is served here from the tenant's own host (`{slug}.<domain>/api/tenants/logo`).
+   * Public like the branding above: the logo is already on the sign-in page.
+   * Only raster/SVG data URIs are decoded; anything else is a 404.
+   */
+  @Get('logo')
+  @Public()
+  async logo(@Req() req: unknown, @Res() res: Response): Promise<void> {
+    const code = resolvePublicTenant(req);
+    const tenant = await this.core.getPublicBranding(code);
+    const m = /^data:(image\/(?:png|jpeg|gif|webp|svg\+xml));base64,([A-Za-z0-9+/=]+)$/i.exec(tenant?.logo_url ?? '');
+    if (!m) throw new NotFoundException('no logo');
+    res.setHeader('Content-Type', m[1]);
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    // An SVG served from the app's own origin must not be able to run script.
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(Buffer.from(m[2], 'base64'));
   }
 }

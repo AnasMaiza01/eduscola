@@ -85,6 +85,7 @@ export class AdminTenantsController {
             `Email: ${email}\n` +
             `Temporary password: ${temporaryPassword}\n\n` +
             `Please sign in and change it immediately.`,
+        lang: 'en',
       });
     } catch {
       emailed = false; // email is best-effort; the temp password is still returned

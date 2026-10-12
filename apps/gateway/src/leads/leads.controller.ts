@@ -95,15 +95,14 @@ export class LeadsController {
       : 'Nous avons bien reçu votre message. Un membre de notre équipe vous répondra dans les meilleurs délais.';
     const text =
       `Bonjour ${lead.name},\n\n${intro}\n\n` +
-      `Récapitulatif de votre demande :\n${this.summaryLines(lead).join('\n')}\n\n` +
-      `Cordialement,\nL’équipe EduScola – Neivos Groupe`;
+      `Récapitulatif de votre demande :\n${this.summaryLines(lead).join('\n')}`;
     const html =
       `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#1f2937">` +
       `<h2 style="margin:0 0 12px">${demo ? 'Votre demande de démonstration' : 'Votre message a bien été reçu'}</h2>` +
       `<p>Bonjour <strong>${esc(lead.name)}</strong>,</p><p>${esc(intro)}</p>` +
       `<h3 style="font-size:14px;margin:20px 0 8px;color:#6b7280">Récapitulatif</h3>` +
       `<ul style="font-size:14px;padding-left:18px">${this.summaryLines(lead).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` +
-      `<p style="color:#6b7280;font-size:13px">Cordialement,<br>L’équipe EduScola – Neivos Groupe</p></div>`;
+      `</div>`;
     return this.core.sendMail({ to: lead.email, subject, text, html });
   }
 
@@ -133,6 +132,7 @@ export class LeadsController {
       text: lines.join('\n'),
       html: `<pre style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px">${esc(lines.join('\n'))}</pre>`,
       replyTo: lead.email,
+      plain: true,
     });
   }
 
