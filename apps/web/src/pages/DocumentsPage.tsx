@@ -324,7 +324,7 @@ function RequestsTab() {
       {archiving && (
         <ConfirmModal
           title={t('Archive this request?')}
-          description={`${archiving.typeName} — ${archiving.studentName ?? archiving.studentId}. ${t('It stays stored but leaves the active ledger.')}`}
+          description={`${archiving.typeName} (${archiving.studentName ?? archiving.studentId}). ${t('It stays stored but leaves the active ledger.')}`}
           confirmLabel={t('Archive')}
           cancelLabel={t('Cancel')}
           destructive={false}
@@ -615,8 +615,8 @@ function TypesTab() {
         <ConfirmModal
           title={pending.kind === 'delete' ? 'Delete this document type?' : 'Remove the uploaded template?'}
           description={pending.kind === 'delete'
-            ? `"${pending.type.name}" — its requests will be removed too.`
-            : `"${pending.type.name}" — the built-in layout is used again.`}
+            ? `"${pending.type.name}": its requests will be removed too.`
+            : `"${pending.type.name}": the built-in layout is used again.`}
           confirmLabel={pending.kind === 'delete' ? 'Delete' : 'Remove'}
           busy={pendingBusy}
           onConfirm={() => void confirmPending()}
