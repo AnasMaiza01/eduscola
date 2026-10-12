@@ -91,8 +91,8 @@ async function main(): Promise<void> {
     const starter = await listThemes('acme');
     check('GET /tenants/themes → 200', starter.status === 200);
     check('catalogue has 9 themes', starter.body.themes?.length === 9);
-    check('eduscola (the stock blue look) available on starter', avail(starter.body, 'eduscola'));
-    check('the default entry is not NAMED Default', starter.body.themes?.find((x: any) => x.id === 'default')?.name !== 'Default');
+    check('the stock blue look is offered, named "Default"', starter.body.themes?.find((x: any) => x.id === 'eduscola')?.name === 'Default' && avail(starter.body, 'eduscola'));
+    check('the own-colours entry is named "Current theme", not Default', starter.body.themes?.find((x: any) => x.id === 'default')?.name === 'Current theme');
     check('reports the tenant tier', starter.body.tier === 'starter');
     check('default available on starter', avail(starter.body, 'default'));
     check('ocean available on starter', avail(starter.body, 'ocean'));

@@ -393,7 +393,7 @@ export function SettingsPage() {
  * that applies to the whole tenant (sign-in page + dashboard) in one click.
  * Which themes are selectable depends on the tenant's subscription tier; locked
  * ones are shown greyed with the plan they need. Selecting a theme OVERRIDES the
- * custom brand colours below; the "Default" theme hands control back to them.
+ * custom brand colours below; the "Current theme" entry (id `default`) hands control back to them.
  */
 function ThemePicker({ brand }: { brand: { primary: string; secondary: string } }) {
   const { refresh } = useBranding();
@@ -430,7 +430,7 @@ function ThemePicker({ brand }: { brand: { primary: string; secondary: string } 
         <p className="text-sm text-surface-500">
           A one-click look for your whole organization — colours and light/dark mode, on the sign-in page and the
           dashboard. Higher plans unlock more themes. Picking a theme overrides the custom brand colours below;
-          choose <span className="font-medium text-surface-700 dark:text-surface-300">Default</span> to use your own again.
+          choose <span className="font-medium text-surface-700 dark:text-surface-300">Current theme</span> to use your own colours again.
         </p>
       </div>
 
