@@ -300,8 +300,26 @@ function ArchivedStudentsSection() {
   );
 }
 
-/** Reuses the documents plugin's existing archive/restore mechanism — no parallel system. */
+type ArchiveSection = 'students' | 'documents';
+
+const ARCHIVE_SECTIONS: Array<{ key: ArchiveSection; label: string; icon: React.ReactNode }> = [
+  { key: 'students', label: 'Students', icon: <UsersIcon size={16} /> },
+  { key: 'documents', label: 'Documents', icon: <Archive size={16} /> },
+];
+
+/** One sub-tab per kind of archived record; a new kind is one more entry above. */
 function ArchiveTab() {
+  const [section, setSection] = useState<ArchiveSection>('students');
+  return (
+    <PageTabs label="Archivage" value={section} onChange={setSection} tabs={ARCHIVE_SECTIONS}>
+      {section === 'students' && <ArchivedStudentsSection />}
+      {section === 'documents' && <ArchivedDocumentsSection />}
+    </PageTabs>
+  );
+}
+
+/** Reuses the documents plugin's existing archive/restore mechanism — no parallel system. */
+function ArchivedDocumentsSection() {
   const [items, setItems] = useState<DocumentRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -335,9 +353,7 @@ function ArchiveTab() {
   }
 
   return (
-    <div className="space-y-8">
-      <ArchivedStudentsSection />
-      <h2 className="text-lg font-semibold">Archived document requests</h2>
+    <div className="space-y-4">
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
       <div className="card p-0 overflow-hidden">
         {loading ? (
