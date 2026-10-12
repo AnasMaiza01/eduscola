@@ -486,10 +486,15 @@ async function main(): Promise<void> {
    */
   banner('13. Duplicate student records for one person-year');
   const dupCin = `CIN-DUP-${uuid().slice(0, 8)}`;
-  const recA = (await call('create', { name: 'Double Entry', email: `dup-a-${uuid()}@acme.test`, cin: dupCin, academicYearId: '2026-2027', programId: 'p-a' })).payload?.student as { id: string; person_id: string } | undefined;
+  const dupAEmail = `dup-a-${uuid()}@acme.test`;
+  const recA = (await call('create', { name: 'Double Entry', email: dupAEmail, cin: dupCin, academicYearId: '2026-2027', programId: 'p-a' })).payload?.student as { id: string; person_id: string } | undefined;
   const recB = (await call('create', { name: 'Double Entry', email: `dup-b-${uuid()}@acme.test`, cin: dupCin, academicYearId: '2026-2027', programId: 'p-b' })).payload?.student as { id: string; person_id: string } | undefined;
   check('two records for one person-year resolve to the SAME person', !!recA?.person_id && recA?.person_id === recB?.person_id);
   check('…and are two distinct student rows', recA?.id !== recB?.id);
+  // Feedback #469: a clashing email must read as a sentence, not as an index name.
+  const clash = await call('create', { name: 'Same Email', email: dupAEmail, academicYearId: '2026-2027' });
+  check('creating a student with a taken email fails with a readable message (no index name)',
+    clash.ok === false && /already exists/i.test(String(clash.error?.message)) && !/students__student|contrainte|constraint/i.test(String(clash.error?.message)));
 
   const oneEnc = ((await call('listEnrollments', { studentId: recB?.id })).payload?.enrollments ?? []) as Array<{ id: string; program_id: string }>;
   const personEnc = await db.tenantQuery<{ c: string }>(

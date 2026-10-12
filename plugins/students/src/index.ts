@@ -377,6 +377,21 @@ function pick(payload: Record<string, unknown>, camel: string, snake: string): u
   return payload[camel] !== undefined ? payload[camel] : payload[snake];
 }
 
+/**
+ * Turns a Postgres unique-violation on a student into a sentence a registrar can
+ * act on. The raw text ("duplicate key value violates unique constraint
+ * \"students__student_email_active_key\"", localised by the server) names an
+ * index, which tells a non-technical user nothing. Anything else passes through.
+ * "already exists" is the phrase the gateway maps to a 409.
+ */
+function friendlyDbError(e: unknown): unknown {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (msg.includes('students__student_email_active_key')) {
+    return new Error('A student with this email address already exists. Use a different email, or open the existing student record.');
+  }
+  return e;
+}
+
 /** `program_id` -> `programId`. Lets `update` accept either casing per column, like `create` already does via `pick`. */
 function toCamel(snake: string): string {
   return snake.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -958,7 +973,20 @@ const students: PluginModule = {
     ],
   },
 
-  register(reg: PluginRegistration): void {
+  register(rawReg: PluginRegistration): void {
+    // Every handler's failure passes through friendlyDbError, so a unique-index
+    // violation never reaches the user as raw database text (feedback #468/#469).
+    const reg: PluginRegistration = {
+      onEvent: (type, version, handler) => rawReg.onEvent(type, version, handler),
+      onRequest: (operation, version, handler) =>
+        rawReg.onRequest(operation, version, async (payload, ctx) => {
+          try {
+            return await handler(payload, ctx);
+          } catch (e) {
+            throw friendlyDbError(e);
+          }
+        }),
+    };
     // Create a student in the current tenant's schema, then announce it. Accepts
     // the full enrolment record: every optional personal column is bound only
     // when present in the payload.
