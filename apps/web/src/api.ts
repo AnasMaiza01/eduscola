@@ -4105,7 +4105,7 @@ export async function apiVerifyDocument(id: string, documentName: string, status
 }
 
 /** POST /applicants/:id/convert — convert an accepted applicant into a Student. */
-export async function apiConvertApplicant(id: string): Promise<{ student: { id: string; name: string }; applicant: Applicant }> {
+export async function apiConvertApplicant(id: string): Promise<{ student: { id: string; name: string }; alreadyStudent?: boolean; applicant: Applicant }> {
   const res = await fetch(`${BASE}/applicants/${id}/convert`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },

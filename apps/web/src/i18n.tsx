@@ -556,6 +556,8 @@ export const FR: Record<string, string> = {
   'Course offerings with a teacher and a student roster.': 'Offres de cours avec un enseignant et un effectif d\'étudiants.',
   'Create': 'Créer',
   'Create a student': 'Créer un étudiant',
+  'Student created from this application.': 'Étudiant créé à partir de cette candidature.',
+  'This applicant already had a student record: the application is now linked to it.': 'Ce candidat avait déjà une fiche étudiant : la candidature y est maintenant rattachée.',
   'Create class': 'Créer une classe',
   'Create program': 'Créer une filière',
   'Define competencies, map them to courses, and assess student levels (ISO 21001 clause 7.2).': 'Définir les compétences, les associer aux cours et évaluer les niveaux des étudiants (ISO 21001 clause 7.2).',

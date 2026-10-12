@@ -318,12 +318,15 @@ const admissions: PluginModule = {
       });
       if (!res.ok) throw new Error(res.error?.message ?? 'failed to create student');
       const student = (res.payload as { student?: unknown }).student;
+      // True when the email already belonged to a student and the application was
+      // linked to that record rather than creating a new one.
+      const alreadyStudent = (res.payload as { alreadyStudent?: boolean }).alreadyStudent === true;
 
       await ctx.tx(async (t) => {
         t.emit('admissions.applicant.converted', 1, { id: applicantId, studentId: (student as { id?: string })?.id ?? null });
       });
       ctx.logger.info('applicant converted to student', { applicantId });
-      return { student, applicant: (await resolveApplicants(ctx, [applicant]))[0] };
+      return { student, alreadyStudent, applicant: (await resolveApplicants(ctx, [applicant]))[0] };
     });
 
     reg.onRequest('getStats', 1, async (_payload, ctx) => {

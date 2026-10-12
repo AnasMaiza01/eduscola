@@ -9,6 +9,7 @@ import {
 } from '../api';
 import { useI18n } from '../i18n';
 import { useAuth } from '../auth';
+import { useToast } from '../toast';
 
 const PAGE_SIZE = 8;
 
@@ -204,6 +205,7 @@ function StatCard({ label, value, tone }: { label: string; value: number; tone: 
 
 function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: string; onClose: () => void; onChanged: () => void | Promise<void> }) {
   const { t } = useI18n();
+  const toast = useToast();
   const [applicant, setApplicant] = useState<Applicant | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -305,7 +307,10 @@ function ApplicantDrawer({ applicantId, onClose, onChanged }: { applicantId: str
 
             {/* Convert + delete */}
             <div className="flex items-center justify-between border-t border-surface-200 pt-4 dark:border-surface-800">
-              <button className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50" disabled={busy || applicant.status !== 'accepted'} title={applicant.status !== 'accepted' ? t('Accept the applicant first') : t('Create a student')} onClick={() => run(async () => { await apiConvertApplicant(applicant.id); })}>
+              <button className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50" disabled={busy || applicant.status !== 'accepted'} title={applicant.status !== 'accepted' ? t('Accept the applicant first') : t('Create a student')} onClick={() => run(async () => {
+                const done = await apiConvertApplicant(applicant.id);
+                toast(done.alreadyStudent ? t('This applicant already had a student record: the application is now linked to it.') : t('Student created from this application.'), 'success');
+              })}>
                 <GraduationCap size={16} /> {t('Convert to student')}
               </button>
               <button className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-500/10" disabled={busy} onClick={() => run(async () => { await apiDeleteApplicant(applicant.id); onClose(); })}>
