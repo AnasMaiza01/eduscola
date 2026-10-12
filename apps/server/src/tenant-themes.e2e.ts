@@ -90,7 +90,9 @@ async function main(): Promise<void> {
     await setTier('acme', 'starter');
     const starter = await listThemes('acme');
     check('GET /tenants/themes → 200', starter.status === 200);
-    check('catalogue has 8 themes', starter.body.themes?.length === 8);
+    check('catalogue has 9 themes', starter.body.themes?.length === 9);
+    check('eduscola (the stock blue look) available on starter', avail(starter.body, 'eduscola'));
+    check('the default entry is not NAMED Default', starter.body.themes?.find((x: any) => x.id === 'default')?.name !== 'Default');
     check('reports the tenant tier', starter.body.tier === 'starter');
     check('default available on starter', avail(starter.body, 'default'));
     check('ocean available on starter', avail(starter.body, 'ocean'));
@@ -173,6 +175,9 @@ async function main(): Promise<void> {
     check('forest mode reported light', forest.body.mode === 'light');
     await putTheme('acme', 'default');
     check('switching back to default restores the custom colour', (await getBranding('acme')).body.branding?.primaryColor === '#1A56DB');
+    await putTheme('acme', 'eduscola');
+    check('eduscola theme → stock blue #4F46E5 even with a custom colour set', (await getBranding('acme')).body.branding?.primaryColor === '#4F46E5');
+    await putTheme('acme', 'default');
     await putBranding('acme', { primaryColor: null, secondaryColor: null });
 
     // ========================================================================

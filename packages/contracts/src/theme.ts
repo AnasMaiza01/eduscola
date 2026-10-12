@@ -20,8 +20,9 @@ import { SUBSCRIPTION_TIERS, SubscriptionTier } from './subscription';
  * no migration, no new endpoint. The `requires` tier gates who may select it.
  *
  * The DEFAULT theme is special: selecting it means "use my own branding colours"
- * (the custom primary/secondary an Admin set, or the EduScola default), NOT the
- * indigo values declared here — the gateway resolves default → the tenant's own
+ * (the custom primary/secondary an Admin set, or derived from the logo), NOT the
+ * indigo values declared here — and it is shown as "Your brand colours", not
+ * "Default"; the stock blue look is the separate `eduscola` theme — the gateway resolves default → the tenant's own
  * palette. Every other theme's colours OVERRIDE the custom branding colours.
  */
 
@@ -107,9 +108,21 @@ const dark = (primary: string, secondary: string, accent: string): ThemeColors =
 export const THEMES: readonly TenantTheme[] = [
   // --- Starter (3) ---------------------------------------------------------
   {
+    // The stored id stays 'default' (existing tenant rows, the read-time clamp and
+    // the resolver all key on it) but it is NOT the stock look: it means "use my own
+    // colours" — custom ones, or derived from the logo — so it is named for that.
     id: 'default',
-    name: 'Default',
-    description: 'Clean, modern EduScola look — or your own custom brand colours.',
+    name: 'Your brand colours',
+    description: 'Your own colours, set in Brand colours below or taken from your logo.',
+    requires: 'starter',
+    mode: 'light',
+    colors: light('#4F46E5', '#6366F1', '#06B6D4'),
+  },
+  {
+    // The standard EduScola look (blue buttons) as an explicit, selectable theme.
+    id: 'eduscola',
+    name: 'EduScola',
+    description: 'The standard EduScola look, with blue buttons.',
     requires: 'starter',
     mode: 'light',
     colors: light('#4F46E5', '#6366F1', '#06B6D4'),
