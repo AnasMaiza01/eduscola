@@ -1,7 +1,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
-import { modalHost } from '../components/ui/Modal';
+import { modalHost, ConfirmModal } from '../components/ui/Modal';
 import { Archive, Inbox, FileText, FileSignature, FileDown, Loader2, Pencil, Plus, RotateCcw, Trash2, Upload, X , Download, Eye } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useStaffWrite } from '../hooks/useStaffWrite';
@@ -103,6 +103,8 @@ function RequestsTab() {
   const [filter, setFilter] = useState<DocumentRequestStatus | 'all'>('all');
   const [archived, setArchived] = useState<DocumentRequest[]>([]);
   const [showArchived, setShowArchived] = useState(false);
+  const [archiving, setArchiving] = useState<DocumentRequest | null>(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -147,13 +149,18 @@ function RequestsTab() {
     }
   }
 
-  async function archive(r: DocumentRequest) {
-    if (!window.confirm(`Archive this ${r.typeName} request for ${r.studentName ?? r.studentId}? It stays stored but leaves the active ledger.`)) return;
+  async function confirmArchive() {
+    if (!archiving) return;
+    setArchiveBusy(true);
     try {
-      await apiArchiveDocumentRequest(r.id);
+      await apiArchiveDocumentRequest(archiving.id);
+      setArchiving(null);
       reload();
     } catch (e) {
       setError((e as Error).message);
+      setArchiving(null);
+    } finally {
+      setArchiveBusy(false);
     }
   }
 
@@ -295,7 +302,7 @@ function RequestsTab() {
                           ))}
                           {mayManage && (
                             <button
-                              onClick={() => archive(r)}
+                              onClick={() => setArchiving(r)}
                               title={t('Archive')}
                               className="flex items-center gap-1 rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-medium text-surface-600 hover:bg-surface-100 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800"
                             >
@@ -314,6 +321,18 @@ function RequestsTab() {
       </div>
 
       {creating && <NewRequestModal onClose={() => setCreating(false)} onSaved={() => { setCreating(false); reload(); }} />}
+      {archiving && (
+        <ConfirmModal
+          title={t('Archive this request?')}
+          description={`${archiving.typeName} — ${archiving.studentName ?? archiving.studentId}. ${t('It stays stored but leaves the active ledger.')}`}
+          confirmLabel={t('Archive')}
+          cancelLabel={t('Cancel')}
+          destructive={false}
+          busy={archiveBusy}
+          onConfirm={() => void confirmArchive()}
+          onClose={() => setArchiving(null)}
+        />
+      )}
     </div>
   );
 }
@@ -414,6 +433,9 @@ function TypesTab() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<DocumentType | null>(null);
   const [creating, setCreating] = useState(false);
+  // Destructive actions wait for a themed confirmation (not window.confirm).
+  const [pending, setPending] = useState<{ kind: 'delete' | 'template'; type: DocumentType } | null>(null);
+  const [pendingBusy, setPendingBusy] = useState(false);
   // Which type's template upload is in flight (disables that row's control only).
   const [uploadingId, setUploadingId] = useState<string | null>(null);
 
@@ -432,13 +454,19 @@ function TypesTab() {
     reload();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function onDelete(t: DocumentType) {
-    if (!window.confirm(`Delete document type "${t.name}"? Its requests will be removed too.`)) return;
+  async function confirmPending() {
+    if (!pending) return;
+    setPendingBusy(true);
     try {
-      await apiDeleteDocumentType(t.id);
+      if (pending.kind === 'delete') await apiDeleteDocumentType(pending.type.id);
+      else await apiDeleteDocumentTypeTemplate(pending.type.id);
+      setPending(null);
       reload();
     } catch (e) {
       setError((e as Error).message);
+      setPending(null);
+    } finally {
+      setPendingBusy(false);
     }
   }
 
@@ -454,16 +482,6 @@ function TypesTab() {
       setError((e as Error).message);
     } finally {
       setUploadingId(null);
-    }
-  }
-
-  async function onRemoveTemplate(t: DocumentType) {
-    if (!window.confirm(`Remove the uploaded template for "${t.name}"?`)) return;
-    try {
-      await apiDeleteDocumentTypeTemplate(t.id);
-      reload();
-    } catch (e) {
-      setError((e as Error).message);
     }
   }
 
@@ -544,7 +562,7 @@ function TypesTab() {
                           </button>
                         )}
                         {mayManage && (
-                          <button onClick={() => onRemoveTemplate(t)} title="Remove template" className="rounded-lg p-1 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10">
+                          <button onClick={() => setPending({ kind: 'template', type: t })} title="Remove template" className="rounded-lg p-1 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10">
                             <Trash2 size={12} />
                           </button>
                         )}
@@ -580,7 +598,7 @@ function TypesTab() {
                     <div className="flex justify-end gap-1">
                       {mayManage ? (<>
                         <button onClick={() => setEditing(t)} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"><Pencil size={14} /></button>
-                        <button onClick={() => onDelete(t)} className="rounded-lg p-1.5 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"><Trash2 size={14} /></button>
+                        <button onClick={() => setPending({ kind: 'delete', type: t })} className="rounded-lg p-1.5 text-surface-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"><Trash2 size={14} /></button>
                       </>) : <span className="text-xs text-surface-400">—</span>}
                     </div>
                   </td>
@@ -592,6 +610,18 @@ function TypesTab() {
       </div>
       {(creating || editing) && (
         <TypeModal type={editing} onClose={() => { setCreating(false); setEditing(null); }} onSaved={() => { setCreating(false); setEditing(null); reload(); }} />
+      )}
+      {pending && (
+        <ConfirmModal
+          title={pending.kind === 'delete' ? 'Delete this document type?' : 'Remove the uploaded template?'}
+          description={pending.kind === 'delete'
+            ? `"${pending.type.name}" — its requests will be removed too.`
+            : `"${pending.type.name}" — the built-in layout is used again.`}
+          confirmLabel={pending.kind === 'delete' ? 'Delete' : 'Remove'}
+          busy={pendingBusy}
+          onConfirm={() => void confirmPending()}
+          onClose={() => setPending(null)}
+        />
       )}
     </div>
   );
