@@ -1426,4 +1426,11 @@ export const FR: Catalogue = {
   'eduscola. All rights reserved.': 'eduscola. Tous droits réservés.',
   'further modules are announced on the roadmap and marked as such below: nothing on this page is presented as available before it is.':
     'modules supplémentaires sont annoncés sur la feuille de route et signalés comme tels ci-dessous : rien sur cette page n’est présenté comme disponible avant de l’être.',
+  'Temporarily unavailable': 'Temporairement indisponible',
+  'We could not load this sign-in page. This is usually brief.':
+    'Impossible de charger cette page de connexion. Cela dure généralement peu de temps.',
+  'Try again': 'Réessayer',
+  'Institution not found': 'Établissement introuvable',
+  'Check the address or contact your administrator.': 'Vérifiez l’adresse ou contactez votre administrateur.',
+  'Back to EduScola': 'Retour à EduScola',
 };

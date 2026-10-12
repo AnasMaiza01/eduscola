@@ -5216,7 +5216,11 @@ export async function apiGetPublicBranding(tenantCode?: string): Promise<PublicB
   // header (from window.location) is how the server learns whose sign-in page
   // this is, and it outranks the Host exactly like every authenticated call.
   const res = await fetch(`${BASE}/tenants/branding`, { headers: tenantHeader(tenantCode) });
-  if (!res.ok) return null;
+  // 404 (no such school) and 400 (no school named) are the only answers that mean
+  // "nothing here". Anything else — 429, 5xx, a gateway restart — is a TRANSIENT
+  // failure and must not be shown as "Institution not found", so it throws.
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok) throw new Error(`Branding unavailable (${res.status})`);
   return (await res.json()) as PublicBranding;
 }
 

@@ -30,7 +30,7 @@ export function AuthShell({
   footer: ReactNode;
   tagline?: string;
 }) {
-  const { publicBranding, loading } = useBranding();
+  const { publicBranding, loading, publicUnavailable, refresh } = useBranding();
 
   // Anti-FOUC. On a tenant subdomain this page is white-labelled, but the branding
   // is fetched async — so for the first frames publicBranding is null and the
@@ -45,6 +45,25 @@ export function AuthShell({
     return (
       <div className="grid min-h-full place-items-center">
         <Loader2 className="animate-spin text-surface-300 dark:text-surface-600" size={28} aria-label="Loading" />
+      </div>
+    );
+  }
+
+  // The request itself failed (rate limit, server restarting, offline): the school
+  // may well exist, so do NOT say it does not. Offer a retry.
+  if (getTenantCode() !== null && !loading && !publicBranding && publicUnavailable) {
+    return (
+      <div className="grid min-h-screen place-items-center px-4">
+        <div className="w-full max-w-sm text-center">
+          <Logo to="/" className="mx-auto h-8 w-auto" />
+          <h1 className="mt-8 text-2xl font-semibold tracking-tight">Temporarily unavailable</h1>
+          <p className="mt-2 text-sm text-surface-500">
+            We could not load this sign-in page. This is usually brief.
+          </p>
+          <button type="button" onClick={() => void refresh()} className="btn-primary mt-8">
+            Try again
+          </button>
+        </div>
       </div>
     );
   }

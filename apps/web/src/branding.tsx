@@ -37,6 +37,8 @@ interface BrandingValue {
     loginBackground: string | null;
   } | null;
   loading: boolean;
+  /** The public branding request FAILED (not "no such school"): show a retry, not "not found". */
+  publicUnavailable: boolean;
   /** Replace the cached branding (e.g. right after an Admin saves new assets). */
   setBranding: (b: Branding) => void;
   refresh: () => Promise<void>;
@@ -67,9 +69,11 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   const [branding, setBrandingState] = useState<Branding | null>(null);
   const [publicBranding, setPublicBranding] = useState<BrandingValue['publicBranding']>(null);
   const [loading, setLoading] = useState(true);
+  const [publicUnavailable, setPublicUnavailable] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setPublicUnavailable(false);
     try {
       if (getToken()) {
         const b = await apiGetBranding();
@@ -89,7 +93,10 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       // no dark surface can ever reach the sign-in page.
       applyBrandingSideEffects(p?.tenantName ?? null, p?.faviconUrl ?? null, p?.primaryColor, p?.secondaryColor, p?.logoUrl ?? null, false, !!p?.theme && p.theme !== 'default');
     } catch {
-      /* keep defaults — a missing/unreachable branding endpoint must not break the app */
+      /* keep defaults — a missing/unreachable branding endpoint must not break the app.
+         Signed out, remember it FAILED so the sign-in page offers a retry rather than
+         claiming the institution does not exist. */
+      if (!getToken()) setPublicUnavailable(true);
     } finally {
       setLoading(false);
     }
@@ -145,7 +152,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <BrandingContext.Provider value={{ branding, publicBranding, loading, setBranding: setBrandingState, refresh }}>
+    <BrandingContext.Provider value={{ branding, publicBranding, loading, publicUnavailable, setBranding: setBrandingState, refresh }}>
       {children}
     </BrandingContext.Provider>
   );
