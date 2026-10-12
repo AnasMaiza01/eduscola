@@ -278,7 +278,6 @@ export const FR: Record<string, string> = {
 // Students
   'Add Student': 'Ajouter un étudiant',
   'Search students by name…': 'Rechercher un étudiant par nom…',
-  'No students yet': 'Aucun étudiant pour le moment',
   'Set password': 'Définir le mot de passe',
 // Teachers
   'Add Teacher': 'Ajouter un enseignant',
