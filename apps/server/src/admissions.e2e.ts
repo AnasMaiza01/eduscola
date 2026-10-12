@@ -158,6 +158,18 @@ async function main(): Promise<void> {
   const students = (await send('GET', '/students', acme)).body.students as any[];
   check('converted student appears in Students list', students.some((s) => s.email === 'ada@apply.test'));
 
+  // Feedback #468: an accepted applicant whose email already belongs to an active
+  // student used to fail with the raw "students__student_email_active_key" error.
+  const existingStudent = await send('POST', '/students', acme, { name: 'Grace Hopper', email: 'grace@apply.test' });
+  const existingId = existingStudent.body.student?.id;
+  const returning = (await send('POST', '/applicants/public', undefined, { tenantId: 'acme', firstName: 'Grace', lastName: 'Hopper', email: 'grace@apply.test', programId: program.id })).body.applicant;
+  await send('PATCH', `/applicants/${returning.id}`, acme, { status: 'under_review' });
+  await send('PATCH', `/applicants/${returning.id}`, acme, { status: 'accepted' });
+  const conv2 = await send('POST', `/applicants/${returning.id}/convert`, acme, {});
+  check('convert when the email is already a student → 2xx, links the existing record', conv2.ok && String(conv2.body.student?.id) === String(existingId) && String(conv2.body.student?.applicant_id) === String(returning.id));
+  const sameEmail = ((await send('GET', '/students', acme)).body.students as any[]).filter((s) => s.email === 'grace@apply.test');
+  check('no duplicate student row created', sameEmail.length === 1);
+
   // ==========================================================================
   banner('6. Stats');
   const stats = (await send('GET', '/applicants/stats', acme)).body.stats;

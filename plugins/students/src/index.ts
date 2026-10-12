@@ -1427,6 +1427,35 @@ const students: PluginModule = {
       bind('phone2', pick(body, 'phone2', 'phone2'));
       bind('address', pick(body, 'address', 'address'));
 
+      // The email is unique among active students (students__student_email_active_key).
+      // An accepted applicant who is ALREADY a student (a returning student, or a
+      // second application) used to hit that raw constraint error. Link the
+      // application to the existing record instead of inserting a duplicate — unless
+      // that record is already tied to a different application, which is a genuine
+      // conflict staff must look at.
+      const existing = await ctx.db.query<{ id: string; name: string; email: string; program_id: string | null; applicant_id: string | null; created_at: string }>(
+        `SELECT id, name, email, program_id, applicant_id, created_at FROM students__student
+          WHERE email = $1 AND deleted_at IS NULL`,
+        [email],
+      );
+      if (existing[0]) {
+        const found = existing[0];
+        if (found.applicant_id && found.applicant_id !== applicantId) {
+          throw new Error(`a student with the email ${email} already exists and is linked to another application`);
+        }
+        if (!found.applicant_id && applicantId) {
+          await ctx.tx(async (t) => {
+            await t.query(
+              'UPDATE students__student SET applicant_id = $2, updated_at = now() WHERE id = $1',
+              [found.id, applicantId],
+            );
+          });
+          found.applicant_id = String(applicantId);
+        }
+        ctx.logger.info('applicant linked to existing student', { id: found.id, applicantId });
+        return { student: found, alreadyStudent: true };
+      }
+
       const student = await ctx.tx(async (t) => {
         const placeholders = values.map((_, i) => `$${i + 1}`).join(', ');
         const rows = await t.query<{ id: string; name: string; email: string; program_id: string | null; applicant_id: string | null; created_at: string }>(
