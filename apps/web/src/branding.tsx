@@ -87,7 +87,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       // theme is a dashboard (post-login) look, never a sign-in one. Force light
       // here regardless of what the endpoint says (the server also forces it), so
       // no dark surface can ever reach the sign-in page.
-      applyBrandingSideEffects(p?.tenantName ?? null, p?.faviconUrl ?? null, p?.primaryColor, p?.secondaryColor, p?.logoUrl ?? null, false);
+      applyBrandingSideEffects(p?.tenantName ?? null, p?.faviconUrl ?? null, p?.primaryColor, p?.secondaryColor, p?.logoUrl ?? null, false, !!p?.theme && p.theme !== 'default');
     } catch {
       /* keep defaults — a missing/unreachable branding endpoint must not break the app */
     } finally {
@@ -126,9 +126,9 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     if (applied && applied.kind === kind && applied.branding === branding) return;
     appliedRef.current = { kind, branding };
     if (tenantSurface) {
-      applyBrandingSideEffects(branding.name, branding.faviconUrl, branding.primaryColor, branding.secondaryColor, branding.logoUrl, branding.dark);
+      applyBrandingSideEffects(branding.name, branding.faviconUrl, branding.primaryColor, branding.secondaryColor, branding.logoUrl, branding.dark, !!branding.theme && branding.theme !== 'default');
     } else {
-      applyBrandingSideEffects(null, null, undefined, undefined, null, false);
+      applyBrandingSideEffects(null, null, undefined, undefined, null, false, false);
     }
   }, [branding, location.pathname]);
 
@@ -189,6 +189,8 @@ function applyBrandingSideEffects(
   secondary: string | undefined,
   logoUrl: string | null,
   dark: boolean,
+  /** A theme other than 'default' is selected: its palette is final, never re-derived from the logo. */
+  explicitTheme: boolean,
 ): void {
   const title = name ? `${name} — EduScola` : DEFAULT_TITLE;
   const faviconHref = faviconUrl || DEFAULT_FAVICON;
@@ -209,8 +211,10 @@ function applyBrandingSideEffects(
   // FROM the logo so the sign-in page (and the app) matches it. Explicit colours
   // ALWAYS win — this only runs on the DEFAULT theme with the platform-default
   // palette — so it is additive and an Admin can override it from Settings (a
-  // picked theme sets non-default colours, so this is skipped for themed tenants).
-  if (!dark && logoUrl && sameColor(p, DEFAULT_PRIMARY_COLOR) && sameColor(s, DEFAULT_SECONDARY_COLOR)) {
+  // picked theme is skipped via `explicitTheme` — the platform's own blue "Default" theme
+  // has the very same hex values as the unset palette, so comparing colours alone
+  // would repaint it with the logo's and make that theme look unselectable).
+  if (!dark && !explicitTheme && logoUrl && sameColor(p, DEFAULT_PRIMARY_COLOR) && sameColor(s, DEFAULT_SECONDARY_COLOR)) {
     void extractLogoPalette(logoUrl).then((palette) => {
       if (!palette || generation !== themeGeneration) return; // superseded by newer branding
       applyTenantTheme(palette.primary, palette.secondary ?? DEFAULT_SECONDARY_COLOR);

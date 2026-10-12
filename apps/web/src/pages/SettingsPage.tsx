@@ -64,7 +64,7 @@ export function SettingsPage() {
   const storedIsDefault =
     (branding?.primaryColor ?? DEFAULT_PRIMARY_COLOR).toLowerCase() === DEFAULT_PRIMARY_COLOR.toLowerCase() &&
     (branding?.secondaryColor ?? DEFAULT_SECONDARY_COLOR).toLowerCase() === DEFAULT_SECONDARY_COLOR.toLowerCase();
-  const deriveFromLogo = storedIsDefault && !branding?.dark && !!(logo !== undefined ? logo : branding?.logoUrl);
+  const deriveFromLogo = storedIsDefault && !branding?.dark && (!branding?.theme || branding.theme === 'default') && !!(logo !== undefined ? logo : branding?.logoUrl);
   const logoForPalette = logo !== undefined ? logo : branding?.logoUrl ?? null;
   useEffect(() => {
     let live = true;
