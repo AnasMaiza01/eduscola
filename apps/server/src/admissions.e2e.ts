@@ -167,6 +167,7 @@ async function main(): Promise<void> {
   await send('PATCH', `/applicants/${returning.id}`, acme, { status: 'accepted' });
   const conv2 = await send('POST', `/applicants/${returning.id}/convert`, acme, {});
   check('convert when the email is already a student → 2xx, links the existing record', conv2.ok && String(conv2.body.student?.id) === String(existingId) && String(conv2.body.student?.applicant_id) === String(returning.id));
+  check('convert reports alreadyStudent only when it linked an existing record', conv2.body.alreadyStudent === true && conv.body.alreadyStudent === false);
   const sameEmail = ((await send('GET', '/students', acme)).body.students as any[]).filter((s) => s.email === 'grace@apply.test');
   check('no duplicate student row created', sameEmail.length === 1);
 
