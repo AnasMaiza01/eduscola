@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { modalHost } from '../components/ui/Modal';
+import { modalHost, ConfirmModal } from '../components/ui/Modal';
 import { StudentPicker } from '../components/StudentPicker';
 import { FileText, Loader2, FilePlus2, Eye, Trash2, X, Printer } from 'lucide-react';
 import {
@@ -83,12 +83,22 @@ export function TranscriptsPage() {
     }
   }
 
-  async function remove(id: string) {
+  // Deleting a generated transcript waits for a confirmation dialog (feedback #477).
+  const [deleting, setDeleting] = useState<Transcript | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
+
+  async function confirmRemove() {
+    if (!deleting) return;
+    setDeletingBusy(true);
     try {
-      await apiDeleteTranscript(id);
+      await apiDeleteTranscript(deleting.id);
+      setDeleting(null);
       await reload();
     } catch (e) {
       setError((e as Error).message);
+      setDeleting(null);
+    } finally {
+      setDeletingBusy(false);
     }
   }
 
@@ -170,7 +180,7 @@ export function TranscriptsPage() {
                           <button
                             className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
                             title="Delete"
-                            onClick={() => remove(t.id)}
+                            onClick={() => setDeleting(t)}
                           >
                             <Trash2 size={15} />
                           </button>
@@ -186,6 +196,16 @@ export function TranscriptsPage() {
       </div>
 
       {viewing && <TranscriptView transcript={viewing} onClose={() => setViewing(null)} />}
+      {deleting && (
+        <ConfirmModal
+          title="Delete this transcript?"
+          description={`The transcript generated on ${when(deleting.generatedAt)} for ${deleting.studentName ?? `#${deleting.studentId}`} will be deleted. You can generate a new one at any time.`}
+          confirmLabel="Delete"
+          busy={deletingBusy}
+          onConfirm={() => void confirmRemove()}
+          onClose={() => setDeleting(null)}
+        />
+      )}
     </div>
   );
 }
