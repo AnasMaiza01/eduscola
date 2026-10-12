@@ -62,7 +62,7 @@ export function StudentPicker({
 
   // What the input displays: the chosen student's name while closed, the
   // search text while the user is typing.
-  const shown = open ? query : (selected ? `${classOf(selected) ? `${classOf(selected)} · ` : ''}${selected.name}` : '');
+  const shown = open ? query : (selected ? `${selected.name}${classOf(selected) ? ` · ${classOf(selected)}` : ''}` : '');
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -193,6 +193,10 @@ export function StudentPicker({
           <ChevronDown size={14} className="pointer-events-none text-surface-400" />
         </div>
       </div>
+      {/* The e-mail identifies a person but clutters a list of two thousand, so it only appears once one is chosen. */}
+      {selected && !open && selected.email && (
+        <p className="mt-1 truncate text-xs text-surface-500">{selected.email}</p>
+      )}
       {open && !disabled && pos && createPortal(
         <ul
           ref={listRef}
@@ -222,11 +226,8 @@ export function StudentPicker({
                   (i === active ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200' : 'text-surface-800 dark:text-surface-100')
                 }
               >
-                <span className="truncate font-medium">
-                  {classOf(s) && <span className="mr-1.5 rounded bg-surface-100 px-1.5 py-0.5 text-xs font-semibold text-surface-600 dark:bg-surface-800 dark:text-surface-300">{classOf(s)}</span>}
-                  {s.name}
-                </span>
-                <span className="shrink-0 truncate text-xs text-surface-400">{s.email ?? `#${s.id}`}</span>
+                <span className="truncate font-medium">{s.name}</span>
+                {classOf(s) && <span className="shrink-0 truncate rounded bg-surface-100 px-1.5 py-0.5 text-xs font-semibold text-surface-600 dark:bg-surface-800 dark:text-surface-300">{classOf(s)}</span>}
               </li>
             ))
           )}
