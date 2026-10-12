@@ -286,6 +286,23 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   // picker and could not reach their grades at all (feedback #437).
   const visibleClasses = classes;
 
+  // The class picker: with ~100 classes a flat grid is a scroll hunt, so it is
+  // searchable (name / filière) and grouped by filière, each group headed by its
+  // programme and class count (feedback #474).
+  const [classQuery, setClassQuery] = useState('');
+  const classGroups = useMemo(() => {
+    const q = classQuery.trim().toLowerCase();
+    const groups = new Map<string, ClassItem[]>();
+    for (const c of visibleClasses) {
+      if (q && !`${c.name} ${c.program_name ?? ''} ${c.level ?? ''}`.toLowerCase().includes(q)) continue;
+      const key = c.program_name || '';
+      groups.set(key, [...(groups.get(key) ?? []), c]);
+    }
+    return [...groups.entries()]
+      .map(([program, list]) => ({ program, list: [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })) }))
+      .sort((a, b) => (a.program === '' ? 1 : b.program === '' ? -1 : a.program.localeCompare(b.program)));
+  }, [visibleClasses, classQuery]);
+
   // A teacher with ONE class for the year lands straight on its roster instead
   // of an empty page behind a one-option dropdown (#458). Runs after the
   // "am I a teacher" lookup so the subject list is filtered to theirs.
@@ -585,28 +602,50 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
           ) : (
             // One click per class instead of a dropdown-then-wait (#458).
             <div className="space-y-3 p-4">
-              <p className="text-sm font-medium text-surface-600 dark:text-surface-300">{t('Pick a class to enter grades.')}</p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {visibleClasses.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => void loadClass(String(c.id))}
-                    className="group flex items-center gap-3 rounded-xl border border-surface-200 p-4 text-left transition hover:border-brand-300 hover:bg-brand-50/50 dark:border-surface-700 dark:hover:border-brand-500/40 dark:hover:bg-brand-500/5"
-                  >
-                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
-                      <Users size={18} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold" data-no-translate>{c.name}</span>
-                      <span className="block truncate text-xs text-surface-500">
-                        {[c.program_name, c.student_count ? `${c.student_count} ${t(c.student_count === 1 ? 'student' : 'students')}` : null].filter(Boolean).join(' · ') || '\u00a0'}
-                      </span>
-                    </span>
-                    <ChevronRight size={16} className="shrink-0 text-surface-300 transition group-hover:translate-x-0.5 group-hover:text-brand-500" />
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm font-medium text-surface-600 dark:text-surface-300">{t('Pick a class to enter grades.')}</p>
+                <div className="relative w-full sm:w-72">
+                  <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
+                  <input
+                    className="field h-9 w-full pl-9"
+                    placeholder={t('Search a class or programme…')}
+                    value={classQuery}
+                    onChange={(e) => setClassQuery(e.target.value)}
+                  />
+                </div>
               </div>
+              {classGroups.length === 0 && (
+                <p className="py-8 text-center text-sm text-surface-500">{t('No class matches your search.')}</p>
+              )}
+              {classGroups.map((g) => (
+                <section key={g.program || 'none'} className="space-y-2">
+                  <h3 className="flex items-baseline gap-2 text-sm font-semibold text-surface-700 dark:text-surface-200">
+                    <span data-no-translate>{g.program || t('Other classes')}</span>
+                    <span className="rounded-full bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-500 dark:bg-surface-800">{g.list.length}</span>
+                  </h3>
+                  <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                    {g.list.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => void loadClass(String(c.id))}
+                        className="group flex items-center gap-3 rounded-xl border border-surface-200 p-3 text-left transition hover:border-brand-300 hover:bg-brand-50/50 dark:border-surface-700 dark:hover:border-brand-500/40 dark:hover:bg-brand-500/5"
+                      >
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
+                          <Users size={16} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-semibold leading-snug" data-no-translate>{c.name}</span>
+                          <span className="block text-xs text-surface-500">
+                            {c.student_count ? `${c.student_count} ${t(c.student_count === 1 ? 'student' : 'students')}` : t('No students yet')}
+                          </span>
+                        </span>
+                        <ChevronRight size={16} className="shrink-0 text-surface-300 transition group-hover:translate-x-0.5 group-hover:text-brand-500" />
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ))}
             </div>
           )
         ) : loading ? (
