@@ -1,9 +1,7 @@
 import { useEffect, useState, FormEvent } from 'react';
-import { useAcademicYear } from '../academic-year';
 import {
   Award,
   FileText,
-  Users,
   Briefcase,
   BarChart3,
   Loader2,
@@ -15,14 +13,10 @@ import {
   Upload,
   PenLine,
   CheckCircle2,
-  ShieldCheck,
   Building2,
 } from 'lucide-react';
 import {
   apiListInternships,
-  apiUpdateInternship,
-  apiValidateSupervisors,
-  apiListTeachers,
   apiListInternshipDocuments,
   apiOpenInternshipDocument,
   apiUploadInternshipDocument,
@@ -46,7 +40,6 @@ import {
   Internship,
   InternshipDocument,
   InternshipDocumentKind,
-  Teacher,
   Company,
   CompanyInput,
   Offer,
@@ -66,7 +59,7 @@ import { PageTabs } from '../components/ui/Tabs';
  * DISPLAYED as "Internships" (not the French "Stages" — see the `raw`
  * sidebar entry and `data-no-translate` h1) even though the component/file
  * keep the "Stages" name internally (formerly two sidebar items: this page's
- * documents/encadrement/offers/dashboard tabs, plus a separate "Internships"
+ * documents/offers/dashboard tabs, plus a separate "Internships"
  * link for the list itself). The "Overview" tab renders `InternshipsList` —
  * the exact same stats/filters/table/modals as the standalone
  * /dashboard/internships route that Teacher/Student/Parent still use for
@@ -79,14 +72,13 @@ import { PageTabs } from '../components/ui/Tabs';
  * dashboard tying it all together.
  */
 
-type Tab = 'internships' | 'documents' | 'encadrement' | 'offers' | 'dashboard';
+type Tab = 'internships' | 'documents' | 'offers' | 'dashboard';
 // Tab label is "Overview" (not "Internships") — the page itself is already
 // titled "Internships" (see the h1 below), so the first tab would otherwise
 // duplicate the page name.
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'internships', label: 'Overview', icon: <Award size={16} /> },
   { key: 'documents', label: 'Documents', icon: <FileText size={16} /> },
-  { key: 'encadrement', label: 'Encadrement', icon: <Users size={16} /> },
   { key: 'offers', label: 'Offres & Candidatures', icon: <Briefcase size={16} /> },
   { key: 'dashboard', label: 'Tableau de bord', icon: <BarChart3 size={16} /> },
 ];
@@ -100,12 +92,11 @@ export function StagesPage() {
             language, not machine-translated to "Stages" when lang=fr (see
             the matching `raw: true` sidebar entry in AppShell.tsx). */}
         <h1 className="text-2xl font-bold tracking-tight" data-no-translate>Internships</h1>
-        <p className="mt-1 text-surface-500">Documents, encadrement, offres & candidatures: the internship lifecycle in one place.</p>
+        <p className="mt-1 text-surface-500">Documents, offres & candidatures: the internship lifecycle in one place.</p>
       </div>
       <PageTabs label="Internships" value={tab} onChange={setTab} tabs={TABS}>
         {tab === 'internships' && <InternshipsList />}
         {tab === 'documents' && <DocumentsTab />}
-        {tab === 'encadrement' && <SupervisionTab />}
         {tab === 'offers' && <OffersTab />}
         {tab === 'dashboard' && <DashboardTab />}
       </PageTabs>
@@ -328,180 +319,6 @@ function readAsBase64(file: File): Promise<string> {
     reader.onerror = () => reject(new Error('Failed to read file'));
     reader.readAsDataURL(file);
   });
-}
-
-/* ============================ 2. Encadrement ============================ */
-
-function SupervisionTab() {
-  const toast = useToast();
-  const { academicYearId } = useAcademicYear();
-  const [internships, setInternships] = useState<Internship[]>([]);
-  const [teachers, setTeachers] = useState<Teacher[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState<Internship | null>(null);
-
-  async function reload() {
-    setLoading(true);
-    try {
-      const [i, t] = await Promise.all([apiListInternships(), apiListTeachers({ academicYearId })]);
-      setInternships(i);
-      setTeachers(t);
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    } finally {
-      setLoading(false);
-    }
-  }
-  useEffect(() => { reload(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function validate(i: Internship) {
-    try {
-      await apiValidateSupervisors(i.id);
-      toast('Supervisors validated', 'success');
-      await reload();
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    }
-  }
-
-  return (
-    <div className="card p-0 overflow-hidden">
-      {loading ? (
-        <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
-      ) : internships.length === 0 ? (
-        <div className="py-12 text-center text-sm text-surface-400">No internships yet.</div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                <th className="px-4 py-2">Student</th>
-                <th className="px-4 py-2">Academic supervisor</th>
-                <th className="px-4 py-2">Professional supervisor</th>
-                <th className="px-4 py-2">Status</th>
-                <th className="px-4 py-2 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-              {internships.map((i) => (
-                <tr key={i.id}>
-                  <td className="px-4 py-2 font-medium">{i.studentName ?? i.studentId}<span className="block text-xs font-normal text-surface-400">{i.company}</span></td>
-                  <td className="px-4 py-2">{i.supervisorTeacherName ?? <span className="text-surface-400">Not assigned</span>}</td>
-                  <td className="px-4 py-2">
-                    {i.professionalSupervisorName ? (
-                      <>
-                        {i.professionalSupervisorName}
-                        {i.professionalSupervisorEmail && <span className="block text-xs text-surface-400">{i.professionalSupervisorEmail}</span>}
-                      </>
-                    ) : <span className="text-surface-400">Not assigned</span>}
-                  </td>
-                  <td className="px-4 py-2">
-                    {i.supervisorsValidated ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-                        <ShieldCheck size={12} /> Validated
-                      </span>
-                    ) : (
-                      <span className="text-xs text-surface-400">Pending</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2 text-right">
-                    <div className="flex justify-end gap-1">
-                      <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10" onClick={() => setEditing(i)}>
-                        Assign
-                      </button>
-                      {!i.supervisorsValidated && i.supervisorTeacherId && i.professionalSupervisorName && (
-                        <button className="rounded-lg px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-500/10" onClick={() => validate(i)}>
-                          Validate
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {editing && (
-        <SupervisorModal
-          internship={editing}
-          teachers={teachers}
-          onClose={() => setEditing(null)}
-          onSaved={async () => { setEditing(null); await reload(); }}
-        />
-      )}
-    </div>
-  );
-}
-
-function SupervisorModal({ internship, teachers, onClose, onSaved }: { internship: Internship; teachers: Teacher[]; onClose: () => void; onSaved: () => void | Promise<void> }) {
-  const [supervisorTeacherId, setSupervisorTeacherId] = useState(internship.supervisorTeacherId ?? '');
-  const [name, setName] = useState(internship.professionalSupervisorName ?? '');
-  const [email, setEmail] = useState(internship.professionalSupervisorEmail ?? '');
-  const [phone, setPhone] = useState(internship.professionalSupervisorPhone ?? '');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      await apiUpdateInternship(internship.id, {
-        supervisorTeacherId: supervisorTeacherId || null,
-        professionalSupervisorName: name.trim() || null,
-        professionalSupervisorEmail: email.trim() || null,
-        professionalSupervisorPhone: phone.trim() || null,
-      });
-      await onSaved();
-    } catch (err) {
-      setError((err as Error).message);
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Overlay onClose={onClose}>
-      <form onSubmit={onSubmit} className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Assign supervisors</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
-        </div>
-        <p className="text-xs text-surface-500">{internship.studentName ?? internship.studentId} · {internship.company}</p>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Academic supervisor (teacher)</label>
-          <select className="field" value={supervisorTeacherId} onChange={(e) => setSupervisorTeacherId(e.target.value)}>
-            <option value="">None</option>
-            {teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-        </div>
-        <div className="space-y-3 rounded-lg border border-surface-200 p-3 dark:border-surface-700">
-          <p className="text-xs font-semibold uppercase tracking-wide text-surface-400">Professional supervisor (maître de stage)</p>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
-            <input className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sami Ben Ali" />
-          </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Email</label>
-              <input className="field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Phone</label>
-              <input className="field" value={phone} onChange={(e) => setPhone(e.target.value)} />
-            </div>
-          </div>
-        </div>
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <div className="flex justify-end gap-2 pt-2">
-          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={saving}>
-            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null} Save
-          </button>
-        </div>
-      </form>
-    </Overlay>
-  );
 }
 
 /* =================== 3. Offres & Candidatures =================== */
