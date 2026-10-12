@@ -183,7 +183,7 @@ export function SettingsPage() {
         </div>
       )}
 
-      <ThemePicker />
+      <ThemePicker brand={{ primary: currentPrimary, secondary: currentSecondary }} />
 
       {/* Logo */}
       <section className="card space-y-4">
@@ -395,7 +395,7 @@ export function SettingsPage() {
  * ones are shown greyed with the plan they need. Selecting a theme OVERRIDES the
  * custom brand colours below; the "Default" theme hands control back to them.
  */
-function ThemePicker() {
+function ThemePicker({ brand }: { brand: { primary: string; secondary: string } }) {
   const { refresh } = useBranding();
   const toast = useToast();
   const [themes, setThemes] = useState<ThemeListEntry[] | null>(null);
@@ -444,6 +444,10 @@ function ThemePicker() {
             <ThemeCard
               key={t.id}
               theme={t}
+              // "Default" means "use the school's OWN colours" (custom or taken from
+              // the logo), so its preview shows those, not the stock indigo it
+              // declares (feedback #479).
+              brand={t.id === 'default' ? brand : undefined}
               active={t.id === current}
               applying={applying === t.id}
               onPick={() => pick(t)}
@@ -458,16 +462,19 @@ function ThemePicker() {
 /** One selectable theme: a live colour preview + name/description, or a lock. */
 function ThemeCard({
   theme,
+  brand,
   active,
   applying,
   onPick,
 }: {
   theme: ThemeListEntry;
+  /** Overrides the preview's primary/accent (the Default theme follows the school's own colours). */
+  brand?: { primary: string; secondary: string };
   active: boolean;
   applying: boolean;
   onPick: () => void;
 }) {
-  const c = theme.colors;
+  const c = brand ? { ...theme.colors, primary: brand.primary, accent: brand.secondary } : theme.colors;
   const locked = !theme.available;
   const tierLabel = theme.requires.charAt(0).toUpperCase() + theme.requires.slice(1);
   return (
