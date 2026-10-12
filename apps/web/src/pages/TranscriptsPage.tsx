@@ -102,7 +102,7 @@ export function TranscriptsPage() {
       </div>
 
       {!learner && (
-      <div className="card flex flex-wrap items-end gap-4">
+      <div className="card flex flex-wrap items-start gap-4">
         <div className="min-w-[240px] flex-1">
           {/* Empty = every student's transcripts (the list below); picking one narrows it and enables Generate. */}
           <StudentPicker
@@ -112,8 +112,9 @@ export function TranscriptsPage() {
             placeholder="All students: type a name or class to pick one…"
           />
         </div>
+        {/* items-start + a label-height offset: the picker grows an e-mail line under the input once a student is chosen, which with items-end dropped the button below the input. */}
         {mayWrite && (
-          <button className="btn-primary" onClick={generate} disabled={!studentId || generating}>
+          <button className="btn-primary sm:mt-[1.625rem]" onClick={generate} disabled={!studentId || generating}>
             {generating ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <FilePlus2 size={16} className="mr-1.5" />}
             Generate {studentName ? `for ${studentName}` : 'transcript'}
           </button>
