@@ -254,8 +254,11 @@ export function EntityPicker({
                   (i === active ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200' : 'text-surface-800 dark:text-surface-100')
                 }
               >
-                <span className="truncate font-medium">{o.label}</span>
-                {o.hint ? <span className="shrink-0 truncate text-xs text-surface-400">{o.hint}</span> : null}
+                {/* Name in bold, secondary text to the right. Both truncate: a long
+                    hint (a filière's full name) used to be shrink-0 and squeezed the
+                    NAME out of the row (feedback #471). */}
+                <span className="max-w-[60%] shrink-0 truncate font-semibold">{o.label}</span>
+                {o.hint ? <span className="min-w-0 flex-1 truncate text-right text-xs text-surface-500 dark:text-surface-400" title={o.hint}>{o.hint}</span> : null}
               </li>
             ))
           )}
