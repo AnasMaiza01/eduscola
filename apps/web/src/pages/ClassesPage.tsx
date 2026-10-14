@@ -340,7 +340,6 @@ export function ClassModal({
   const [form, setForm] = useState<ClassInput>({
     name: item?.name ?? '',
     capacity: item?.capacity ?? 30,
-    schedule: item?.schedule ?? '',
     hoursPerWeek: item?.hours_per_week ?? 0,
     programId: item?.program_id ?? '',
     level: item?.level ?? '',
@@ -505,7 +504,6 @@ export function ClassModal({
         academicYearId: academicYearId ?? null,
         name: form.name.trim(),
         capacity: Number(form.capacity) || 1,
-        schedule: (form.schedule ?? '').toString().trim() || null,
         // Never typed: the filière's figure, or — when there is nothing to
         // inherit from — the stored value left as it is (it feeds teacher
         // payroll, so an edit of another field must not zero it).
@@ -517,7 +515,6 @@ export function ClassModal({
       else
         await apiCreateClass({
           ...payload,
-          schedule: payload.schedule ?? undefined,
           programId: payload.programId ?? undefined,
           level: payload.level ?? undefined,
         });
@@ -626,12 +623,6 @@ export function ClassModal({
               </>
             )}
           </div>
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            {t('Schedule')} <span className="text-surface-400">({t('optional')})</span>
-          </label>
-          <input className="field" value={form.schedule ?? ''} onChange={(e) => set('schedule', e.target.value)} placeholder={t('e.g. Mon/Wed 10:00')} />
         </div>
         {/*
           Grading formula. Only on EDIT: it needs a class id, and saving it is a
