@@ -2360,7 +2360,7 @@ export interface ExamInput {
   coefficient?: number;
   description?: string | null;
   academicYearId?: string;
-  courseId?: string;
+  courseId?: string | null;
   semester?: string;
   session?: string;
   status?: string;

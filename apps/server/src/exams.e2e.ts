@@ -141,6 +141,13 @@ async function main(): Promise<void> {
   check('getById → 200 + exam', got.status === 200 && got.body.exam.id === eid);
   const upd = await send('PATCH', `/exams/${eid}`, acme, { room: 'B-202', coefficient: 3 });
   check('update patches room + coefficient', upd.ok && upd.body.exam.room === 'B-202' && upd.body.exam.coefficient === 3);
+  // Feedback #473: the exam's subject can be changed after creation, and cleared.
+  const setSubject = await send('PATCH', `/exams/${eid}`, acme, { courseId: '4242' });
+  check('update sets the exam subject (courseId)', setSubject.ok && String(setSubject.body.exam.courseId) === '4242');
+  const keptSubject = await send('PATCH', `/exams/${eid}`, acme, { coefficient: 2 });
+  check('an update that omits courseId keeps it', keptSubject.ok && String(keptSubject.body.exam.courseId) === '4242');
+  const clearedSubject = await send('PATCH', `/exams/${eid}`, acme, { courseId: null });
+  check('courseId null clears the subject', clearedSubject.ok && clearedSubject.body.exam.courseId === null);
   check('delete → 2xx', (await send('DELETE', `/exams/${eid}`, acme)).ok);
   check('getById after delete → 404', (await send('GET', `/exams/${eid}`, acme)).status === 404);
 

@@ -23,7 +23,8 @@ const OVERLAY = 'div.fixed.inset-0.z-50';
 test.describe('exams', () => {
   test('an admin schedules an exam, generates seating, and the enrolled student sees it on their schedule', async ({ adminPage, studentPage, seedData }) => {
     const klass = seedData.classes[0]; // "Algebra I — Group A" — seedData.students[0] is enrolled
-    const examName = `UI Midterm ${`${Date.now()}`.slice(-6)}`;
+    // The exam is named after its subject (feedback #473) — the class's own course.
+    const examName = seedData.courses[0].name;
     const futureDate = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
 
     await adminPage.goto('/dashboard/exams');
@@ -32,8 +33,8 @@ test.describe('exams', () => {
     await adminPage.getByRole('button', { name: 'Schedule Exam' }).click();
 
     const modal = adminPage.locator(OVERLAY);
-    await fieldByLabel(modal, 'Name').fill(examName);
     await selectByText(fieldByLabel(modal, 'Class'), klass.name);
+    await selectByText(fieldByLabel(modal, 'Exam subject'), examName);
     await fieldByLabel(modal, 'Date').fill(futureDate);
     // A room is required for the seating generator's capacity guard.
     await selectByText(fieldByLabel(modal, 'Exam room'), seedData.room.name);

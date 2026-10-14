@@ -60,6 +60,7 @@ export const UpdateExamSchema = z
     invigilators: z.array(z.string().min(1)).max(10).optional(),
     coefficient: z.number().positive().optional(),
     description: z.string().min(1).nullable().optional(),
+    courseId: z.string().min(1).nullable().optional(), // the subject (matière) examined
     semester: z.enum(EXAM_SEMESTERS).nullable().optional(),
     session: z.enum(EXAM_SESSIONS).optional(),
     status: z.enum(EXAM_STATUSES).optional(),

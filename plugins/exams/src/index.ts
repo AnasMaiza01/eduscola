@@ -350,6 +350,7 @@ const exams: PluginModule = {
                   semester    = CASE WHEN $15::boolean THEN $16 ELSE semester END,
                   session     = COALESCE($17, session),
                   status      = COALESCE($18, status),
+                  course_id   = CASE WHEN $19::boolean THEN $20 ELSE course_id END,
                   updated_at  = now()
             WHERE id = $1
           RETURNING id`,
@@ -372,6 +373,8 @@ const exams: PluginModule = {
             p.semester ?? null,
             p.session ?? null,
             p.status ?? null,
+            p.courseId !== undefined,
+            p.courseId ?? null,
           ],
         );
         if (!rows[0]) throw new Error('exam not found');

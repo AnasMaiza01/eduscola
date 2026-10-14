@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { Armchair, FileSpreadsheet, Plus, Loader2, Pencil, Printer, Trash2, UserX, ChevronLeft, ChevronRight, X , Download, AlertTriangle } from 'lucide-react';
-import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, apiListTeachers, apiListRooms, apiGenerateExamSeating, apiGetExamSeating, apiGetClassStudents, apiGetExamAbsences, apiMarkExamAbsence, apiRemoveExamAbsence, apiOpenDocumentPdf, Exam, ExamInput, ExamSeat, ExamAbsence, ClassItem, Teacher, Room, RosterStudent } from '../api';
+import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, apiListCourses, apiListCourseTeachers, apiListModules, apiListTeachers, apiListRooms, apiGenerateExamSeating, apiGetExamSeating, apiGetClassStudents, apiGetExamAbsences, apiMarkExamAbsence, apiRemoveExamAbsence, apiOpenDocumentPdf, Exam, ExamInput, ExamSeat, ExamAbsence, ClassItem, Course, Module, Teacher, Room, RosterStudent } from '../api';
+import { classStudyYear, programmeCoursesFor } from './ClassesPage';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
@@ -459,6 +460,7 @@ function ExamModal({
 }) {
   const [form, setForm] = useState<ExamInput>({
     classId: exam?.classId ?? '',
+    courseId: exam?.courseId ?? '',
     name: exam?.name ?? '',
     date: exam?.date ?? '',
     startTime: exam?.startTime ?? '09:00',
@@ -484,6 +486,58 @@ function ExamModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof ExamInput>(k: K, v: ExamInput[K]) => setForm((f) => ({ ...f, [k]: v }));
+
+  /*
+   * Feedback #473: an exam is planned for a CLASS and one of ITS SUBJECTS, not a
+   * free-typed name. The list is what the class actually takes — the filière's
+   * subjects for its year, plus the subjects it has a teacher assigned for, plus
+   * the class's own legacy course — and the exam is named after the subject.
+   * `semester` is read off the subject's module, so it is no longer asked
+   * unless the study plan does not position the subject. A class with no
+   * subject at all falls back to a typed name so scheduling is never blocked.
+   */
+  interface SubjectOpt { id: string; name: string; semester: 'S1' | 'S2' | null }
+  const [subjects, setSubjects] = useState<SubjectOpt[] | null>(null);
+  useEffect(() => {
+    const klass = classes.find((c) => String(c.id) === String(form.classId));
+    if (!klass) { setSubjects([]); return; }
+    let live = true;
+    setSubjects(null);
+    const programId = klass.program_id ? String(klass.program_id) : null;
+    Promise.all([
+      apiListCourseTeachers(String(klass.id)).catch(() => []),
+      programId ? apiListCourses().catch(() => [] as Course[]) : Promise.resolve([] as Course[]),
+      programId ? apiListModules({ programId }).catch(() => [] as Module[]) : Promise.resolve([] as Module[]),
+    ]).then(([assigned, courses, modules]) => {
+      if (!live) return;
+      const moduleById = new Map(modules.map((m) => [String(m.id), m]));
+      const courseById = new Map(courses.map((c) => [String(c.id), c]));
+      const semesterOf = (courseId: string): 'S1' | 'S2' | null => {
+        const mod = courseById.get(courseId)?.module_id ? moduleById.get(String(courseById.get(courseId)!.module_id)) : undefined;
+        return mod && (mod.semester === 1 || mod.semester === 2) ? (`S${mod.semester}` as 'S1' | 'S2') : null;
+      };
+      const out = new Map<string, SubjectOpt>();
+      const add = (id: unknown, name: unknown) => {
+        const key = String(id ?? '');
+        if (!key || out.has(key)) return;
+        out.set(key, { id: key, name: String(name ?? '') || key, semester: semesterOf(key) });
+      };
+      for (const c of programmeCoursesFor(courses, moduleById, programId, classStudyYear(klass.level ?? null))) add(c.id, c.name);
+      for (const a of assigned) add(a.courseId, a.courseName);
+      add(klass.course_id, klass.course_name);
+      // Editing keeps the subject the exam already carries, listed or not.
+      if (exam?.courseId && String(exam.classId) === String(klass.id)) add(exam.courseId, exam.courseName);
+      setSubjects([...out.values()]);
+    });
+    return () => { live = false; };
+  }, [form.classId, classes, exam?.courseId, exam?.classId, exam?.courseName]);
+  const subject = subjects?.find((o) => o.id === String(form.courseId ?? '')) ?? null;
+  const manualName = subjects !== null && subjects.length === 0 && !!form.classId;
+  const pickClass = (classId: string) => setForm((f) => ({ ...f, classId, courseId: '', name: f.classId === classId ? f.name : exam && classId === exam.classId ? exam.name : '' }));
+  const pickSubject = (courseId: string) => {
+    const opt = subjects?.find((o) => o.id === courseId) ?? null;
+    setForm((f) => ({ ...f, courseId, ...(opt?.semester ? { semester: opt.semester } : {}) }));
+  };
 
   // Advisory room-conflict check: exams live in their own table (not the
   // scheduling plugin's timetable slots), so nothing else in the app checks
@@ -511,9 +565,14 @@ function ExamModal({
     setSaving(true);
     setError(null);
     try {
+      // Named after the subject — unless an existing exam keeps its subject, in
+      // which case its own name is left alone rather than silently renamed.
+      const name = manualName ? form.name.trim() : subject && !(exam && exam.courseId === subject.id) ? subject.name : form.name.trim() || subject?.name || '';
+      if (!name) throw new Error('Choose the subject of the exam.');
       const payload: ExamInput = {
         ...form,
-        name: form.name.trim(),
+        name,
+        courseId: manualName ? (exam ? null : undefined) : form.courseId || (exam ? null : undefined),
         room: (form.room ?? '').toString().trim() || null,
         roomId: form.roomId || null,
         invigilators: form.invigilators ?? [],
@@ -541,31 +600,46 @@ function ExamModal({
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
-            <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required />
-          </div>
-          <div className="sm:col-span-2">
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Class</label>
-            <select className="field" value={form.classId} onChange={(e) => set('classId', e.target.value)} required>
+            <select className="field" value={form.classId} onChange={(e) => pickClass(e.target.value)} required>
               <option value="">Select a class…</option>
               {classes.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
-                  {c.course_name ? ` · ${c.course_name}` : ''}
+                  {c.program_name ? ` · ${c.program_name}` : c.course_name ? ` · ${c.course_name}` : ''}
                 </option>
               ))}
             </select>
+          </div>
+          <div className="sm:col-span-2">
+            {manualName ? (
+              <>
+                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Exam title</label>
+                <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required />
+                <p className="mt-1 text-xs text-surface-400">This class has no subject yet: type the exam's title.</p>
+              </>
+            ) : (
+              <>
+                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Exam subject</label>
+                <select className="field" value={form.courseId ?? ''} onChange={(e) => pickSubject(e.target.value)} required disabled={!form.classId || subjects === null}>
+                  <option value="">{!form.classId ? 'Select a class first…' : subjects === null ? 'Loading…' : 'Select a subject…'}</option>
+                  {(subjects ?? []).map((o) => (
+                    <option key={o.id} value={o.id}>{o.name}</option>
+                  ))}
+                </select>
+              </>
+            )}
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Date</label>
             <input className="field" type="date" value={form.date} onChange={(e) => set('date', e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Start</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Start time</label>
             <input className="field" type="time" value={form.startTime} onChange={(e) => set('startTime', e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">End</label>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">End time</label>
             <input className="field" type="time" value={form.endTime} onChange={(e) => set('endTime', e.target.value)} required />
           </div>
           <div>
@@ -637,19 +711,21 @@ function ExamModal({
               <p className="mt-1 text-xs text-surface-400">{(form.invigilators ?? []).length} selected</p>
             )}
           </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Semester</label>
-            <select className="field" value={form.semester ?? 'S1'} onChange={(e) => set('semester', e.target.value)}>
-              <option value="S1">S1</option>
-              <option value="S2">S2</option>
-            </select>
+          {(manualName || (subject && !subject.semester)) && (
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Semester</label>
+              <select className="field" value={form.semester ?? 'S1'} onChange={(e) => set('semester', e.target.value)}>
+                <option value="S1">S1</option>
+                <option value="S2">S2</option>
+              </select>
+            </div>
+          )}
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+              Observations <span className="text-surface-400">(optional)</span>
+            </label>
+            <textarea className="field min-h-[64px]" value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} />
           </div>
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-            Description <span className="text-surface-400">(optional)</span>
-          </label>
-          <textarea className="field min-h-[64px]" value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} />
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
