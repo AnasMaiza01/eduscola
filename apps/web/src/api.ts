@@ -1828,6 +1828,17 @@ export async function apiAssignCourseTeacher(id: string, input: { courseId: stri
   return (await res.json()).assignment as CourseTeacherAssignment;
 }
 
+/** PATCH /classes/:id/course-teachers/:courseId/cc-formula — the subject's CC formula for this class (its teacher, or an Admin). */
+export async function apiSetSubjectCcFormula(id: string, courseId: string, ccFormula: string | null): Promise<CourseTeacherAssignment> {
+  const res = await fetch(`${BASE}/classes/${id}/course-teachers/${courseId}/cc-formula`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ ccFormula }),
+  });
+  if (!res.ok) return classError(res, 'Failed to save the CC formula');
+  return (await res.json()).assignment as CourseTeacherAssignment;
+}
+
 /** DELETE /classes/:id/course-teachers/:courseId — remove a course-teacher assignment. */
 export async function apiRemoveCourseTeacher(id: string, courseId: string): Promise<void> {
   const res = await fetch(`${BASE}/classes/${id}/course-teachers/${courseId}`, { method: 'DELETE', headers: authHeader() });

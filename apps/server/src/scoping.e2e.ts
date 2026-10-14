@@ -61,7 +61,7 @@ async function main(): Promise<void> {
   }
   await repo.updateSubscription(TENANT, 'enterprise'); // unlock grades/exams/etc.
   // Clean for a re-runnable suite.
-  for (const table of ['grades__grade', 'classes__class_student', 'classes__class', 'students__student', 'teachers__teacher', 'courses__course']) {
+  for (const table of ['grades__grade', 'classes__class_course_teacher', 'classes__class_student', 'classes__class', 'students__student', 'teachers__teacher', 'courses__course']) {
     await db.tenantQuery(TENANT, `DELETE FROM ${table}`);
   }
 
@@ -141,6 +141,24 @@ async function main(): Promise<void> {
     'Permanent teacher POST /grades/bulk for OWN class → 2xx (any teacher may enter grades)',
     (await send('POST', '/grades/bulk', t2, { classId: k2, type: 'cc', grades: [{ studentId: s2Id, value: 9 }] })).ok,
   );
+
+  // -- A subject's CC formula is its teacher's to set (feedback #468) ---------
+  banner('3b. PATCH cc-formula: the subject\'s own teacher (or an Admin), nobody else');
+  const course2 = String((await send('POST', '/courses', admin, { name: 'Analysis', code: 'ANA101', credits: 3 })).body.course?.id ?? '');
+  await send('POST', `/classes/${k1}/course-teachers`, admin, { courseId, teacherId: t1Id, semester: 'S1' });
+  await send('POST', `/classes/${k1}/course-teachers`, admin, { courseId: course2, teacherId: t2Id });
+  const fPath = (cls: string, crs: string) => `/classes/${cls}/course-teachers/${crs}/cc-formula`;
+  const own = await send('PATCH', fPath(k1, courseId), t1, { ccFormula: '=50 %Note1 + 50 %Note2' });
+  check('Teacher PATCH cc-formula on THEIR subject → 2xx, formula stored', own.ok && own.body.assignment?.ccFormula === '=50 %Note1 + 50 %Note2');
+  check('...and the teacher + semester are untouched', String(own.body.assignment?.teacherId) === t1Id && own.body.assignment?.semester === 'S1');
+  check("Teacher PATCH cc-formula on a colleague's subject in the SAME class → 404", (await send('PATCH', fPath(k1, course2), t1, { ccFormula: 'x' })).status === 404);
+  check("Teacher PATCH cc-formula in ANOTHER teacher's class → 404", (await send('PATCH', fPath(k2, courseId), t1, { ccFormula: 'x' })).status === 404);
+  check('Student PATCH cc-formula → refused', (await send('PATCH', fPath(k1, courseId), s1, { ccFormula: 'x' })).status >= 400);
+  check('PATCH cc-formula without a token → 401', (await send('PATCH', fPath(k1, courseId), undefined, { ccFormula: 'x' })).status === 401);
+  check('PATCH cc-formula with a non-string → 400', (await send('PATCH', fPath(k1, courseId), t1, { ccFormula: 5 })).status === 400);
+  check('Admin PATCH cc-formula on a colleague\'s subject → 2xx', (await send('PATCH', fPath(k1, course2), admin, { ccFormula: 'Best 2 of 3' })).ok);
+  const cleared = await send('PATCH', fPath(k1, courseId), t1, { ccFormula: null });
+  check('PATCH cc-formula null clears it', cleared.ok && cleared.body.assignment?.ccFormula === null);
 
   // -- Student scoped to self -------------------------------------------------
   banner('4. Student sees only their own records');

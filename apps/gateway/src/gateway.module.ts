@@ -23,6 +23,7 @@ import { PreEnrollController } from './students/pre-enroll.controller';
 import { TeachersController } from './teachers/teachers.controller';
 import { CoursesController } from './courses/courses.controller';
 import { ClassesController } from './classes/classes.controller';
+import { ClassSubjectFormulaController } from './classes/class-subject-formula.controller';
 import { GradesController } from './grades/grades.controller';
 import { TranscriptsController } from './transcripts/transcripts.controller';
 import { AttendanceController } from './attendance/attendance.controller';
@@ -111,6 +112,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     TeachersController,
     CoursesController,
     ClassesController,
+    ClassSubjectFormulaController,
     GradesController,
     TranscriptsController,
     AttendanceController,

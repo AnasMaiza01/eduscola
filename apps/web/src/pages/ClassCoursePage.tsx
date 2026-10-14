@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
-import { ArrowLeft, BookMarked, FileText, Info, Loader2 } from 'lucide-react';
-import { apiGetClass, apiGetCourse, apiListCourseTeachers, ClassItem, Course, CourseTeacherAssignment } from '../api';
+import { ArrowLeft, BookMarked, FileText, Info, Loader2, Pencil } from 'lucide-react';
+import { apiGetClass, apiGetCourse, apiListCourseTeachers, apiSetSubjectCcFormula, apiTeacherMe, ClassItem, Course, CourseTeacherAssignment } from '../api';
 import { useI18n } from '../i18n';
+import { useAuth } from '../auth';
+import { useToast } from '../toast';
 import { useSubscription } from '../subscription';
 import { CourseFilesTab } from '../components/CourseFilesTab';
 
@@ -29,7 +31,9 @@ export function ClassCoursePage() {
   const { classId = '', courseId = '' } = useParams();
   const navigate = useNavigate();
   const { t } = useI18n();
-  const { hasFeature } = useSubscription();
+  const { hasFeature, canWrite } = useSubscription();
+  const { user } = useAuth();
+  const toast = useToast();
   const showFiles = hasFeature('course-materials');
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -39,6 +43,10 @@ export function ClassCoursePage() {
   const [klass, setKlass] = useState<ClassItem | null>(null);
   const [course, setCourse] = useState<Course | null>(null);
   const [assignment, setAssignment] = useState<CourseTeacherAssignment | null>(null);
+  const [myTeacherId, setMyTeacherId] = useState<string | null>(null);
+  const [editingFormula, setEditingFormula] = useState(false);
+  const [formulaDraft, setFormulaDraft] = useState('');
+  const [savingFormula, setSavingFormula] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,6 +65,34 @@ export function ClassCoursePage() {
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [classId, courseId]);
+
+  useEffect(() => {
+    if (user?.role !== 'Teacher') return;
+    let live = true;
+    apiTeacherMe().then((r) => { if (live) setMyTeacherId(String(r.teacher.id)); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [user?.role]);
+
+  // The CC formula of a subject is its teacher's to set (an Admin may too).
+  // The server enforces the same rule; this only keeps the button honest.
+  const mayEditFormula = !!assignment && (
+    user?.role === 'Admin' ||
+    (user?.role === 'Teacher' && canWrite('grades') && myTeacherId !== null && String(assignment.teacherId) === myTeacherId)
+  );
+
+  async function saveFormula() {
+    setSavingFormula(true);
+    try {
+      const saved = await apiSetSubjectCcFormula(classId, courseId, formulaDraft.trim() || null);
+      setAssignment((a) => (a ? { ...a, ccFormula: saved.ccFormula } : a));
+      setEditingFormula(false);
+      toast(t('CC formula saved'), 'success');
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setSavingFormula(false);
+    }
+  }
 
   function changeTab(next: Tab) {
     setTab(next);
@@ -159,7 +195,28 @@ export function ClassCoursePage() {
               </div>
               <div>
                 <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('CC formula')}</dt>
-                <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{assignment?.ccFormula ?? '—'}</dd>
+                {editingFormula ? (
+                  <dd className="mt-1 space-y-2">
+                    <input className="field" value={formulaDraft} onChange={(e) => setFormulaDraft(e.target.value)} placeholder="=50 %Note1 + 50 %Note2" maxLength={500} autoFocus />
+                    <div className="flex gap-2">
+                      <button type="button" className="btn-primary" disabled={savingFormula} onClick={saveFormula}>
+                        {savingFormula ? t('Saving…') : t('Save')}
+                      </button>
+                      <button type="button" className="rounded-lg px-3 py-2 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" disabled={savingFormula} onClick={() => setEditingFormula(false)}>
+                        {t('Cancel')}
+                      </button>
+                    </div>
+                  </dd>
+                ) : (
+                  <dd className="mt-0.5 flex items-center gap-2 text-sm text-surface-800 dark:text-surface-200">
+                    <span className="break-words">{assignment?.ccFormula ?? '—'}</span>
+                    {mayEditFormula && (
+                      <button type="button" className="btn-icon shrink-0" title={t('Edit')} aria-label={t('Edit')} onClick={() => { setFormulaDraft(assignment?.ccFormula ?? ''); setEditingFormula(true); }}>
+                        <Pencil size={14} />
+                      </button>
+                    )}
+                  </dd>
+                )}
               </div>
               <div>
                 <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Semester')}</dt>
