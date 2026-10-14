@@ -18,29 +18,39 @@ export function SeanceCard({
   onDelete,
   onCancel,
   onRestore,
+  periodNote,
 }: {
   occurrence: SeanceOccurrence;
   canWrite: boolean;
   onEdit: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
-  onCancel: () => void;
-  onRestore: () => void;
+  /** Per-date actions: absent in the "semaine type" view, where no date is shown. */
+  onCancel?: () => void;
+  onRestore?: () => void;
+  /**
+   * Set when the séance covers only PART of the period being viewed (feedback
+   * #476): it is drawn in amber and the note is its hover text.
+   */
+  periodNote?: string | null;
 }) {
   const { seance: s, cancelled, cancelReason } = occurrence;
   const parity = PARITY_BADGES[s.weekParity];
 
   return (
     <div
+      title={periodNote ?? undefined}
       className={
         'group rounded-lg border p-2 text-xs transition ' +
         (cancelled
           ? 'border-surface-200 bg-surface-50 opacity-70 dark:border-surface-700 dark:bg-surface-800/50'
-          : 'border-brand-200 bg-brand-50 hover:border-brand-300 dark:border-brand-500/40 dark:bg-brand-500/10')
+          : periodNote
+            ? 'border-amber-300 bg-amber-50 hover:border-amber-400 dark:border-amber-500/40 dark:bg-amber-500/10'
+            : 'border-brand-200 bg-brand-50 hover:border-brand-300 dark:border-brand-500/40 dark:bg-brand-500/10')
       }
     >
       <div className="flex items-start justify-between gap-1">
-        <span className={'flex items-center gap-1 font-semibold ' + (cancelled ? 'text-surface-500' : 'text-brand-800 dark:text-brand-200')}>
+        <span className={'flex items-center gap-1 font-semibold ' + (cancelled ? 'text-surface-500' : periodNote ? 'text-amber-800 dark:text-amber-200' : 'text-brand-800 dark:text-brand-200')}>
           <Clock size={11} className="shrink-0" />
           {s.startTime}–{s.endTime}
         </span>
@@ -70,6 +80,12 @@ export function SeanceCard({
         </p>
       )}
 
+      {periodNote && (
+        <p className="mt-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
+          Période limitée
+        </p>
+      )}
+
       {cancelled && (
         <p className="mt-1 rounded bg-surface-200 px-1.5 py-0.5 text-[10px] font-medium text-surface-700 dark:bg-surface-700 dark:text-surface-300">
           Annulée{cancelReason ? ` — ${cancelReason}` : ''}
@@ -84,15 +100,15 @@ export function SeanceCard({
           <IconAction label="Dupliquer" onClick={onDuplicate}>
             <Copy size={12} />
           </IconAction>
-          {cancelled ? (
+          {cancelled && onRestore ? (
             <IconAction label="Rétablir cette date" onClick={onRestore}>
               <RotateCcw size={12} />
             </IconAction>
-          ) : (
+          ) : !cancelled && onCancel ? (
             <IconAction label="Annuler cette date" onClick={onCancel}>
               <XCircle size={12} />
             </IconAction>
-          )}
+          ) : null}
           <IconAction label="Supprimer la séance" onClick={onDelete} danger>
             <Trash2 size={12} />
           </IconAction>

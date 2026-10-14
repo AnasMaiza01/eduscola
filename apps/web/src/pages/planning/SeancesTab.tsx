@@ -4,6 +4,7 @@ import {
   apiCancelSeanceOccurrence,
   apiDeleteSeance,
   apiListClasses,
+  apiListSeances,
   apiListCourses,
   apiListRooms,
   apiListTeachers,
@@ -29,6 +30,19 @@ import { SeanceFormModal } from './SeanceFormModal';
 import { DAY_LABELS, longDate, shortDate, todayIso } from './constants';
 
 /**
+ * Why a séance is drawn differently in the "semaine type" view (feedback #476):
+ * it does not cover the whole period being looked at. null = it does.
+ */
+function periodNote(s: Seance, start: string, end: string): string | null {
+  const from = s.validFrom;
+  const to = s.validTo;
+  if ((!from || from <= start) && (!to || to >= end)) return null;
+  if (from && to) return from === to ? `Séance unique : le ${longDate(from)}` : `Séance valable uniquement du ${longDate(from)} au ${longDate(to)}`;
+  if (from) return `Séance valable uniquement à partir du ${longDate(from)}`;
+  return `Séance valable uniquement jusqu'au ${longDate(to as string)}`;
+}
+
+/**
  * Planning — the séance builder.
  *
  * Pick a period (Date début → Date fin, one week by default), see every session
@@ -50,6 +64,9 @@ export function SeancesTab() {
   const [periodStart, periodEnd] = period;
   const [includeWeekend, setIncludeWeekend] = useState(false);
   const [weeks, setWeeks] = useState<PlanningWeek[] | null>(null);
+  // More than one week selected → one "semaine type" instead of a stack of dated weeks.
+  const [typical, setTypical] = useState<Seance[] | null>(null);
+  const multiWeek = weeksOfPeriod(periodStart, periodEnd).length > 1;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -90,6 +107,7 @@ export function SeancesTab() {
   const reload = useCallback(async () => {
     if (!academicYearId) {
       setWeeks(null);
+      setTypical(null);
       setLoading(false);
       return;
     }
@@ -101,15 +119,24 @@ export function SeancesTab() {
         ...(classeId ? { classeId } : {}),
         ...(matiereId ? { matiereId } : {}),
       };
-      const loaded = await Promise.all(weeksOfPeriod(periodStart, periodEnd).map((monday) => apiPlanningWeek(monday, filters, includeWeekend)));
-      // The first and last weeks may only partly belong to the period.
-      setWeeks(loaded.map((w) => ({ ...w, days: w.days.filter((d) => d.date >= periodStart && d.date <= periodEnd) })).filter((w) => w.days.length > 0));
+      if (multiWeek) {
+        // A period of several weeks is ONE typical week: the séances that run at
+        // some point in it, each flagged when it covers only part of the period.
+        const all = await apiListSeances(filters);
+        setTypical(all.filter((x) => (!x.validFrom || x.validFrom <= periodEnd) && (!x.validTo || x.validTo >= periodStart)));
+        setWeeks(null);
+      } else {
+        const loaded = await Promise.all(weeksOfPeriod(periodStart, periodEnd).map((monday) => apiPlanningWeek(monday, filters, includeWeekend)));
+        // The first and last days may fall outside the period.
+        setWeeks(loaded.map((w) => ({ ...w, days: w.days.filter((d) => d.date >= periodStart && d.date <= periodEnd) })).filter((w) => w.days.length > 0));
+        setTypical(null);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
     }
-  }, [academicYearId, periodStart, periodEnd, classeId, matiereId, includeWeekend]);
+  }, [academicYearId, periodStart, periodEnd, multiWeek, classeId, matiereId, includeWeekend]);
 
   useEffect(() => {
     void reload();
@@ -140,8 +167,8 @@ export function SeancesTab() {
   };
 
   const total = useMemo(
-    () => (weeks ?? []).reduce((sum, w) => sum + w.days.reduce((n, d) => n + d.occurrences.length, 0), 0),
-    [weeks],
+    () => (typical ? typical.length : (weeks ?? []).reduce((sum, w) => sum + w.days.reduce((n, d) => n + d.occurrences.length, 0), 0)),
+    [weeks, typical],
   );
 
   async function confirmDelete() {
@@ -242,20 +269,81 @@ export function SeancesTab() {
       )}
 
       {/* ---------------------------------------------------- weekly grid --- */}
-      {loading && !weeks ? (
+      {loading && !weeks && !typical ? (
         <div className="flex items-center justify-center p-12 text-surface-500">
           <Loader2 className="animate-spin" />
+        </div>
+      ) : typical ? (
+        <div className="space-y-3">
+          <p className="text-sm text-surface-600 dark:text-surface-400">
+            <span className="font-semibold">Semaine type</span> · du {longDate(periodStart)} au {longDate(periodEnd)}. Les séances en orange ne couvrent qu'une partie de cette période — survolez-les pour voir laquelle.
+          </p>
+          <div className="overflow-x-auto">
+            <div
+              className={`grid gap-3 ${includeWeekend ? 'min-w-[56rem]' : 'min-w-[34rem]'}`}
+              style={{ gridTemplateColumns: `repeat(${includeWeekend ? 7 : 5}, minmax(0, 1fr))` }}
+            >
+              {DAY_LABELS.slice(0, includeWeekend ? 7 : 5).map((label, i) => {
+                const dayOfWeek = i + 1;
+                const list = typical.filter((x) => x.dayOfWeek === dayOfWeek).sort((a, b) => a.startTime.localeCompare(b.startTime));
+                return (
+                  <div key={label} className="flex flex-col">
+                    <div className="mb-2 border-b border-surface-200 pb-1.5 dark:border-surface-800">
+                      <p className="text-sm font-semibold">{label}</p>
+                    </div>
+                    <div className="flex-1 space-y-2">
+                      {list.map((x) => (
+                        <SeanceCard
+                          key={x.id}
+                          occurrence={{ seance: x, date: '', cancelled: false, cancelReason: null }}
+                          canWrite={canWrite}
+                          periodNote={periodNote(x, periodStart, periodEnd)}
+                          onEdit={() => setEditing({ seance: x })}
+                          onDuplicate={() =>
+                            setEditing({
+                              seance: null,
+                              defaults: {
+                                matiereId: x.matiereId,
+                                professeurId: x.professeurId,
+                                classeId: x.classeId,
+                                salleId: x.salleId,
+                                dayOfWeek: x.dayOfWeek,
+                                startTime: x.startTime,
+                                endTime: x.endTime,
+                                weekParity: x.weekParity,
+                                validFrom: x.validFrom,
+                                validTo: x.validTo,
+                                notes: x.notes,
+                              },
+                            })
+                          }
+                          onDelete={() => setDeleting(x)}
+                        />
+                      ))}
+                      {list.length === 0 && (
+                        <p className="rounded-lg bg-surface-50 py-3 text-center text-xs text-surface-400 dark:bg-surface-800/40">Aucune séance</p>
+                      )}
+                      {canWrite && (
+                        <button
+                          type="button"
+                          onClick={() => setEditing({ seance: null, defaults: { ...filterDefaults, dayOfWeek } })}
+                          className="w-full rounded-lg border border-dashed border-surface-300 py-2 text-xs text-surface-500 transition hover:border-brand-400 hover:text-brand-600 dark:border-surface-700 dark:hover:border-brand-500"
+                        >
+                          + Ajouter
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
       ) : weeks ? (
         <div className="space-y-6">
           {weeks.length === 0 && <p className="card p-6 text-center text-sm text-surface-500">Aucune journée dans cette période.</p>}
           {weeks.map((week) => (
         <div key={week.weekStart} className="overflow-x-auto">
-          {weeks.length > 1 && (
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-surface-500">
-              Semaine {week.isoWeek} · {shortDate(week.days[0].date)} – {shortDate(week.days[week.days.length - 1].date)}
-            </p>
-          )}
           <div
             className={`grid gap-3 ${week.days.length > 5 ? 'min-w-[56rem]' : 'min-w-[34rem]'}`}
             style={{ gridTemplateColumns: `repeat(${week.days.length}, minmax(0, 1fr))` }}
@@ -338,7 +426,7 @@ export function SeancesTab() {
           seance={editing.seance}
           defaults={editing.defaults}
           academicYearId={academicYearId}
-          weekMonday={weeks?.[0]?.weekStart}
+          weekMonday={weeks?.[0]?.weekStart ?? weeksOfPeriod(periodStart, periodEnd)[0]}
           courses={courses}
           teachers={teachers}
           classes={classes}
