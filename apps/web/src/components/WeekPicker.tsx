@@ -90,7 +90,7 @@ export function WeekPicker({ value, weekend, today, onChange }: {
 }
 
 /** ISO-8601 week number of a YYYY-MM-DD (the week containing its Thursday). */
-function isoWeekOf(date: string): number {
+export function isoWeekOf(date: string): number {
   const d = new Date(`${date}T00:00:00Z`);
   const day = d.getUTCDay() || 7;
   d.setUTCDate(d.getUTCDate() + 4 - day);
@@ -99,7 +99,7 @@ function isoWeekOf(date: string): number {
 }
 
 /** The Monday of a YYYY-MM-DD's week. */
-function mondayOf(date: string): string {
+export function mondayOf(date: string): string {
   const js = new Date(`${date}T00:00:00`).getDay();
   return shiftDays(date, js === 0 ? -6 : 1 - js);
 }

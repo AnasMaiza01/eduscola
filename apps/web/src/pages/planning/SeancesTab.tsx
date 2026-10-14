@@ -22,7 +22,7 @@ import { useStaffWrite } from '../../hooks/useStaffWrite';
 import { useToast } from '../../toast';
 import { ConfirmModal } from '../../components/ui/Modal';
 import { EntityPicker } from '../../components/EntityPicker';
-import { WeekPicker } from '../../components/WeekPicker';
+import { PeriodPicker, weekPeriod, weeksOfPeriod } from './PeriodPicker';
 import { SeanceCard } from './SeanceCard';
 import { SeanceFormModal } from './SeanceFormModal';
 import { DAY_LABELS, longDate, shortDate, todayIso } from './constants';
@@ -30,8 +30,8 @@ import { DAY_LABELS, longDate, shortDate, todayIso } from './constants';
 /**
  * Planning — the séance builder.
  *
- * One weekly grid: pick a week, see every session that runs in it, click a cell
- * to add one. A séance is a recurring weekly template, so the grid is an
+ * Pick a period (Date début → Date fin, one week by default), see every session
+ * that runs in it week by week, click a cell to add one. A séance is a recurring weekly template, so the grid is an
  * EXPANSION of those templates onto the week's real dates — which is why a
  * holiday empties a column and a cancelled date greys a card out rather than
  * removing it.
@@ -45,9 +45,10 @@ export function SeancesTab() {
   const canWrite = useStaffWrite('timetabling');
   const toast = useToast();
 
-  const [weekStart, setWeekStart] = useState(() => todayIso());
+  const [period, setPeriod] = useState<[string, string]>(() => weekPeriod(todayIso(), false));
+  const [periodStart, periodEnd] = period;
   const [includeWeekend, setIncludeWeekend] = useState(false);
-  const [week, setWeek] = useState<PlanningWeek | null>(null);
+  const [weeks, setWeeks] = useState<PlanningWeek[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,30 +88,27 @@ export function SeancesTab() {
 
   const reload = useCallback(async () => {
     if (!academicYearId) {
-      setWeek(null);
+      setWeeks(null);
       setLoading(false);
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      setWeek(
-        await apiPlanningWeek(
-          weekStart,
-          {
-            academicYearId,
-            ...(classeId ? { classeId } : {}),
-            ...(matiereId ? { matiereId } : {}),
-          },
-          includeWeekend,
-        ),
-      );
+      const filters = {
+        academicYearId,
+        ...(classeId ? { classeId } : {}),
+        ...(matiereId ? { matiereId } : {}),
+      };
+      const loaded = await Promise.all(weeksOfPeriod(periodStart, periodEnd).map((monday) => apiPlanningWeek(monday, filters, includeWeekend)));
+      // The first and last weeks may only partly belong to the period.
+      setWeeks(loaded.map((w) => ({ ...w, days: w.days.filter((d) => d.date >= periodStart && d.date <= periodEnd) })).filter((w) => w.days.length > 0));
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
     }
-  }, [academicYearId, weekStart, classeId, matiereId, includeWeekend]);
+  }, [academicYearId, periodStart, periodEnd, classeId, matiereId, includeWeekend]);
 
   useEffect(() => {
     void reload();
@@ -129,8 +127,8 @@ export function SeancesTab() {
   };
 
   const total = useMemo(
-    () => (week?.days ?? []).reduce((n, d) => n + d.occurrences.length, 0),
-    [week],
+    () => (weeks ?? []).reduce((sum, w) => sum + w.days.reduce((n, d) => n + d.occurrences.length, 0), 0),
+    [weeks],
   );
 
   async function confirmDelete() {
@@ -196,11 +194,21 @@ export function SeancesTab() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 pt-3 dark:border-surface-800">
-          <WeekPicker value={weekStart} weekend={includeWeekend} today={todayIso()} onChange={setWeekStart} />
+          <PeriodPicker start={periodStart} end={periodEnd} weekend={includeWeekend} today={todayIso()} onChange={(a, b) => setPeriod([a, b])} />
 
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-1.5 text-sm text-surface-600 dark:text-surface-400">
-              <input type="checkbox" checked={includeWeekend} onChange={(e) => setIncludeWeekend(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={includeWeekend}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  setIncludeWeekend(on);
+                  // A period that is exactly one working week follows the toggle,
+                  // otherwise the Saturday/Sunday it reveals would be cut by Date fin.
+                  if (period[0] === weekPeriod(period[0], !on)[0] && period[1] === weekPeriod(period[0], !on)[1]) setPeriod(weekPeriod(period[0], on));
+                }}
+              />
               Week-end
             </label>
             <span className="text-sm text-surface-500">
@@ -221,12 +229,20 @@ export function SeancesTab() {
       )}
 
       {/* ---------------------------------------------------- weekly grid --- */}
-      {loading && !week ? (
+      {loading && !weeks ? (
         <div className="flex items-center justify-center p-12 text-surface-500">
           <Loader2 className="animate-spin" />
         </div>
-      ) : week ? (
-        <div className="overflow-x-auto">
+      ) : weeks ? (
+        <div className="space-y-6">
+          {weeks.length === 0 && <p className="card p-6 text-center text-sm text-surface-500">Aucune journée dans cette période.</p>}
+          {weeks.map((week) => (
+        <div key={week.weekStart} className="overflow-x-auto">
+          {weeks.length > 1 && (
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-surface-500">
+              Semaine {week.isoWeek} · {shortDate(week.days[0].date)} – {shortDate(week.days[week.days.length - 1].date)}
+            </p>
+          )}
           <div
             className={`grid gap-3 ${week.days.length > 5 ? 'min-w-[56rem]' : 'min-w-[34rem]'}`}
             style={{ gridTemplateColumns: `repeat(${week.days.length}, minmax(0, 1fr))` }}
@@ -300,6 +316,8 @@ export function SeancesTab() {
             ))}
           </div>
         </div>
+          ))}
+        </div>
       ) : null}
 
       {editing && academicYearId && (
@@ -307,7 +325,7 @@ export function SeancesTab() {
           seance={editing.seance}
           defaults={editing.defaults}
           academicYearId={academicYearId}
-          weekMonday={week?.weekStart}
+          weekMonday={weeks?.[0]?.weekStart}
           courses={courses}
           teachers={teachers}
           classes={classes}
