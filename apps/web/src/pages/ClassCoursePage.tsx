@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { ArrowLeft, BookMarked, FileText, Info, Loader2, Pencil } from 'lucide-react';
-import { apiGetClass, apiGetCourse, apiListCourseTeachers, apiSetSubjectCcFormula, apiTeacherMe, ClassItem, Course, CourseTeacherAssignment } from '../api';
+import { apiGetClass, apiGetCourse, apiGetModule, apiListCourseTeachers, apiSetSubjectCcFormula, apiTeacherMe, ClassItem, Course, CourseTeacherAssignment } from '../api';
 import { useI18n } from '../i18n';
+import { semesterLabel } from '../utils/studyYear';
 import { useAuth } from '../auth';
 import { useToast } from '../toast';
 import { useSubscription } from '../subscription';
@@ -30,7 +31,7 @@ type Tab = 'infos' | 'fichiers';
 export function ClassCoursePage() {
   const { classId = '', courseId = '' } = useParams();
   const navigate = useNavigate();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { hasFeature, canWrite } = useSubscription();
   const { user } = useAuth();
   const toast = useToast();
@@ -43,6 +44,7 @@ export function ClassCoursePage() {
   const [klass, setKlass] = useState<ClassItem | null>(null);
   const [course, setCourse] = useState<Course | null>(null);
   const [assignment, setAssignment] = useState<CourseTeacherAssignment | null>(null);
+  const [moduleSemester, setModuleSemester] = useState<string | null>(null);
   const [myTeacherId, setMyTeacherId] = useState<string | null>(null);
   const [editingFormula, setEditingFormula] = useState(false);
   const [formulaDraft, setFormulaDraft] = useState('');
@@ -65,6 +67,19 @@ export function ClassCoursePage() {
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [classId, courseId]);
+
+  // The semester is the SUBJECT's place in the study plan (its module's year +
+  // semester), not something typed per class. Best-effort: a role that cannot
+  // read modules just falls back to whatever the assignment stored.
+  useEffect(() => {
+    setModuleSemester(null);
+    if (!course?.module_id) return;
+    let live = true;
+    apiGetModule(course.module_id)
+      .then((r) => { if (live) setModuleSemester(semesterLabel(r.module.studyYear, r.module.semester, lang)); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [course?.module_id, lang]);
 
   useEffect(() => {
     if (user?.role !== 'Teacher') return;
@@ -225,7 +240,7 @@ export function ClassCoursePage() {
               </div>
               <div>
                 <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Semester')}</dt>
-                <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{assignment?.semester ?? '—'}</dd>
+                <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{moduleSemester ?? assignment?.semester ?? '—'}</dd>
               </div>
             </dl>
           </div>
@@ -233,10 +248,6 @@ export function ClassCoursePage() {
           <div className="card space-y-4">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-surface-500">{t('Subject details')}</h2>
             <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Description')}</dt>
-                <dd className="mt-0.5 break-words text-sm text-surface-800 dark:text-surface-200">{course.description ?? '—'}</dd>
-              </div>
               <div>
                 <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Hours / week')}</dt>
                 <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">
