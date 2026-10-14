@@ -175,10 +175,6 @@ export function ClassDetailPage() {
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Schedule')}</dt>
-              <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">{klass.schedule || '—'}</dd>
-            </div>
-            <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t('Roster')}</dt>
               <dd className="mt-0.5 text-sm text-surface-800 dark:text-surface-200">
                 {klass.student_count}/{klass.capacity}
