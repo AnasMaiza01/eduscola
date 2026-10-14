@@ -414,7 +414,10 @@ export function ClassModal({
     return Array.from({ length: years }, (_, i) => studyYearLabel(i + 1, lang));
   }, [program, lang]);
   useEffect(() => {
-    if (form.level && !levelOptions.includes(String(form.level))) set('level', '');
+    // A level stored on the class (free text from an import, e.g. 'Première
+    // année') is kept — it is listed as its own option below — only a level the
+    // user picked under a previous filière is dropped when the new one is shorter.
+    if (form.level && form.level !== item?.level && !levelOptions.includes(String(form.level))) set('level', '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [levelOptions]);
   // Feedback #388: the filière's own weekly hours (set in Académique) win;
@@ -475,11 +478,10 @@ export function ClassModal({
   }
 
   /*
-   * Feedback #383: a class's programme and level are ACADEMIC details — the
-   * filière (and the subjects and grading formula that come with it) is what
-   * the Académique module defines — so once the class exists they are shown,
-   * not edited. They are chosen at creation only. The form still carries the
-   * stored values, so saving the other fields sends them back unchanged.
+   * Feedback #472 (reversing #383): an Admin may change a class's filière and
+   * level after creation. The subjects shown for the class are derived from the
+   * filière on read, so they follow the change; teacher assignments already made
+   * stay and show as "Hors filière" if the new filière does not include them.
    */
   const programLabel = (() => {
     if (!form.programId) return t('No program');
@@ -558,44 +560,31 @@ export function ClassModal({
               so its programme (filière) is set here rather than derived from
               whichever course it happens to teach.
             */}
-            {item ? (
-              <ReadOnlyField value={programLabel} />
-            ) : (
-              <select className="field" value={form.programId ?? ''} onChange={(e) => set('programId', e.target.value)}>
-                <option value="">{t('No program')}</option>
-                {programs.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.code} — {p.name}
-                  </option>
-                ))}
-              </select>
-            )}
+            <select className="field" value={form.programId ?? ''} onChange={(e) => set('programId', e.target.value)}>
+              <option value="">{t('No program')}</option>
+              {form.programId && !programs.some((p) => p.id === form.programId) && <option value={form.programId}>{programLabel}</option>}
+              {programs.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.code} — {p.name}
+                </option>
+              ))}
+            </select>
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
               {t('Level')} <span className="text-surface-400">({t('optional')})</span>
             </label>
-            {item ? (
-              <ReadOnlyField value={form.level ? String(form.level) : t('No level')} />
-            ) : (
-              <>
-                <select className="field" value={form.level ?? ''} onChange={(e) => set('level', e.target.value)}>
-                  <option value="">{t('No level')}</option>
-                  {levelOptions.map((lvl) => (
-                    <option key={lvl} value={lvl}>
-                      {lvl}
-                    </option>
-                  ))}
-                </select>
-                {!program && <p className="mt-1 text-xs text-surface-400">{t('Pick a filière to limit the years to its own duration.')}</p>}
-              </>
-            )}
+            <select className="field" value={form.level ?? ''} onChange={(e) => set('level', e.target.value)}>
+              <option value="">{t('No level')}</option>
+              {form.level && !levelOptions.includes(String(form.level)) && <option value={String(form.level)}>{String(form.level)}</option>}
+              {levelOptions.map((lvl) => (
+                <option key={lvl} value={lvl}>
+                  {lvl}
+                </option>
+              ))}
+            </select>
+            {!program && <p className="mt-1 text-xs text-surface-400">{t('Pick a filière to limit the years to its own duration.')}</p>}
           </div>
-          {item && (
-            <p className="text-xs text-surface-500 sm:col-span-2">
-              {t('The programme and level are academic details: they are fixed once the class exists and cannot be changed here.')}
-            </p>
-          )}
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Capacity')}</label>
             <input className="field" type="number" min={1} value={form.capacity} onChange={(e) => set('capacity', Number(e.target.value))} required />
