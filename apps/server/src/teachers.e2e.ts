@@ -193,6 +193,13 @@ async function main(): Promise<void> {
   const listRow = (((await (await req('GET', '/teachers', acme)).json()) as any).teachers as any[]).find((x) => String(x.id) === String(t2.id));
   check('list is NOT widened (no phone/qualification leaked into it)', !!listRow && !('phone' in listRow) && !('qualification' in listRow));
 
+  // Feedback #469: the create form picks the statut (permanent / vacataire) instead of a free-text subject.
+  const withType = (await (await req('POST', '/teachers', acme, { name: 'Statut Vac', email: 'statut.vac@univ.test', type: 'vacataire' })).json() as any).teacher;
+  const withTypeFull = (await (await req('GET', `/teachers/${withType.id}`, acme)).json() as any).teacher;
+  check('create with type=vacataire stores it', withTypeFull.type === 'vacataire');
+  check('create with an unknown type → 400', (await req('POST', '/teachers', acme, { name: 'Bad Type', email: 'bad.type@univ.test', type: 'wizard' })).status === 400);
+  await req('DELETE', `/teachers/${withType.id}`, acme);
+
   // '' clears an optional column but must never null a NOT NULL one.
   const cleared = (await (await req('PATCH', `/teachers/${t2.id}`, acme, { specialization: '' })).json() as any).teacher;
   check("'' clears an optional column", cleared.specialization === null);

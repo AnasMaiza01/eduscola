@@ -1433,11 +1433,11 @@ export async function apiListTeachers(filters?: TeacherListQuery): Promise<Teach
 }
 
 /** POST /teachers — create a teacher in this tenant. */
-export async function apiCreateTeacher(name: string, email: string, subject: string, academicYearId?: string): Promise<Teacher> {
+export async function apiCreateTeacher(name: string, email: string, subject: string, academicYearId?: string, type?: string): Promise<Teacher> {
   const res = await fetch(`${BASE}/teachers`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify({ name, email, subject: subject || undefined, ...(academicYearId ? { academicYearId } : {}) }),
+    body: JSON.stringify({ name, email, subject: subject || undefined, ...(type ? { type } : {}), ...(academicYearId ? { academicYearId } : {}) }),
   });
   if (!res.ok) return teacherError(res, 'Failed to create teacher');
   return (await res.json()).teacher as Teacher;

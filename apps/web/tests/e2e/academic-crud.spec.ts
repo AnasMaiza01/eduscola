@@ -58,7 +58,7 @@ test.describe('academic CRUD', () => {
     const modal = adminPage.locator(OVERLAY);
     await fieldByLabel(modal, 'Name').fill(name);
     await fieldByLabel(modal, 'Email').fill(email);
-    await fieldByLabel(modal, 'Subject').fill('Chemistry');
+    await selectByText(fieldByLabel(modal, 'Status'), 'Vacataire');
     // Required (creates the teacher's own login) — omitting it leaves the
     // native HTML `required` validation silently blocking submission.
     await fieldByLabel(modal, 'Password').fill('ui-teacher-password-123');

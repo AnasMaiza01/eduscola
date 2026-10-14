@@ -4,7 +4,7 @@ import {
   GraduationCap, UserPlus, CalendarClock, Search, X, Loader2, Download, Trash2, ChevronRight, ChevronLeft, RefreshCw, Briefcase, KeyRound, Pencil, AlertTriangle, UserMinus, } from 'lucide-react';
 import {
   apiAdminSetPassword,
-  apiListClasses, ClassItem, apiListTeachers, apiCreateTeacher, apiUpdateTeacher, apiDeleteTeacher, apiExportTeachers,
+  apiListClasses, ClassItem, apiListTeachers, apiCreateTeacher, apiGetTeacher, apiUpdateTeacher, apiDeleteTeacher, apiExportTeachers,
   apiEnrollTeachersInYear, apiUnenrollTeacherFromYear,
   Teacher, TeacherDetail, TeacherListQuery, apiUpdateClass, apiUpdateCourse, apiListCourses, Course,
   apiTeacherHoursSummary, } from '../api';
@@ -131,7 +131,7 @@ export function TeachersTab() {
     const q = query.trim().toLowerCase();
     if (!q) return teachers;
     return teachers.filter(
-      (tc) => (tc.name ?? '').toLowerCase().includes(q) || (tc.email ?? '').toLowerCase().includes(q) || (tc.subject ?? '').toLowerCase().includes(q),
+      (tc) => (tc.name ?? '').toLowerCase().includes(q) || (tc.email ?? '').toLowerCase().includes(q),
     );
   }, [teachers, query]);
 
@@ -157,7 +157,7 @@ export function TeachersTab() {
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[12rem] flex-1">
             <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" />
-            <input className="field w-full py-1.5 pl-8" placeholder={t('Search teachers by name, email or subject…')} value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} />
+            <input className="field w-full py-1.5 pl-8" placeholder={t('Search teachers by name or email…')} value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} />
           </div>
           <select className="field w-auto py-1.5" value={filters.type ?? ''} onChange={(e) => setFilters((p) => ({ ...p, type: (e.target.value || undefined) as TeacherListQuery['type'] }))}>
             <option value="">{t('All contract types')}</option>
@@ -233,7 +233,6 @@ export function TeachersTab() {
                   <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
                     <th className="px-4 py-3 font-medium">{t('Name')}</th>
                     <th className="px-4 py-3 font-medium">{t('Email')}</th>
-                    <th className="px-4 py-3 font-medium">{t('Subject')}</th>
                     <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
                   </tr>
                 </thead>
@@ -248,7 +247,6 @@ export function TeachersTab() {
                         <span className="inline-flex items-center gap-1.5">{tch.name} <ChevronRight size={13} className="text-surface-300 dark:text-surface-600" /></span>
                       </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{tch.email}</td>
-                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{tch.subject ?? '—'}</td>
                       <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1">
                           <button onClick={() => setWorkloadFor(tch)} className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title={t('Workload')}>
@@ -472,10 +470,23 @@ function TeacherModal({ teacher, onClose, onSaved }: { teacher: Teacher | null; 
   const { academicYearId } = useAcademicYear();
   const [name, setName] = useState(teacher?.name ?? '');
   const [email, setEmail] = useState(teacher?.email ?? '');
-  const [subject, setSubject] = useState(teacher?.subject ?? '');
+  // Statut. The list rows are deliberately narrow (no `type`), so on EDIT the
+  // stored value comes from the full record; until it has loaded the select is
+  // disabled and the type is NOT sent, so a slow load can never overwrite it.
+  const [type, setType] = useState('permanent');
+  const [typeLoaded, setTypeLoaded] = useState(!teacher);
   const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!teacher) return;
+    let live = true;
+    apiGetTeacher(teacher.id)
+      .then((d) => { if (live) { setType((d.type ?? '').toString().trim().toLowerCase() || ''); setTypeLoaded(true); } })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [teacher]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -483,9 +494,9 @@ function TeacherModal({ teacher, onClose, onSaved }: { teacher: Teacher | null; 
     setError(null);
     try {
       if (teacher) {
-        await apiUpdateTeacher(teacher.id, { name: name.trim(), email: email.trim(), subject: subject.trim() || null });
+        await apiUpdateTeacher(teacher.id, { name: name.trim(), email: email.trim(), ...(typeLoaded && type ? { type } : {}) });
       } else {
-        await apiCreateTeacher(name.trim(), email.trim(), subject.trim(), academicYearId);
+        await apiCreateTeacher(name.trim(), email.trim(), '', academicYearId, type);
         try {
           await apiAdminSetPassword(email.trim(), password, 'Teacher', name.trim());
         } catch (pwErr) {
@@ -516,8 +527,13 @@ function TeacherModal({ teacher, onClose, onSaved }: { teacher: Teacher | null; 
           <input className="field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Subject')} <span className="text-surface-400">({t('optional')})</span></label>
-          <input className="field" value={subject} onChange={(e) => setSubject(e.target.value)} />
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Status')}</label>
+          <select className="field" value={type} onChange={(e) => setType(e.target.value)} disabled={!typeLoaded}>
+            {!typeLoaded || type === '' ? <option value="">{typeLoaded ? t('Not set') : t('Loading…')}</option> : null}
+            <option value="permanent">{t('Permanent')}</option>
+            <option value="vacataire">{t('Part-time (vacataire)')}</option>
+            {type === 'contractuel' && <option value="contractuel">{t('Contractuel')}</option>}
+          </select>
         </div>
         {!teacher && (
           <div>

@@ -12,20 +12,23 @@ import { blankToUndefined } from './zod-optional-id';
  * current posture — deferred), only required-non-empty.
  */
 
+
+/** The contract types a teacher can hold — mirrors the `type` column values the UI offers. */
+export const TEACHER_TYPES = ['permanent', 'vacataire', 'contractuel'] as const;
+export type TeacherType = (typeof TEACHER_TYPES)[number];
+
 export const CreateTeacherSchema = blankToUndefined(
   z.object({
   name: z.string().min(1),
   email: z.string().min(1),
   subject: z.string().min(1).optional(),
+  /** Statut: permanent or vacataire (the form offers those two). */
+  type: z.enum(TEACHER_TYPES).optional(),
   /** Year the teacher is on file for; omitted → the active year (none → no membership). */
   academicYearId: z.string().min(1).optional(),
 }),
 );
 export type CreateTeacherDto = z.infer<typeof CreateTeacherSchema>;
-
-/** The contract types a teacher can hold — mirrors the `type` column values the UI offers. */
-export const TEACHER_TYPES = ['permanent', 'vacataire', 'contractuel'] as const;
-export type TeacherType = (typeof TEACHER_TYPES)[number];
 
 /** Honorific prefixes offered on the teacher form (stored in `title`). */
 export const TEACHER_TITLES = ['M.', 'Mme', 'Dr.', 'Prof.'] as const;

@@ -98,7 +98,7 @@ export class TeachersController {
   }
 
   @Post()
-  async create(@Body() body: { name?: string; email?: string; subject?: string; academicYearId?: string }) {
+  async create(@Body() body: { name?: string; email?: string; subject?: string; type?: string; academicYearId?: string }) {
     const limits = await this.core.checkLimits(this.context.get().tenantId);
     if (limits.maxTeachers !== null && limits.teacherCount >= limits.maxTeachers) {
       throw new ConflictException('Upgrade your subscription to add more teachers');
@@ -107,6 +107,7 @@ export class TeachersController {
       name: body.name,
       email: body.email,
       subject: body.subject,
+      ...(body.type ? { type: body.type } : {}),
       ...(body.academicYearId ? { academicYearId: String(body.academicYearId) } : {}),
     });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'create failed');

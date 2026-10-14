@@ -189,7 +189,7 @@ const teachers: PluginModule = {
     reg.onRequest('create', 1, async (payload, ctx) => {
       const parsed = CreateTeacherSchema.safeParse(payload);
       if (!parsed.success) throw new Error('name and email are required');
-      const { name, email, subject } = parsed.data;
+      const { name, email, subject, type } = parsed.data;
       // On file for the requested year, else the active one; a tenant with no
       // years gets no membership (and its unfiltered lists are unaffected).
       const academicYearId = parsed.data.academicYearId ?? (await resolveActiveYearId(ctx));
@@ -204,9 +204,9 @@ const teachers: PluginModule = {
           created_at: string;
           updated_at: string;
         }>(
-          `INSERT INTO teachers__teacher (name, email, subject) VALUES ($1, $2, $3)
+          `INSERT INTO teachers__teacher (name, email, subject, type) VALUES ($1, $2, $3, $4)
            RETURNING id, name, email, subject, created_at, updated_at`,
-          [name.trim(), email.trim(), subject?.trim() ?? null],
+          [name.trim(), email.trim(), subject?.trim() ?? null, type ?? null],
         );
         const created = rows[0];
         if (academicYearId) {
