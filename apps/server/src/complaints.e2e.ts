@@ -152,7 +152,7 @@ async function main(): Promise<void> {
   const teacherNoStudentId = await send('POST', '/complaints', t1, { type: 'other', subject: 'x', message: 'y' });
   check('a Teacher filing with no studentId at all → 400', teacherNoStudentId.status === 400);
 
-  const byAdminForOutsider = await send('POST', '/complaints', admin, { studentId: s3.id, type: 'teacher', subject: 'Unrelated', message: 'Filed by staff on the outsider.', teacherId: teacher.id });
+  const byAdminForOutsider = await send('POST', '/complaints', admin, { studentId: s3.id, type: 'teacher', subject: 'Unrelated', message: 'Filed by staff on the outsider.', teacherId: teacher.id, recipient: 'administration' });
   check('Admin (unscoped) may file for any student', byAdminForOutsider.ok && byAdminForOutsider.body.complaint.studentId === String(s3.id));
   const c3 = byAdminForOutsider.body.complaint.id;
 
@@ -180,6 +180,17 @@ async function main(): Promise<void> {
   check('list filters by type', listByType.length === 1 && listByType[0].id === c2);
   const listByStatus = (await send('GET', '/complaints?status=open', admin)).body.complaints as any[];
   check('list filters by status', listByStatus.length === 4);
+
+  // Feedback #474: a complaint carries its recipient.
+  check('a complaint filed without a recipient defaults to the service pédagogique', byStudent.body.complaint.recipient === 'pedagogique');
+  const toAdmin = byAdminForOutsider; // filed above with recipient 'administration'
+  check('a complaint can be addressed to the administration / scolarité', toAdmin.ok && toAdmin.body.complaint.recipient === 'administration');
+  check('an unknown recipient is rejected → 400', (await send('POST', '/complaints', st1, { type: 'other', subject: 'x', message: 'y', recipient: 'rector' })).status === 400);
+  const byRecipient = (await send('GET', '/complaints?recipient=administration', admin)).body.complaints as any[];
+  check('list filters by recipient', byRecipient.length === 1 && byRecipient[0].id === toAdmin.body.complaint.id);
+  const rerouted = await send('PATCH', `/complaints/${toAdmin.body.complaint.id}`, admin, { recipient: 'pedagogique' });
+  check('staff can re-route a complaint to the other office', rerouted.ok && rerouted.body.complaint.recipient === 'pedagogique');
+  await send('PATCH', `/complaints/${toAdmin.body.complaint.id}`, admin, { recipient: 'administration' });
 
   // ==========================================================================
   banner('4. update (respond/resolve) — role gate + scoping backstop');

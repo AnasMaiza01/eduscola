@@ -23,6 +23,7 @@ interface ComplaintRow {
   message: string;
   course_id: string | null;
   teacher_id: string | null;
+  recipient: string;
   status: string;
   response: string | null;
   responded_by: string | null;
@@ -30,7 +31,7 @@ interface ComplaintRow {
   updated_at: string;
 }
 
-const COLUMNS = `id, student_id, type, subject, message, course_id, teacher_id, status, response, responded_by, created_at, updated_at`;
+const COLUMNS = `id, student_id, type, subject, message, course_id, teacher_id, recipient, status, response, responded_by, created_at, updated_at`;
 
 async function resolveName(ctx: PluginExecutionContext, plugin: string, op: string, id: string | null): Promise<string | null> {
   if (!id) return null;
@@ -62,6 +63,7 @@ async function toComplaint(ctx: PluginExecutionContext, r: ComplaintRow): Promis
     courseName,
     teacherId: r.teacher_id,
     teacherName,
+    recipient: (r.recipient === 'administration' ? 'administration' : 'pedagogique') as ComplaintResponse['recipient'],
     status: r.status as ComplaintResponse['status'],
     response: r.response,
     respondedBy: r.responded_by,
@@ -110,6 +112,15 @@ const complaints: PluginModule = {
              CREATE INDEX IF NOT EXISTS idx_complaints__complaint_status ON complaints__complaint (status);`,
         down: `DROP TABLE IF EXISTS complaints__complaint;`,
       },
+      {
+        // Feedback #474: a complaint says who it is addressed to. Existing rows
+        // were all filed through Pédagogiques, hence the default.
+        id: '0002_complaint_recipient',
+        up: `ALTER TABLE complaints__complaint ADD COLUMN IF NOT EXISTS recipient TEXT NOT NULL DEFAULT 'pedagogique';
+             CREATE INDEX IF NOT EXISTS idx_complaints__complaint_recipient ON complaints__complaint (recipient);`,
+        down: `DROP INDEX IF EXISTS idx_complaints__complaint_recipient;
+               ALTER TABLE complaints__complaint DROP COLUMN IF EXISTS recipient;`,
+      },
     ],
   },
 
@@ -123,9 +134,9 @@ const complaints: PluginModule = {
       const c = parsed.data;
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO complaints__complaint (student_id, type, subject, message, course_id, teacher_id)
-           VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-          [c.studentId, c.type, c.subject.trim(), c.message.trim(), c.courseId ?? null, c.teacherId ?? null],
+          `INSERT INTO complaints__complaint (student_id, type, subject, message, course_id, teacher_id, recipient)
+           VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+          [c.studentId, c.type, c.subject.trim(), c.message.trim(), c.courseId ?? null, c.teacherId ?? null, c.recipient ?? 'pedagogique'],
         );
         t.emit('complaints.complaint.created', 1, { id: rows[0].id, studentId: c.studentId });
         return rows[0].id;
@@ -142,6 +153,7 @@ const complaints: PluginModule = {
       if (f.status) { params.push(f.status); where.push(`status = $${params.length}`); }
       if (f.studentId) { params.push(f.studentId); where.push(`student_id = $${params.length}`); }
       if (f.type) { params.push(f.type); where.push(`type = $${params.length}`); }
+      if (f.recipient) { params.push(f.recipient); where.push(`recipient = $${params.length}`); }
       const rows = await ctx.db.query<ComplaintRow>(
         `SELECT ${COLUMNS} FROM complaints__complaint ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC, id DESC`,
         params,
@@ -168,9 +180,10 @@ const complaints: PluginModule = {
               SET status = COALESCE($2, status),
                   response = CASE WHEN $3::boolean THEN $4 ELSE response END,
                   responded_by = CASE WHEN $5::boolean THEN $6 ELSE responded_by END,
+                  recipient = COALESCE($7, recipient),
                   updated_at = now()
             WHERE id = $1 RETURNING id`,
-          [id, p.status ?? null, p.response !== undefined, p.response ?? null, p.respondedBy !== undefined, p.respondedBy ?? null],
+          [id, p.status ?? null, p.response !== undefined, p.response ?? null, p.respondedBy !== undefined, p.respondedBy ?? null, p.recipient ?? null],
         );
         if (!rows[0]) throw new Error('complaint not found');
         t.emit('complaints.complaint.updated', 1, { id, status: p.status ?? null });

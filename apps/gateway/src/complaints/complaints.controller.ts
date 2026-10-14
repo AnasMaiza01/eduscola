@@ -46,9 +46,9 @@ export class ComplaintsController {
   }
 
   @Get()
-  async list(@Query('status') status?: string, @Query('type') type?: string) {
+  async list(@Query('status') status?: string, @Query('type') type?: string, @Query('recipient') recipient?: string) {
     const scope = await this.scope.resolve();
-    const payload = await this.call('list', { ...(status ? { status } : {}), ...(type ? { type } : {}) });
+    const payload = await this.call('list', { ...(status ? { status } : {}), ...(type ? { type } : {}), ...(recipient ? { recipient } : {}) });
     const complaints = (payload.complaints as Array<Record<string, unknown>>) ?? [];
     // A Student sees only their own complaints; a Parent sees all their linked
     // children's; a Teacher sees their WHOLE roster's (scope.studentIds already
@@ -81,7 +81,7 @@ export class ComplaintsController {
   @Patch(':id')
   @UseGuards(RolesGuard)
   @Roles('Admin', 'Manager', 'Teacher')
-  async update(@Param('id') id: string, @Body() body: { status?: string; response?: string }, @Req() req: { user?: UserClaims }) {
+  async update(@Param('id') id: string, @Body() body: { status?: string; response?: string; recipient?: string }, @Req() req: { user?: UserClaims }) {
     const scope = await this.scope.resolve();
     if (scope.scoped) {
       // Only Teacher can reach here (Student/Parent are blocked by @Roles above),

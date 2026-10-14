@@ -11,7 +11,7 @@ import {
   apiListTeacherAttendance, apiMarkTeacherAttendance, TeacherAttendanceRecord, TeacherAttendanceStatus,
   apiListSeances, apiCheckSeanceConflicts, Seance, SeanceConflict, SeanceConflictKind,
   apiListCalendarEvents, CalendarEvent,
-  apiListComplaints, apiUpdateComplaint, Complaint, ComplaintStatus,
+  apiListComplaints, apiUpdateComplaint, Complaint, ComplaintStatus, ComplaintRecipient,
   CourseTeacherAssignment, apiAssignCourseTeacher,
 } from '../api';
 import { StaffExams } from './ExamsPage';
@@ -177,7 +177,7 @@ function TeacherAbsences() {
             </thead>
             <tbody>
               {records === null ? (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-surface-400"><Loader2 size={18} className="mx-auto animate-spin" /></td></tr>
+                <tr><td colSpan={6} className="px-4 py-8 text-center text-surface-400"><Loader2 size={18} className="mx-auto animate-spin" /></td></tr>
               ) : records.length === 0 ? (
                 <tr><td colSpan={5} className="px-4 py-8 text-center text-surface-400">{t('No records yet.')}</td></tr>
               ) : records.slice(0, 20).map((r) => (
@@ -905,21 +905,28 @@ function ExamsTabContent() {
 
 /* ======================== 6. Réclamations ======================== */
 
+/** Feedback #474: who a complaint is addressed to, as the office is named at school. */
+const RECIPIENT_LABELS: Record<ComplaintRecipient, string> = {
+  administration: 'Administration / Scolarité',
+  pedagogique: 'Service pédagogique',
+};
+
 /** Rows per page — this table had no cap at all (feedback: "infinite scrolling"), unlike every other list on this page. */
 const COMPLAINTS_PAGE_SIZE = 20;
 
 function ComplaintsTab() {
   const { t } = useI18n();
   const [status, setStatus] = useState<ComplaintStatus | ''>('open');
+  const [recipient, setRecipient] = useState<ComplaintRecipient | ''>('');
   const [complaints, setComplaints] = useState<Complaint[] | null>(null);
   const [responding, setResponding] = useState<Complaint | null>(null);
   const [page, setPage] = useState(1);
 
   async function reload() {
-    try { setComplaints(await apiListComplaints({ status: status || undefined })); } catch { setComplaints([]); }
+    try { setComplaints(await apiListComplaints({ status: status || undefined, recipient: recipient || undefined })); } catch { setComplaints([]); }
   }
-  useEffect(() => { reload(); }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setPage(1); }, [status]);
+  useEffect(() => { reload(); }, [status, recipient]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setPage(1); }, [status, recipient]);
 
   const total = complaints?.length ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / COMPLAINTS_PAGE_SIZE));
@@ -930,12 +937,19 @@ function ComplaintsTab() {
 
   return (
     <div className="space-y-4">
-      <select className="field w-auto" value={status} onChange={(e) => setStatus(e.target.value as ComplaintStatus | '')}>
-        <option value="">{t('All statuses')}</option>
-        <option value="open">{t('Open')}</option>
-        <option value="in_progress">{t('In progress')}</option>
-        <option value="resolved">{t('Resolved')}</option>
-      </select>
+      <div className="flex flex-wrap gap-3">
+        <select className="field w-auto" value={status} onChange={(e) => setStatus(e.target.value as ComplaintStatus | '')}>
+          <option value="">{t('All statuses')}</option>
+          <option value="open">{t('Open')}</option>
+          <option value="in_progress">{t('In progress')}</option>
+          <option value="resolved">{t('Resolved')}</option>
+        </select>
+        <select className="field w-auto" value={recipient} onChange={(e) => setRecipient(e.target.value as ComplaintRecipient | '')} aria-label={t('Recipient')}>
+          <option value="">{t('All recipients')}</option>
+          <option value="administration">{RECIPIENT_LABELS.administration}</option>
+          <option value="pedagogique">{RECIPIENT_LABELS.pedagogique}</option>
+        </select>
+      </div>
       <div className="card overflow-hidden p-0">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -944,6 +958,7 @@ function ComplaintsTab() {
                 <th className="px-4 py-3 font-medium">{t('Student')}</th>
                 <th className="px-4 py-3 font-medium">{t('Type')}</th>
                 <th className="px-4 py-3 font-medium">{t('Subject')}</th>
+                <th className="px-4 py-3 font-medium">{t('Recipient')}</th>
                 <th className="px-4 py-3 font-medium">{t('Status')}</th>
                 <th className="px-4 py-3 font-medium text-right">{t('Actions')}</th>
               </tr>
@@ -952,12 +967,13 @@ function ComplaintsTab() {
               {complaints === null ? (
                 <tr><td colSpan={5} className="px-4 py-8 text-center text-surface-400"><Loader2 size={18} className="mx-auto animate-spin" /></td></tr>
               ) : total === 0 ? (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-surface-400">{t('No complaints.')}</td></tr>
+                <tr><td colSpan={6} className="px-4 py-8 text-center text-surface-400">{t('No complaints.')}</td></tr>
               ) : pageRows.map((c) => (
                 <tr key={c.id} className="border-b border-surface-100 last:border-0 dark:border-surface-800/60">
                   <td className="px-4 py-3 font-medium">{c.studentName ?? c.studentId}</td>
                   <td className="px-4 py-3 capitalize text-surface-600 dark:text-surface-300">{c.type}</td>
                   <td className="max-w-xs truncate px-4 py-3 text-surface-600 dark:text-surface-300">{c.subject}</td>
+                  <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{RECIPIENT_LABELS[c.recipient] ?? RECIPIENT_LABELS.pedagogique}</td>
                   <td className="px-4 py-3"><span className="rounded-md bg-surface-100 px-2 py-0.5 text-xs font-medium capitalize dark:bg-surface-800">{c.status.replace('_', ' ')}</span></td>
                   <td className="px-4 py-3 text-right"><button onClick={() => setResponding(c)} className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10">{t('Respond')}</button></td>
                 </tr>
@@ -998,13 +1014,14 @@ function RespondComplaintModal({ complaint, onClose, onSaved }: { complaint: Com
   const toast = useToast();
   const [response, setResponse] = useState(complaint.response ?? '');
   const [status, setStatus] = useState<ComplaintStatus>(complaint.status === 'open' ? 'in_progress' : complaint.status);
+  const [recipient, setRecipient] = useState<ComplaintRecipient>(complaint.recipient ?? 'pedagogique');
   const [saving, setSaving] = useState(false);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
     try {
-      await apiUpdateComplaint(complaint.id, { status, response: response || undefined });
+      await apiUpdateComplaint(complaint.id, { status, response: response || undefined, ...(recipient !== complaint.recipient ? { recipient } : {}) });
       toast(t('Saved'), 'success');
       onSaved();
     } catch (err) {
@@ -1022,6 +1039,13 @@ function RespondComplaintModal({ complaint, onClose, onSaved }: { complaint: Com
           <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="rounded-lg bg-surface-50 p-3 text-sm text-surface-600 dark:bg-surface-800/50 dark:text-surface-300">{complaint.message}</p>
+        <div>
+          <label className="mb-1.5 block text-sm font-medium">{t('Recipient')}</label>
+          <select className="field w-full" value={recipient} onChange={(e) => setRecipient(e.target.value as ComplaintRecipient)}>
+            <option value="administration">{RECIPIENT_LABELS.administration}</option>
+            <option value="pedagogique">{RECIPIENT_LABELS.pedagogique}</option>
+          </select>
+        </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium">{t('Status')}</label>
           <select className="field w-full" value={status} onChange={(e) => setStatus(e.target.value as ComplaintStatus)}>

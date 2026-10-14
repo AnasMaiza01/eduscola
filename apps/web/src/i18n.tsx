@@ -1193,6 +1193,8 @@ export const FR: Record<string, string> = {
   'Valid': 'Validité',
   'Invigilators': 'Surveillants',
   'Exam subject': 'Matière',
+  'Recipient': 'Destinataire',
+  'All recipients': 'Tous les destinataires',
   'Exam title': "Intitulé de l'examen",
   'Start time': 'Heure début',
   'End time': 'Heure fin',

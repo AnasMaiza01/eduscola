@@ -1309,6 +1309,9 @@ export async function apiUpdateStudentRequest(
 
 export const COMPLAINT_TYPES = ['course', 'teacher', 'facility', 'other'] as const;
 export type ComplaintType = (typeof COMPLAINT_TYPES)[number];
+/** Who a complaint is addressed to — mirrors COMPLAINT_RECIPIENTS in contracts. */
+export const COMPLAINT_RECIPIENTS = ['administration', 'pedagogique'] as const;
+export type ComplaintRecipient = (typeof COMPLAINT_RECIPIENTS)[number];
 export const COMPLAINT_STATUSES = ['open', 'in_progress', 'resolved'] as const;
 export type ComplaintStatus = (typeof COMPLAINT_STATUSES)[number];
 
@@ -1323,6 +1326,7 @@ export interface Complaint {
   courseName: string | null;
   teacherId: string | null;
   teacherName: string | null;
+  recipient: ComplaintRecipient;
   status: ComplaintStatus;
   response: string | null;
   respondedBy: string | null;
@@ -1337,10 +1341,11 @@ async function complaintError(res: Response, fallback: string): Promise<never> {
 }
 
 /** GET /complaints — Admin/Manager/Teacher see all (optionally filtered); a Student sees only their own. */
-export async function apiListComplaints(filters?: { status?: ComplaintStatus; type?: ComplaintType }): Promise<Complaint[]> {
+export async function apiListComplaints(filters?: { status?: ComplaintStatus; type?: ComplaintType; recipient?: ComplaintRecipient }): Promise<Complaint[]> {
   const qs = new URLSearchParams();
   if (filters?.status) qs.set('status', filters.status);
   if (filters?.type) qs.set('type', filters.type);
+  if (filters?.recipient) qs.set('recipient', filters.recipient);
   const q = qs.toString();
   const res = await fetch(`${BASE}/complaints${q ? `?${q}` : ''}`, { headers: authHeader() });
   if (!res.ok) return complaintError(res, 'Failed to load complaints');
@@ -1348,14 +1353,14 @@ export async function apiListComplaints(filters?: { status?: ComplaintStatus; ty
 }
 
 /** POST /complaints — a Student submits their own (studentId is derived server-side for a Student caller); staff may pass studentId explicitly. */
-export async function apiCreateComplaint(input: { studentId?: string; type: ComplaintType; subject: string; message: string; courseId?: string; teacherId?: string }): Promise<Complaint> {
+export async function apiCreateComplaint(input: { studentId?: string; type: ComplaintType; subject: string; message: string; courseId?: string; teacherId?: string; recipient?: ComplaintRecipient }): Promise<Complaint> {
   const res = await fetch(`${BASE}/complaints`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) });
   if (!res.ok) return complaintError(res, 'Failed to submit the complaint');
   return (await res.json()).complaint as Complaint;
 }
 
 /** PATCH /complaints/:id — Admin/Manager/Teacher respond and/or change status. respondedBy is stamped server-side. */
-export async function apiUpdateComplaint(id: string, patch: { status?: ComplaintStatus; response?: string | null }): Promise<Complaint> {
+export async function apiUpdateComplaint(id: string, patch: { status?: ComplaintStatus; response?: string | null; recipient?: ComplaintRecipient }): Promise<Complaint> {
   const res = await fetch(`${BASE}/complaints/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(patch) });
   if (!res.ok) return complaintError(res, 'Failed to update the complaint');
   return (await res.json()).complaint as Complaint;

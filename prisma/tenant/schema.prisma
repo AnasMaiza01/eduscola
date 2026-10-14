@@ -187,12 +187,14 @@ model ComplaintsComplaint {
   message      String
   course_id    String?
   teacher_id   String?
+  recipient    String   @default("pedagogique")
   status       String   @default("open")
   response     String?
   responded_by String?
   created_at   DateTime @default(now()) @db.Timestamptz(6)
   updated_at   DateTime @default(now()) @db.Timestamptz(6)
 
+  @@index([recipient], map: "idx_complaints__complaint_recipient")
   @@index([student_id], map: "idx_complaints__complaint_student")
   @@index([status], map: "idx_complaints__complaint_status")
   @@map("complaints__complaint")
