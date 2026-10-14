@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { Armchair, FileSpreadsheet, Plus, Loader2, Pencil, Printer, Trash2, UserX, ChevronLeft, ChevronRight, X , Download, AlertTriangle } from 'lucide-react';
-import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, apiListCourses, apiListCourseTeachers, apiListModules, apiListTeachers, apiListRooms, apiGenerateExamSeating, apiGetExamSeating, apiGetClassStudents, apiGetExamAbsences, apiMarkExamAbsence, apiRemoveExamAbsence, apiOpenDocumentPdf, Exam, ExamInput, ExamSeat, ExamAbsence, ClassItem, Course, Module, Teacher, Room, RosterStudent } from '../api';
-import { classStudyYear, programmeCoursesFor } from './ClassesPage';
+import { apiListExams, apiCreateExam, apiUpdateExam, apiDeleteExam, apiListClasses, apiListTeachers, apiListRooms, apiGenerateExamSeating, apiGetExamSeating, apiGetClassStudents, apiGetExamAbsences, apiMarkExamAbsence, apiRemoveExamAbsence, apiOpenDocumentPdf, Exam, ExamInput, ExamSeat, ExamAbsence, ClassItem, Teacher, Room, RosterStudent } from '../api';
+import { useClassSubjects } from '../hooks/useClassSubjects';
 import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
@@ -496,41 +496,8 @@ function ExamModal({
    * unless the study plan does not position the subject. A class with no
    * subject at all falls back to a typed name so scheduling is never blocked.
    */
-  interface SubjectOpt { id: string; name: string; semester: 'S1' | 'S2' | null }
-  const [subjects, setSubjects] = useState<SubjectOpt[] | null>(null);
-  useEffect(() => {
-    const klass = classes.find((c) => String(c.id) === String(form.classId));
-    if (!klass) { setSubjects([]); return; }
-    let live = true;
-    setSubjects(null);
-    const programId = klass.program_id ? String(klass.program_id) : null;
-    Promise.all([
-      apiListCourseTeachers(String(klass.id)).catch(() => []),
-      programId ? apiListCourses().catch(() => [] as Course[]) : Promise.resolve([] as Course[]),
-      programId ? apiListModules({ programId }).catch(() => [] as Module[]) : Promise.resolve([] as Module[]),
-    ]).then(([assigned, courses, modules]) => {
-      if (!live) return;
-      const moduleById = new Map(modules.map((m) => [String(m.id), m]));
-      const courseById = new Map(courses.map((c) => [String(c.id), c]));
-      const semesterOf = (courseId: string): 'S1' | 'S2' | null => {
-        const mod = courseById.get(courseId)?.module_id ? moduleById.get(String(courseById.get(courseId)!.module_id)) : undefined;
-        return mod && (mod.semester === 1 || mod.semester === 2) ? (`S${mod.semester}` as 'S1' | 'S2') : null;
-      };
-      const out = new Map<string, SubjectOpt>();
-      const add = (id: unknown, name: unknown) => {
-        const key = String(id ?? '');
-        if (!key || out.has(key)) return;
-        out.set(key, { id: key, name: String(name ?? '') || key, semester: semesterOf(key) });
-      };
-      for (const c of programmeCoursesFor(courses, moduleById, programId, classStudyYear(klass.level ?? null))) add(c.id, c.name);
-      for (const a of assigned) add(a.courseId, a.courseName);
-      add(klass.course_id, klass.course_name);
-      // Editing keeps the subject the exam already carries, listed or not.
-      if (exam?.courseId && String(exam.classId) === String(klass.id)) add(exam.courseId, exam.courseName);
-      setSubjects([...out.values()]);
-    });
-    return () => { live = false; };
-  }, [form.classId, classes, exam?.courseId, exam?.classId, exam?.courseName]);
+  const examClass = classes.find((c) => String(c.id) === String(form.classId)) ?? null;
+  const subjects = useClassSubjects(examClass, exam && String(exam.classId) === String(form.classId) ? { id: exam.courseId, name: exam.courseName } : undefined);
   const subject = subjects?.find((o) => o.id === String(form.courseId ?? '')) ?? null;
   const manualName = subjects !== null && subjects.length === 0 && !!form.classId;
   const pickClass = (classId: string) => setForm((f) => ({ ...f, classId, courseId: '', name: f.classId === classId ? f.name : exam && classId === exam.classId ? exam.name : '' }));

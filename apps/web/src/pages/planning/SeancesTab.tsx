@@ -22,6 +22,7 @@ import { useStaffWrite } from '../../hooks/useStaffWrite';
 import { useToast } from '../../toast';
 import { ConfirmModal } from '../../components/ui/Modal';
 import { EntityPicker } from '../../components/EntityPicker';
+import { useClassSubjects } from '../../hooks/useClassSubjects';
 import { PeriodPicker, weekPeriod, weeksOfPeriod } from './PeriodPicker';
 import { SeanceCard } from './SeanceCard';
 import { SeanceFormModal } from './SeanceFormModal';
@@ -114,7 +115,19 @@ export function SeancesTab() {
     void reload();
   }, [reload]);
 
-  const courseOptions = useMemo(() => courses.map((c) => ({ id: String(c.id), label: c.name, hint: c.code ?? null })), [courses]);
+  // Feedback #475: once a class is chosen, the Matière filter lists THAT class's
+  // subjects, not the whole catalogue. With no class it still offers every subject.
+  const filterClass = useMemo(() => classes.find((c) => String(c.id) === String(classeId)) ?? null, [classes, classeId]);
+  const classSubjects = useClassSubjects(filterClass);
+  const courseOptions = useMemo(() => {
+    if (!classeId) return courses.map((c) => ({ id: String(c.id), label: c.name, hint: c.code ?? null }));
+    const code = new Map(courses.map((c) => [String(c.id), c.code ?? null]));
+    return (classSubjects ?? []).map((o) => ({ id: o.id, label: o.name, hint: code.get(o.id) ?? null }));
+  }, [classeId, classSubjects, courses]);
+  // A subject picked under the previous class is dropped once the new class's list is known.
+  useEffect(() => {
+    if (classeId && matiereId && classSubjects !== null && !classSubjects.some((o) => o.id === matiereId)) setMatiereId('');
+  }, [classeId, matiereId, classSubjects]);
   const classOptions = useMemo(() => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.course_name ?? null })), [classes]);
 
   // A new séance starts from what the filters already say (feedback #453:
@@ -185,7 +198,7 @@ export function SeancesTab() {
       <div className="card space-y-3 p-4">
         <div className={`grid items-end gap-3 ${canWrite ? 'sm:grid-cols-[1fr_1fr_auto]' : 'sm:grid-cols-2'}`}>
           <EntityPicker label="Classe" options={classOptions} value={classeId} onChange={setClasseId} placeholder="Toutes les classes" emptyText="Aucune classe" />
-          <EntityPicker label="Matière" options={courseOptions} value={matiereId} onChange={setMatiereId} placeholder="Toutes les matières" emptyText="Aucune matière" />
+          <EntityPicker label="Matière" options={courseOptions} value={matiereId} onChange={setMatiereId} placeholder="Toutes les matières" emptyText={classeId ? (classSubjects === null ? 'Chargement…' : 'Aucune matière pour cette classe') : 'Aucune matière'} />
           {canWrite && (
             <button type="button" className="btn-primary h-[42px] whitespace-nowrap" onClick={() => setEditing({ seance: null, defaults: filterDefaults })}>
               <CalendarPlus size={16} /> Nouvelle séance
