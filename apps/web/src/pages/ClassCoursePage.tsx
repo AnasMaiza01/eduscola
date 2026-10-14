@@ -73,12 +73,11 @@ export function ClassCoursePage() {
     return () => { live = false; };
   }, [user?.role]);
 
-  // The CC formula of a subject is its teacher's to set (an Admin may too).
-  // The server enforces the same rule; this only keeps the button honest.
-  const mayEditFormula = !!assignment && (
-    user?.role === 'Admin' ||
-    (user?.role === 'Teacher' && canWrite('grades') && myTeacherId !== null && String(assignment.teacherId) === myTeacherId)
-  );
+  // The per-class CC formula is its teacher's to set; an Admin edits the filière
+  // the class follows instead. The server enforces the same rule; this only
+  // keeps the button honest.
+  const mayEditFormula = !!assignment && user?.role === 'Teacher' && canWrite('grades') && myTeacherId !== null && String(assignment.teacherId) === myTeacherId;
+  const staffEditsFiliere = user?.role === 'Admin' || user?.role === 'Manager';
 
   async function saveFormula() {
     setSavingFormula(true);
@@ -216,6 +215,12 @@ export function ClassCoursePage() {
                       </button>
                     )}
                   </dd>
+                )}
+                {staffEditsFiliere && (
+                  <p className="mt-1 text-xs text-surface-500">
+                    {t('Inherited from the filière — change it in the Académique module.')}{' '}
+                    <Link to="/dashboard/academics" className="font-medium text-brand-700 hover:underline dark:text-brand-300">{t('Open Academics')}</Link>
+                  </p>
                 )}
               </div>
               <div>

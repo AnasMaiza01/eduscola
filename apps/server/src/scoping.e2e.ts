@@ -143,7 +143,7 @@ async function main(): Promise<void> {
   );
 
   // -- A subject's CC formula is its teacher's to set (feedback #468) ---------
-  banner('3b. PATCH cc-formula: the subject\'s own teacher (or an Admin), nobody else');
+  banner('3b. PATCH cc-formula: the subject\'s own teacher only');
   const course2 = String((await send('POST', '/courses', admin, { name: 'Analysis', code: 'ANA101', credits: 3 })).body.course?.id ?? '');
   await send('POST', `/classes/${k1}/course-teachers`, admin, { courseId, teacherId: t1Id, semester: 'S1' });
   await send('POST', `/classes/${k1}/course-teachers`, admin, { courseId: course2, teacherId: t2Id });
@@ -156,7 +156,8 @@ async function main(): Promise<void> {
   check('Student PATCH cc-formula → refused', (await send('PATCH', fPath(k1, courseId), s1, { ccFormula: 'x' })).status >= 400);
   check('PATCH cc-formula without a token → 401', (await send('PATCH', fPath(k1, courseId), undefined, { ccFormula: 'x' })).status === 401);
   check('PATCH cc-formula with a non-string → 400', (await send('PATCH', fPath(k1, courseId), t1, { ccFormula: 5 })).status === 400);
-  check('Admin PATCH cc-formula on a colleague\'s subject → 2xx', (await send('PATCH', fPath(k1, course2), admin, { ccFormula: 'Best 2 of 3' })).ok);
+  // An Admin edits the filière the class follows, not the per-class override.
+  check('Admin PATCH cc-formula → 403 (the filière is the Admin\'s lever)', (await send('PATCH', fPath(k1, course2), admin, { ccFormula: 'Best 2 of 3' })).status === 403);
   const cleared = await send('PATCH', fPath(k1, courseId), t1, { ccFormula: null });
   check('PATCH cc-formula null clears it', cleared.ok && cleared.body.assignment?.ccFormula === null);
 
