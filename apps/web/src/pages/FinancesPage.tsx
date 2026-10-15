@@ -84,6 +84,7 @@ import { EmptyState } from '../components/ui/States';
 import { money } from '../utils/format';
 import { StatusBadge } from '../components/ui/Badge';
 import { Overlay } from '../components/ui/Modal';
+import { Pager, usePaged } from '../components/ui/Pager';
 import { StudentPicker } from '../components/StudentPicker';
 
 /**
@@ -384,6 +385,7 @@ function InvoicesTab() {
   const [statusFilter, setStatusFilter] = useState<'' | InvoiceStatus>('');
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<{ invoice: Invoice | null } | null>(null);
+  const paged = usePaged(invoices);
 
   async function reload() {
     setLoading(true);
@@ -473,7 +475,7 @@ function InvoicesTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                {invoices.map((inv) => (
+                {paged.rows.map((inv) => (
                   <tr key={inv.id}>
                     <td className="px-4 py-2 font-mono text-xs">{inv.invoiceNumber}</td>
                     <td className="px-4 py-2 font-medium">{inv.studentName ?? `#${inv.studentId}`}</td>
@@ -523,6 +525,7 @@ function InvoicesTab() {
             </table>
           </div>
         )}
+        <Pager paged={paged} />
       </div>
 
       {editing && (
@@ -695,6 +698,7 @@ function FeesTab() {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<{ template: FeeTemplate | null } | null>(null);
   const [assigning, setAssigning] = useState<FeeTemplate | null>(null);
+  const paged = usePaged(templates);
 
   async function reload() {
     setLoading(true);
@@ -750,7 +754,7 @@ function FeesTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                {templates.map((tpl) => (
+                {paged.rows.map((tpl) => (
                   <tr key={tpl.id}>
                     <td className="px-4 py-2 font-medium">{tpl.name}</td>
                     <td className="px-4 py-2 text-surface-500">{FEE_TYPE_LABEL[tpl.feeType]}</td>
@@ -776,6 +780,7 @@ function FeesTab() {
             </table>
           </div>
         )}
+        <Pager paged={paged} />
       </div>
 
       {editing && (
@@ -1140,6 +1145,7 @@ const SCHOLARSHIP_TYPE_LABEL: Record<ScholarshipType, string> = {
 function ScholarshipsTab() {
   const toast = useToast();
   const [scholarships, setScholarships] = useState<Scholarship[]>([]);
+  const paged = usePaged(scholarships);
   const [students, setStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<{ scholarship: Scholarship | null } | null>(null);
@@ -1209,7 +1215,7 @@ function ScholarshipsTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                {scholarships.map((s) => (
+                {paged.rows.map((s) => (
                   <tr key={s.id}>
                     <td className="px-4 py-2 font-medium">
                       {studentName.get(s.studentId) ?? s.studentId}
@@ -1235,6 +1241,7 @@ function ScholarshipsTab() {
             </table>
           </div>
         )}
+        <Pager paged={paged} />
       </div>
 
       {editing && (

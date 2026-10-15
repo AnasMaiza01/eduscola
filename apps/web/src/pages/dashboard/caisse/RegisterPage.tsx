@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, FormEvent } from 'react';
+import { Pager, usePaged } from '../../../components/ui/Pager';
 import { Plus, Loader2, ArrowUpRight, ArrowDownRight, Wallet } from 'lucide-react';
 import {
   apiListTransactions, apiCashBalance, apiPeriodSummary, apiCreateTransaction,
@@ -49,6 +50,7 @@ export function RegisterPage({ embedded = false }: { embedded?: boolean } = {}) 
   const mayWrite = useSubscription().canWrite('cash');
   const toast = useToast();
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
+  const paged = usePaged(transactions);
   const [balance, setBalance] = useState<CashBalance | null>(null);
   const [periodSummary, setPeriodSummary] = useState<PeriodSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -173,7 +175,7 @@ export function RegisterPage({ embedded = false }: { embedded?: boolean } = {}) 
             </tr>
           </thead>
           <tbody>
-            {transactions.map((tx) => (
+            {paged.rows.map((tx) => (
               <tr key={tx.id} className={TR_BODY}>
                 <td className={`${TD_CELL} whitespace-nowrap text-surface-500`}>{formatDate(tx.createdAt)}</td>
                 <td className={TD_CELL}>
@@ -206,6 +208,7 @@ export function RegisterPage({ embedded = false }: { embedded?: boolean } = {}) 
             ))}
           </tbody>
         </table>
+        <Pager paged={paged} />
       </TableShell>
 
       {showCreate && (

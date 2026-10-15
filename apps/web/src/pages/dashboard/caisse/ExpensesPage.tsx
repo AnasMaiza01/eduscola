@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, FormEvent } from 'react';
+import { Pager, usePaged } from '../../../components/ui/Pager';
 import { Wallet, Plus, Loader2, Pencil, Trash2, CheckCircle2, XCircle, Clock, BadgeCheck } from 'lucide-react';
 import {
   apiListExpenses, apiExpenseSummary, apiCreateExpense, apiUpdateExpense,
@@ -33,6 +34,7 @@ export function ExpensesPage({ embedded = false }: { embedded?: boolean } = {}) 
   const mayWrite = useSubscription().canWrite('cash');
   const toast = useToast();
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
+  const paged = usePaged(expenses);
   const [summary, setSummary] = useState<ExpenseSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -211,7 +213,7 @@ export function ExpensesPage({ embedded = false }: { embedded?: boolean } = {}) 
             </tr>
           </thead>
           <tbody>
-            {expenses.map((e) => (
+            {paged.rows.map((e) => (
               <tr key={e.id} className={TR_BODY}>
                 <td className={TD_CELL}>
                   <p className="font-medium">{e.description}</p>
@@ -281,6 +283,7 @@ export function ExpensesPage({ embedded = false }: { embedded?: boolean } = {}) 
             ))}
           </tbody>
         </table>
+        <Pager paged={paged} />
       </TableShell>
 
       {editing && (

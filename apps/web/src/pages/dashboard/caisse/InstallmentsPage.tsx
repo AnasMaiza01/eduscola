@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, FormEvent } from 'react';
+import { Pager, usePaged } from '../../../components/ui/Pager';
 import { Plus, Loader2, Calendar, CheckCircle2, AlertTriangle, Trash2, Wallet } from 'lucide-react';
 import {
   apiListPlans, apiCreatePlan, apiDeletePlan, apiMarkInstallmentPaid,
@@ -28,6 +29,7 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
   const mayWrite = useSubscription().canWrite('cash');
   const toast = useToast();
   const [plans, setPlans] = useState<PlanItem[]>([]);
+  const paged = usePaged(plans, 10);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -136,7 +138,7 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
         </div>
       ) : (
         <div className="space-y-6">
-          {plans.map((plan) => {
+          {paged.rows.map((plan) => {
             const paidCount = plan.installments.filter((i) => i.paidAt).length;
             const totalPaid = plan.installments.filter((i) => i.paidAt).reduce((s, i) => s + i.amount, 0);
             const progress = plan.totalAmount > 0 ? Math.round((totalPaid / plan.totalAmount) * 100) : 0;
@@ -230,6 +232,7 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
               </div>
             );
           })}
+          <Pager paged={paged} />
         </div>
       )}
 
