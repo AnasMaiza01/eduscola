@@ -10,6 +10,9 @@ import {
   CheckSeanceConflictsSchema,
   CancelSeanceOccurrenceSchema,
   RestoreSeanceOccurrenceSchema,
+  SetSeanceSlotsSchema,
+  DEFAULT_SEANCE_SLOTS,
+  SeanceSlotResponse,
   SeanceResponse,
   SeanceConflict,
   SeanceConflictKind,
@@ -300,6 +303,8 @@ const planning: PluginModule = {
       { operation: 'weekPlanning', version: 1 },
       { operation: 'cancelOccurrence', version: 1 },
       { operation: 'restoreOccurrence', version: 1 },
+      { operation: 'listSlots', version: 1 },
+      { operation: 'setSlots', version: 1 },
     ],
     entitlement: 'planning',
     migrations: [
@@ -351,6 +356,24 @@ const planning: PluginModule = {
         down: `
           DROP TABLE IF EXISTS planning__seance_exception;
           DROP TABLE IF EXISTS planning__seance;`,
+      },
+      {
+        // Feedback #481: the school's named time slots ("Séance 1 · 08:30–10:00").
+        // A shortcut for the séance form's start/end — a séance stores plain times
+        // and never references a slot, so editing a slot rewrites no séance.
+        id: '0002_planning_slot',
+        up: `
+          CREATE TABLE IF NOT EXISTS planning__slot (
+            id         BIGSERIAL PRIMARY KEY,
+            label      TEXT NOT NULL,
+            day_group  TEXT NOT NULL,
+            start_time TIME NOT NULL,
+            end_time   TIME NOT NULL,
+            position   INTEGER NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_planning__slot_group ON planning__slot (day_group, position);`,
+        down: `DROP TABLE IF EXISTS planning__slot;`,
       },
     ],
   },
@@ -728,6 +751,61 @@ const planning: PluginModule = {
       // Spread into a fresh literal: an interface without an index signature is
       // not assignable to the handler's Record<string, unknown> return type.
       return { ...result };
+    });
+
+    // =====================================================================
+    // Time slots (feedback #481)
+    // =====================================================================
+    const slotsOf = async (ctx: PluginExecutionContext): Promise<{ slots: SeanceSlotResponse[]; isDefault: boolean }> => {
+      const rows = await ctx.db.query<{ label: string; day_group: string; start_time: string; end_time: string; position: number }>(
+        `SELECT label, day_group, to_char(start_time, 'HH24:MI') AS start_time, to_char(end_time, 'HH24:MI') AS end_time, position
+           FROM planning__slot ORDER BY CASE day_group WHEN 'weekdays' THEN 0 ELSE 1 END, position, id`,
+      );
+      if (rows.length === 0) {
+        // Nothing defined yet: offer the built-in defaults (editable; saving stores them).
+        const count: Record<string, number> = {};
+        return {
+          isDefault: true,
+          slots: DEFAULT_SEANCE_SLOTS.map((s) => ({ ...s, position: (count[s.dayGroup] = (count[s.dayGroup] ?? 0) + 1) })),
+        };
+      }
+      return {
+        isDefault: false,
+        slots: rows.map((r) => ({
+          label: r.label,
+          dayGroup: r.day_group as SeanceSlotResponse['dayGroup'],
+          startTime: r.start_time,
+          endTime: r.end_time,
+          position: r.position,
+        })),
+      };
+    };
+
+    reg.onRequest('listSlots', 1, async (_payload, ctx) => slotsOf(ctx));
+
+    reg.onRequest('setSlots', 1, async (payload, ctx) => {
+      const parsed = SetSeanceSlotsSchema.safeParse(payload);
+      if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'invalid slots');
+      const { slots } = parsed.data;
+      // Two slots of one group may not overlap: a slot is a teaching period.
+      for (const group of ['weekdays', 'saturday'] as const) {
+        const mine = slots.filter((s) => s.dayGroup === group).sort((a, b) => a.startTime.localeCompare(b.startTime));
+        for (let i = 1; i < mine.length; i++) {
+          if (mine[i].startTime < mine[i - 1].endTime) throw new Error(`invalid slots: "${mine[i - 1].label}" and "${mine[i].label}" overlap`);
+        }
+      }
+      await ctx.tx(async (t) => {
+        await t.query('DELETE FROM planning__slot');
+        const position: Record<string, number> = {};
+        for (const s of [...slots].sort((a, b) => a.dayGroup.localeCompare(b.dayGroup) || a.startTime.localeCompare(b.startTime))) {
+          position[s.dayGroup] = (position[s.dayGroup] ?? 0) + 1;
+          await t.query(
+            `INSERT INTO planning__slot (label, day_group, start_time, end_time, position) VALUES ($1, $2, $3::time, $4::time, $5)`,
+            [s.label, s.dayGroup, s.startTime, s.endTime, position[s.dayGroup]],
+          );
+        }
+      });
+      return slotsOf(ctx);
     });
 
     // =====================================================================

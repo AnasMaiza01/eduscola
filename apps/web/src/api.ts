@@ -7108,6 +7108,33 @@ export async function apiCheckSeanceConflicts(input: {
   return (await res.json()) as { hasConflict: boolean; conflicts: SeanceConflict[] };
 }
 
+/** The school's named séance time slots — mirrors SeanceSlotResponse in contracts. */
+export interface SeanceSlot {
+  label: string;
+  dayGroup: 'weekdays' | 'saturday';
+  startTime: string;
+  endTime: string;
+  position: number;
+}
+
+/** GET /planning/slots — the slots the séance form offers (built-in defaults until the school saves its own). */
+export async function apiListSeanceSlots(): Promise<{ slots: SeanceSlot[]; isDefault: boolean }> {
+  const res = await fetch(`${BASE}/planning/slots`, { headers: authHeader() });
+  if (!res.ok) return planningError(res, 'Échec du chargement des créneaux');
+  return res.json();
+}
+
+/** PUT /planning/slots — replace the whole list (Admin/Manager). An empty list restores the defaults. */
+export async function apiSetSeanceSlots(slots: Array<Pick<SeanceSlot, 'label' | 'dayGroup' | 'startTime' | 'endTime'>>): Promise<{ slots: SeanceSlot[]; isDefault: boolean }> {
+  const res = await fetch(`${BASE}/planning/slots`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify({ slots }),
+  });
+  if (!res.ok) return planningError(res, "Échec de l'enregistrement des créneaux");
+  return res.json();
+}
+
 /** POST /planning/seances/:id/cancel — cancel ONE date, keeping the template. */
 export async function apiCancelSeanceOccurrence(id: string, date: string, reason?: string): Promise<void> {
   const res = await fetch(`${BASE}/planning/seances/${id}/cancel`, {

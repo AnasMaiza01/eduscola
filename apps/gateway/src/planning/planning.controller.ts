@@ -9,6 +9,7 @@ import {
   NotFoundException,
   Param,
   Patch,
+  Put,
   Post,
   Query,
   UseGuards,
@@ -245,6 +246,25 @@ export class PlanningController {
   async restoreOccurrence(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     const res = await this.call('restoreOccurrence', { ...body, seanceId: id });
     if (!res.ok) return this.fail(res.error?.message ?? 'restore failed');
+    return res.payload;
+  }
+
+  // ------------------------------------------------------------- time slots --
+
+  /** The school's named time slots (or the built-in defaults until it defines its own). */
+  @Get('slots')
+  async slots() {
+    const res = await this.call('listSlots', {});
+    if (!res.ok) throw new InternalServerErrorException(res.error?.message ?? 'slots lookup failed');
+    return res.payload; // { slots, isDefault }
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('Admin', 'Manager')
+  @Put('slots')
+  async setSlots(@Body() body: Record<string, unknown>) {
+    const res = await this.call('setSlots', { ...body });
+    if (!res.ok) return this.fail(res.error?.message ?? 'save failed');
     return res.payload;
   }
 }

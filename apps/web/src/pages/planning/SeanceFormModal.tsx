@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import {
@@ -19,8 +19,11 @@ import {
 import { Modal } from '../../components/ui/Modal';
 import { EntityPicker } from '../../components/EntityPicker';
 import { useToast } from '../../toast';
+import { useAuth } from '../../auth';
 import { useAcademicYear } from '../../academic-year';
 import { PeriodCalendar } from './PeriodCalendar';
+import { SlotsEditorModal } from './SlotsEditorModal';
+import { useSeanceSlots } from '../../hooks/useSeanceSlots';
 import { DAY_LABELS, PARITY_LABELS, CONFLICT_LABELS } from './constants';
 
 /**
@@ -67,6 +70,8 @@ export function SeanceFormModal({
   onSaved: () => void;
 }) {
   const toast = useToast();
+  const { user } = useAuth();
+  const canManageSlots = user?.role === 'Admin' || user?.role === 'Manager';
   const editing = !!seance;
 
   const init = seance ?? defaults ?? {};
@@ -77,6 +82,49 @@ export function SeanceFormModal({
   const [dayOfWeek, setDayOfWeek] = useState(init.dayOfWeek ?? 1);
   const [startTime, setStartTime] = useState(init.startTime ?? '08:00');
   const [endTime, setEndTime] = useState(init.endTime ?? '09:30');
+  /*
+   * Créneau (feedback #481): pick one of the school's named slots ("Séance 2 ·
+   * 10:15–11:45") and the start/end fill themselves, or choose "Personnalisé" and
+   * type the times. A séance stores plain times, so a slot is only a shortcut.
+   * Which slots exist depends on the day: Monday–Friday and Saturday have their own.
+   */
+  const { slots, loaded: slotsLoaded, set: setSlotList } = useSeanceSlots();
+  const [slotKey, setSlotKey] = useState('custom');
+  const [editingSlots, setEditingSlots] = useState(false);
+  const slotGroup = (day: number): 'weekdays' | 'saturday' | null => (day === 7 ? null : day === 6 ? 'saturday' : 'weekdays');
+  const daySlots = useMemo(() => slots.filter((x) => x.dayGroup === slotGroup(dayOfWeek)), [slots, dayOfWeek]);
+  const keyOf = (x: { dayGroup: string; position: number }) => `${x.dayGroup}:${x.position}`;
+  const slotSeeded = useRef(false);
+  useEffect(() => {
+    // Once the slots are known: an existing séance whose times ARE a slot opens on
+    // it, one with other times opens as custom, and a new one starts on the day's first slot.
+    if (!slotsLoaded || slotSeeded.current) return;
+    slotSeeded.current = true;
+    const hasTimes = !!init.startTime && !!init.endTime;
+    const match = hasTimes ? daySlots.find((x) => x.startTime === startTime && x.endTime === endTime) : daySlots[0];
+    if (match) {
+      setSlotKey(keyOf(match));
+      setStartTime(match.startTime);
+      setEndTime(match.endTime);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slotsLoaded]);
+  function pickSlot(key: string) {
+    setSlotKey(key);
+    const x = daySlots.find((d) => keyOf(d) === key);
+    if (x) { setStartTime(x.startTime); setEndTime(x.endTime); }
+  }
+  function changeDay(next: number) {
+    // Keep the same-numbered slot of the new day's group when there is one; otherwise
+    // the times typed so far stay and the choice becomes custom.
+    const current = daySlots.find((d) => keyOf(d) === slotKey);
+    setDayOfWeek(next);
+    if (!current) return;
+    const group = slotGroup(next);
+    const same = slots.find((x) => x.dayGroup === group && x.position === current.position);
+    if (same) { setSlotKey(keyOf(same)); setStartTime(same.startTime); setEndTime(same.endTime); }
+    else setSlotKey('custom');
+  }
   const [weekParity, setWeekParity] = useState<'all' | 'even' | 'odd'>(init.weekParity ?? 'all');
   const [validFrom, setValidFrom] = useState(init.validFrom ?? '');
   const [validTo, setValidTo] = useState(init.validTo ?? '');
@@ -272,6 +320,7 @@ export function SeanceFormModal({
   }
 
   return (
+    <>
     <Modal
       onClose={onClose}
       onSubmit={onSubmit}
@@ -332,10 +381,10 @@ export function SeanceFormModal({
           </p>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-[1fr_1fr_1fr_1.35fr]">
+        <div className="grid gap-4 sm:grid-cols-[1fr_1.4fr_1.35fr]">
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Jour</span>
-            <select className="field" value={dayOfWeek} onChange={(e) => setDayOfWeek(Number(e.target.value))}>
+            <select className="field" value={dayOfWeek} onChange={(e) => changeDay(Number(e.target.value))}>
               {DAY_LABELS.map((d, i) => (
                 <option key={d} value={i + 1}>
                   {d}
@@ -344,12 +393,22 @@ export function SeanceFormModal({
             </select>
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Début</span>
-            <input type="time" className="field" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
-          </label>
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Fin</span>
-            <input type="time" className="field" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
+            <span className="mb-1.5 flex items-baseline justify-between gap-2 text-sm font-medium text-surface-700 dark:text-surface-300">
+              Séance
+              {canManageSlots && (
+                <button type="button" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => setEditingSlots(true)}>
+                  Gérer les créneaux
+                </button>
+              )}
+            </span>
+            <select className="field" value={slotKey} onChange={(e) => pickSlot(e.target.value)} data-no-translate>
+              {daySlots.map((x) => (
+                <option key={keyOf(x)} value={keyOf(x)}>
+                  {x.label} · {x.startTime}–{x.endTime}
+                </option>
+              ))}
+              <option value="custom">Personnalisé</option>
+            </select>
           </label>
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Fréquence</span>
@@ -370,6 +429,22 @@ export function SeanceFormModal({
             </select>
           </label>
         </div>
+        {slotKey === 'custom' ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Début</span>
+              <input type="time" className="field" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Fin</span>
+              <input type="time" className="field" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
+            </label>
+          </div>
+        ) : (
+          <p className="-mt-2 text-sm text-surface-500">
+            De {startTime} à {endTime}.
+          </p>
+        )}
 
         {!timesValid && <p className="text-sm text-red-600 dark:text-red-400">L'heure de fin doit suivre l'heure de début.</p>}
 
@@ -431,5 +506,18 @@ export function SeanceFormModal({
         {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       </div>
     </Modal>
+    {/* A sibling, not a child: a click or Enter in it must not reach this form. */}
+    {editingSlots && (
+      <SlotsEditorModal
+        slots={slots}
+        onClose={() => setEditingSlots(false)}
+        onSaved={(next, isDef) => {
+          setSlotList(next, isDef);
+          // Keep the current choice if it still exists in the saved list, else custom.
+          if (!next.some((x) => x.dayGroup === slotGroup(dayOfWeek) && `${x.dayGroup}:${x.position}` === slotKey)) setSlotKey('custom');
+        }}
+      />
+    )}
+    </>
   );
 }

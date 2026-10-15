@@ -98,7 +98,7 @@ async function main(): Promise<void> {
   // séances). acme's rooms/years/teachers/calendar belong to the demo stack and
   // are never truncated — this suite adds its own, prefixed, and removes them.
   const wipePlanning = async () => {
-    for (const tbl of ['planning__seance_exception', 'planning__seance']) {
+    for (const tbl of ['planning__seance_exception', 'planning__seance', 'planning__slot']) {
       await db.tenantQuery(TENANT, `DELETE FROM ${tbl}`);
     }
   };
@@ -476,12 +476,38 @@ async function main(): Promise<void> {
   check('deleting it again → 404 (soft delete is not re-deletable)', (await send('DELETE', `/planning/seances/${String(dup.body?.seance?.id)}`)).status === 404);
   check('a deleted séance no longer conflicts', (await send('POST', '/planning/seances', { ...base, dayOfWeek: 5 })).ok);
 
+  // ==========================================================================
+  banner('12. Time slots (feedback #481)');
+
+  const defaults = await send('GET', '/planning/slots');
+  check('with no slot defined, the built-in defaults are offered', defaults.ok && defaults.body.isDefault === true && defaults.body.slots.length === 8);
+  check('defaults: 5 weekday slots (08:30–10:00 first) and 3 Saturday slots', defaults.body.slots.filter((x: any) => x.dayGroup === 'weekdays').length === 5 && defaults.body.slots[0].startTime === '08:30' && defaults.body.slots[0].endTime === '10:00' && defaults.body.slots.filter((x: any) => x.dayGroup === 'saturday').length === 3);
+
+  const custom = [
+    { label: 'Matin', dayGroup: 'weekdays', startTime: '08:00', endTime: '12:00' },
+    { label: 'Après-midi', dayGroup: 'weekdays', startTime: '14:00', endTime: '18:00' },
+    { label: 'Samedi', dayGroup: 'saturday', startTime: '09:00', endTime: '12:00' },
+  ];
+  const saved = await send('PUT', '/planning/slots', { slots: custom });
+  check('PUT slots stores the school\'s own list', saved.ok && saved.body.isDefault === false && saved.body.slots.length === 3 && saved.body.slots[0].label === 'Matin');
+  const reread = await send('GET', '/planning/slots');
+  check('GET slots returns what was saved, ordered per group', reread.body.isDefault === false && reread.body.slots.map((x: any) => `${x.dayGroup}:${x.position}:${x.startTime}`).join(',') === 'weekdays:1:08:00,weekdays:2:14:00,saturday:1:09:00');
+  check('overlapping slots in one group → 400', (await send('PUT', '/planning/slots', { slots: [{ label: 'A', dayGroup: 'weekdays', startTime: '08:00', endTime: '10:00' }, { label: 'B', dayGroup: 'weekdays', startTime: '09:30', endTime: '11:00' }] })).status === 400);
+  check('end before start → 400', (await send('PUT', '/planning/slots', { slots: [{ label: 'A', dayGroup: 'weekdays', startTime: '10:00', endTime: '09:00' }] })).status === 400);
+  check('a malformed time → 400', (await send('PUT', '/planning/slots', { slots: [{ label: 'A', dayGroup: 'weekdays', startTime: '8h', endTime: '9h' }] })).status === 400);
+  const stillCustom = await send('GET', '/planning/slots');
+  check('a refused save leaves the stored list untouched', stillCustom.body.slots.length === 3);
+  const emptied = await send('PUT', '/planning/slots', { slots: [] });
+  check('saving an empty list restores the built-in defaults', emptied.ok && emptied.body.isDefault === true && emptied.body.slots.length === 8);
+  check('slots need a token → 401', (await fetch(`${B}/planning/slots`)).status === 401);
+
   } finally {
     // Always run, pass or fail: acme is the shared demo tenant and must never be
     // left carrying this suite's fixtures or an escalated tier. Everything is
     // deleted by PREDICATE, not by id, so a run that died mid-way still cleans up.
     await db.tenantQuery(TENANT, 'DELETE FROM planning__seance_exception');
     await db.tenantQuery(TENANT, 'DELETE FROM planning__seance');
+    await db.tenantQuery(TENANT, 'DELETE FROM planning__slot');
     await db.tenantQuery(TENANT, "DELETE FROM scheduling__calendar_event WHERE title = 'Fête nationale'");
     await db.tenantQuery(TENANT, "DELETE FROM scheduling__academic_year WHERE name LIKE 'E2E Planning %'");
     await db.tenantQuery(TENANT, "DELETE FROM scheduling__room WHERE code LIKE 'E2E-PLAN-%'");

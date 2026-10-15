@@ -170,6 +170,51 @@ export const RestoreSeanceOccurrenceSchema = z.object({
 });
 export type RestoreSeanceOccurrenceDto = z.infer<typeof RestoreSeanceOccurrenceSchema>;
 
+// ------------------------------------------------------------------- slots ---
+
+/**
+ * Séance time slots (feedback #481): the school's named teaching periods
+ * ("Séance 1 · 08:30–10:00"), one set for Monday–Friday and one for Saturday.
+ * Picking a slot in the séance form fills the start and end time; the form also
+ * allows a custom time, so a slot is a shortcut, never a constraint — a séance
+ * still stores plain start/end times and does not reference its slot.
+ */
+export const SEANCE_SLOT_GROUPS = ['weekdays', 'saturday'] as const;
+export type SeanceSlotGroup = (typeof SEANCE_SLOT_GROUPS)[number];
+
+const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be HH:MM');
+
+export const SeanceSlotSchema = z
+  .object({
+    label: z.string().trim().min(1).max(60),
+    dayGroup: z.enum(SEANCE_SLOT_GROUPS),
+    startTime: HHMM,
+    endTime: HHMM,
+  })
+  .refine((v) => v.startTime < v.endTime, { message: 'endTime must be after startTime', path: ['endTime'] });
+export type SeanceSlotDto = z.infer<typeof SeanceSlotSchema>;
+
+/** Replace the school's whole slot list (an empty list restores the built-in defaults). */
+export const SetSeanceSlotsSchema = z.object({ slots: z.array(SeanceSlotSchema).max(40) });
+export type SetSeanceSlotsDto = z.infer<typeof SetSeanceSlotsSchema>;
+
+export interface SeanceSlotResponse extends SeanceSlotDto {
+  /** Position in its group, 1-based. */
+  position: number;
+}
+
+/** The slots offered when a school has defined none yet (editable from the séance form). */
+export const DEFAULT_SEANCE_SLOTS: SeanceSlotDto[] = [
+  { label: 'Séance 1', dayGroup: 'weekdays', startTime: '08:30', endTime: '10:00' },
+  { label: 'Séance 2', dayGroup: 'weekdays', startTime: '10:15', endTime: '11:45' },
+  { label: 'Séance 3', dayGroup: 'weekdays', startTime: '12:45', endTime: '14:15' },
+  { label: 'Séance 4', dayGroup: 'weekdays', startTime: '14:30', endTime: '16:00' },
+  { label: 'Séance 5', dayGroup: 'weekdays', startTime: '19:00', endTime: '21:30' },
+  { label: 'Séance 1', dayGroup: 'saturday', startTime: '09:00', endTime: '11:00' },
+  { label: 'Séance 2', dayGroup: 'saturday', startTime: '11:15', endTime: '13:15' },
+  { label: 'Séance 3', dayGroup: 'saturday', startTime: '14:00', endTime: '16:00' },
+];
+
 // --------------------------------------------------------------- responses ---
 
 /** A séance template, with matière/professeur/classe/salle names resolved over the bus. */
