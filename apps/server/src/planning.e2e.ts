@@ -501,6 +501,28 @@ async function main(): Promise<void> {
   check('saving an empty list restores the built-in defaults', emptied.ok && emptied.body.isDefault === true && emptied.body.slots.length === 8);
   check('slots need a token → 401', (await fetch(`${B}/planning/slots`)).status === 401);
 
+  // ==========================================================================
+  banner('13. Online (Teams) séances');
+
+  const onl = { matiereId: MATH, academicYearId: yearId, dayOfWeek: 6, startTime: '14:00', endTime: '15:00' };
+  const online1 = await send('POST', '/planning/seances', { ...onl, professeurId: profId, classeId: CLASSE_A, online: true, salleId: roomId });
+  check('an online séance is created with no room, even if one was sent', online1.ok && online1.body.seance.online === true && online1.body.seance.salleId === null);
+  check('it displays as "En ligne (Teams)" where a room would be', online1.body.seance.salleName === 'En ligne (Teams)');
+  const online2 = await send('POST', '/planning/seances', { ...onl, professeurId: prof2Id, classeId: CLASSE_B, online: true });
+  check('two online séances at the same time never clash on a room', online2.ok && online2.body.conflicts.length === 0);
+  const prof3Id = String((await send('POST', '/teachers', { name: 'Prof. Bernard', email: 'bernard@planning-e2e.test' })).body?.teacher?.id ?? '');
+  const physical = await send('POST', '/planning/seances', { ...onl, professeurId: prof3Id, classeId: 'classe-c', salleId: roomId });
+  check('a séance in a real room at the same time is not blocked by online ones', physical.ok && physical.body.seance.online === false && physical.body.seance.salleName === 'E2E Planning Salle 101');
+  const dupOnline = await send('POST', `/planning/seances/${online1.body.seance.id}/duplicate`, { dayOfWeek: 5 });
+  check('duplicating an online séance keeps it online', dupOnline.ok && dupOnline.body.seance.online === true && dupOnline.body.seance.salleId === null);
+  const toRoom = await send('PATCH', `/planning/seances/${online2.body.seance.id}`, { salleId: room2Id });
+  check('choosing a room ends "online"', toRoom.ok && toRoom.body.seance.online === false && toRoom.body.seance.salleName !== 'En ligne (Teams)');
+  const toOnline = await send('PATCH', `/planning/seances/${physical.body.seance.id}`, { online: true });
+  check('switching a séance to online empties its room', toOnline.ok && toOnline.body.seance.online === true && toOnline.body.seance.salleId === null);
+  const week = (await send('GET', `/planning/week?weekStart=2026-09-07&academicYearId=${yearId}&includeWeekend=true`)).body;
+  const sat = (week.days ?? []).find((d: any) => d.dayOfWeek === 6);
+  check('the weekly grid carries the online flag', !!sat && sat.occurrences.some((o: any) => o.seance.online === true));
+
   } finally {
     // Always run, pass or fail: acme is the shared demo tenant and must never be
     // left carrying this suite's fixtures or an escalated tier. Everything is

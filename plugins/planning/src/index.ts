@@ -22,6 +22,7 @@ import {
   WeekParity,
   WEEK_PARITIES,
   seanceDayOfWeek,
+  ONLINE_SEANCE_LABEL,
 } from '@eduscola/contracts';
 
 /**
@@ -55,6 +56,7 @@ interface SeanceRow {
   classe_id: string;
   academic_year_id: string;
   salle_id: string | null;
+  is_online: boolean;
   day_of_week: number;
   start_time: string;
   end_time: string;
@@ -72,7 +74,7 @@ interface SeanceRow {
  * both formats, which is what makes the overlap test below a simple `<`.
  */
 const SEANCE_COLUMNS = `id, matiere_id, professeur_id, classe_id,
-  academic_year_id, salle_id,
+  academic_year_id, salle_id, is_online,
   day_of_week,
   to_char(start_time, 'HH24:MI') AS start_time,
   to_char(end_time, 'HH24:MI') AS end_time,
@@ -121,8 +123,9 @@ async function toSeances(ctx: PluginExecutionContext, rows: SeanceRow[]): Promis
     classeId: r.classe_id,
     classeName: classes.get(r.classe_id) ?? null,
     academicYearId: r.academic_year_id,
-    salleId: r.salle_id,
-    salleName: r.salle_id ? salles.get(r.salle_id) ?? null : null,
+    salleId: r.is_online ? null : r.salle_id,
+    salleName: r.is_online ? ONLINE_SEANCE_LABEL : r.salle_id ? salles.get(r.salle_id) ?? null : null,
+    online: !!r.is_online,
     dayOfWeek: r.day_of_week,
     startTime: r.start_time,
     endTime: r.end_time,
@@ -375,6 +378,14 @@ const planning: PluginModule = {
           CREATE INDEX IF NOT EXISTS idx_planning__slot_group ON planning__slot (day_group, position);`,
         down: `DROP TABLE IF EXISTS planning__slot;`,
       },
+      {
+        // An online séance (Teams) sits in no room. Kept as a flag, not a pseudo-room id,
+        // so it never takes part in room-conflict checks and a room list never has to
+        // carry a fake entry.
+        id: '0003_seance_online',
+        up: `ALTER TABLE planning__seance ADD COLUMN IF NOT EXISTS is_online BOOLEAN NOT NULL DEFAULT false;`,
+        down: `ALTER TABLE planning__seance DROP COLUMN IF EXISTS is_online;`,
+      },
     ],
   },
 
@@ -386,6 +397,9 @@ const planning: PluginModule = {
       const parsed = CreateSeanceSchema.safeParse(payload);
       if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'séance invalide');
       const s = parsed.data;
+      // Online → no room, so it can never clash on one.
+      const online = s.online === true;
+      const salleId = online ? null : s.salleId ?? null;
 
       await assertExists(ctx, 'courses', 'getById', 'course', s.matiereId, 'Matière');
       await assertExists(ctx, 'teachers', 'getById', 'teacher', s.professeurId, 'Professeur');
@@ -395,7 +409,7 @@ const planning: PluginModule = {
         academicYearId: s.academicYearId,
         professeurId: s.professeurId,
         classeId: s.classeId,
-        salleId: s.salleId ?? null,
+        salleId,
         dayOfWeek: s.dayOfWeek,
         startTime: s.startTime,
         endTime: s.endTime,
@@ -410,16 +424,16 @@ const planning: PluginModule = {
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
           `INSERT INTO planning__seance
-             (matiere_id, professeur_id, classe_id, academic_year_id, salle_id,
+             (matiere_id, professeur_id, classe_id, academic_year_id, salle_id, is_online,
               day_of_week, start_time, end_time, week_parity, valid_from, valid_to, notes)
-           VALUES ($1, $2, $3, $4, $5, $6, $7::time, $8::time, $9, $10::date, $11::date, $12)
+           VALUES ($1, $2, $3, $4, $5, $13, $6, $7::time, $8::time, $9, $10::date, $11::date, $12)
            RETURNING id`,
           [
             s.matiereId,
             s.professeurId,
             s.classeId,
             s.academicYearId,
-            s.salleId ?? null,
+            salleId,
             s.dayOfWeek,
             s.startTime,
             s.endTime,
@@ -427,6 +441,7 @@ const planning: PluginModule = {
             s.validFrom ?? null,
             s.validTo ?? null,
             s.notes ?? null,
+            online,
           ],
         );
         const newId = String(rows[0].id);
@@ -493,11 +508,14 @@ const planning: PluginModule = {
 
       // Conflicts are evaluated against the séance as it WILL BE, so a patch that
       // only moves the time is still checked against the unchanged teacher/room.
+      // `online` wins over a room; choosing a room (without saying otherwise) ends 'online'.
+      const online = p.online !== undefined ? p.online : p.salleId ? false : undefined;
+      const nextSalle = online === true ? null : p.salleId === undefined ? current.salle_id : p.salleId;
       const next = {
         academicYearId: p.academicYearId ?? current.academic_year_id,
         professeurId: p.professeurId ?? current.professeur_id,
         classeId: p.classeId ?? current.classe_id,
-        salleId: p.salleId === undefined ? current.salle_id : p.salleId,
+        salleId: nextSalle,
         dayOfWeek: p.dayOfWeek ?? current.day_of_week,
         startTime: p.startTime ?? current.start_time,
         endTime: p.endTime ?? current.end_time,
@@ -525,7 +543,8 @@ const planning: PluginModule = {
       set('professeur_id', p.professeurId);
       set('classe_id', p.classeId);
       set('academic_year_id', p.academicYearId);
-      set('salle_id', p.salleId);
+      set('salle_id', online === true ? null : p.salleId);
+      set('is_online', online);
       set('day_of_week', p.dayOfWeek);
       set('start_time', p.startTime, '::time');
       set('end_time', p.endTime, '::time');
@@ -585,7 +604,7 @@ const planning: PluginModule = {
         academicYearId: src.academic_year_id,
         professeurId: src.professeur_id,
         classeId: src.classe_id,
-        salleId: src.salle_id,
+        salleId: src.is_online ? null : src.salle_id,
         dayOfWeek,
         startTime,
         endTime,
@@ -598,9 +617,9 @@ const planning: PluginModule = {
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
           `INSERT INTO planning__seance
-             (matiere_id, professeur_id, classe_id, academic_year_id, salle_id,
+             (matiere_id, professeur_id, classe_id, academic_year_id, salle_id, is_online,
               day_of_week, start_time, end_time, week_parity, valid_from, valid_to, notes)
-           VALUES ($1, $2, $3, $4, $5, $6, $7::time, $8::time, $9, $10::date, $11::date, $12)
+           VALUES ($1, $2, $3, $4, $5, $13, $6, $7::time, $8::time, $9, $10::date, $11::date, $12)
            RETURNING id`,
           [
             src.matiere_id,
@@ -615,6 +634,7 @@ const planning: PluginModule = {
             src.valid_from,
             src.valid_to,
             src.notes,
+            !!src.is_online,
           ],
         );
         const newId = String(rows[0].id);

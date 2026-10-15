@@ -1746,6 +1746,8 @@ model PlanningSeance {
   classe_id        String
   academic_year_id String
   salle_id         String?
+  /// Runs online (Teams), in no room.
+  is_online        Boolean   @default(false)
   /// 1 = Monday … 7 = Sunday (NOT the 0-6 scheduling__timetable_slot uses).
   day_of_week      Int
   start_time       DateTime  @db.Time(6)

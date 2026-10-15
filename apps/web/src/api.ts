@@ -6920,7 +6920,10 @@ export interface Seance {
   classeName: string | null;
   academicYearId: string;
   salleId: string | null;
+  /** The room's name, or "En ligne (Teams)" for an online séance. */
   salleName: string | null;
+  /** Runs online (Teams) rather than in a room. */
+  online: boolean;
   dayOfWeek: number;
   startTime: string;
   endTime: string;
@@ -6938,6 +6941,8 @@ export interface SeanceInput {
   classeId: string;
   academicYearId: string;
   salleId?: string | null;
+  /** Online (Teams): no room. Overrides salleId. */
+  online?: boolean;
   dayOfWeek: number;
   startTime: string;
   endTime: string;

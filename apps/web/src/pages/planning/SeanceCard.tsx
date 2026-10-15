@@ -1,4 +1,4 @@
-import { Clock, Copy, DoorOpen, GraduationCap, Pencil, RotateCcw, Trash2, User, XCircle } from 'lucide-react';
+import { Clock, Copy, DoorOpen, GraduationCap, Pencil, RotateCcw, Trash2, User, Video, XCircle } from 'lucide-react';
 import type { SeanceOccurrence } from '../../api';
 import { PARITY_BADGES } from './constants';
 
@@ -75,7 +75,7 @@ export function SeanceCard({
       </p>
       {s.salleName && (
         <p className="flex items-center gap-1 truncate text-surface-600 dark:text-surface-400">
-          <DoorOpen size={10} className="shrink-0" />
+          {s.online ? <Video size={10} className="shrink-0" /> : <DoorOpen size={10} className="shrink-0" />}
           {s.salleName}
         </p>
       )}

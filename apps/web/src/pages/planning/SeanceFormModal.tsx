@@ -26,6 +26,9 @@ import { SlotsEditorModal } from './SlotsEditorModal';
 import { useSeanceSlots } from '../../hooks/useSeanceSlots';
 import { DAY_LABELS, PARITY_LABELS, CONFLICT_LABELS } from './constants';
 
+/** The Salle picker's value for "runs online (Teams)" — never sent to the server as an id. */
+const ONLINE_CHOICE = '__online__';
+
 /**
  * Create / edit one séance.
  *
@@ -78,7 +81,10 @@ export function SeanceFormModal({
   const [matiereId, setMatiereId] = useState(init.matiereId ?? '');
   const [professeurId, setProfesseurId] = useState(init.professeurId ?? '');
   const [classeId, setClasseId] = useState(init.classeId ?? '');
-  const [salleId, setSalleId] = useState(init.salleId ?? '');
+  // The salle choice: a room id, ONLINE_CHOICE (the séance runs on Teams, in no room), or ''.
+  const [salleId, setSalleId] = useState(init.online ? ONLINE_CHOICE : init.salleId ?? '');
+  const online = salleId === ONLINE_CHOICE;
+  const realSalleId = online ? '' : salleId;
   const [dayOfWeek, setDayOfWeek] = useState(init.dayOfWeek ?? 1);
   const [startTime, setStartTime] = useState(init.startTime ?? '08:00');
   const [endTime, setEndTime] = useState(init.endTime ?? '09:30');
@@ -213,7 +219,10 @@ export function SeanceFormModal({
     [classes],
   );
   const roomOptions = useMemo(
-    () => rooms.map((r) => ({ id: String(r.id), label: r.name, hint: r.code ?? null })),
+    () => [
+      { id: ONLINE_CHOICE, label: 'En ligne (Teams)', hint: 'Sans salle' },
+      ...rooms.map((r) => ({ id: String(r.id), label: r.name, hint: r.code ?? null })),
+    ],
     [rooms],
   );
 
@@ -236,7 +245,7 @@ export function SeanceFormModal({
         academicYearId,
         professeurId,
         classeId,
-        ...(salleId ? { salleId } : {}),
+        ...(realSalleId ? { salleId: realSalleId } : {}),
         dayOfWeek,
         startTime,
         endTime,
@@ -277,7 +286,8 @@ export function SeanceFormModal({
       professeurId,
       classeId,
       academicYearId,
-      salleId: salleId || null,
+      salleId: realSalleId || null,
+      online,
       dayOfWeek,
       startTime,
       endTime,
@@ -372,7 +382,7 @@ export function SeanceFormModal({
               <EntityPicker label="Enseignant" options={teacherOptions} value={professeurId} onChange={setProfesseurId} required allowClear={false} placeholder="Rechercher un enseignant…" emptyText="Aucun enseignant" />
             </div>
           )}
-          <EntityPicker label="Salle (optionnel)" options={roomOptions} value={salleId} onChange={setSalleId} placeholder="Rechercher une salle…" emptyText="Aucune salle" />
+          <EntityPicker label="Salle (optionnel)" options={roomOptions} value={salleId} onChange={setSalleId} placeholder="Rechercher une salle… ou « En ligne »" emptyText="Aucune salle" />
         </div>
         {classeId && affectations !== null && !guided && (
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">

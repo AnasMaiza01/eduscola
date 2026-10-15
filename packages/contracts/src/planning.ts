@@ -25,6 +25,9 @@ import { WEEK_PARITIES } from './scheduling';
  * day_of_week from one to the other without shifting it by one.
  */
 
+/** What an online séance shows where a room would be. */
+export const ONLINE_SEANCE_LABEL = 'En ligne (Teams)';
+
 /** Day labels, index = `dayOfWeek - 1`. */
 export const SEANCE_DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'] as const;
 
@@ -45,6 +48,11 @@ export const CreateSeanceSchema = blankToUndefined(
       classeId: z.string().min(1), // classes__class (or cohort)
       academicYearId: z.string().min(1), // scheduling__academic_year
       salleId: z.string().min(1).optional(), // scheduling__room
+      /**
+       * The séance runs ONLINE (Teams), in no physical room. Overrides `salleId`
+       * (it is stored empty) and takes no part in room-conflict checks.
+       */
+      online: z.boolean().optional(),
       dayOfWeek: z.number().int().min(1).max(7),
       startTime: timeString,
       endTime: timeString,
@@ -79,6 +87,7 @@ export const UpdateSeanceSchema = z
     classeId: z.string().min(1).optional(),
     academicYearId: z.string().min(1).optional(),
     salleId: z.string().min(1).nullable().optional(),
+    online: z.boolean().optional(),
     dayOfWeek: z.number().int().min(1).max(7).optional(),
     startTime: timeString.optional(),
     endTime: timeString.optional(),
@@ -228,7 +237,10 @@ export interface SeanceResponse {
   classeName: string | null;
   academicYearId: string;
   salleId: string | null;
+  /** The room's name — or {@link ONLINE_SEANCE_LABEL} for an online séance, so every display shows it. */
   salleName: string | null;
+  /** Runs online (Teams) rather than in a room. */
+  online: boolean;
   /** 1 = Monday … 7 = Sunday. */
   dayOfWeek: number;
   startTime: string;

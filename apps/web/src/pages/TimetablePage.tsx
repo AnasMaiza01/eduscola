@@ -62,6 +62,8 @@ interface CalItem {
   colorKey: string;
   /** Typical-week view: the séance covers only part of the period — why. */
   note?: string | null;
+  /** The séance runs online (Teams): `room` is then the label, not a room. */
+  online?: boolean;
   /** Typical-week view: `date` is a stand-in weekday, not a real date. */
   typical?: boolean;
   occurrence?: SeanceOccurrence;
@@ -304,6 +306,7 @@ export function TimetablePage() {
           title: s.matiereName ?? t('Unknown subject'),
           teacher: s.professeurName,
           room: s.salleName,
+          online: s.online,
           klass: s.classeName,
           cancelled: occ.cancelled,
           colorKey: s.matiereId,
@@ -400,7 +403,7 @@ export function TimetablePage() {
         return `<div class="item${it.cancelled ? ' cancelled' : ''}" style="top:${y(it.start) + 1}px;height:${h}px;left:calc(${it.lane * w}% + 2px);width:calc(${w}% - 4px);background:${fill};border-color:${accent}">
           <div class="time">${fmtMin(it.start)}–${fmtMin(it.end)}${it.kind === 'exam' ? ` <span class="tag">${esc(t('Exam'))}</span>` : ''}${it.cancelled ? ` <span class="tag grey">${esc(t('Cancelled'))}</span>` : ''}</div>
           <div class="title">${esc(it.title)}</div>
-          ${it.teacher ? `<div class="meta">${esc(it.teacher)}</div>` : ''}${it.room ? `<div class="meta">${esc(t('Room'))} ${esc(it.room)}</div>` : ''}${!className && it.klass ? `<div class="meta">${esc(it.klass)}</div>` : ''}
+          ${it.teacher ? `<div class="meta">${esc(it.teacher)}</div>` : ''}${it.room ? `<div class="meta">${it.online ? '' : `${esc(t('Room'))} `}${esc(it.room)}</div>` : ''}${!className && it.klass ? `<div class="meta">${esc(it.klass)}</div>` : ''}
         </div>`;
       }).join('');
       return `<div class="day">${hourLines}${blocks}</div>`;
