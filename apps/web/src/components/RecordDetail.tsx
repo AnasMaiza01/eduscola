@@ -2,6 +2,7 @@ import { ReactNode, useState, FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Info, Loader2, LucideIcon, Pencil, Save, X } from 'lucide-react';
 import { HeaderFact, InitialsAvatar, ProfileHeader, ProfileTabs, SectionTitle } from './ProfileLayout';
+import { formatDateFr } from '../utils/format';
 
 /**
  * A record detail page: read view, edit form, save-only-what-changed — drawn
@@ -155,7 +156,7 @@ export function RecordDetail({
     const v = record[f.key];
     if (v == null || v === '') return '';
     if (f.kind === 'bool') return v ? 'Yes' : 'No';
-    if (f.kind === 'date') return toDateInput(v);
+    if (f.kind === 'date') return formatDateFr(toDateInput(v));
     if (f.kind === 'select') return f.options?.find((o) => o.value === String(v))?.label ?? `#${v}`;
     return String(v);
   }
@@ -260,7 +261,7 @@ export function RecordDetail({
                     {filled.map((f) => (
                       <div key={f.key}>
                         <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{f.label}</dt>
-                        <dd className="mt-0.5 break-words text-sm text-surface-800 dark:text-surface-200">{display(f)}</dd>
+                        <dd className="mt-0.5 break-words text-sm text-surface-800 dark:text-surface-200" {...(f.kind === 'bool' || f.kind === 'select' ? {} : { 'data-no-translate': true })}>{display(f)}</dd>
                       </div>
                     ))}
                   </dl>

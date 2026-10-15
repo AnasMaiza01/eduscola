@@ -72,3 +72,13 @@ export function formatDateTime(value: unknown): string {
   if (Number.isNaN(d.getTime())) return '—';
   return `${d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
 }
+
+/**
+ * A stored date as JJ/MM/AAAA — the form the school reads (feedback #489). Takes the
+ * date part of an ISO string as written (no Date parsing, so no timezone can shift a
+ * birth date by a day); anything that is not YYYY-MM-DD comes back unchanged.
+ */
+export function formatDateFr(value: unknown): string {
+  const m = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null;
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : value == null ? '' : String(value);
+}

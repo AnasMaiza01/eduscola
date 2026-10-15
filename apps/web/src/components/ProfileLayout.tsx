@@ -56,7 +56,8 @@ export function ProfileHeader({
           </div>
           <div className="min-w-0 pt-3">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-2xl font-bold tracking-tight">{title}</h1>
+              {/* A person's name is data: it must never go through the machine translator. */}
+              <h1 className="truncate text-2xl font-bold tracking-tight" data-no-translate>{title}</h1>
               {badges}
             </div>
             {contact && <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-surface-500">{contact}</div>}
@@ -74,13 +75,14 @@ export function ProfileHeader({
   );
 }
 
-export function HeaderFact({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
+/** `raw`: the value is stored data (a name, a class…), never translated. */
+export function HeaderFact({ icon: Icon, label, value, raw }: { icon: LucideIcon; label: string; value: string; raw?: boolean }) {
   return (
     <div className="flex min-w-0 items-start gap-3 border-surface-200 px-6 py-3 dark:border-surface-800 sm:[&:not(:first-child)]:border-l">
       <Icon size={16} className="mt-0.5 shrink-0 text-surface-400" />
       <div className="min-w-0">
         <dt className="text-[11px] font-medium uppercase tracking-wide text-surface-400">{label}</dt>
-        <dd className="line-clamp-2 break-words text-sm font-medium leading-snug text-surface-800 dark:text-surface-200" title={value || undefined}>
+        <dd className="line-clamp-2 break-words text-sm font-medium leading-snug text-surface-800 dark:text-surface-200" title={value || undefined} {...(raw ? { 'data-no-translate': true } : {})}>
           {value || '—'}
         </dd>
       </div>

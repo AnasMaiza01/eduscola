@@ -31,7 +31,7 @@ import { ImpersonateButton } from '../components/ImpersonateButton';
 import { useI18n } from '../i18n';
 import { NATIONALITIES, canonicalNationality } from '../utils/nationalities';
 import { splitFullName, sameWords } from '../utils/fullName';
-import { money } from '../utils/format';
+import { formatDateFr, money } from '../utils/format';
 import { LANGUAGE_LEVELS } from '../components/AddStudentModal';
 import { ProfileHeader, HeaderFact, ProfileTabs, SectionTitle as ProfileSectionTitle } from '../components/ProfileLayout';
 import { StudentAvatar } from '../components/StudentAvatar';
@@ -53,6 +53,9 @@ import { prepareStudentPhoto, STUDENT_PHOTO_ACCEPT } from '../utils/studentPhoto
  * Edit mode shows the whole form, since you cannot fill in a field that is
  * hidden for being empty.
  */
+
+/** The kinds whose read-mode value is OUR wording ('Yes', 'Female'…), hence translatable. */
+const TRANSLATED_KINDS = new Set<string>(['bool', 'gender', 'languageLevel']);
 
 type Kind = 'text' | 'gender' | 'date' | 'number' | 'bool' | 'program' | 'cohort' | 'email' | 'nationality' | 'academicYear' | 'languageLevel';
 interface FieldDef {
@@ -470,7 +473,7 @@ export function StudentDetailPage() {
       return g === 'M' ? 'Male' : g === 'F' ? 'Female' : String(v);
     }
     if (f.kind === 'nationality') return canonicalNationality(String(v)) ?? String(v);
-    if (f.kind === 'date') return toDateInput(v);
+    if (f.kind === 'date') return formatDateFr(toDateInput(v));
     if (f.kind === 'program') return (student?.class_id ? classProgramName(student.class_id) : null) ?? programName(v);
     if (f.kind === 'cohort') return cohortName(v);
     return String(v);
@@ -626,18 +629,19 @@ export function StudentDetailPage() {
         facts={
           <>
           <HeaderFact
+            raw
             icon={GraduationCap}
             label="Program"
             value={classProgramName(student.class_id) ?? (student.program_id ? programs.find((p) => String(p.id) === String(student.program_id))?.name ?? programName(student.program_id) : '')}
           />
-          <HeaderFact icon={Users} label="Class" value={student.class_id ? cohortName(student.class_id) || `#${student.class_id}` : ''} />
+          <HeaderFact raw icon={Users} label="Class" value={student.class_id ? cohortName(student.class_id) || `#${student.class_id}` : ''} />
           {/* From the year's id — `year` holds a year NAME on some records and the
               level of study ("1", "2", "3") on others, so it cannot be shown as the year. */}
-          <HeaderFact icon={CalendarDays} label="Academic year" value={academicYearName(student.academic_year_id)} />
+          <HeaderFact raw icon={CalendarDays} label="Academic year" value={academicYearName(student.academic_year_id)} />
           {/* Not a balance: total_due/total_paid on the record are frozen import
               figures the payments ledger never updates, so a header "balance"
               would contradict the Paiements tab. */}
-          <HeaderFact icon={Globe} label="Nationality" value={canonicalNationality(student.nationality) ?? student.nationality ?? ''} />
+          <HeaderFact raw icon={Globe} label="Nationality" value={canonicalNationality(student.nationality) ?? student.nationality ?? ''} />
           </>
         }
       />
@@ -864,7 +868,10 @@ export function StudentDetailPage() {
                   {filled.map((f) => (
                     <div key={String(f.key)}>
                       <dt className="text-xs font-medium uppercase tracking-wide text-surface-400">{t(f.label)}</dt>
-                      <dd className="mt-0.5 break-words text-sm text-surface-800 dark:text-surface-200">
+                      {/* Stored data (names, places, dates…) is shown as written: the machine
+                          translator once turned "Jouini" / "La Marsa" into Arabic (feedback #489).
+                          Only the words WE produce (Yes/No, Male/Female) are translated. */}
+                      <dd className="mt-0.5 break-words text-sm text-surface-800 dark:text-surface-200" {...(TRANSLATED_KINDS.has(f.kind ?? 'text') ? {} : { 'data-no-translate': true })}>
                         {display(f, student)}
                       </dd>
                     </div>

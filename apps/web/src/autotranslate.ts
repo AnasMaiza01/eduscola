@@ -69,6 +69,16 @@ function alreadyInTargetLanguage(lang: string, text: string): boolean {
  * Only `**` is removed and only when the source had none, so a legitimate `**`
  * survives and the `TEAMS_*` glob on that page is untouched.
  */
+const ARABIC = /[\u0600-\u06FF\u0750-\u077F]/;
+/**
+ * A translation is refused when it turns Latin text into Arabic script for a
+ * non-Arabic site (feedback #489: "Jouini" / "La Marsa" came back in Arabic on a
+ * French page). The source is kept instead — also for entries a browser cached
+ * before this guard existed, hence it is checked where the cache is READ too.
+ */
+const sane = (lang: string, source: string, translated: string): boolean =>
+  lang === 'ar' || ARABIC.test(source) || !ARABIC.test(translated);
+
 function stripInventedMarkdown(source: string, translation: string): string {
   if (source.includes('**') || !translation.includes('**')) return translation;
   return translation.split('**').join('');
@@ -226,7 +236,7 @@ async function translateRoot(root: HTMLElement, lang: string, gen: number): Prom
       await inParallel(chunks, async (chunk) => {
         try {
           const translated = await apiTranslate(chunk, lang);
-          chunk.forEach((s, k) => (cache[s] = translated[k] ?? s));
+          chunk.forEach((s, k) => (cache[s] = sane(lang, s, translated[k] ?? s) ? translated[k] ?? s : s));
         } catch {
           // Cache the originals so a failed chunk is not re-requested forever.
           chunk.forEach((s) => (cache[s] = s));
@@ -243,7 +253,7 @@ async function translateRoot(root: HTMLElement, lang: string, gen: number): Prom
     for (const n of nodes) {
       const raw = n.nodeValue || '';
       const key = raw.trim();
-      const tr = stripInventedMarkdown(key, cache[key] ?? '') || undefined;
+      const tr = (sane(lang, key, cache[key] ?? '') ? stripInventedMarkdown(key, cache[key] ?? '') : '') || undefined;
       const t = n as MtText;
       if (tr && tr !== key) {
         const lead = raw.match(/^\s*/)?.[0] ?? '';
@@ -258,7 +268,7 @@ async function translateRoot(root: HTMLElement, lang: string, gen: number): Prom
     }
     // Apply to attributes.
     for (const a of attrs) {
-      const tr = stripInventedMarkdown(a.value.trim(), cache[a.value.trim()] ?? '') || undefined;
+      const tr = (sane(lang, a.value.trim(), cache[a.value.trim()] ?? '') ? stripInventedMarkdown(a.value.trim(), cache[a.value.trim()] ?? '') : '') || undefined;
       const el = a.el as MtEl;
       if (tr && tr !== a.value.trim()) {
         el[`__mtSource_${a.attr}`] = a.value;
