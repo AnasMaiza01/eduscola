@@ -417,9 +417,9 @@ function TeacherAssignment() {
  * below only lists rows that EXIST, so a subject nobody has been assigned to
  * was simply absent — the one thing a coordinator filling a class needs to
  * see. Subjects come from the class's programme (same derivation as the class
- * page); the teacher is the class-level affectation, else the matière's
- * default teacher(s) marked as such, else a flagged gap with an inline
- * "Assign" that pre-fills the form above.
+ * page); the teacher is the class-level affectation the admin made, else a
+ * flagged gap with an inline "Assign". A matière's course-level default
+ * teachers are deliberately NOT shown here (feedback #477).
  */
 /** A study-plan module the provisional fallback could not tie to exactly one course sheet. */
 type UnmatchedModule = { key: string; name: string; code: string; ambiguous: boolean };
@@ -483,7 +483,6 @@ function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = 
       </tr>
     ) : null;
   const byCourse = useMemo(() => new Map((assignments ?? []).map((a) => [String(a.courseId), a])), [assignments]);
-  const courseById = useMemo(() => new Map(courses.map((c) => [String(c.id), c])), [courses]);
   // A class-level row for a subject outside the programme list still counts
   // ("Hors filière"), so nothing recorded is hidden.
   const extra = useMemo(() => {
@@ -491,7 +490,9 @@ function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = 
     return (assignments ?? []).filter((a) => !ids.has(String(a.courseId)));
   }, [assignments, subjects]);
   const loading = !resolved || assignments === null;
-  const staffed = subjects.filter((c) => byCourse.has(String(c.id)) || (courseById.get(String(c.id))?.teachers?.length ?? 0) > 0).length;
+  // Only a teacher the admin assigned TO THIS CLASS counts (feedback #477): a
+  // subject's course-level "default" teachers are no longer shown as its teacher.
+  const staffed = subjects.filter((c) => byCourse.has(String(c.id))).length;
   const missing = subjects.length - staffed;
 
   return (
@@ -534,7 +535,6 @@ function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = 
             <tbody>
               {subjects.map((c) => {
                 const a = byCourse.get(String(c.id));
-                const defaults = courseById.get(String(c.id))?.teachers ?? [];
                 const selected = String(c.id) === editing;
                 return (
                   <Fragment key={c.id}>
@@ -547,11 +547,6 @@ function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = 
                     <td className="px-3 py-2">
                       {a ? (
                         <span>{a.teacherName ?? a.teacherId}</span>
-                      ) : defaults.length > 0 ? (
-                        <span className="text-surface-600 dark:text-surface-300">
-                          {defaults.map((x) => x.name ?? x.id).join(', ')}
-                          <span className="ml-1.5 rounded-full bg-surface-100 px-2 py-0.5 text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-400">{t('Default (all classes)')}</span>
-                        </span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-500/10 dark:text-red-300">
                           <AlertTriangle size={12} /> {t('No teacher assigned')}
