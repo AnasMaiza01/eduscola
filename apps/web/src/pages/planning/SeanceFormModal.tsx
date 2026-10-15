@@ -221,7 +221,7 @@ export function SeanceFormModal({
   const roomOptions = useMemo(
     () => [
       { id: ONLINE_CHOICE, label: 'En ligne (Teams)', hint: 'Sans salle' },
-      ...rooms.map((r) => ({ id: String(r.id), label: r.name, hint: r.code ?? null })),
+      ...rooms.map((r) => ({ id: String(r.id), label: r.name, hint: r.capacity ? `${r.capacity} places` : null })),
     ],
     [rooms],
   );

@@ -560,18 +560,31 @@ const scheduling: PluginModule = {
 
     reg.onRequest('createRoom', 1, async (payload, ctx) => {
       const parsed = CreateRoomSchema.safeParse(payload);
-      if (!parsed.success) throw new Error('name, code and a positive capacity are required');
+      if (!parsed.success) throw new Error('name and a positive capacity are required');
       const r = parsed.data;
       const type = r.type ?? null;
       const id = await ctx.tx(async (t) => {
-        const dup = await t.query('SELECT 1 FROM scheduling__room WHERE code = $1', [r.code.trim()]);
-        if (dup.length) throw new Error(`a room with code "${r.code}" already exists`);
+        let code = r.code?.trim() ?? '';
+        if (code) {
+          const dup = await t.query('SELECT 1 FROM scheduling__room WHERE code = $1', [code]);
+          if (dup.length) throw new Error(`a room with code "${code}" already exists`);
+        } else {
+          // No code given: derive one from the name, suffixed until it is free.
+          const base = r.name
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase()
+            .replace(/[^A-Z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '') || 'SALLE';
+          code = base;
+          for (let n = 2; (await t.query('SELECT 1 FROM scheduling__room WHERE code = $1', [code])).length; n++) code = `${base}-${n}`;
+        }
         const rows = await t.query<{ id: string }>(
           `INSERT INTO scheduling__room (name, code, capacity, equipment, description, type, is_active)
            VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7) RETURNING id`,
-          [r.name.trim(), r.code.trim(), r.capacity, JSON.stringify(r.equipment ?? []), r.description?.trim() ?? null, type, r.isActive ?? true],
+          [r.name.trim(), code, r.capacity, JSON.stringify(r.equipment ?? []), r.description?.trim() ?? null, type, r.isActive ?? true],
         );
-        t.emit('scheduling.room.created', 1, { id: rows[0].id, code: r.code });
+        t.emit('scheduling.room.created', 1, { id: rows[0].id, code });
         return rows[0].id;
       });
       ctx.logger.info('room created', { id });

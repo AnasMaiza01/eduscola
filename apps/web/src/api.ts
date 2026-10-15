@@ -4148,7 +4148,8 @@ export interface Room {
 
 export interface RoomInput {
   name: string;
-  code: string;
+  /** No longer asked for (feedback #483): generated from the name on create, kept on edit. */
+  code?: string;
   capacity: number;
   equipment?: string[];
   description?: string | null;

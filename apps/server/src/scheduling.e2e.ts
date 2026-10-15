@@ -108,6 +108,13 @@ async function main(): Promise<void> {
   check('create → 2xx + room, equipment array preserved', created.ok && !!rid && room.capacity === 120 && Array.isArray(room.equipment) && room.equipment.length === 2);
   check('duplicate code → 409', (await send('POST', '/rooms', acme, { name: 'X', code: 'A-101', capacity: 10 })).status === 409);
   check('capacity <= 0 → 400', (await send('POST', '/rooms', acme, { name: 'Y', code: 'B-1', capacity: 0 })).status === 400);
+  // Feedback #483: the form no longer asks for a code — the server derives a unique one.
+  const noCode = await send('POST', '/rooms', acme, { name: 'Salle Électronique 2', capacity: 25 });
+  check('a room created without a code gets one derived from its name', noCode.ok && noCode.body.room.code === 'SALLE-ELECTRONIQUE-2');
+  const noCode2 = await send('POST', '/rooms', acme, { name: 'Salle Électronique 2', capacity: 25 });
+  check('a second room of the same name gets a distinct code', noCode2.ok && noCode2.body.room.code === 'SALLE-ELECTRONIQUE-2-2');
+  const editedNoCode = await send('PATCH', `/rooms/${noCode.body.room.id}`, acme, { name: 'Renommée', capacity: 30 });
+  check('editing a room without sending a code keeps its code', editedNoCode.ok && editedNoCode.body.room.code === 'SALLE-ELECTRONIQUE-2');
   check('list includes the room', ((await send('GET', '/rooms', acme)).body.rooms as any[]).some((r) => r.id === rid));
   check('getById → 200', (await send('GET', `/rooms/${rid}`, acme)).status === 200);
   const uRoom = await send('PATCH', `/rooms/${rid}`, acme, { capacity: 150 });

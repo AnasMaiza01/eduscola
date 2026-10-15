@@ -14,9 +14,10 @@ const ROOM_TYPE_LABELS: Record<string, string> = {
 };
 
 /**
- * Rooms: paginated list of physical rooms (name, code, capacity, equipment) with
+ * Rooms: paginated list of physical rooms (name, capacity, equipment) with
  * search, a create/edit modal (equipment entered as comma-separated tags), and
- * delete. Room codes are unique per tenant (duplicate → surfaced error).
+ * delete. A room's code is no longer shown or asked for (feedback #483): the server
+ * generates a unique one from the name, so nothing here can collide on it.
  */
 export function RoomsPage() {
   // Mirrors the gateway rule: everyone may read rooms, only Admin/Manager may
@@ -88,8 +89,8 @@ export function RoomsPage() {
             className="field pl-9"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name or code"
-            aria-label="Search rooms by name or code"
+            placeholder="Search by name"
+            aria-label="Search rooms by name"
           />
         </div>
       </div>
@@ -108,7 +109,6 @@ export function RoomsPage() {
                 <thead>
                   <tr className="border-b border-surface-200 text-left text-surface-500 dark:border-surface-800">
                     <th className="px-4 py-3 font-medium">Room</th>
-                    <th className="px-4 py-3 font-medium">Code</th>
                     <th className="px-4 py-3 font-medium">Type</th>
                     <th className="px-4 py-3 font-medium">Capacity</th>
                     <th className="px-4 py-3 font-medium">Equipment</th>
@@ -122,7 +122,6 @@ export function RoomsPage() {
                         {r.name}
                         {r.description && <span className="block text-xs font-normal text-surface-400">{r.description}</span>}
                       </td>
-                      <td className="px-4 py-3"><span className="rounded-md bg-surface-100 px-2 py-0.5 font-mono text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300">{r.code}</span></td>
                       <td className="px-4 py-3">
                         {r.type ? <span className="rounded-md bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300">{ROOM_TYPE_LABELS[r.type]}</span> : <span className="text-surface-400">—</span>}
                       </td>
@@ -161,7 +160,7 @@ export function RoomsPage() {
       </div>
 
       {editing && <RoomModal room={editing.room} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
-      {deleting && <ConfirmDelete name={`${deleting.name} (${deleting.code})`} onCancel={() => setDeleting(null)} onConfirm={onDeleteConfirmed} />}
+      {deleting && <ConfirmDelete name={deleting.name} onCancel={() => setDeleting(null)} onConfirm={onDeleteConfirmed} />}
     </div>
   );
 }
@@ -169,7 +168,6 @@ export function RoomsPage() {
 function RoomModal({ room, onClose, onSaved }: { room: Room | null; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const [form, setForm] = useState({
     name: room?.name ?? '',
-    code: room?.code ?? '',
     capacity: room?.capacity ?? 30,
     equipment: (room?.equipment ?? []).join(', '),
     description: room?.description ?? '',
@@ -188,7 +186,6 @@ function RoomModal({ room, onClose, onSaved }: { room: Room | null; onClose: () 
       if (!(capacity > 0)) throw new Error('Capacity must be greater than 0');
       const payload: RoomInput = {
         name: form.name.trim(),
-        code: form.code.trim(),
         capacity,
         equipment: form.equipment.split(',').map((s) => s.trim()).filter(Boolean),
         description: form.description.trim() || null,
@@ -215,10 +212,6 @@ function RoomModal({ room, onClose, onSaved }: { room: Room | null; onClose: () 
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Name</label>
             <input className="field" value={form.name} onChange={(e) => set('name', e.target.value)} required />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Code</label>
-            <input className="field" value={form.code} onChange={(e) => set('code', e.target.value)} placeholder="e.g. A-101" required />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Capacity</label>

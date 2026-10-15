@@ -36,7 +36,9 @@ export const ROOM_EQUIPMENT_TYPES = ['projector', 'whiteboard', 'computers', 'sc
 export const CreateRoomSchema = blankToUndefined(
   z.object({
   name: z.string().min(1),
-  code: z.string().min(1),
+  // Optional (feedback #483): the form no longer asks for it. Omitted → the plugin
+  // derives a unique code from the name; an explicit one is still checked for duplicates.
+  code: z.string().min(1).optional(),
   capacity: z.number().int().positive(), // must be > 0
   equipment: z.array(z.string().min(1)).optional(),
   description: z.string().min(1).optional(),

@@ -18,22 +18,18 @@ test.describe('rooms', () => {
     await adminPage.getByRole('tab', { name: 'Salles' }).click();
     await expect(adminPage.getByRole('heading', { name: 'Rooms', level: 1 })).toBeVisible();
     await expect(adminPage.getByRole('cell', { name: seedData.room.name })).toBeVisible();
-    await expect(adminPage.getByText(seedData.room.code)).toBeVisible();
 
     const s = stamp();
     const name = `UI Room ${s}`;
-    const code = `UIR${s}`;
 
     await adminPage.getByRole('button', { name: 'Add Room' }).click();
     const modal = adminPage.locator(OVERLAY);
     await fieldByLabel(modal, 'Name').fill(name);
-    await fieldByLabel(modal, 'Code').fill(code);
     await fieldByLabel(modal, 'Capacity').fill('20');
     await modal.getByRole('button', { name: 'Add room' }).click();
 
     const row = adminPage.locator('tr', { hasText: name });
     await expect(row).toBeVisible();
-    await expect(row.getByText(code)).toBeVisible();
 
     // --- edit ---------------------------------------------------------------
     const renamed = `${name} Renamed`;
@@ -43,15 +39,15 @@ test.describe('rooms', () => {
     await fieldByLabel(editModal, 'Name').fill(renamed);
     await editModal.getByRole('button', { name: 'Save changes' }).click();
 
-    await expect(adminPage.locator('tr', { hasText: code }).getByRole('cell', { name: renamed })).toBeVisible();
+    await expect(adminPage.locator('tr', { hasText: renamed }).getByRole('cell', { name: renamed })).toBeVisible();
 
     // --- delete ---------------------------------------------------------------
-    await adminPage.locator('tr', { hasText: code }).getByTitle('Delete').click();
+    await adminPage.locator('tr', { hasText: renamed }).getByTitle('Delete').click();
     const confirm = adminPage.locator(OVERLAY);
     await expect(confirm.getByRole('heading', { name: 'Delete room?' })).toBeVisible();
     await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
 
-    await expect(adminPage.locator('tr', { hasText: code })).toHaveCount(0);
+    await expect(adminPage.locator('tr', { hasText: renamed })).toHaveCount(0);
   });
 
   test('a Student cannot reach the Rooms tab', async ({ studentPage }) => {
