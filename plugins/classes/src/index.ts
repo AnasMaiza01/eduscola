@@ -389,11 +389,29 @@ async function applyMembership(
   const mirror = input.mirror !== false;
 
   /** Mirror onto the student record. Best-effort by design — see the block comment. */
+  /** The programme (filière) the class follows, real class or cohort — null when it has none. */
+  const programOf = async (id: string): Promise<string | null> => {
+    try {
+      const real = await ctx.db.query<{ program_id: string | null }>('SELECT program_id FROM classes__class WHERE id::text = $1', [id]);
+      if (real[0]) return real[0].program_id ?? null;
+      const coh = await ctx.db.query<{ program_id: string | null }>('SELECT program_id FROM classes__cohort WHERE id::text = $1 AND deleted_at IS NULL', [id]);
+      return coh[0]?.program_id ?? null;
+    } catch {
+      return null; // cohort table absent / not readable — leave the filière alone
+    }
+  };
+
   const mirrorToStudent = async (value: string | null): Promise<void> => {
     if (!mirror) return;
+    // A student's filière is the one of the class they are in (feedback #488): it is
+    // stamped with the class, so the record, the lists, exports and the documents
+    // that print "Libellé du programme" can never disagree with the class. Leaving a
+    // class (value null) or joining one without a filière changes nothing.
+    const programId = value ? await programOf(value) : null;
     const res = await ctx.request('students', 'update', 1, {
       id: studentId,
       classId: value ?? '',
+      ...(programId ? { programId } : {}),
       // Stops the students plugin calling straight back into this function.
       syncMembership: false,
     });

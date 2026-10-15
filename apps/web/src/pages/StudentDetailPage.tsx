@@ -214,6 +214,8 @@ export function StudentDetailPage() {
   const [student, setStudent] = useState<StudentDetail | null>(null);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [cohorts, setCohorts] = useState<Cohort[]>([]);
+  // Real classes (the classes plugin) — a student's class may be one of these, not a cohort.
+  const [realClasses, setRealClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -271,6 +273,7 @@ export function StudentDetailPage() {
     // with raw ids instead of names.
     apiListPrograms().then((p) => live && setPrograms(p)).catch(() => undefined);
     apiListCohorts().then((c) => live && setCohorts(c)).catch(() => undefined);
+    apiListClasses().then((c) => live && setRealClasses(c)).catch(() => undefined);
     apiGetStudentPhoto(id).then((p) => live && setPhoto(p.photo)).catch(() => undefined);
     if (isStaff) {
       apiListAcademicYears()
@@ -286,9 +289,17 @@ export function StudentDetailPage() {
   }, [programs]);
 
   const cohortName = useMemo(() => {
+    const real = new Map(realClasses.map((c) => [String(c.id), c.name]));
     const m = new Map(cohorts.map((c) => [String(c.id), c.name]));
-    return (cid: unknown) => (cid == null ? '' : m.get(String(cid)) ?? `#${cid}`);
-  }, [cohorts]);
+    return (cid: unknown) => (cid == null ? '' : real.get(String(cid)) ?? m.get(String(cid)) ?? `#${cid}`);
+  }, [cohorts, realClasses]);
+  /** The filière of the class the student is in (feedback #488) — null when it has none / is unknown. */
+  const classProgramName = useMemo(() => {
+    const byId = new Map<string, string | null>();
+    for (const c of cohorts) byId.set(String(c.id), c.program_id != null ? programs.find((p) => String(p.id) === String(c.program_id))?.name ?? null : null);
+    for (const c of realClasses) byId.set(String(c.id), c.program_name ?? (c.program_id ? programs.find((p) => String(p.id) === String(c.program_id))?.name ?? null : null));
+    return (cid: unknown) => (cid == null || cid === '' ? null : byId.get(String(cid)) ?? null);
+  }, [cohorts, realClasses, programs]);
 
   const academicYearName = (yid: unknown) =>
     yid == null || yid === '' ? '' : academicYears.find((y) => y.id === String(yid))?.name ?? `#${yid}`;
@@ -460,7 +471,7 @@ export function StudentDetailPage() {
     }
     if (f.kind === 'nationality') return canonicalNationality(String(v)) ?? String(v);
     if (f.kind === 'date') return toDateInput(v);
-    if (f.kind === 'program') return programName(v);
+    if (f.kind === 'program') return (student?.class_id ? classProgramName(student.class_id) : null) ?? programName(v);
     if (f.kind === 'cohort') return cohortName(v);
     return String(v);
   }
@@ -617,7 +628,7 @@ export function StudentDetailPage() {
           <HeaderFact
             icon={GraduationCap}
             label="Program"
-            value={student.program_id ? programs.find((p) => String(p.id) === String(student.program_id))?.name ?? programName(student.program_id) : ''}
+            value={classProgramName(student.class_id) ?? (student.program_id ? programs.find((p) => String(p.id) === String(student.program_id))?.name ?? programName(student.program_id) : '')}
           />
           <HeaderFact icon={Users} label="Class" value={student.class_id ? cohortName(student.class_id) || `#${student.class_id}` : ''} />
           {/* From the year's id — `year` holds a year NAME on some records and the

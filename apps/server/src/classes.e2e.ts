@@ -409,6 +409,19 @@ async function main(): Promise<void> {
   check('…they are on the new roster', (await rosterIds(moveId)).includes(String(s1.id)));
   check('…and their record names exactly the new class', (await recordClass(s1.id)) === moveId);
 
+  // f2) feedback #488 — a student's FILIÈRE is the one of the class they are in.
+  const progClass = (await send('POST', '/classes', acme, {
+    courseId: course.id, teacherId: teacher.id, name: 'Prog 1A', programId: 'prog-e2e-488',
+    startDate: '2026-09-01', endDate: '2026-12-15', room: 'P-1', capacity: 5,
+  })).body.class;
+  const progId = String(progClass?.id ?? '');
+  const recordProgram = async (id: string): Promise<string> =>
+    String((await send('GET', `/students/${id}`, acmeAdmin)).body?.student?.program_id ?? '');
+  check('assigning a student to a class that follows a filière → 2xx', (await send('POST', '/students/assign-batch', acmeAdmin, { studentIds: [s1.id], classId: progId })).body.succeeded === 1);
+  check('…the student record now carries that class\'s filière', (await recordProgram(s1.id)) === 'prog-e2e-488');
+  check('moving them to a class WITHOUT a filière leaves their filière untouched', (await send('POST', '/students/assign-batch', acmeAdmin, { studentIds: [s1.id], classId: moveId })).body.succeeded === 1 && (await recordProgram(s1.id)) === 'prog-e2e-488');
+  check('leaving a class does not clear the filière', (await send('DELETE', `/classes/${moveId}/students/${s1.id}`, acme)).ok && (await recordProgram(s1.id)) === 'prog-e2e-488');
+
   // g) the invariant itself, asserted against the DB rather than the API.
   const divergence = await db.tenantQuery<{ n: string }>(
     'acme',

@@ -324,10 +324,19 @@ function StudentsTab() {
   const rangeEnd = Math.min(safePage * STUDENTS_PAGE_SIZE, filtered.length);
 
   const programName = (id?: string | null) => programs.find((p) => p.id === id)?.name ?? '—';
+  // A student's class is a real class (classes plugin) or, on a cohort tenant, a
+  // cohort: look in both, real classes first — a real class shown as "#1" because
+  // only cohorts were searched was feedback #488's second symptom.
+  const classById = useMemo(() => new Map(classes.map((c) => [String(c.id), c])), [classes]);
   const cohortName = useMemo(() => {
     const m = new Map(cohorts.map((c) => [String(c.id), c.name]));
-    return (id: unknown) => (id == null || id === '' ? '' : m.get(String(id)) ?? `#${id}`);
-  }, [cohorts]);
+    return (id: unknown) => (id == null || id === '' ? '' : classById.get(String(id))?.name ?? m.get(String(id)) ?? `#${id}`);
+  }, [cohorts, classById]);
+  /** The filière of a student: that of the class they are in (feedback #488), else the one on their record. */
+  const filiereOf = (s: { class_id?: string | null; program_id?: string | null }) => {
+    const c = s.class_id ? classById.get(String(s.class_id)) : undefined;
+    return c?.program_name ?? (c?.program_id ? programName(String(c.program_id)) : null) ?? programName(s.program_id);
+  };
 
 
 
@@ -516,7 +525,7 @@ function StudentsTab() {
                       </span>
                     </td>
                     <td className="max-w-[16rem] px-4 py-3 text-surface-600 dark:text-surface-300">
-                      <span className="line-clamp-2" title={programName(s.program_id)}>{programName(s.program_id)}</span>
+                      <span className="line-clamp-2" title={filiereOf(s)}>{filiereOf(s)}</span>
                     </td>
                     <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{cohortName(s.class_id) || <span className="text-surface-300 dark:text-surface-600">—</span>}</td>
                     <td className="px-4 py-3"><StudentStatusBadge status={s.status} /></td>
