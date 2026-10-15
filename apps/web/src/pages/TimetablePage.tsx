@@ -3,17 +3,17 @@ import { Link } from 'react-router-dom';
 import {
   CalendarClock, ClipboardCheck, Clock, DoorOpen, GraduationCap, LayoutGrid, List, Loader2, PartyPopper, Pencil, Printer, User, XCircle,
 } from 'lucide-react';
-import { apiListClasses, apiListExams, apiPlanningWeek, ClassItem, Exam, PlanningWeek, SeanceOccurrence } from '../api';
+import { apiListClasses, apiListExams, apiListSeances, apiPlanningWeek, ClassItem, Exam, PlanningWeek, SeanceOccurrence } from '../api';
 import { useStaffWrite } from '../hooks/useStaffWrite';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAuth } from '../auth';
 import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
-import { useBranding } from '../branding';
 import { EntityPicker } from '../components/EntityPicker';
-import { WeekPicker } from '../components/WeekPicker';
 import { Modal } from '../components/ui/Modal';
 import { DAY_LABELS, PARITY_LABELS, longDate, shiftDays, shortDate, todayIso } from './planning/constants';
+import { PeriodPicker, weekPeriod, weeksOfPeriod } from './planning/PeriodPicker';
+import { periodNote, runsInPeriod } from './planning/period';
 
 /**
  * The timetable — a weekly calendar, filtered by class (feedback #418: "just a
@@ -39,13 +39,13 @@ type ViewMode = 'grid' | 'agenda';
 const VIEW_KEY = 'eduscola.timetable.view';
 const CLASS_KEY = 'eduscola.timetable.class';
 
-const HOUR_PX = 56;
+const HOUR_PX = 48;
 /** Past this many side-by-side blocks on one day the grid is slivers, not a timetable. */
 const MAX_LANES = 6;
 /** The legend names subjects; past this it is a list, not a key. */
 const LEGEND_MAX = 12;
 const DEFAULT_START = 8 * 60;
-const DEFAULT_END = 18 * 60;
+const DEFAULT_END = 22 * 60;
 
 /** One thing on the calendar — a séance occurrence or an exam — in one shape. */
 interface CalItem {
@@ -60,6 +60,10 @@ interface CalItem {
   klass: string | null;
   cancelled: boolean;
   colorKey: string;
+  /** Typical-week view: the séance covers only part of the period — why. */
+  note?: string | null;
+  /** Typical-week view: `date` is a stand-in weekday, not a real date. */
+  typical?: boolean;
   occurrence?: SeanceOccurrence;
   exam?: Exam;
 }
@@ -96,11 +100,14 @@ function printColorOf(colorKey: string): [string, string] {
 }
 
 const EXAM_STYLE = { block: 'border-amber-400 bg-amber-100 text-amber-950 dark:border-amber-500/60 dark:bg-amber-500/25 dark:text-amber-50', dot: 'bg-amber-400' };
+/** A séance that covers only part of the selected period (typical-week view). */
+const PARTIAL_STYLE = { block: 'border-amber-400 bg-amber-100 text-amber-950 dark:border-amber-500/60 dark:bg-amber-500/25 dark:text-amber-50', dot: 'bg-amber-400' };
 const CANCELLED_STYLE = { block: 'border-surface-300 bg-surface-100 text-surface-500 dark:border-surface-600 dark:bg-surface-800 dark:text-surface-400', dot: 'bg-surface-400' };
 
 function styleOf(item: CalItem) {
   if (item.cancelled) return CANCELLED_STYLE;
   if (item.kind === 'exam') return EXAM_STYLE;
+  if (item.note) return PARTIAL_STYLE;
   let h = 0;
   for (const ch of item.colorKey) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return SUBJECT_STYLES[h % SUBJECT_STYLES.length];
@@ -165,11 +172,14 @@ export function TimetablePage() {
   const mustPickClass = !learner && user?.role !== 'Teacher';
   const mayEdit = useStaffWrite('timetabling');
   const { academicYearId } = useAcademicYear();
-  const { branding } = useBranding();
 
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [classeId, setClasseId] = useState('');
-  const [weekStart, setWeekStart] = useState(() => todayIso());
+  // A PERIOD (Date début → Date fin), feedback #482. One week or less is the dated
+  // calendar; several weeks is ONE typical week, as in Planning.
+  const [period, setPeriod] = useState<[string, string]>(() => weekPeriod(todayIso(), false));
+  const [periodStart, periodEnd] = period;
+  const multiWeek = weeksOfPeriod(periodStart, periodEnd).length > 1;
   const [weekend, setWeekend] = useState(false);
   const [view, setView] = useState<ViewMode>(() => {
     const stored = readStorage(VIEW_KEY);
@@ -211,35 +221,59 @@ export function TimetablePage() {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    apiPlanningWeek(weekStart, { academicYearId, ...(classeId ? { classeId } : {}) }, weekend)
+    const filters = { academicYearId, ...(classeId ? { classeId } : {}) };
+    const load: Promise<PlanningWeek> = multiWeek
+      ? apiListSeances(filters).then((all) => {
+          // Several weeks → ONE typical week: the séances running somewhere in the period.
+          const monday = weeksOfPeriod(periodStart, periodEnd)[0];
+          const running = all.filter((x) => runsInPeriod(x, periodStart, periodEnd));
+          const count = weekend ? 7 : 5;
+          const typicalDays = Array.from({ length: count }, (_, i) => {
+            const date = shiftDays(monday, i);
+            return {
+              date,
+              dayOfWeek: i + 1,
+              holiday: null,
+              occurrences: running.filter((x) => x.dayOfWeek === i + 1).map((x) => ({ seance: x, date, cancelled: false, cancelReason: null })),
+            };
+          });
+          return { weekStart: monday, weekEnd: shiftDays(monday, count - 1), isoWeek: 0, weekParity: 'even' as const, days: typicalDays };
+        })
+      : apiPlanningWeek(periodStart, filters, weekend).then((w) => ({ ...w, days: w.days.filter((d) => d.date >= periodStart && d.date <= periodEnd) }));
+    load
       .then((w) => { if (!cancelled) setWeek(w); })
       .catch((e) => { if (!cancelled) setError((e as Error).message); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [academicYearId, weekStart, classeId, weekend, mustPickClass]);
+  }, [academicYearId, periodStart, periodEnd, multiWeek, classeId, weekend, mustPickClass]);
 
   // Exams follow the week the planning feed resolved (its real Monday..end),
   // not the raw picked date, so the two can never cover different days.
   const weekFrom = week?.weekStart;
   const weekTo = week?.weekEnd;
   useEffect(() => {
-    if (!weekFrom || !weekTo) { setExams([]); return; }
+    // Exams are dated: a typical week has none.
+    if (!weekFrom || !weekTo || multiWeek) { setExams([]); return; }
     let cancelled = false;
     apiListExams({ ...(classeId ? { classId: classeId } : {}), from: weekFrom, to: weekTo }, academicYearId)
       .then((list) => { if (!cancelled) setExams(list.filter((e) => !/cancel|annul/i.test(e.status ?? ''))); })
       .catch(() => { if (!cancelled) setExams([]); });
     return () => { cancelled = true; };
-  }, [weekFrom, weekTo, classeId, academicYearId]);
+  }, [weekFrom, weekTo, multiWeek, classeId, academicYearId]);
 
-  // ← / → move a week when focus is not in a control.
+  // ← / → move the period by its own length when focus is not in a control.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (detail) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
-      if (e.key === 'ArrowLeft') setWeekStart((w) => shiftDays(w, -7));
-      else if (e.key === 'ArrowRight') setWeekStart((w) => shiftDays(w, 7));
+      const move = (dir: 1 | -1) => setPeriod(([a, b]) => {
+        const span = Math.round((new Date(`${b}T00:00:00Z`).getTime() - new Date(`${a}T00:00:00Z`).getTime()) / 86_400_000) + 1;
+        return [shiftDays(a, dir * span), shiftDays(b, dir * span)];
+      });
+      if (e.key === 'ArrowLeft') move(-1);
+      else if (e.key === 'ArrowRight') move(1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -273,6 +307,8 @@ export function TimetablePage() {
           klass: s.classeName,
           cancelled: occ.cancelled,
           colorKey: s.matiereId,
+          note: multiWeek ? periodNote(s, periodStart, periodEnd) : null,
+          typical: multiWeek,
           occurrence: occ,
         });
       }
@@ -294,7 +330,7 @@ export function TimetablePage() {
       });
     }
     return map;
-  }, [week, exams, t]);
+  }, [week, exams, t, multiWeek, periodStart, periodEnd]);
 
   const days = useMemo(() => week?.days ?? [], [week]);
   const allItems = useMemo(() => days.flatMap((d) => itemsByDate.get(d.date) ?? []), [days, itemsByDate]);
@@ -331,21 +367,26 @@ export function TimetablePage() {
 
   const classOptions = useMemo(() => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.program_name ?? c.course_name ?? null })), [classes]);
   const className = classes.find((c) => String(c.id) === classeId)?.name ?? null;
+  const periodText = `${t('Period')} : ${t('From (date)')} ${longDate(periodStart)} ${t('To (date)')} ${longDate(periodEnd)}`;
+  /** Typical-week days carry stand-in dates, so "today" and real dates must not be shown. */
+  const isTodayDay = (date: string) => !multiWeek && date === today;
 
   /** A print-friendly copy in its own window: the school posts a class's week on a wall. */
   const printWeek = () => {
     if (!week) return;
     const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
     /*
-     * The printout is the CALENDAR ONLY (feedback #454 → #457 → #461, then the
-     * product owner: "just the calendar", no platform name): the week on a
-     * fixed 08:00–18:00 time axis with a labelled line every hour, one column
-     * per day, each subject in the colour it has on screen with teacher and
-     * room. No header, legend or footer. The class name is the window title.
+     * The printout is the calendar (feedback #454 → #457 → #461: no platform
+     * name) on a fixed 08:00–22:00 time axis with a labelled line every hour,
+     * one column per day, each subject in the colour it has on screen with
+     * teacher and room. Feedback #482 added the one thing it lacked: a title
+     * line naming the CLASS and the PERIOD, a light-grey column header, and —
+     * because paper has no hover — a note listing any séance that covers only
+     * part of the period.
      */
-    const brand = branding?.primaryColor ?? '#1e293b';
     const title = className ?? (learner ? t('My timetable') : t('All classes'));
-    const PX = 62; // px per hour: the grid alone fills one A4 landscape page
+    const PX = 40; // px per hour: 14 hours + the title still fill one A4 landscape page
+    const partial = allItems.filter((i) => i.note);
     const bodyH = ((gridEnd - gridStart) / 60) * PX;
     const y = (min: number) => ((min - gridStart) / 60) * PX;
     const hourLabels = hours.concat(gridEnd).map((h) => `<div class="hl" style="top:${y(h)}px">${fmtMin(h)}</div>`).join('');
@@ -355,7 +396,7 @@ export function TimetablePage() {
       const blocks = (placedByDate.get(d.date) ?? []).map((it) => {
         const w = 100 / it.lanes;
         const h = Math.max(18, y(it.end) - y(it.start) - 2);
-        const [fill, accent] = it.kind === 'exam' ? ['#fef3c7', '#b45309'] : it.cancelled ? ['#f1f5f9', '#94a3b8'] : printColorOf(it.colorKey);
+        const [fill, accent] = it.kind === 'exam' || it.note ? ['#fef3c7', '#b45309'] : it.cancelled ? ['#f1f5f9', '#94a3b8'] : printColorOf(it.colorKey);
         return `<div class="item${it.cancelled ? ' cancelled' : ''}" style="top:${y(it.start) + 1}px;height:${h}px;left:calc(${it.lane * w}% + 2px);width:calc(${w}% - 4px);background:${fill};border-color:${accent}">
           <div class="time">${fmtMin(it.start)}–${fmtMin(it.end)}${it.kind === 'exam' ? ` <span class="tag">${esc(t('Exam'))}</span>` : ''}${it.cancelled ? ` <span class="tag grey">${esc(t('Cancelled'))}</span>` : ''}</div>
           <div class="title">${esc(it.title)}</div>
@@ -368,8 +409,10 @@ export function TimetablePage() {
       *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
       body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;margin:0;color:#0f172a}
       .grid{display:grid;grid-template-columns:54px repeat(${days.length},1fr);border:1px solid #94a3b8;border-radius:6px;overflow:hidden}
-      .head{background:${brand};color:#fff;font-weight:700;font-size:12px;text-align:center;padding:6px 2px;border-left:1px solid rgba(255,255,255,.25)}
-      .head:first-child{border-left:0}.head small{display:block;font-weight:400;opacity:.8}
+      .doc-title{font-size:15px;font-weight:700;margin:0 0 1px}.doc-period{font-size:11.5px;color:#334155;margin:0 0 6px}
+      .head{background:#e5e7eb;color:#111827;font-weight:700;font-size:12px;text-align:center;padding:6px 2px;border-left:1px solid #cbd5e1}
+      .head:first-child{border-left:0}.head small{display:block;font-weight:400;color:#475569}
+      .notes{margin:6px 0 0;padding:0;list-style:none;font-size:10px;color:#334155}.notes li{margin:1px 0}.notes b{color:#92400e}
       .axis,.day{position:relative;height:${bodyH}px}
       .axis{background:#f1f5f9}
       .day{border-left:1px solid #cbd5e1}
@@ -384,10 +427,13 @@ export function TimetablePage() {
       .holiday{position:absolute;inset:6px;display:flex;align-items:center;justify-content:center;text-align:center;font-style:italic;color:#92400e;background:#fffbeb;border:1px dashed #d97706;border-radius:4px}
       @page{size:A4 landscape;margin:9mm}
     </style></head><body>
+      <p class="doc-title">${esc(t('Timetable'))} — ${esc(title)}</p>
+      <p class="doc-period">${esc(periodText)}${multiWeek ? ` · ${esc(t('Typical week'))}` : ''}</p>
       <div class="grid">
-        <div class="head">${esc(t('Time'))}</div>${days.map((d) => `<div class="head">${DAY_LABELS[d.dayOfWeek - 1]}<small>${shortDate(d.date)}</small></div>`).join('')}
+        <div class="head">${esc(t('Time'))}</div>${days.map((d) => `<div class="head">${DAY_LABELS[d.dayOfWeek - 1]}${multiWeek ? '' : `<small>${shortDate(d.date)}</small>`}</div>`).join('')}
         <div class="axis">${hourLabels}</div>${days.map(col).join('')}
       </div>
+      ${partial.length ? `<ul class="notes">${partial.map((i) => `<li><b>${esc(i.title)}</b> (${DAY_LABELS[(new Date(`${i.date}T00:00:00`).getDay() + 6) % 7]} ${fmtMin(i.start)}–${fmtMin(i.end)}) — ${esc(i.note ?? '')}</li>`).join('')}</ul>` : ''}
     </body></html>`;
     const w = window.open('', '_blank', 'width=1100,height=750');
     if (!w) { setError(t('The browser blocked the print window. Allow pop-ups for this site and try again.')); return; }
@@ -424,9 +470,19 @@ export function TimetablePage() {
               <EntityPicker label={t('Class')} options={classOptions} value={classeId} onChange={chooseClass} placeholder={mustPickClass ? t('Choose a class…') : t('All classes')} emptyText={t('No class')} />
             </div>
           )}
-          <WeekPicker value={weekStart} weekend={weekend} today={today} onChange={setWeekStart} />
+          <PeriodPicker start={periodStart} end={periodEnd} weekend={weekend} today={today} onChange={(a, b) => setPeriod([a, b])} />
           <label className="flex items-center gap-1.5 pb-2 text-sm text-surface-600 dark:text-surface-400">
-            <input type="checkbox" checked={weekend} onChange={(e) => setWeekend(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={weekend}
+              onChange={(e) => {
+                const on = e.target.checked;
+                setWeekend(on);
+                // A period that is exactly one working week follows the toggle.
+                const [a, b] = weekPeriod(periodStart, !on);
+                if (periodStart === a && periodEnd === b) setPeriod(weekPeriod(periodStart, on));
+              }}
+            />
             {t('Show weekend')}
           </label>
           <div className="ml-auto flex items-center gap-3 pb-1">
@@ -484,11 +540,18 @@ export function TimetablePage() {
         </div>
       ) : week ? (
         <div className={'space-y-3 transition-opacity ' + (loading ? 'opacity-60' : '')}>
+          {/* Class and period (feedback #482) — on screen as on the printout. */}
+          <div className="px-1">
+            <p className="text-base font-semibold">{t('Timetable')}{className ? ` — ${className}` : ''}</p>
+            <p className="text-sm text-surface-600 dark:text-surface-400">
+              {periodText}{multiWeek ? ` · ${t('Typical week')}` : ''}
+            </p>
+          </div>
           {allItems.length === 0 && !days.some((d) => d.holiday) && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-surface-300 px-4 py-3 text-sm text-surface-600 dark:border-surface-700 dark:text-surface-400">
               <span className="flex items-center gap-2">
                 <CalendarClock size={16} className="text-surface-400" />
-                {className ? `${t('No session or exam this week for')} ${className}.` : t('No session or exam this week.')}
+                {className ? `${t('No session or exam in this period for')} ${className}.` : t('No session or exam in this period.')}
               </span>
               {mayEdit && <Link to="/dashboard/planning" className="font-semibold text-brand-600 hover:underline">{t('Plan sessions')}</Link>}
             </div>
@@ -507,12 +570,12 @@ export function TimetablePage() {
             <div className="card overflow-x-auto p-0">
               <div className="min-w-[46rem]">
                 {/* day headers */}
-                <div className="grid border-b border-surface-200 dark:border-surface-800" style={{ gridTemplateColumns: `3.5rem repeat(${days.length}, minmax(0, 1fr))` }}>
+                <div className="grid border-b border-surface-200 bg-surface-200/70 dark:border-surface-800 dark:bg-surface-800" style={{ gridTemplateColumns: `3.5rem repeat(${days.length}, minmax(0, 1fr))` }}>
                   <div />
                   {days.map((d) => (
-                    <div key={d.date} className={'border-l border-surface-200 px-2 py-2 text-center dark:border-surface-800 ' + (d.date === today ? 'bg-brand-50 dark:bg-brand-500/10' : '')}>
-                      <p className={'text-sm font-semibold ' + (d.date === today ? 'text-brand-700 dark:text-brand-300' : '')}>{DAY_LABELS[d.dayOfWeek - 1]}</p>
-                      <p className="text-xs text-surface-500">{shortDate(d.date)}</p>
+                    <div key={d.date} className={'border-l border-surface-300/70 px-2 py-2 text-center dark:border-surface-700 ' + (isTodayDay(d.date) ? 'bg-brand-100 dark:bg-brand-500/20' : '')}>
+                      <p className={'text-sm font-semibold ' + (isTodayDay(d.date) ? 'text-brand-700 dark:text-brand-300' : 'text-surface-800 dark:text-surface-100')}>{DAY_LABELS[d.dayOfWeek - 1]}</p>
+                      {!multiWeek && <p className="text-xs text-surface-500">{shortDate(d.date)}</p>}
                     </div>
                   ))}
                 </div>
@@ -527,7 +590,7 @@ export function TimetablePage() {
                   </div>
                   {days.map((d) => {
                     const placed = placedByDate.get(d.date) ?? [];
-                    const isToday = d.date === today;
+                    const isToday = isTodayDay(d.date);
                     return (
                       <div key={d.date} className={'relative border-l border-surface-200 dark:border-surface-800 ' + (isToday ? 'bg-brand-50/40 dark:bg-brand-500/5' : '')}>
                         {hours.map((h) => (
@@ -549,7 +612,7 @@ export function TimetablePage() {
                               key={it.key}
                               type="button"
                               onClick={() => setDetail(it)}
-                              title={`${fmtMin(it.start)}–${fmtMin(it.end)} ${it.title}${it.teacher ? ` · ${it.teacher}` : ''}${it.room ? ` · ${it.room}` : ''}`}
+                              title={`${fmtMin(it.start)}–${fmtMin(it.end)} ${it.title}${it.teacher ? ` · ${it.teacher}` : ''}${it.room ? ` · ${it.room}` : ''}${it.note ? `\n${it.note}` : ''}`}
                               className={`absolute overflow-hidden rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight shadow-sm transition hover:z-10 hover:shadow-md focus:z-10 focus:outline-none focus:ring-2 focus:ring-brand-500 ${style.block}`}
                               style={{
                                 top: yOf(it.start) + 1,
@@ -571,6 +634,7 @@ export function TimetablePage() {
                                 <p className="truncate opacity-80">{[it.teacher, it.room].filter(Boolean).join(' · ')}</p>
                               )}
                               {tall && !className && it.klass && <p className="truncate opacity-80">{it.klass}</p>}
+                              {it.note && <p className="truncate font-semibold">{t('Limited period')}</p>}
                             </button>
                           );
                         })}
@@ -589,12 +653,12 @@ export function TimetablePage() {
             <div className="space-y-3">
               {days.map((d) => {
                 const list = [...(itemsByDate.get(d.date) ?? [])].sort((a, b) => a.start - b.start);
-                const isToday = d.date === today;
+                const isToday = isTodayDay(d.date);
                 return (
                   <div key={d.date} className={'card-tight overflow-hidden p-0 ' + (isToday ? 'ring-1 ring-brand-500' : '')}>
                     <div className={'flex items-baseline gap-2 border-b border-surface-200 px-4 py-2 dark:border-surface-800 ' + (isToday ? 'bg-brand-50 dark:bg-brand-500/10' : '')}>
                       <span className={'text-sm font-semibold ' + (isToday ? 'text-brand-700 dark:text-brand-300' : '')}>{DAY_LABELS[d.dayOfWeek - 1]}</span>
-                      <span className="text-xs text-surface-500">{longDate(d.date)}</span>
+                      {!multiWeek && <span className="text-xs text-surface-500">{longDate(d.date)}</span>}
                       {isToday && <span className="ml-auto rounded bg-brand-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white">{t('Today')}</span>}
                     </div>
                     {d.holiday ? (
@@ -617,6 +681,7 @@ export function TimetablePage() {
                                     {it.title}
                                     {it.kind === 'exam' && <span className="rounded bg-amber-200 px-1 py-0.5 text-[10px] font-semibold uppercase text-amber-900 dark:bg-amber-500/30 dark:text-amber-100">{t('Exam')}</span>}
                                     {it.cancelled && <span className="rounded bg-surface-200 px-1 py-0.5 text-[10px] font-semibold uppercase text-surface-700 dark:bg-surface-700 dark:text-surface-300">{t('Cancelled')}</span>}
+                                    {it.note && <span className="rounded bg-amber-200 px-1 py-0.5 text-[10px] font-semibold uppercase text-amber-900 dark:bg-amber-500/30 dark:text-amber-100" title={it.note}>{t('Limited period')}</span>}
                                   </span>
                                   <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-surface-500">
                                     {it.teacher && <span className="inline-flex items-center gap-1"><User size={11} />{it.teacher}</span>}
@@ -636,13 +701,14 @@ export function TimetablePage() {
             </div>
           )}
 
-          {(legend.length > 0 || examCount > 0) && !(view === 'grid' && tooDense) && (
+          {(legend.length > 0 || examCount > 0 || allItems.some((i) => i.note)) && !(view === 'grid' && tooDense) && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-1 text-xs text-surface-600 dark:text-surface-400">
               {legend.slice(0, LEGEND_MAX).map((l) => (
                 <span key={l.title} className="inline-flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-sm ${l.dot}`} />{l.title}</span>
               ))}
               {legend.length > LEGEND_MAX && <span className="text-surface-400">+{legend.length - LEGEND_MAX}</span>}
               {examCount > 0 && <span className="inline-flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-sm ${EXAM_STYLE.dot}`} />{t('Exam')}</span>}
+              {allItems.some((i) => i.note) && <span className="inline-flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-sm ${PARTIAL_STYLE.dot}`} />{t('Only part of the period — hover for the dates')}</span>}
               {allItems.some((i) => i.cancelled) && <span className="inline-flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-sm ${CANCELLED_STYLE.dot}`} />{t('Cancelled')}</span>}
             </div>
           )}
@@ -660,7 +726,7 @@ function DetailModal({ item, onClose }: { item: CalItem; onClose: () => void }) 
   const s = item.occurrence?.seance;
   const e = item.exam;
   const rows: Array<[string, string | null | undefined]> = [
-    [t('Date'), `${dayLabelOf(item.date)} ${longDate(item.date)}`],
+    [item.typical ? t('Day') : t('Date'), item.typical ? dayLabelOf(item.date) : `${dayLabelOf(item.date)} ${longDate(item.date)}`],
     [t('Time'), `${fmtMin(item.start)} – ${fmtMin(item.end)}`],
     [t('Teacher'), item.teacher],
     [t('Class'), item.klass],
@@ -668,6 +734,7 @@ function DetailModal({ item, onClose }: { item: CalItem; onClose: () => void }) 
   ];
   if (s) {
     if (s.weekParity !== 'all') rows.push([t('Weeks'), PARITY_LABELS[s.weekParity]]);
+    if (item.note) rows.push([t('Period'), item.note]);
     if (s.validFrom || s.validTo) rows.push([t('Valid'), `${s.validFrom ? longDate(s.validFrom) : '…'} → ${s.validTo ? longDate(s.validTo) : '…'}`]);
     if (s.notes && !s.notes.startsWith('[DEMO]')) rows.push([t('Notes'), s.notes]);
     if (item.occurrence?.cancelled) rows.push([t('Cancelled'), item.occurrence.cancelReason || t('This date is cancelled.')]);
