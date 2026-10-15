@@ -27,16 +27,55 @@ import { useClassSubjects } from '../../hooks/useClassSubjects';
 import { PeriodPicker, weekPeriod, weeksOfPeriod } from './PeriodPicker';
 import { SeanceCard } from './SeanceCard';
 import { SeanceFormModal } from './SeanceFormModal';
-import { DAY_LABELS, longDate, shortDate, todayIso } from './constants';
+import { DAY_LABELS, longDate, shiftDays, shortDate, todayIso } from './constants';
+
+/** ISO weekday (1 = Monday … 7 = Sunday) of a YYYY-MM-DD. */
+function isoDow(date: string): number {
+  const d = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return d === 0 ? 7 : d;
+}
+
+/** First and last date in [start, end] (inclusive) falling on `dow`, or null when the period has none. */
+function dowBounds(start: string, end: string, dow: number): [string, string] | null {
+  let first: string | null = null;
+  for (let i = 0; i < 7; i++) {
+    const d = shiftDays(start, i);
+    if (d > end) return null;
+    if (isoDow(d) === dow) { first = d; break; }
+  }
+  if (!first) return null;
+  let last = first;
+  for (let i = 0; i < 7; i++) {
+    const d = shiftDays(end, -i);
+    if (d < first) break;
+    if (isoDow(d) === dow) { last = d; break; }
+  }
+  return [first, last];
+}
 
 /**
- * Why a séance is drawn differently in the "semaine type" view (feedback #476):
- * it does not cover the whole period being looked at. null = it does.
+ * Whether a séance actually runs on some date of the period: its window must
+ * contain at least one date of its weekday inside it.
+ */
+function runsInPeriod(s: Seance, start: string, end: string): boolean {
+  const b = dowBounds(start, end, s.dayOfWeek);
+  if (!b) return false;
+  return (!s.validFrom || s.validFrom <= b[1]) && (!s.validTo || s.validTo >= b[0]);
+}
+
+/**
+ * Why a séance is drawn differently in the "semaine type" view (feedback #476,
+ * #478): it does not run on every one of its weekdays in the period. Judged on
+ * the séance's OWN weekday, not the raw period bounds — a séance valid until
+ * Saturday 20/12 is not "partial" in a period ending Sunday 21/12, it has no
+ * lesson on that Sunday. null = it covers the whole period.
  */
 function periodNote(s: Seance, start: string, end: string): string | null {
+  const b = dowBounds(start, end, s.dayOfWeek);
+  if (!b) return null;
   const from = s.validFrom;
   const to = s.validTo;
-  if ((!from || from <= start) && (!to || to >= end)) return null;
+  if ((!from || from <= b[0]) && (!to || to >= b[1])) return null;
   if (from && to) return from === to ? `Séance unique : le ${longDate(from)}` : `Séance valable uniquement du ${longDate(from)} au ${longDate(to)}`;
   if (from) return `Séance valable uniquement à partir du ${longDate(from)}`;
   return `Séance valable uniquement jusqu'au ${longDate(to as string)}`;
@@ -123,7 +162,7 @@ export function SeancesTab() {
         // A period of several weeks is ONE typical week: the séances that run at
         // some point in it, each flagged when it covers only part of the period.
         const all = await apiListSeances(filters);
-        setTypical(all.filter((x) => (!x.validFrom || x.validFrom <= periodEnd) && (!x.validTo || x.validTo >= periodStart)));
+        setTypical(all.filter((x) => runsInPeriod(x, periodStart, periodEnd)));
         setWeeks(null);
       } else {
         const loaded = await Promise.all(weeksOfPeriod(periodStart, periodEnd).map((monday) => apiPlanningWeek(monday, filters, includeWeekend)));
