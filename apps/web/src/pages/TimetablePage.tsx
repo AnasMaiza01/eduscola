@@ -9,6 +9,7 @@ import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAuth } from '../auth';
 import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
+import { useBranding } from '../branding';
 import { EntityPicker } from '../components/EntityPicker';
 import { Modal } from '../components/ui/Modal';
 import { DAY_LABELS, PARITY_LABELS, longDate, shiftDays, shortDate, todayIso } from './planning/constants';
@@ -174,6 +175,7 @@ export function TimetablePage() {
   const mustPickClass = !learner && user?.role !== 'Teacher';
   const mayEdit = useStaffWrite('timetabling');
   const { academicYearId } = useAcademicYear();
+  const { branding } = useBranding();
 
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [classeId, setClasseId] = useState('');
@@ -390,6 +392,8 @@ export function TimetablePage() {
     const title = className ?? (learner ? t('My timetable') : t('All classes'));
     const PX = 40; // px per hour: 14 hours + the title still fill one A4 landscape page
     const partial = allItems.filter((i) => i.note);
+    // The school's logo, top-left (feedback #484). Only a data: or http(s) URL goes into the markup.
+    const logo = branding?.logoUrl && /^(data:image\/|https?:\/\/|\/)/i.test(branding.logoUrl) ? branding.logoUrl : null;
     const bodyH = ((gridEnd - gridStart) / 60) * PX;
     const y = (min: number) => ((min - gridStart) / 60) * PX;
     const hourLabels = hours.concat(gridEnd).map((h) => `<div class="hl" style="top:${y(h)}px">${fmtMin(h)}</div>`).join('');
@@ -412,7 +416,8 @@ export function TimetablePage() {
       *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
       body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;margin:0;color:#0f172a}
       .grid{display:grid;grid-template-columns:54px repeat(${days.length},1fr);border:1px solid #94a3b8;border-radius:6px;overflow:hidden}
-      .doc-title{font-size:15px;font-weight:700;margin:0 0 1px}.doc-period{font-size:11.5px;color:#334155;margin:0 0 6px}
+      .doc-head{display:flex;align-items:center;gap:12px;margin:0 0 6px}.doc-logo{max-height:48px;max-width:150px;object-fit:contain}
+      .doc-title{font-size:15px;font-weight:700;margin:0 0 1px}.doc-period{font-size:11.5px;color:#334155;margin:0}
       .head{background:#e5e7eb;color:#111827;font-weight:700;font-size:12px;text-align:center;padding:6px 2px;border-left:1px solid #cbd5e1}
       .head:first-child{border-left:0}.head small{display:block;font-weight:400;color:#475569}
       .notes{margin:6px 0 0;padding:0;list-style:none;font-size:10px;color:#334155}.notes li{margin:1px 0}.notes b{color:#92400e}
@@ -430,8 +435,11 @@ export function TimetablePage() {
       .holiday{position:absolute;inset:6px;display:flex;align-items:center;justify-content:center;text-align:center;font-style:italic;color:#92400e;background:#fffbeb;border:1px dashed #d97706;border-radius:4px}
       @page{size:A4 landscape;margin:9mm}
     </style></head><body>
-      <p class="doc-title">${esc(t('Timetable'))} — ${esc(title)}</p>
-      <p class="doc-period">${esc(periodText)}${multiWeek ? ` · ${esc(t('Typical week'))}` : ''}</p>
+      <div class="doc-head">
+        ${logo ? `<img class="doc-logo" src="${esc(logo)}" alt="">` : ''}
+        <div><p class="doc-title">${esc(t('Timetable'))} — ${esc(title)}</p>
+        <p class="doc-period">${esc(periodText)}${multiWeek ? ` · ${esc(t('Typical week'))}` : ''}</p></div>
+      </div>
       <div class="grid">
         <div class="head">${esc(t('Time'))}</div>${days.map((d) => `<div class="head">${DAY_LABELS[d.dayOfWeek - 1]}${multiWeek ? '' : `<small>${shortDate(d.date)}</small>`}</div>`).join('')}
         <div class="axis">${hourLabels}</div>${days.map(col).join('')}
@@ -443,7 +451,10 @@ export function TimetablePage() {
     w.document.write(html);
     w.document.close();
     w.focus();
-    setTimeout(() => w.print(), 400);
+    // Print once the logo has loaded (or after 2.5 s): printing a half-loaded image drops it.
+    const imgs = Array.from(w.document.images);
+    const loaded = Promise.all(imgs.map((img) => (img.complete ? Promise.resolve() : new Promise<void>((done) => { img.onload = () => done(); img.onerror = () => done(); }))));
+    void Promise.race([loaded, new Promise((done) => setTimeout(done, 2500))]).then(() => setTimeout(() => w.print(), 200));
   };
 
   return (
