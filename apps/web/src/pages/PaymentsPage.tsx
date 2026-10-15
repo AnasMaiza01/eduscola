@@ -494,11 +494,10 @@ function PaymentModal({
   // what a charge needs (the receipt prints "Objet : Frais de <type>"), and
   // it used to be missing, so every charge recorded here silently became
   // "tuition" (feedback #410). Payment method / reference / status belong to
-  // the money RECEIVED, i.e. a receipt: on create they live in the optional
-  // "already received" section below and produce a real receipt (the status
-  // then derives from it, as the ledger requires) instead of a hand-set
-  // "paid" with nothing behind it. On edit, status/reference stay editable
-  // for the legacy rows that predate the receipt ledger.
+  // the money RECEIVED, i.e. a receipt — recorded afterwards with "Encaisser"
+  // on the Paiements row (the "money already received" section that used to sit
+  // here was removed, feedback #487). On edit, status/reference stay editable for
+  // the legacy rows that predate the receipt ledger.
   const [form, setForm] = useState<PaymentInput>({
     studentId: payment?.studentId ?? '',
     amount: payment?.amount ?? 0,
@@ -535,10 +534,6 @@ function PaymentModal({
   useEffect(() => {
     if (!payment && !descriptionTouched) setForm((f) => (f.description === autoDescription ? f : { ...f, description: autoDescription }));
   }, [autoDescription, descriptionTouched, payment]);
-  const [collectNow, setCollectNow] = useState(false);
-  const [receivedOn, setReceivedOn] = useState(today());
-  const [receivedMethod, setReceivedMethod] = useState<PaymentMethod>('cash');
-  const [receivedReference, setReceivedReference] = useState('');
   // The rest of the form is GENERATED from the school's own receipt template:
   // every {{placeholder}} the platform has no data for becomes a text input,
   // stored on the charge (`templateFields`) and merged into the document. The
@@ -577,7 +572,7 @@ function PaymentModal({
         });
       } else {
         // The invoice number is always generated server-side (INV-YYYY-######).
-        const created = await apiCreatePayment({
+        await apiCreatePayment({
           studentId: form.studentId,
           amount,
           dueDate: form.dueDate,
@@ -586,17 +581,6 @@ function PaymentModal({
           academicYearId,
           templateFields,
         });
-        // Money already in hand → a real receipt for the full amount, so the
-        // charge's status becomes "paid" the way the ledger derives it.
-        if (collectNow) {
-          await apiCreateReceipt({
-            paymentId: created.id,
-            amount,
-            receivedOn,
-            method: receivedMethod,
-            reference: receivedReference.trim() || undefined,
-          });
-        }
       }
       await onSaved();
     } catch (err) {
@@ -724,39 +708,7 @@ function PaymentModal({
               <p className="text-xs text-surface-500 sm:col-span-2">Invoice number: <span className="font-mono">{payment.invoiceNumber}</span></p>
             )}
           </>
-        ) : (
-          <div className="rounded-lg border border-surface-200 p-3 sm:col-span-2 dark:border-surface-700">
-            <label className="flex items-center gap-2 text-sm font-medium text-surface-700 dark:text-surface-300">
-              <input type="checkbox" className="h-4 w-4 rounded border-surface-300" checked={collectNow} onChange={(e) => setCollectNow(e.target.checked)} />
-              Money already received — record the receipt now
-            </label>
-            {collectNow && (
-              <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Received on</label>
-                  <input className="field" type="date" value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} required />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Payment method</label>
-                  <select className="field" value={receivedMethod} onChange={(e) => setReceivedMethod(e.target.value as PaymentMethod)}>
-                    {PAYMENT_METHODS.map((m) => (
-                      <option key={m} value={m}>
-                        {PAYMENT_METHOD_LABEL[m]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
-                    Reference <span className="text-surface-400">(optional)</span>
-                  </label>
-                  <input className="field" value={receivedReference} onChange={(e) => setReceivedReference(e.target.value)} placeholder="Cheque no, transfer id…" />
-                </div>
-                <p className="text-xs text-surface-500 sm:col-span-3">A receipt for the full amount is created with the charge; the charge is then marked paid.</p>
-              </div>
-            )}
-          </div>
-        )}
+        ) : null}
       </div>
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
     </Modal>
