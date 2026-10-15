@@ -9,7 +9,7 @@ import {
   Banknote,
   CreditCard,
   CalendarClock,
-  PiggyBank,
+  Landmark,
   Plus,
   Loader2,
   Pencil,
@@ -156,7 +156,7 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode; feature: str
   { key: 'scholarships', label: 'Bourses', icon: <Award size={16} />, feature: 'student-payments' },
   { key: 'payroll', label: 'Horaire enseignants', icon: <Banknote size={16} />, feature: 'teacher-payments' },
   { key: 'expenses', label: 'Dépenses', icon: <CreditCard size={16} />, feature: 'cash' },
-  { key: 'register', label: 'Caisse', icon: <PiggyBank size={16} />, feature: 'cash' },
+  { key: 'register', label: 'Caisse', icon: <Landmark size={16} />, feature: 'cash' },
   { key: 'reports', label: 'Rapports financiers', icon: <BarChart3 size={16} />, feature: 'student-payments' },
 ];
 
@@ -186,7 +186,7 @@ export function FinancesPage() {
       {visible.length === 0 ? (
         <div className="card p-0">
           <EmptyState
-            icon={<PiggyBank size={26} />}
+            icon={<Landmark size={26} />}
             title="No finance modules are enabled"
             description="Tuition payments, teacher payroll and the cash register are each part of a subscription tier. Ask an administrator to enable one."
           />
