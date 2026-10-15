@@ -8,6 +8,10 @@ import {
   apiMarkPaymentPaid,
   apiPaymentSummary,
   apiListStudents,
+  apiListClasses,
+  apiListPrograms,
+  ClassItem,
+  Program,
   apiOpenDocumentPdf,
   apiCreateReceipt,
   apiDeleteReceipt,
@@ -52,6 +56,20 @@ const FEE_TYPE_LABEL: Record<PaymentFeeType, string> = {
   lab: 'Lab',
   library: 'Library',
   other: 'Other',
+};
+
+/**
+ * The wording a charge's AUTOMATIC description opens with (feedback #486). French,
+ * because the description lands on receipts and the school's documents.
+ */
+const FEE_TYPE_DESCRIPTION: Record<PaymentFeeType, string> = {
+  tuition: 'Frais de scolarité',
+  registration: "Frais d'inscription",
+  examination: "Frais d'examen",
+  transport: 'Frais de transport',
+  lab: 'Frais de laboratoire',
+  library: 'Frais de bibliothèque',
+  other: 'Autres frais',
 };
 
 /** Amounts are tracked in Tunisian dinar (matches the app's pricing copy). */
@@ -492,6 +510,31 @@ function PaymentModal({
     reference: payment?.reference ?? '',
     academicYearId,
   });
+  /*
+   * Description automatique (feedback #486): "Type de frais — Niveau — Filière —
+   * Année universitaire", rebuilt as the student / fee type change until the admin
+   * types their own text (then it is left alone). Edit never rewrites a stored one.
+   */
+  const { selected: selectedYear } = useAcademicYear();
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [programs, setPrograms] = useState<Program[]>([]);
+  const [descriptionTouched, setDescriptionTouched] = useState(!!payment);
+  useEffect(() => {
+    if (payment) return;
+    apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([]));
+    apiListPrograms().then(setPrograms).catch(() => setPrograms([]));
+  }, [academicYearId, payment]);
+  const autoDescription = useMemo(() => {
+    const stu = students.find((x) => String(x.id) === String(form.studentId));
+    const cls = stu?.class_id ? classes.find((c) => String(c.id) === String(stu.class_id)) : undefined;
+    const programName = cls?.program_name ?? programs.find((p) => String(p.id) === String(stu?.program_id ?? ''))?.name ?? null;
+    return [FEE_TYPE_DESCRIPTION[(form.feeType ?? 'tuition') as PaymentFeeType], cls?.level ?? stu?.year ?? null, programName, selectedYear?.name ?? null]
+      .filter((part): part is string => !!part && String(part).trim() !== '')
+      .join(' — ');
+  }, [students, classes, programs, form.studentId, form.feeType, selectedYear]);
+  useEffect(() => {
+    if (!payment && !descriptionTouched) setForm((f) => (f.description === autoDescription ? f : { ...f, description: autoDescription }));
+  }, [autoDescription, descriptionTouched, payment]);
   const [collectNow, setCollectNow] = useState(false);
   const [receivedOn, setReceivedOn] = useState(today());
   const [receivedMethod, setReceivedMethod] = useState<PaymentMethod>('cash');
@@ -615,7 +658,21 @@ function PaymentModal({
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
             Description <span className="text-surface-400">(optional)</span>
           </label>
-          <input className="field" value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} placeholder="e.g. Term 1 tuition" />
+          <input className="field" value={form.description ?? ''} onChange={(e) => { setDescriptionTouched(true); set('description', e.target.value); }} placeholder="e.g. Term 1 tuition" />
+          {!payment && (
+            <p className="mt-1 text-xs text-surface-400">
+              {descriptionTouched && form.description !== autoDescription ? (
+                <>
+                  Texte personnalisé.{' '}
+                  <button type="button" className="font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => { setDescriptionTouched(false); set('description', autoDescription); }}>
+                    Revenir à la description automatique
+                  </button>
+                </>
+              ) : (
+                'Générée automatiquement : type de frais, niveau, filière, année universitaire.'
+              )}
+            </p>
+          )}
         </div>
         {templateSpec?.template && (customTokens.length > 0 || autoTokens.length > 0) && (
           <div className="rounded-lg border border-dashed border-surface-300 p-3 sm:col-span-2 dark:border-surface-700">
