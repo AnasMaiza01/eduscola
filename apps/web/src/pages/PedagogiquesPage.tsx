@@ -21,6 +21,8 @@ import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { TeachersTab } from '../components/TeachersTab';
 import { useAcademicYear } from '../academic-year';
+import { useAuth } from '../auth';
+import { EventModal } from './CalendarPage';
 import { Overlay } from '../components/ui/Modal';
 import { EntityPicker } from '../components/EntityPicker';
 import { PageTabs } from '../components/ui/Tabs';
@@ -844,43 +846,94 @@ function PlanningTab() {
 
 /* ======================== 4. Calendrier universitaire ======================== */
 
+const TYPE_TONE: Record<string, string> = {
+  holiday: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300',
+  exam: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
+  break: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+  event: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+};
+
 function CalendarTab() {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const { academicYearId, selected } = useAcademicYear();
+  // Writes are Admin/Manager-gated server-side too; others only read the agenda.
+  const canEdit = user?.role === 'Admin' || user?.role === 'Manager';
   const [events, setEvents] = useState<CalendarEvent[] | null>(null);
+  const [editing, setEditing] = useState<{ event: CalendarEvent | null } | null>(null);
 
-  useEffect(() => {
-    const today = new Date();
-    const to = new Date(today); to.setDate(to.getDate() + 90);
-    apiListCalendarEvents({ from: today.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) }).then(setEvents).catch(() => setEvents([]));
-  }, []);
+  async function reload() {
+    try { setEvents(await apiListCalendarEvents({}, academicYearId)); } catch { setEvents([]); }
+  }
+  useEffect(() => { setEvents(null); reload(); }, [academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const TYPE_TONE: Record<string, string> = {
-    holiday: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300',
-    exam: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
-    break: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
-    event: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
-  };
+  const sorted = useMemo(
+    () => [...(events ?? [])].sort((a, b) => a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? '')),
+    [events],
+  );
+  const byMonth = useMemo(() => {
+    const groups: Array<{ key: string; label: string; items: CalendarEvent[] }> = [];
+    for (const e of sorted) {
+      const key = e.date.slice(0, 7);
+      let g = groups[groups.length - 1];
+      if (!g || g.key !== key) {
+        g = { key, label: new Date(`${key}-01T00:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }), items: [] };
+        groups.push(g);
+      }
+      g.items.push(e);
+    }
+    return groups;
+  }, [sorted]);
+  const today = new Date().toISOString().slice(0, 10);
 
   return (
     <div className="card">
-      <div className="mb-3 flex items-center justify-between">
-        <p className="text-sm font-medium">{t('Upcoming (next 90 days)')}</p>
-        <button onClick={() => navigate('/dashboard/calendar')} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('Open the full Calendar')}</button>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-medium">
+          {t('Agenda')}{selected ? ` — ${selected.name}` : ''}
+        </p>
+        <div className="flex items-center gap-3">
+          {canEdit && (
+            <button onClick={() => setEditing({ event: null })} className="btn-primary" disabled={!academicYearId}>{t('Add event')}</button>
+          )}
+          <button onClick={() => navigate('/dashboard/calendar')} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('Open the full Calendar')}</button>
+        </div>
       </div>
       {events === null ? (
         <div className="flex justify-center py-8"><Loader2 size={18} className="animate-spin text-surface-400" /></div>
-      ) : events.length === 0 ? (
-        <p className="py-8 text-center text-sm text-surface-400">{t('Nothing upcoming.')}</p>
+      ) : byMonth.length === 0 ? (
+        <p className="py-8 text-center text-sm text-surface-400">{t('Nothing planned for this academic year.')}</p>
       ) : (
-        <ul className="divide-y divide-surface-100 dark:divide-surface-800">
-          {events.map((e) => (
-            <li key={e.id} className="flex items-center justify-between py-2.5 text-sm">
-              <span>{new Date(e.date).toLocaleDateString()} {e.startTime ? `· ${e.startTime}` : ''} — {e.title}</span>
-              <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${TYPE_TONE[e.type] ?? TYPE_TONE.event}`}>{e.type}</span>
-            </li>
+        <div className="space-y-5">
+          {byMonth.map((g) => (
+            <section key={g.key}>
+              <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-surface-500 first-letter:uppercase">{g.label}</h3>
+              <ul className="divide-y divide-surface-100 dark:divide-surface-800">
+                {g.items.map((e) => (
+                  <li key={e.id} className={`flex items-center justify-between gap-3 py-2.5 text-sm ${e.date < today ? 'opacity-60' : ''}`}>
+                    <span>{new Date(`${e.date}T00:00:00`).toLocaleDateString()} {e.startTime ? `· ${e.startTime}` : ''} — {e.title}</span>
+                    <span className="flex items-center gap-2">
+                      <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${TYPE_TONE[e.type] ?? TYPE_TONE.event}`}>{e.type}</span>
+                      {canEdit && (
+                        <button onClick={() => setEditing({ event: e })} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('Edit')}</button>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
+      )}
+      {editing && (
+        <EventModal
+          event={editing.event}
+          defaultDate={selected && selected.startDate > today ? selected.startDate.slice(0, 10) : today}
+          academicYearId={academicYearId}
+          onClose={() => setEditing(null)}
+          onSaved={async () => { setEditing(null); await reload(); }}
+        />
       )}
     </div>
   );

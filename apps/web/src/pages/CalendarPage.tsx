@@ -10,7 +10,7 @@ import { useAuth } from '../auth';
 import { Overlay } from '../components/ui/Modal';
 import { PageTabs } from '../components/ui/Tabs';
 
-const TYPE_META: Record<CalendarEventType, { label: string; chip: string; dot: string }> = {
+export const TYPE_META: Record<CalendarEventType, { label: string; chip: string; dot: string }> = {
   holiday: { label: 'Holiday', chip: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300', dot: 'bg-red-500' },
   exam: { label: 'Exam', chip: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300', dot: 'bg-violet-500' },
   break: { label: 'Break', chip: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300', dot: 'bg-amber-500' },
@@ -173,7 +173,7 @@ function CalendarTab() {
   );
 }
 
-function EventModal({ event, defaultDate, academicYearId, onClose, onSaved }: { event: CalendarEvent | null; defaultDate?: string; academicYearId?: string; onClose: () => void; onSaved: () => void | Promise<void> }) {
+export function EventModal({ event, defaultDate, academicYearId, onClose, onSaved }: { event: CalendarEvent | null; defaultDate?: string; academicYearId?: string; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const [form, setForm] = useState<CalendarEventInput>({
     title: event?.title ?? '',
     date: event?.date ?? defaultDate ?? '',
