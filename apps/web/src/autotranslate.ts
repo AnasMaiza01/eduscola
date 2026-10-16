@@ -79,6 +79,14 @@ const ARABIC = /[\u0600-\u06FF\u0750-\u077F]/;
 const sane = (lang: string, source: string, translated: string): boolean =>
   lang === 'ar' || ARABIC.test(source) || !ARABIC.test(translated);
 
+/** "student" is "étudiant", never "élève" (feedback #499) — mirrors the gateway rule, and repairs entries a browser cached earlier. */
+function frenchStudentTerm(lang: string, source: string, translation: string): string {
+  if (lang !== 'fr' || !/student/i.test(source)) return translation;
+  return translation
+    .replace(/\bélèves\b/g, 'étudiants').replace(/\bélève\b/g, 'étudiant')
+    .replace(/\bÉlèves\b/g, 'Étudiants').replace(/\bÉlève\b/g, 'Étudiant');
+}
+
 function stripInventedMarkdown(source: string, translation: string): string {
   if (source.includes('**') || !translation.includes('**')) return translation;
   return translation.split('**').join('');
@@ -253,7 +261,7 @@ async function translateRoot(root: HTMLElement, lang: string, gen: number): Prom
     for (const n of nodes) {
       const raw = n.nodeValue || '';
       const key = raw.trim();
-      const tr = (sane(lang, key, cache[key] ?? '') ? stripInventedMarkdown(key, cache[key] ?? '') : '') || undefined;
+      const tr = (sane(lang, key, cache[key] ?? '') ? frenchStudentTerm(lang, key, stripInventedMarkdown(key, cache[key] ?? '')) : '') || undefined;
       const t = n as MtText;
       if (tr && tr !== key) {
         const lead = raw.match(/^\s*/)?.[0] ?? '';
@@ -268,7 +276,7 @@ async function translateRoot(root: HTMLElement, lang: string, gen: number): Prom
     }
     // Apply to attributes.
     for (const a of attrs) {
-      const tr = (sane(lang, a.value.trim(), cache[a.value.trim()] ?? '') ? stripInventedMarkdown(a.value.trim(), cache[a.value.trim()] ?? '') : '') || undefined;
+      const tr = (sane(lang, a.value.trim(), cache[a.value.trim()] ?? '') ? frenchStudentTerm(lang, a.value.trim(), stripInventedMarkdown(a.value.trim(), cache[a.value.trim()] ?? '')) : '') || undefined;
       const el = a.el as MtEl;
       if (tr && tr !== a.value.trim()) {
         el[`__mtSource_${a.attr}`] = a.value;

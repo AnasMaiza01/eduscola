@@ -34,6 +34,7 @@ import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
 import { StudentPicker } from '../components/StudentPicker';
+import { AmountInput, parseAmount } from '../components/ui/AmountInput';
 import { downloadCsv } from '../utils/exportCsv';
 import { money } from '../utils/format';
 import { Badge } from '../components/ui/Badge';
@@ -631,8 +632,8 @@ function PaymentModal({
           </select>
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Amount (DT)</label>
-          <input className="field" type="number" min={0.01} step="0.01" value={form.amount} onChange={(e) => set('amount', Number(e.target.value))} required />
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Amount</label>
+          <AmountInput value={Number(form.amount) || 0} onChange={(n) => set('amount', n)} required />
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Due date</label>
@@ -816,7 +817,7 @@ function CollectPaymentModal({
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Amount</label>
-            <input className="field" type="number" step="0.01" min="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required autoFocus />
+            <AmountInput value={parseAmount(amount)} onChange={(n) => setAmount(n ? String(n) : '')} required autoFocus />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Received on</label>

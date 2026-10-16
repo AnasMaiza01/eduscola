@@ -50,7 +50,12 @@ function systemPrompt(langName: string): string {
     `Translate each input string into ${langName}. ` +
     `Keep UNCHANGED: proper nouns, people's names, email addresses, identifiers/codes ` +
     `(e.g. "ING-BIBD-2"), URLs, and numbers. Preserve punctuation, capitalisation style, ` +
-    `and any leading/trailing whitespace. Output PLAIN TEXT: never add markdown, bold, ` +
+    `and any leading/trailing whitespace. ` +
+    (/fran[cç]ais|french/i.test(langName)
+      ? `Terminology: this is a UNIVERSITY product — always translate "student" as "étudiant" ` +
+        `(plural "étudiants"), never "élève". `
+      : ``) +
+    `Output PLAIN TEXT: never add markdown, bold, ` +
     `italics or any other formatting the input does not already contain. Return ONLY a ` +
     `JSON array of strings — the translations, in the same order and with the same length ` +
     `as the input array. No commentary.`
@@ -73,6 +78,19 @@ function systemPrompt(langName: string): string {
  * `TEAMS_*` env glob on that very page) is untouched. Stripping the pairs left
  * to right turns `**TEAMS_***` back into `TEAMS_*`.
  */
+/**
+ * "student" is "étudiant" on this product (feedback #499: a payment form said
+ * "élève"). The prompt asks for it, but a prompt is not a guarantee, so the same
+ * rule is applied to the answer before it is cached. Only when the source says
+ * "student", so a genuine "élève" elsewhere is left alone.
+ */
+function frenchStudentTerm(target: string, source: string, translation: string): string {
+  if (target !== 'fr' || !/student/i.test(source)) return translation;
+  return translation
+    .replace(/\bélèves\b/g, 'étudiants').replace(/\bélève\b/g, 'étudiant')
+    .replace(/\bÉlèves\b/g, 'Étudiants').replace(/\bÉlève\b/g, 'Étudiant');
+}
+
 function stripInventedMarkdown(source: string, translation: string): string {
   if (source.includes('**') || !translation.includes('**')) return translation;
   return translation.split('**').join('');
@@ -114,7 +132,8 @@ export class I18nController {
     if (texts.length === 0 || target === 'en') return { translations: texts };
 
     const langName = LANG_NAMES[target] ?? target;
-    const out: (string | null)[] = await getMany(target, texts);
+    // Repairs entries cached before the rule existed, without waiting out the week-long TTL.
+    const out: (string | null)[] = (await getMany(target, texts)).map((v, i) => (v === null ? null : frenchStudentTerm(target, texts[i], v)));
     const missIdx = out.map((v, i) => (v === null ? i : -1)).filter((i) => i >= 0);
     const apiKey = (process.env.MISTRAL_API_KEY ?? '').trim();
 
@@ -126,7 +145,7 @@ export class I18nController {
         const fresh: Array<{ source: string; translation: string }> = [];
         missIdx.forEach((idx, k) => {
           // Sanitise BEFORE caching, or the cache preserves the defect for a week.
-          const tr = stripInventedMarkdown(texts[idx], translated[k] ?? texts[idx]);
+          const tr = frenchStudentTerm(target, texts[idx], stripInventedMarkdown(texts[idx], translated[k] ?? texts[idx]));
           fresh.push({ source: texts[idx], translation: tr });
           out[idx] = tr;
         });
