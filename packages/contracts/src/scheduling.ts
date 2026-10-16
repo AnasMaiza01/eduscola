@@ -113,6 +113,8 @@ export const CreateCalendarEventSchema = blankToUndefined(
   z.object({
   title: z.string().min(1),
   date: z.string().min(1),
+  /** Last day of a PERIOD (DS/exam weeks, a break, a multi-day holiday), inclusive. Omitted = a single day. */
+  endDate: z.string().min(1).optional(),
   type: z.enum(CALENDAR_EVENT_TYPES),
   description: z.string().min(1).optional(),
   startTime: z.string().min(1).optional(),
@@ -127,6 +129,7 @@ export const UpdateCalendarEventSchema = z
   .object({
     title: z.string().min(1).optional(),
     date: z.string().min(1).optional(),
+    endDate: z.string().min(1).nullable().optional(),
     type: z.enum(CALENDAR_EVENT_TYPES).optional(),
     description: z.string().min(1).nullable().optional(),
     startTime: z.string().min(1).nullable().optional(),
@@ -139,7 +142,10 @@ export type UpdateCalendarEventDto = z.infer<typeof UpdateCalendarEventSchema>;
 export interface CalendarEventResponse {
   id: string;
   title: string;
+  /** First day (the only day for a single-day event). */
   date: string;
+  /** Last day of a period, inclusive; null for a single-day event. */
+  endDate: string | null;
   type: CalendarEventType;
   description: string | null;
   startTime: string | null;

@@ -743,6 +743,12 @@ export const FR: Record<string, string> = {
   'Exam session': 'Session d\'examen',
   'Main session': 'Session principale',
   'Retake session': 'Session de rattrapage',
+  // Calendar event kinds and periods (feedback #504).
+  'Public holiday': 'Jour férié',
+  'Exam / DS period': 'Période DS / Examens',
+  'Break / vacation': 'Vacances',
+  '(for a period, optional)': '(pour une période, facultatif)',
+  'The end date cannot be before the start date.': 'La date de fin ne peut pas être avant la date de début.',
   'Scholarship applied': 'Bourse appliquée',
   'Installments': 'Échéances',
   'Total to pay': 'Total à payer',

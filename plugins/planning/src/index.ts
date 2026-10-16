@@ -719,12 +719,17 @@ const planning: PluginModule = {
       const holidays = new Map<string, { id: string; title: string; type: string }>();
       const eventsRes = await ctx.request('scheduling', 'listEvents', 1, { from: weekStart, to: weekEnd });
       if (eventsRes.ok) {
-        const events = (eventsRes.payload as { events?: Array<{ id?: unknown; title?: unknown; date?: unknown; type?: unknown }> }).events ?? [];
+        const events = (eventsRes.payload as { events?: Array<{ id?: unknown; title?: unknown; date?: unknown; endDate?: unknown; type?: unknown }> }).events ?? [];
         for (const e of events) {
           const type = String(e.type ?? '');
           if (type !== 'holiday' && type !== 'break') continue;
           const date = String(e.date ?? '').slice(0, 10);
-          if (date && !holidays.has(date)) holidays.set(date, { id: String(e.id ?? ''), title: String(e.title ?? ''), type });
+          if (!date) continue;
+          // A multi-day holiday/break (feedback #504) closes every day of its period inside the window.
+          const last = String(e.endDate ?? '').slice(0, 10) || date;
+          for (let d = date < weekStart ? weekStart : date; d <= last && d <= weekEnd; d = addDays(d, 1)) {
+            if (!holidays.has(d)) holidays.set(d, { id: String(e.id ?? ''), title: String(e.title ?? ''), type });
+          }
         }
       }
 

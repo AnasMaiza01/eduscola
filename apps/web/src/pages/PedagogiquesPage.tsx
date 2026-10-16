@@ -23,7 +23,7 @@ import { useToast } from '../toast';
 import { TeachersTab } from '../components/TeachersTab';
 import { useAcademicYear } from '../academic-year';
 import { useAuth } from '../auth';
-import { EventModal } from './CalendarPage';
+import { EventModal, TYPE_META } from './CalendarPage';
 import { Overlay } from '../components/ui/Modal';
 import { EntityPicker } from '../components/EntityPicker';
 import { PageTabs } from '../components/ui/Tabs';
@@ -890,10 +890,15 @@ function CalendarTab() {
               <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-surface-500 first-letter:uppercase">{g.label}</h3>
               <ul className="divide-y divide-surface-100 dark:divide-surface-800">
                 {g.items.map((e) => (
-                  <li key={e.id} className={`flex items-center justify-between gap-3 py-2.5 text-sm ${e.date < today ? 'opacity-60' : ''}`}>
-                    <span>{new Date(`${e.date}T00:00:00`).toLocaleDateString()} {e.startTime ? `· ${e.startTime}` : ''} — {e.title}</span>
+                  <li key={e.id} className={`flex items-center justify-between gap-3 py-2.5 text-sm ${(e.endDate ?? e.date) < today ? 'opacity-60' : ''}`}>
+                    {/* A period (DS/exam weeks, a break, a multi-day holiday) shows "from → to" (feedback #504). */}
+                    <span>
+                      {new Date(`${e.date}T00:00:00`).toLocaleDateString()}
+                      {e.endDate && e.endDate > e.date ? ` → ${new Date(`${e.endDate}T00:00:00`).toLocaleDateString()}` : ''}
+                      {e.startTime ? ` · ${e.startTime}` : ''} — {e.title}
+                    </span>
                     <span className="flex items-center gap-2">
-                      <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${TYPE_TONE[e.type] ?? TYPE_TONE.event}`}>{e.type}</span>
+                      <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${TYPE_TONE[e.type] ?? TYPE_TONE.event}`}>{t(TYPE_META[e.type]?.label ?? e.type)}</span>
                       {canEdit && (
                         <button onClick={() => setEditing({ event: e })} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">{t('Edit')}</button>
                       )}

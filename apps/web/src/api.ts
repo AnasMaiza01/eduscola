@@ -4301,7 +4301,10 @@ export type CalendarEventType = 'holiday' | 'exam' | 'break' | 'event';
 export interface CalendarEvent {
   id: string;
   title: string;
+  /** First day (the only day for a single-day event). */
   date: string;
+  /** Last day of a period, inclusive; null for a single day. */
+  endDate?: string | null;
   type: CalendarEventType;
   description: string | null;
   startTime: string | null;
@@ -4315,6 +4318,8 @@ export interface CalendarEvent {
 export interface CalendarEventInput {
   title: string;
   date: string;
+  /** Last day of a period (DS/exam weeks, a break, a multi-day holiday), inclusive. */
+  endDate?: string | null;
   type: CalendarEventType;
   description?: string | null;
   startTime?: string | null;

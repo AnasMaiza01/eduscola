@@ -84,6 +84,7 @@ interface EventRow {
   id: string;
   title: string;
   date: string;
+  end_date: string | null;
   type: CalendarEventType;
   description: string | null;
   start_time: string | null;
@@ -93,13 +94,14 @@ interface EventRow {
   created_at: string;
   updated_at: string;
 }
-const EVENT_COLUMNS = `id, title, date::text AS date, type, description,
+const EVENT_COLUMNS = `id, title, date::text AS date, end_date::text AS end_date, type, description,
   to_char(start_time, 'HH24:MI') AS start_time, to_char(end_time, 'HH24:MI') AS end_time,
   color, academic_year_id::text AS academic_year_id, created_at, updated_at`;
 const toEvent = (r: EventRow): CalendarEventResponse => ({
   id: r.id,
   title: r.title,
   date: r.date,
+  endDate: r.end_date ?? null,
   type: r.type,
   description: r.description,
   startTime: r.start_time,
@@ -548,6 +550,14 @@ const scheduling: PluginModule = {
           DROP TABLE IF EXISTS scheduling__room_equipment;
           DROP TABLE IF EXISTS scheduling__equipment;`,
       },
+      {
+        // Feedback #504 — a calendar event can be a PERIOD (DS/exam weeks, a break, a multi-day
+        // holiday): `end_date` is its last day, inclusive. NULL = a single day. Already present
+        // on Prisma-migrated tenants (iteam fidelity); declared here for runtime-provisioned ones.
+        id: '0010_event_end_date',
+        up: `ALTER TABLE scheduling__calendar_event ADD COLUMN IF NOT EXISTS end_date DATE;`,
+        down: `ALTER TABLE scheduling__calendar_event DROP COLUMN IF EXISTS end_date;`,
+      },
     ],
   },
 
@@ -693,14 +703,15 @@ const scheduling: PluginModule = {
       const parsed = CreateCalendarEventSchema.safeParse(payload);
       if (!parsed.success) throw new Error('title, date and a valid type are required');
       const e = parsed.data;
+      if (e.endDate && e.endDate < e.date) throw new Error('endDate must not be before date');
       const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO scheduling__calendar_event (title, date, type, description, start_time, end_time, color, academic_year_id)
-           VALUES ($1,$2::date,$3,$4,$5::time,$6::time,$7,$8) RETURNING id`,
-          [e.title.trim(), e.date, e.type, e.description?.trim() ?? null, e.startTime ?? null, e.endTime ?? null, e.color?.trim() ?? null, academicYearId],
+          `INSERT INTO scheduling__calendar_event (title, date, end_date, type, description, start_time, end_time, color, academic_year_id)
+           VALUES ($1,$2::date,$3::date,$4,$5,$6::time,$7::time,$8,$9) RETURNING id`,
+          [e.title.trim(), e.date, e.endDate && e.endDate !== e.date ? e.endDate : null, e.type, e.description?.trim() ?? null, e.startTime ?? null, e.endTime ?? null, e.color?.trim() ?? null, academicYearId],
         );
-        t.emit('scheduling.calendar-event.created', 1, { id: rows[0].id, type: e.type, date: e.date });
+        t.emit('scheduling.calendar-event.created', 1, { id: rows[0].id, type: e.type, date: e.date, endDate: e.endDate ?? null });
         return rows[0].id;
       });
       ctx.logger.info('calendar event created', { id });
@@ -712,7 +723,8 @@ const scheduling: PluginModule = {
       const f = parsed.success ? parsed.data : {};
       const where: string[] = [];
       const params: unknown[] = [];
-      if (f.from) { params.push(f.from); where.push(`date >= $${params.length}::date`); }
+      // A period overlaps the window when it ends on/after `from` and starts on/before `to`.
+      if (f.from) { params.push(f.from); where.push(`COALESCE(end_date, date) >= $${params.length}::date`); }
       if (f.to) { params.push(f.to); where.push(`date <= $${params.length}::date`); }
       if (f.type) { params.push(f.type); where.push(`type = $${params.length}`); }
       if (f.academicYearId) { params.push(f.academicYearId); where.push(`academic_year_id = $${params.length}`); }
@@ -737,11 +749,20 @@ const scheduling: PluginModule = {
       const parsed = UpdateCalendarEventSchema.safeParse(payload);
       if (!parsed.success) throw new Error('at least one field is required');
       const p = parsed.data;
+      {
+        // The period must stay valid after the edit: check against the stored values it does not change.
+        const cur = await fetchEvent(ctx, id);
+        if (!cur) throw new Error('event not found');
+        const start = p.date ?? cur.date;
+        const end = p.endDate !== undefined ? p.endDate : cur.end_date;
+        if (end && end < start) throw new Error('endDate must not be before date');
+      }
       await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
           `UPDATE scheduling__calendar_event
               SET title       = COALESCE($2, title),
                   date        = COALESCE($3::date, date),
+                  end_date    = CASE WHEN $13::boolean THEN $14::date ELSE end_date END,
                   type        = COALESCE($4, type),
                   description = CASE WHEN $5::boolean THEN $6 ELSE description END,
                   start_time  = CASE WHEN $7::boolean THEN $8::time ELSE start_time END,
@@ -763,6 +784,8 @@ const scheduling: PluginModule = {
             p.endTime ?? null,
             p.color !== undefined,
             p.color ?? null,
+            p.endDate !== undefined,
+            p.endDate ?? null,
           ],
         );
         if (!rows[0]) throw new Error('event not found');
@@ -1075,7 +1098,7 @@ const scheduling: PluginModule = {
       const weekParity: 'even' | 'odd' = isoWeek % 2 === 0 ? 'even' : 'odd';
 
       const events = await ctx.db.query<{ id: string; title: string; type: string }>(
-        `SELECT id, title, type FROM scheduling__calendar_event WHERE date = $1::date ORDER BY id`,
+        `SELECT id, title, type FROM scheduling__calendar_event WHERE date <= $1::date AND COALESCE(end_date, date) >= $1::date ORDER BY id`,
         [date],
       );
       const holiday = events.find((e) => e.type === 'holiday' || e.type === 'break') ?? null;

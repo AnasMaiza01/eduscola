@@ -11,9 +11,9 @@ import { Overlay } from '../components/ui/Modal';
 import { PageTabs } from '../components/ui/Tabs';
 
 export const TYPE_META: Record<CalendarEventType, { label: string; chip: string; dot: string }> = {
-  holiday: { label: 'Holiday', chip: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300', dot: 'bg-red-500' },
-  exam: { label: 'Exam', chip: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300', dot: 'bg-violet-500' },
-  break: { label: 'Break', chip: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300', dot: 'bg-amber-500' },
+  holiday: { label: 'Public holiday', chip: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300', dot: 'bg-red-500' },
+  exam: { label: 'Exam / DS period', chip: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300', dot: 'bg-violet-500' },
+  break: { label: 'Break / vacation', chip: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300', dot: 'bg-amber-500' },
   event: { label: 'Event', chip: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300', dot: 'bg-sky-500' },
 };
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -87,9 +87,12 @@ function CalendarTab() {
   const byDay = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
     for (const e of events) {
-      const arr = map.get(e.date) ?? [];
-      arr.push(e);
-      map.set(e.date, arr);
+      // A period (feedback #504) shows on every day it covers, not just its first.
+      const last = e.endDate && e.endDate > e.date ? e.endDate : e.date;
+      for (let d = new Date(`${e.date}T00:00:00`); iso(d.getFullYear(), d.getMonth(), d.getDate()) <= last; d.setDate(d.getDate() + 1)) {
+        const key = iso(d.getFullYear(), d.getMonth(), d.getDate());
+        map.set(key, [...(map.get(key) ?? []), e]);
+      }
     }
     return map;
   }, [events]);
@@ -177,6 +180,7 @@ export function EventModal({ event, defaultDate, academicYearId, onClose, onSave
   const [form, setForm] = useState<CalendarEventInput>({
     title: event?.title ?? '',
     date: event?.date ?? defaultDate ?? '',
+    endDate: event?.endDate ?? '',
     type: event?.type ?? 'event',
     description: event?.description ?? '',
     startTime: event?.startTime ?? '',
@@ -190,12 +194,14 @@ export function EventModal({ event, defaultDate, academicYearId, onClose, onSave
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (form.endDate && form.endDate < form.date) { setError('The end date cannot be before the start date.'); return; }
     setSaving(true);
     setError(null);
     try {
       const payload: CalendarEventInput = {
         title: form.title.trim(),
         date: form.date,
+        endDate: form.endDate && form.endDate !== form.date ? form.endDate : null,
         type: form.type,
         description: (form.description ?? '').toString().trim() || null,
         startTime: (form.startTime ?? '').toString().trim() || null,
@@ -204,7 +210,7 @@ export function EventModal({ event, defaultDate, academicYearId, onClose, onSave
       };
       if (event) await apiUpdateCalendarEvent(event.id, payload);
       else await apiCreateCalendarEvent({
-        title: payload.title, date: payload.date, type: payload.type,
+        title: payload.title, date: payload.date, endDate: payload.endDate ?? undefined, type: payload.type,
         description: payload.description ?? undefined, startTime: payload.startTime ?? undefined, endTime: payload.endTime ?? undefined, color: payload.color ?? undefined, academicYearId,
       });
       await onSaved();
@@ -242,6 +248,10 @@ export function EventModal({ event, defaultDate, academicYearId, onClose, onSave
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Date</label>
             <input className="field" type="date" value={form.date} onChange={(e) => set('date', e.target.value)} required />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">End date <span className="text-surface-400">(for a period, optional)</span></label>
+            <input className="field" type="date" value={form.endDate ?? ''} min={form.date || undefined} onChange={(e) => set('endDate', e.target.value)} />
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Type</label>
