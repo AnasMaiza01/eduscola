@@ -12,6 +12,7 @@ import {
   Award,
   Plus,
   Printer,
+  ListChecks,
 } from 'lucide-react';
 import {
   apiListClasses,
@@ -51,6 +52,7 @@ import { TranscriptsPage } from './TranscriptsPage';
 import { PageTabs } from '../components/ui/Tabs';
 import { ConfirmModal } from '../components/ui/Modal';
 import { useClassSubjects } from '../hooks/useClassSubjects';
+import { CcGrades } from '../components/CcGrades';
 import { describeFormula, formatFormula, parseFormula } from '../utils/gradeFormula';
 
 /**
@@ -78,10 +80,11 @@ import { describeFormula, formatFormula, parseFormula } from '../utils/gradeForm
  * not only a teacher's own.
  */
 
-type Tab = 'entry' | 'formulas' | 'averages' | 'pv' | 'retakes' | 'publication' | 'documents';
+type Tab = 'entry' | 'cc' | 'formulas' | 'averages' | 'pv' | 'retakes' | 'publication' | 'documents';
 
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'entry', label: 'Saisie des notes', icon: <ClipboardList size={16} /> },
+  { key: 'cc', label: 'Gestion notes CC', icon: <ListChecks size={16} /> },
   { key: 'formulas', label: 'Barèmes & Formules', icon: <SlidersHorizontal size={16} /> },
   { key: 'averages', label: 'Moyennes', icon: <TrendingUp size={16} /> },
   { key: 'pv', label: 'PV annuels', icon: <Gavel size={16} /> },
@@ -90,7 +93,7 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'documents', label: 'Relevés & attestations', icon: <FileText size={16} /> },
 ];
 
-const TEACHER_TABS: Tab[] = ['entry', 'averages'];
+const TEACHER_TABS: Tab[] = ['entry', 'cc', 'averages'];
 
 export function EvaluationsPage() {
   const { t } = useI18n();
@@ -115,6 +118,7 @@ export function EvaluationsPage() {
         tabs={tabs.map((tb) => ({ key: tb.key, label: t(tb.label), icon: tb.icon }))}
       >
         {tab === 'entry' && <GradesPage />}
+        {tab === 'cc' && <CcGrades />}
         {tab === 'averages' && <AveragesTab />}
         {!isTeacher && tab === 'formulas' && <FormulasTab />}
         {!isTeacher && tab === 'pv' && <DeliberationPage />}
