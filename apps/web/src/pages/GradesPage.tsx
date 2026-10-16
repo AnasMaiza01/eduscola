@@ -194,6 +194,7 @@ function categoryForType(type: string): GradeCategory {
   switch (type) {
     case 'exam': return 'exam';
     case 'tp': return 'tp';
+    case 'ds': return 'ds';
     case 'project': return 'project';
     default: return 'cc';
   }
@@ -412,7 +413,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   const subjectCoefficient = subjects.find((c) => c.id === selectedCourse)?.coefficient ?? null;
 
   // Entry-grid helpers (feedback #442).
-  const TYPE_LABELS: Record<string, string> = { exam: t('Exam'), cc: 'CC', tp: 'TP', quiz: t('Quiz'), homework: t('Homework'), project: t('Project') };
+  const TYPE_LABELS: Record<string, string> = { exam: t('Exam'), cc: 'CC', tp: 'TP', ds: 'DS', quiz: t('Quiz'), homework: t('Homework'), project: t('Project') };
   const typeLabel = (type: string | null) => (type ? TYPE_LABELS[type.toLowerCase()] ?? type : t('Grade'));
   const invalidValue = (v: string) => v.trim() !== '' && (Number.isNaN(Number(v)) || Number(v) < 0 || Number(v) > 20);
   const entered = Object.values(inputs).filter((v) => v.value.trim() !== '').length;
@@ -518,6 +519,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
           <select className="field" value={batchType} onChange={(e) => setBatchType(e.target.value)}>
             <option value="exam">{t('Exam')}</option>
             <option value="cc">CC</option>
+            <option value="ds">DS</option>
             <option value="tp">TP</option>
             <option value="quiz">{t('Quiz')}</option>
             <option value="homework">{t('Homework')}</option>

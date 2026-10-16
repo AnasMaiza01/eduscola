@@ -11,6 +11,7 @@ import {
   Save,
   Award,
   Plus,
+  Printer,
 } from 'lucide-react';
 import {
   apiListClasses,
@@ -27,7 +28,9 @@ import {
   apiPublishResults,
   apiListStudents,
   apiOpenDocumentPdf,
+  apiGetSubjectSheet,
   ClassItem,
+  SubjectSheet,
   GradingFormula,
   Program,
   ClassAverage,
@@ -46,6 +49,8 @@ import { GradesPage } from './GradesPage';
 import { DeliberationPage } from './DeliberationPage';
 import { TranscriptsPage } from './TranscriptsPage';
 import { PageTabs } from '../components/ui/Tabs';
+import { useClassSubjects } from '../hooks/useClassSubjects';
+import { describeFormula, formatFormula, parseFormula } from '../utils/gradeFormula';
 
 /**
  * Evaluations — a staff-only umbrella page over the grading lifecycle. Grade
@@ -126,8 +131,6 @@ export function EvaluationsPage() {
 }
 
 /* ======================= 2. Barèmes & Formules ======================= */
-
-const PROGRAM_FORMULAS = ['CC_40_EX_60', 'CC_50_EX_50', 'CC_30_EX_70', 'CC_60_EX_40', 'CC_20_EX_80'];
 
 function FormulasTab() {
   const { t } = useI18n();
@@ -240,6 +243,7 @@ function FormulasTab() {
         <div>
           <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{t('Program defaults')}</h3>
           <p className="text-xs text-surface-500">{t('The CC/Exam formula every module in a program falls back to when its class has no override.')}</p>
+          <p className="text-xs text-surface-500">Saisissez les poids de calcul de la moyenne pour chaque filière : CC, DS et Examen (leur total doit faire 100 %). Le rattrapage remplace la note d'examen quand il est meilleur.</p>
         </div>
         <div className="overflow-x-auto rounded-lg border border-surface-200 dark:border-surface-800">
           <table className="w-full text-sm">
@@ -256,14 +260,7 @@ function FormulasTab() {
                 <tr key={p.id}>
                   <td className="px-4 py-2 font-medium">{p.name}</td>
                   <td className="px-4 py-2">
-                    <select
-                      className="field h-9 w-48"
-                      value={p.gradeFormula}
-                      disabled={programSaving === p.id}
-                      onChange={(e) => saveProgramFormula(p, e.target.value)}
-                    >
-                      {PROGRAM_FORMULAS.map((f) => <option key={f} value={f}>{f.replace(/_/g, ' ')}</option>)}
-                    </select>
+                    <ProgramFormulaEditor formula={p.gradeFormula} saving={programSaving === p.id} onSave={(f) => saveProgramFormula(p, f)} />
                   </td>
                 </tr>
               ))}
@@ -271,6 +268,51 @@ function FormulasTab() {
           </table>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The pedagogical service types the weights of a filière's average (feedback #511): CC, DS and
+ * Examen — plus TP when the stored formula already has one, so nothing is hidden. Each weight is a
+ * whole number 0–99 and the total must be 100.
+ */
+function ProgramFormulaEditor({ formula, saving, onSave }: { formula: string; saving: boolean; onSave: (formula: string) => void }) {
+  const current = useMemo(() => parseFormula(formula), [formula]);
+  const [w, setW] = useState({ cc: String(current.cc), tp: String(current.tp), ds: String(current.ds), exam: String(current.exam) });
+  useEffect(() => setW({ cc: String(current.cc), tp: String(current.tp), ds: String(current.ds), exam: String(current.exam) }), [current]);
+  const num = (v: string) => (/^\d{1,2}$/.test(v.trim()) ? Number(v) : NaN);
+  const parsed = { cc: num(w.cc), tp: num(w.tp), ds: num(w.ds), exam: num(w.exam) };
+  const valid = Object.values(parsed).every((n) => Number.isFinite(n));
+  const total = valid ? parsed.cc + parsed.tp + parsed.ds + parsed.exam : NaN;
+  const next = valid && total === 100 ? formatFormula(parsed) : null;
+  const dirty = next !== null && next !== formatFormula(current);
+  const field = (key: 'cc' | 'tp' | 'ds' | 'exam', label: string) => (
+    <label key={key} className="flex items-center gap-1 text-xs text-surface-500">
+      {label}
+      <input
+        className="field h-9 w-14 px-2 text-center"
+        inputMode="numeric"
+        value={w[key]}
+        disabled={saving}
+        onChange={(e) => setW((prev) => ({ ...prev, [key]: e.target.value.replace(/[^0-9]/g, '').slice(0, 2) }))}
+        aria-label={`${label} (%)`}
+      />
+      %
+    </label>
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      {field('cc', 'CC')}
+      {field('ds', 'DS')}
+      {current.tp > 0 && field('tp', 'TP')}
+      {field('exam', 'Examen')}
+      <span className={'text-xs font-semibold tabular-nums ' + (total === 100 ? 'text-emerald-600' : 'text-amber-600')}>
+        Total {Number.isFinite(total) ? total : '—'} %
+      </span>
+      <button className="btn-secondary h-9 px-3 py-0 text-xs" disabled={!dirty || saving} onClick={() => next && onSave(next)}>
+        {saving ? '…' : 'Enregistrer'}
+      </button>
     </div>
   );
 }
@@ -291,6 +333,27 @@ function AveragesTab() {
   const [studentAvg, setStudentAvg] = useState<StudentAverages | null>(null);
 
   useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([])); }, [academicYearId]);
+
+  // The complete grade sheet (feedback #511): one class, one subject.
+  const klass = useMemo(() => classes.find((c) => String(c.id) === classId) ?? null, [classes, classId]);
+  const subjects = useClassSubjects(klass);
+  const [courseId, setCourseId] = useState('');
+  const [sheet, setSheet] = useState<SubjectSheet | null>(null);
+  const [sheetLoading, setSheetLoading] = useState(false);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+  useEffect(() => { setCourseId(''); }, [classId]);
+  useEffect(() => {
+    setSheet(null);
+    setSheetError(null);
+    if (!classId) return;
+    let live = true;
+    setSheetLoading(true);
+    apiGetSubjectSheet(classId, courseId || undefined, academicYearId)
+      .then((r) => { if (live) setSheet(r); })
+      .catch((e) => { if (live) setSheetError((e as Error).message); })
+      .finally(() => { if (live) setSheetLoading(false); });
+    return () => { live = false; };
+  }, [classId, courseId, academicYearId]);
 
   async function loadClassAvg(id: string) {
     setClassId(id);
@@ -340,6 +403,78 @@ function AveragesTab() {
         <option value="">{t('Select a class…')}</option>
         {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>
+
+      {classId && (
+        <div className="card space-y-3 p-0 overflow-hidden">
+          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-surface-200 px-4 py-3 dark:border-surface-800">
+            <div>
+              <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">Fiche de notes complète</h3>
+              {sheet && (
+                <p className="text-xs text-surface-500">
+                  Formule de la filière : {describeFormula(sheet.weights)} · Le rattrapage remplace la note d'examen s'il est meilleur
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="text-xs text-surface-500">
+                <span className="mb-1 block">Matière</span>
+                <select className="field h-9 w-64" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+                  <option value="">Toutes les matières</option>
+                  {(subjects ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+              </label>
+              <button
+                className="btn-secondary h-9"
+                disabled={!sheet || sheet.students.length === 0}
+                onClick={() => apiOpenDocumentPdf('class-grade-sheet', { classId, courseId: courseId || undefined }).catch((e) => setSheetError((e as Error).message))}
+              >
+                <Printer size={15} className="mr-1.5" /> Imprimer
+              </button>
+            </div>
+          </div>
+          {sheetError && <p className="mx-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{sheetError}</p>}
+          {sheetLoading ? (
+            <div className="flex items-center justify-center gap-2 py-8 text-surface-500"><Loader2 size={18} className="animate-spin" /> {t('Loading…')}</div>
+          ) : sheet && sheet.students.length === 0 ? (
+            <p className="px-4 pb-6 text-center text-sm text-surface-500">Aucun étudiant dans cette classe.</p>
+          ) : sheet && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
+                    <th className="px-4 py-2">Étudiant</th>
+                    <th className="px-3 py-2 text-right">Note CC</th>
+                    <th className="px-3 py-2 text-right">Note DS</th>
+                    <th className="px-3 py-2 text-right">Note examens</th>
+                    <th className="px-3 py-2 text-right">Moyenne principale</th>
+                    <th className="px-3 py-2 text-right">Note de rattrapage</th>
+                    <th className="px-3 py-2 text-right">Moyenne finale</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+                  {sheet.students.map((r) => (
+                    <tr key={r.studentId}>
+                      <td className="px-4 py-2">{r.studentName ?? r.studentId}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{fmt(r.cc)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{fmt(r.ds)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{fmt(r.exam)}</td>
+                      <td className="px-3 py-2 text-right font-semibold tabular-nums">{fmt(r.principale)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{fmt(r.rattrapage)}</td>
+                      <td className={'px-3 py-2 text-right font-bold tabular-nums ' + (r.final !== null && r.final < 10 ? 'text-red-600 dark:text-red-400' : '')}>{fmt(r.final)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-surface-200 text-xs dark:border-surface-800">
+                    <td className="px-4 py-2 font-medium text-surface-500" colSpan={6}>Moyenne de la classe (moyenne finale)</td>
+                    <td className="px-3 py-2 text-right font-bold tabular-nums">{fmt(sheet.classAverage)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 

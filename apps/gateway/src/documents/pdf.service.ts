@@ -59,8 +59,8 @@ export class PdfService {
     }
   }
 
-  private start(header: PdfSchoolHeader, title: string): { doc: PDFKit.PDFDocument; done: Promise<Buffer> } {
-    const doc = new PDFDocument({ size: 'A4', margin: 56 });
+  private start(header: PdfSchoolHeader, title: string, opts: { landscape?: boolean } = {}): { doc: PDFKit.PDFDocument; done: Promise<Buffer> } {
+    const doc = new PDFDocument({ size: 'A4', margin: 56, ...(opts.landscape ? { layout: 'landscape' as const } : {}) });
     const chunks: Buffer[] = [];
     const done = new Promise<Buffer>((resolve, reject) => {
       doc.on('data', (c: Buffer) => chunks.push(c));
@@ -1305,37 +1305,58 @@ export class PdfService {
    */
   async classGradeSheet(
     header: PdfSchoolHeader,
-    meta: { className?: string | null; courseName?: string | null; teacherName?: string | null; gradeFormula?: string | null },
-    results: Array<{ studentName: string | null; studentId: string; ccAverage: number | null; tpAverage?: number | null; examAverage: number | null; rattrapageAverage?: number | null; finalAverage: number | null }>,
+    meta: {
+      className?: string | null;
+      courseName?: string | null;
+      teacherName?: string | null;
+      weights?: { cc: number; tp: number; ds: number; exam: number } | null;
+    },
+    rows: Array<{
+      studentName: string | null;
+      studentId: string;
+      cc: number | null;
+      ds: number | null;
+      exam: number | null;
+      principale: number | null;
+      rattrapage: number | null;
+      final: number | null;
+    }>,
   ): Promise<Buffer> {
-    const { doc, done } = this.start(header, "FICHE DE NOTES PAR MATIÈRE / GRADE SHEET");
+    // Landscape: the complete sheet carries six mark columns (feedback #511).
+    const { doc, done } = this.start(header, "FICHE DE NOTES PAR MATIÈRE / GRADE SHEET", { landscape: true });
     this.classBlock(doc, meta);
-    if (meta.gradeFormula) doc.fontSize(10).text(`Formule de calcul : ${meta.gradeFormula}`);
+    const w = meta.weights;
+    if (w) {
+      const parts = [`CC ${w.cc} %`, w.tp ? `TP ${w.tp} %` : null, w.ds ? `DS ${w.ds} %` : null, `Examen ${w.exam} %`].filter(Boolean);
+      doc.fontSize(10).text(`Formule de calcul : ${parts.join(' · ')} — rattrapage : remplace la note d'examen s'il est meilleur`);
+    }
     doc.moveDown(0.4);
-    const rows = (results ?? []).map((r, i) => [
-      String(i + 1),
-      r.studentName ?? `#${r.studentId}`,
-      PdfService.fmt(r.ccAverage),
-      PdfService.fmt(r.tpAverage),
-      PdfService.fmt(r.examAverage),
-      PdfService.fmt(r.rattrapageAverage),
-      PdfService.fmt(r.finalAverage),
-    ]);
     this.table(
       doc,
       [
-        { label: 'N°', width: 0.06, align: 'right' },
-        { label: 'Étudiant(e)', width: 0.32 },
-        { label: 'CC', width: 0.1, align: 'right' },
-        { label: 'TP', width: 0.1, align: 'right' },
-        { label: 'Examen', width: 0.12, align: 'right' },
-        { label: 'Rattrapage', width: 0.12, align: 'right' },
-        { label: 'Moyenne', width: 0.12, align: 'right' },
+        { label: 'N°', width: 0.04, align: 'right' },
+        { label: 'Étudiant(e)', width: 0.22 },
+        { label: 'Note CC', width: 0.1233, align: 'right' },
+        { label: 'Note DS', width: 0.1233, align: 'right' },
+        { label: 'Note examens', width: 0.1233, align: 'right' },
+        { label: 'Moy. principale', width: 0.1233, align: 'right' },
+        { label: 'Note rattrapage', width: 0.1233, align: 'right' },
+        { label: 'Moy. finale', width: 0.1234, align: 'right' },
       ],
-      rows,
+      (rows ?? []).map((r, i) => [
+        String(i + 1),
+        r.studentName ?? `#${r.studentId}`,
+        PdfService.fmt(r.cc),
+        PdfService.fmt(r.ds),
+        PdfService.fmt(r.exam),
+        PdfService.fmt(r.principale),
+        PdfService.fmt(r.rattrapage),
+        PdfService.fmt(r.final),
+      ]),
     );
     doc.moveDown(1);
-    doc.fontSize(10).font('Helvetica').text('Cachet et signature de l’enseignant(e) :', { continued: false });
+    // The table leaves the cursor at its last column; anchor the signature line to the left margin.
+    doc.fontSize(10).font('Helvetica').text('Cachet et signature de l’enseignant(e) :', doc.page.margins.left, doc.y, { continued: false });
     doc.moveDown(1.8);
     doc.end();
     return done;

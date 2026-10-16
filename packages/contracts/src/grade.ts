@@ -1,8 +1,11 @@
 import { z } from 'zod';
 import { blankToUndefined } from './zod-optional-id';
 
-/** Grade categories (iteam parity): continuous control, final exam, makeup, project. */
-export const GRADE_CATEGORIES = ['cc', 'tp', 'exam', 'rattrapage', 'project'] as const;
+/**
+ * Grade categories (iteam parity): continuous control, practical work, supervised test (DS —
+ * devoir surveillé, feedback #511), final exam, makeup, project.
+ */
+export const GRADE_CATEGORIES = ['cc', 'tp', 'ds', 'exam', 'rattrapage', 'project'] as const;
 export type GradeCategory = (typeof GRADE_CATEGORIES)[number];
 
 export const GRADE_SEMESTERS = ['S1', 'S2'] as const;
@@ -26,16 +29,23 @@ export const gradeValueSchema = z.number().min(0, 'grade must be at least 0').ma
  */
 
 /**
- * Weighted grade formula, e.g. 'CC_40_EX_60' (continuous control 40%, exam 60%)
- * or 'CC_30_TP_30_EX_40' (CC 30%, TP 30%, exam 40%). Weights are the numbers
- * after each component and must sum to 100.
+ * Weighted grade formula, e.g. 'CC_40_EX_60' (continuous control 40%, exam 60%),
+ * 'CC_30_TP_30_EX_40' (CC 30%, TP 30%, exam 40%) or 'CC_20_DS_20_EX_60' (CC 20%, DS 20%,
+ * exam 60% — feedback #511). Weights are the numbers after each component and must sum to 100.
+ * The pedagogical service sets it per filière.
  */
-export const GRADE_FORMULA_RE = /^CC_(\d{1,2})(?:_TP_(\d{1,2}))?_EX_(\d{1,2})$/;
+export const GRADE_FORMULA_RE = /^CC_(\d{1,2})(?:_TP_(\d{1,2}))?(?:_DS_(\d{1,2}))?_EX_(\d{1,2})$/;
 
 export interface GradeFormulaWeights {
   cc: number;
   tp: number;
+  ds: number;
   exam: number;
+}
+
+/** 'CC_20_DS_20_EX_60' from weights; a zero TP/DS weight is left out so existing formulas keep their text. */
+export function formatGradeFormula(w: { cc: number; tp?: number; ds?: number; exam: number }): string {
+  return `CC_${w.cc}${w.tp ? `_TP_${w.tp}` : ''}${w.ds ? `_DS_${w.ds}` : ''}_EX_${w.exam}`;
 }
 
 /** The formula used when nothing else is configured (program/class). */
@@ -48,12 +58,65 @@ export const DEFAULT_GRADE_FORMULA = 'CC_40_EX_60';
  */
 export function parseGradeFormula(formula: string | null | undefined): GradeFormulaWeights {
   const m = GRADE_FORMULA_RE.exec(formula ?? '');
-  if (!m) return { cc: 40, tp: 0, exam: 60 };
+  if (!m) return { cc: 40, tp: 0, ds: 0, exam: 60 };
   const cc = Number(m[1]);
   const tp = m[2] !== undefined ? Number(m[2]) : 0;
-  const exam = Number(m[3]);
-  if (cc + tp + exam !== 100) return { cc: 40, tp: 0, exam: 60 };
-  return { cc, tp, exam };
+  const ds = m[3] !== undefined ? Number(m[3]) : 0;
+  const exam = Number(m[4]);
+  if (cc + tp + ds + exam !== 100) return { cc: 40, tp: 0, ds: 0, exam: 60 };
+  return { cc, tp, ds, exam };
+}
+
+export interface GradeMark {
+  value: number;
+  coefficient: number;
+  category: string;
+}
+
+/** What one student's marks of one class (or of one subject) come to. */
+export interface GradeAverages {
+  /** Average of the CC marks (a teacher enters several: only their average counts — feedback #511). */
+  cc: number | null;
+  tp: number | null;
+  ds: number | null;
+  exam: number | null;
+  rattrapage: number | null;
+  /** The formula over CC / TP / DS / exam, before any retake ("Moyenne principale"). */
+  principale: number | null;
+  /** The formula once the retake has replaced the exam mark when it is better ("Moyenne finale"). */
+  final: number | null;
+}
+
+const markAverage = (marks: GradeMark[]): number | null => {
+  const totalCoef = marks.reduce((s, g) => s + g.coefficient, 0);
+  return totalCoef === 0 ? null : marks.reduce((s, g) => s + g.value * g.coefficient, 0) / totalCoef;
+};
+
+/**
+ * THE computation of a student's averages — shared by the grades plugin (averages, subject sheet)
+ * and the deliberation plugin (PV), so the two can never disagree. Components with no marks are
+ * left out and the weights of the PRESENT ones are renormalised (a single CC → that average
+ * stands). A retake replaces the exam component when it is better, or when there is no exam.
+ */
+export function computeGradeAverages(marks: GradeMark[], weights: GradeFormulaWeights): GradeAverages {
+  const cc = markAverage(marks.filter((g) => g.category === 'cc' || g.category === 'project'));
+  const tp = markAverage(marks.filter((g) => g.category === 'tp'));
+  const ds = markAverage(marks.filter((g) => g.category === 'ds'));
+  const exam = markAverage(marks.filter((g) => g.category === 'exam'));
+  const rattrapage = markAverage(marks.filter((g) => g.category === 'rattrapage'));
+
+  const blend = (examComponent: number | null): number | null => {
+    const parts: Array<{ value: number; weight: number }> = [];
+    if (cc !== null && weights.cc > 0) parts.push({ value: cc, weight: weights.cc });
+    if (tp !== null && weights.tp > 0) parts.push({ value: tp, weight: weights.tp });
+    if (ds !== null && weights.ds > 0) parts.push({ value: ds, weight: weights.ds });
+    if (examComponent !== null && weights.exam > 0) parts.push({ value: examComponent, weight: weights.exam });
+    const weightSum = parts.reduce((s, p) => s + p.weight, 0);
+    return weightSum > 0 ? parts.reduce((s, p) => s + p.value * p.weight, 0) / weightSum : null;
+  };
+  const principale = blend(exam);
+  const final = blend(rattrapage !== null ? Math.max(exam ?? 0, rattrapage) : exam);
+  return { cc, tp, ds, exam, rattrapage, principale, final };
 }
 
 export const CreateGradeSchema = blankToUndefined(
@@ -245,6 +308,40 @@ export interface ClassAverageResponse {
   formula: string;
   students: ClassAverageRow[];
   classAverage: number | null; // mean of non-null student final averages
+}
+
+export const GetSubjectSheetSchema = z.object({
+  classId: z.string().min(1),
+  courseId: z.string().min(1).optional(),
+  academicYearId: z.string().min(1).optional(),
+});
+
+/** One row of the complete grade sheet (feedback #511): the six columns, per student. */
+export interface SubjectSheetRow {
+  studentId: string;
+  studentName: string | null;
+  /** Average of the CC marks. */
+  cc: number | null;
+  ds: number | null;
+  exam: number | null;
+  /** Moyenne principale — the formula over CC/DS/exam, before the retake. */
+  principale: number | null;
+  rattrapage: number | null;
+  /** Moyenne finale — after the retake replaced the exam when better. */
+  final: number | null;
+}
+
+/** The complete grade sheet of one class, for one subject (or every subject when none is given). */
+export interface SubjectSheetResponse {
+  classId: string;
+  className: string | null;
+  courseId: string | null;
+  courseName: string | null;
+  formula: string;
+  weights: { cc: number; tp: number; ds: number; exam: number };
+  students: SubjectSheetRow[];
+  /** Mean of the non-null Moyenne finale of the students. */
+  classAverage: number | null;
 }
 
 /** Publication state of a class's results. */

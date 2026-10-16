@@ -14,6 +14,10 @@ import {
   GetGradesByStudentSchema,
   CalculateAveragesSchema,
   CalculateClassAverageSchema,
+  GetSubjectSheetSchema,
+  SubjectSheetResponse,
+  GradeFormulaWeights,
+  computeGradeAverages,
   PublishResultsSchema,
   parseGradeFormula,
   DEFAULT_GRADE_FORMULA,
@@ -155,13 +159,6 @@ async function resolveGrades(ctx: PluginExecutionContext, rows: GradeRow[]): Pro
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-function wavg(grades: Array<{ value: number; coefficient: number }>): number | null {
-  if (!grades.length) return null;
-  const totalCoef = grades.reduce((s, g) => s + g.coefficient, 0);
-  if (totalCoef === 0) return null;
-  return grades.reduce((s, g) => s + g.value * g.coefficient, 0) / totalCoef;
-}
-
 interface CalcGrade {
   value: number;
   coefficient: number;
@@ -169,41 +166,29 @@ interface CalcGrade {
 }
 
 /**
- * Final average for one student in one class given their grade rows and the
- * formula weights. A rattrapage average REPLACES the exam component when better
- * (or when no exam exists); missing components are excluded and the weights of
- * the PRESENT components are renormalized (a single CC → that average stands).
+ * A student's averages for one class given their marks and the formula weights — the SHARED
+ * computation (contracts `computeGradeAverages`, also used by deliberation), so the PV and the
+ * averages can never disagree. A retake replaces the exam component when better.
  */
-function computeFinal(grades: CalcGrade[], weights: { cc: number; tp: number; exam: number }): {
+function computeFinal(grades: CalcGrade[], weights: GradeFormulaWeights): {
   cc: number | null;
   tp: number | null;
+  ds: number | null;
   exam: number | null;
   rattrapage: number | null;
+  principale: number | null;
   final: number | null;
 } {
-  const cc = wavg(grades.filter((g) => g.category === 'cc' || g.category === 'project'));
-  const tp = wavg(grades.filter((g) => g.category === 'tp'));
-  const exam = wavg(grades.filter((g) => g.category === 'exam'));
-  const rattrapage = wavg(grades.filter((g) => g.category === 'rattrapage'));
-
-  // Retake policy: the rattrapage replaces the exam component when better.
-  const examComponent = rattrapage !== null ? Math.max(exam ?? 0, rattrapage) : exam;
-
-  const parts: Array<{ value: number; weight: number }> = [];
-  if (cc !== null && weights.cc > 0) parts.push({ value: cc, weight: weights.cc });
-  if (tp !== null && weights.tp > 0) parts.push({ value: tp, weight: weights.tp });
-  if (examComponent !== null && weights.exam > 0) parts.push({ value: examComponent, weight: weights.exam });
-  const weightSum = parts.reduce((s, p) => s + p.weight, 0);
-  const final = weightSum > 0 ? parts.reduce((s, p) => s + p.value * p.weight, 0) / weightSum : null;
-  return { cc, tp, exam, rattrapage, final };
+  return computeGradeAverages(grades, weights);
 }
 
 /** Class → (ccWeight, examWeight) override (the per-class grading formula). */
-async function classWeightsOf(ctx: PluginExecutionContext, classId: string): Promise<{ cc: number; tp: number; exam: number } | null> {
+async function classWeightsOf(ctx: PluginExecutionContext, classId: string): Promise<GradeFormulaWeights | null> {
   const cfRes = await ctx.request('classes', 'getGradingFormula', 1, { id: classId });
   const cf = cfRes.ok ? (cfRes.payload as { ccWeight?: number | null; examWeight?: number | null }) : null;
   if (cf && cf.ccWeight !== null && cf.ccWeight !== undefined && cf.examWeight !== null && cf.examWeight !== undefined) {
-    return { cc: Number(cf.ccWeight), tp: 0, exam: Number(cf.examWeight) };
+    // The per-class override is a CC/Exam split only: TP and DS do not count under it.
+    return { cc: Number(cf.ccWeight), tp: 0, ds: 0, exam: Number(cf.examWeight) };
   }
   return null;
 }
@@ -251,7 +236,7 @@ async function formulaByClassMap(
 }
 
 /** The effective weights for a class: override wins, else the program formula. */
-async function weightsForClass(ctx: PluginExecutionContext, classId: string, formulasByClass: Map<string, string>): Promise<{ cc: number; tp: number; exam: number; formula: string }> {
+async function weightsForClass(ctx: PluginExecutionContext, classId: string, formulasByClass: Map<string, string>): Promise<GradeFormulaWeights & { formula: string }> {
   const override = await classWeightsOf(ctx, classId);
   if (override) return { ...override, formula: `CC_${override.cc}_EX_${override.exam}` };
   const programFormula = formulasByClass.get(classId) ?? DEFAULT_GRADE_FORMULA;
@@ -284,6 +269,7 @@ const grades: PluginModule = {
       { operation: 'getByStudent', version: 1 },
       { operation: 'calculateAverages', version: 1 },
       { operation: 'calculateClassAverage', version: 1 },
+      { operation: 'getSubjectSheet', version: 1 },
       { operation: 'publishResults', version: 1 },
       { operation: 'getPublication', version: 1 },
     ],
@@ -731,6 +717,73 @@ const grades: PluginModule = {
         classAverage: finals.length ? round2(finals.reduce((s, x) => s + x, 0) / finals.length) : null,
       };
       return { classAverage: result };
+    });
+
+    /**
+     * The complete grade sheet of one class for one subject (feedback #511): per student the six
+     * columns — Note CC (the average of the teacher's CC marks), Note DS, Note examens, Moyenne
+     * principale (the filière formula before any retake), Note de rattrapage and Moyenne finale
+     * (the formula once the retake replaced the exam when better). Without a subject it covers
+     * every mark of the class. Computed on request, never stored.
+     */
+    reg.onRequest('getSubjectSheet', 1, async (payload, ctx) => {
+      const parsed = GetSubjectSheetSchema.safeParse(payload);
+      if (!parsed.success) throw new Error('classId is required');
+      const { classId, courseId, academicYearId } = parsed.data;
+
+      const rosterRes = await ctx.request('classes', 'getStudents', 1, { id: classId });
+      const roster = rosterRes.ok
+        ? (((rosterRes.payload as { students?: Array<{ id: string; name?: string }> }).students) ?? [])
+        : [];
+      const params: unknown[] = [classId];
+      let filters = '';
+      if (courseId) { params.push(courseId); filters += ` AND course_id = $${params.length}`; }
+      if (academicYearId) { params.push(academicYearId); filters += ` AND academic_year_id = $${params.length}`; }
+      const gradeRows = await ctx.db.query<GradeRow & { category: string }>(
+        `SELECT ${COLUMNS} FROM grades__grade WHERE class_id = $1 AND deleted_at IS NULL${filters}`,
+        params,
+      );
+
+      const clsRes = await ctx.request('classes', 'getById', 1, { id: classId });
+      const cls = clsRes.ok ? (clsRes.payload as { class?: { name?: string } }).class : null;
+      let courseName: string | null = null;
+      if (courseId) {
+        const cr = await ctx.request('courses', 'getById', 1, { id: courseId });
+        courseName = cr.ok ? ((cr.payload as { course?: { name?: string } }).course?.name ?? null) : null;
+      }
+
+      const weights = await weightsForClass(ctx, classId, await formulaByClassMap(ctx, [classId]));
+      const byStudent = new Map<string, CalcGrade[]>();
+      for (const g of gradeRows) {
+        const key = String(g.student_id);
+        byStudent.set(key, [...(byStudent.get(key) ?? []), { value: g.value, coefficient: g.coefficient, category: g.category }]);
+      }
+      const r2 = (n: number | null) => (n === null ? null : round2(n));
+      const students = roster.map((s) => {
+        const a = computeFinal(byStudent.get(String(s.id)) ?? [], weights);
+        return {
+          studentId: String(s.id),
+          studentName: s.name ?? null,
+          cc: r2(a.cc),
+          ds: r2(a.ds),
+          exam: r2(a.exam),
+          principale: r2(a.principale),
+          rattrapage: r2(a.rattrapage),
+          final: r2(a.final),
+        };
+      });
+      const finals = students.map((s) => s.final).filter((x): x is number => x !== null);
+      const sheet: SubjectSheetResponse = {
+        classId,
+        className: cls?.name ?? null,
+        courseId: courseId ?? null,
+        courseName,
+        formula: weights.formula,
+        weights: { cc: weights.cc, tp: weights.tp, ds: weights.ds, exam: weights.exam },
+        students,
+        classAverage: finals.length ? round2(finals.reduce((s, x) => s + x, 0) / finals.length) : null,
+      };
+      return { sheet };
     });
 
     // ------------------------------------------------------------- publication --

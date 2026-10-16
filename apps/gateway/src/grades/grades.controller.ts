@@ -130,6 +130,20 @@ export class GradesController {
     return res.payload; // { classAverage }
   }
 
+  /**
+   * The complete grade sheet of one class for one subject (feedback #511): per student the Note CC,
+   * Note DS, Note examens, Moyenne principale, Note de rattrapage and Moyenne finale. Class
+   * authority, like every class-wide grade read; static path, so it sits before `:id`.
+   */
+  @Get('subject-sheet')
+  async subjectSheet(@Query('classId') classId: string, @Query('courseId') courseId?: string, @Query('academicYearId') academicYearId?: string) {
+    if (!classId) throw new BadRequestException('classId is required');
+    this.scope.assertClass(await this.scope.resolve(), classId);
+    const res = await this.call('getSubjectSheet', { classId, ...(courseId ? { courseId } : {}), ...(academicYearId ? { academicYearId } : {}) });
+    if (!res.ok) throw new BadRequestException(res.error?.message ?? 'subject sheet failed');
+    return res.payload; // { sheet }
+  }
+
   /** Publish / unpublish a class's results (student-facing visibility). */
   @Post('publish')
   async publish(@Body() body: { classId?: string; published?: boolean }) {

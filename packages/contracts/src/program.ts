@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { blankToUndefined } from './zod-optional-id';
+import { GRADE_FORMULA_RE, formatGradeFormula, parseGradeFormula } from './grade';
 
 /**
  * Program (Filière) contracts — a major academic track (e.g. "Bachelor in CS").
@@ -22,13 +23,22 @@ export const PROGRAM_LEVELS = ['Licence', 'Master', "Ingénieur"] as const;
  * `priceEur`/`registrationFee` are quoted amounts, not derived from `tuition`.
  * All optional, so existing callers are unaffected.
  */
+/** CC_x_EX_y, CC_x_TP_y_EX_z or CC_x_DS_y_EX_z (feedback #511); the weights must total 100. */
+const gradeFormulaSchema = z
+  .string()
+  .regex(GRADE_FORMULA_RE)
+  .refine((f) => {
+    const w = parseGradeFormula(f);
+    return formatGradeFormula(w) === f;
+  }, 'the weights of a grade formula must total 100');
+
 export const CreateProgramSchema = blankToUndefined(
   z.object({
   name: z.string().min(1),
   code: z.string().min(1),
   description: z.string().min(1).optional(),
   durationYears: z.number().int().positive().default(3),
-  gradeFormula: z.string().regex(/^CC_\d{1,2}_EX_\d{1,2}$/).optional(),
+  gradeFormula: gradeFormulaSchema.optional(),
   level: z.string().min(1).optional(), // 'Licence' | 'Master' | 'Ingénieur' | …
   tuition: z.number().nonnegative().optional(),
   academicYearId: z.string().min(1).optional(), // scheduling__academic_year id
@@ -48,7 +58,7 @@ export const UpdateProgramSchema = z
     code: z.string().min(1).optional(),
     description: z.string().min(1).nullable().optional(),
     durationYears: z.number().int().positive().optional(),
-    gradeFormula: z.string().regex(/^CC_\d{1,2}_EX_\d{1,2}$/).optional(),
+    gradeFormula: gradeFormulaSchema.optional(),
     level: z.string().min(1).nullable().optional(),
     tuition: z.number().nonnegative().nullable().optional(),
     regime: z.string().min(1).nullable().optional(),

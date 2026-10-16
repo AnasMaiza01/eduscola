@@ -1852,7 +1852,7 @@ export async function apiRemoveCourseTeacher(id: string, courseId: string): Prom
 
 // --- Grades -----------------------------------------------------------------
 
-export type GradeCategory = 'cc' | 'tp' | 'exam' | 'rattrapage' | 'project';
+export type GradeCategory = 'cc' | 'tp' | 'ds' | 'exam' | 'rattrapage' | 'project';
 export interface Grade {
   id: string;
   class_id: string;
@@ -2437,6 +2437,41 @@ export const apiSetGroupRoom = (id: string, groupId: string, roomId: string | nu
   groupApi<GroupAssignment>('PUT', `/${id}/groups/${groupId}/room`, { roomId }, 'assignment', 'Failed to set the room');
 export const apiMoveGroupStudent = (id: string, studentId: string, groupId: string) =>
   groupApi<GroupAssignment>('PUT', `/${id}/students/${studentId}`, { groupId }, 'assignment', 'Failed to move the student');
+
+// --- Complete grade sheet (feedback #511) ----------------------------------------
+
+export interface SubjectSheetRow {
+  studentId: string;
+  studentName: string | null;
+  /** Average of the CC marks the teacher entered. */
+  cc: number | null;
+  ds: number | null;
+  exam: number | null;
+  /** Moyenne principale: the filière formula before any retake. */
+  principale: number | null;
+  rattrapage: number | null;
+  /** Moyenne finale: after the retake replaced the exam when better. */
+  final: number | null;
+}
+export interface SubjectSheet {
+  classId: string;
+  className: string | null;
+  courseId: string | null;
+  courseName: string | null;
+  formula: string;
+  weights: { cc: number; tp: number; ds: number; exam: number };
+  students: SubjectSheetRow[];
+  classAverage: number | null;
+}
+/** GET /grades/subject-sheet — one class, one subject (or every mark of the class when no subject). */
+export async function apiGetSubjectSheet(classId: string, courseId?: string, academicYearId?: string): Promise<SubjectSheet> {
+  const qs = new URLSearchParams({ classId });
+  if (courseId) qs.set('courseId', courseId);
+  if (academicYearId) qs.set('academicYearId', academicYearId);
+  const res = await fetch(`${BASE}/grades/subject-sheet?${qs}`, { headers: authHeader() });
+  if (!res.ok) return gradeError(res, 'Failed to load the grade sheet');
+  return (await res.json()).sheet as SubjectSheet;
+}
 
 /** GET /exams — exams (optionally filtered by class/course/date range/status/semester/session). */
 export async function apiListExams(

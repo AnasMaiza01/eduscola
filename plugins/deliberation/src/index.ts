@@ -8,6 +8,7 @@ import {
   DeliberationStudentResult,
   ModuleDebt,
   parseGradeFormula,
+  computeGradeAverages,
   deliberationDecision,
   deliberationMention,
   PV_STATUSES,
@@ -161,22 +162,15 @@ const deliberation: PluginModule = {
       const results: DeliberationStudentResult[] = roster.map((student) => {
         const sid = String(student.id);
         const mine = byStudent.get(sid) ?? [];
-        const cc = wavg(mine.filter((g) => g.category === 'cc' || g.category === 'project'));
-        const exam = wavg(mine.filter((g) => g.category === 'exam'));
-        const ratt = wavg(mine.filter((g) => g.category === 'rattrapage'));
         const programId = programByStudent.get(sid) ?? null;
         const programFormula = (programId && formulaByProgram.get(programId)) || 'CC_40_EX_60';
-        // Class override wins; otherwise the student's program decides.
-        const { cc: ccW, exam: exW } = classWeights ?? parseGradeFormula(programFormula);
+        // Class override wins (a CC/Exam split only); otherwise the student's program decides.
+        const weights = classWeights ? { cc: classWeights.cc, tp: 0, ds: 0, exam: classWeights.exam } : parseGradeFormula(programFormula);
         const formulaStr = classWeights ? `CC_${classWeights.cc}_EX_${classWeights.exam}` : programFormula;
 
-        // Rattrapage replaces the exam component when better (or when no exam exists).
-        const examComponent = ratt !== null ? Math.max(exam ?? 0, ratt) : exam;
-        let final: number | null;
-        if (cc === null && examComponent === null) final = null;
-        else if (cc === null) final = examComponent;
-        else if (examComponent === null) final = cc;
-        else final = (cc * ccW + examComponent * exW) / 100;
+        // The shared computation (also behind the grades averages): CC / TP / DS / exam, with a
+        // retake replacing the exam when better — so the PV and the sheet always agree.
+        const { cc, exam, rattrapage: ratt, final } = computeGradeAverages(mine, weights);
 
         return {
           studentId: sid,

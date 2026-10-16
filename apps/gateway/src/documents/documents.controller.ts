@@ -1099,27 +1099,24 @@ export class DocumentsController {
         if (!classId) throw new BadRequestException('classId is required');
         this.scope.assertClass(pdfScope, classId);
         const meta = await this.classMeta(classId);
-        const { deliberation } = await this.call('deliberation', 'compute', { classId });
-        const results = ((deliberation as any)?.results ?? []) as any[];
+        // The complete sheet (feedback #511): CC, DS, exam, moyenne principale, retake, moyenne
+        // finale — for one subject when ?courseId= is given, else every mark of the class.
+        const { sheet } = await this.call('grades', 'getSubjectSheet', { classId, ...(courseId ? { courseId } : {}) });
         buffer = await this.pdf.classGradeSheet(
           header,
-          {
-            className: meta.className,
-            courseName: meta.courseName,
-            teacherName: meta.teacherName,
-            gradeFormula: ((deliberation as any)?.results?.[0]?.gradeFormula ?? null) as string | null,
-          },
-          results.map((r: any) => ({
+          { className: meta.className, courseName: (sheet as any)?.courseName ?? meta.courseName, teacherName: meta.teacherName, weights: (sheet as any)?.weights ?? null },
+          (((sheet as any)?.students ?? []) as any[]).map((r) => ({
             studentName: r.studentName ?? null,
             studentId: String(r.studentId),
-            ccAverage: r.ccAverage ?? null,
-            tpAverage: r.tpAverage ?? null,
-            examAverage: r.examAverage ?? null,
-            rattrapageAverage: r.rattrapageAverage ?? null,
-            finalAverage: r.finalAverage ?? null,
+            cc: r.cc ?? null,
+            ds: r.ds ?? null,
+            exam: r.exam ?? null,
+            principale: r.principale ?? null,
+            rattrapage: r.rattrapage ?? null,
+            final: r.final ?? null,
           })),
         );
-        filename = `fiche-notes-${classId}.pdf`;
+        filename = `fiche-notes-${classId}${courseId ? `-${courseId}` : ''}.pdf`;
         break;
       }
       /**
