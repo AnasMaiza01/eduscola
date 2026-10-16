@@ -38,7 +38,7 @@ import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { useAuth } from '../auth';
-import { GradesPage } from './GradesPage';
+import { StudentMarksTable } from '../components/StudentMarksTable';
 import { DeliberationPage } from './DeliberationPage';
 import { TranscriptsPage } from './TranscriptsPage';
 import { PageTabs } from '../components/ui/Tabs';
@@ -60,9 +60,9 @@ import { describeFormula, formatFormula, parseFormula } from '../utils/gradeForm
  * plugin/DeliberationPage themselves, not duplicated here.
  *
  * A Teacher (permanent or vacataire) can also reach this page, but only its
- * "Saisie des notes" (already teacher-scoped by GradesPage/ScopeService — it
- * now also carries the class averages, the former Moyennes tab, feedback #516)
- * and "Gestion notes CC" tabs — "evaluate their own students in their own
+ * "Saisie des notes" (reset to a class + subject table of the students' marks;
+ * the former entry page is still GradesPage, used by Scolarité) and "Gestion
+ * notes CC" tabs — "evaluate their own students in their own
  * classes", not administer the grading lifecycle.
  * Formulas/PV/Retakes/Publication/Documents stay Admin+Manager-only: formulas
  * change how every student in a class or program is graded, PV and retakes
@@ -107,7 +107,7 @@ export function EvaluationsPage() {
         onChange={setTab}
         tabs={tabs.map((tb) => ({ key: tb.key, label: t(tb.label), icon: tb.icon }))}
       >
-        {tab === 'entry' && <GradesPage />}
+        {tab === 'entry' && <StudentMarksTable />}
         {tab === 'cc' && <CcGrades />}
         {!isTeacher && tab === 'formulas' && <FormulasTab />}
         {!isTeacher && tab === 'pv' && <DeliberationPage />}
