@@ -135,6 +135,16 @@ async function main(): Promise<void> {
   banner('3. Teacher may write only within their scope');
   check('Teacher POST /grades/bulk for OWN class → 2xx', (await send('POST', '/grades/bulk', t1, { classId: k1, type: 'cc', grades: [{ studentId: s1Id, value: 18 }] })).ok);
   check("Teacher POST /grades/bulk for OTHER class → 404", (await send('POST', '/grades/bulk', t1, { classId: k2, type: 'cc', grades: [{ studentId: s2Id, value: 5 }] })).status === 404);
+  // Exam marks (the exam and its retake) are the pedagogical service's, not the teacher's (feedback #517).
+  check('Teacher POST /grades/bulk category exam for OWN class → 403', (await send('POST', '/grades/bulk', t1, { classId: k1, type: 'exam', category: 'exam', grades: [{ studentId: s1Id, value: 14 }] })).status === 403);
+  check('Teacher POST /grades/bulk type "exam" (no category) → 403', (await send('POST', '/grades/bulk', t1, { classId: k1, type: 'exam', grades: [{ studentId: s1Id, value: 14 }] })).status === 403);
+  check('Teacher POST /grades/bulk category rattrapage → 403', (await send('POST', '/grades/bulk', t1, { classId: k1, type: 'rattrapage', category: 'rattrapage', grades: [{ studentId: s1Id, value: 14 }] })).status === 403);
+  check('Teacher POST /grades/bulk category ds for OWN class → 2xx (DS stays theirs)', (await send('POST', '/grades/bulk', t1, { classId: k1, type: 'ds', category: 'ds', grades: [{ studentId: s1Id, value: 11 }] })).ok);
+  const adminExam = await send('POST', '/grades/bulk', admin, { classId: k1, type: 'exam', category: 'exam', grades: [{ studentId: s1Id, value: 13 }] });
+  check('Admin POST /grades/bulk category exam → 2xx', adminExam.ok);
+  const examId = adminExam.body?.grades?.[0]?.id;
+  check('Teacher PATCH an existing exam mark → 403', (await send('PATCH', `/grades/${examId}`, t1, { value: 20 })).status === 403);
+  check('Teacher DELETE an existing exam mark → 403', (await send('DELETE', `/grades/${examId}`, t1)).status === 403);
   // Every teacher may enter grades in their OWN classes (feedback #438 lifted
   // the old vacataire-only rule): t2 is left untyped/permanent and owns k2.
   check(

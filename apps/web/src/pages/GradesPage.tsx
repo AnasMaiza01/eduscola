@@ -223,7 +223,9 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
   const [selectedCourse, setSelectedCourse] = useState('');
   const [roster, setRoster] = useState<RosterStudent[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
-  const [batchType, setBatchType] = useState('exam');
+  // Exam marks are the pedagogical service's, not the teacher's (feedback #517): a teacher starts on CC and is not offered Exam.
+  const isTeacher = user?.role === 'Teacher';
+  const [batchType, setBatchType] = useState(user?.role === 'Teacher' ? 'cc' : 'exam');
   const [batchSemester, setBatchSemester] = useState('S1');
   // Weight of THIS test inside the subject's average (feedback #443) — one value
   // for the whole batch. The SUBJECT's coefficient (on the course) is a
@@ -518,7 +520,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Type')}</label>
           <select className="field" value={batchType} onChange={(e) => setBatchType(e.target.value)}>
-            <option value="exam">{t('Exam')}</option>
+            {!isTeacher && <option value="exam">{t('Exam')}</option>}
             <option value="cc">CC</option>
             <option value="ds">DS</option>
             <option value="tp">TP</option>
@@ -732,7 +734,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
                               <button
                                 type="button"
                                 key={g.id}
-                                disabled={!mayWrite}
+                                disabled={!mayWrite || (isTeacher && (g.category === 'exam' || g.category === 'rattrapage'))}
                                 onClick={() => setEditing({ grade: g, student: s })}
                                 className="inline-flex items-center gap-1 rounded-md bg-surface-100 px-1.5 py-0.5 text-xs text-surface-600 enabled:hover:bg-brand-50 enabled:hover:text-brand-700 enabled:hover:ring-1 enabled:hover:ring-brand-200 dark:bg-surface-800 dark:text-surface-300 dark:enabled:hover:bg-brand-500/10"
                                 title={`${typeLabel(g.type)} · ${g.semester ?? ''} · coef ${g.coefficient}${mayWrite ? ` — ${t('click to edit')}` : ''}`}

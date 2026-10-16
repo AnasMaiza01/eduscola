@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   BadRequestException,
   Body,
   Controller,
@@ -83,9 +84,10 @@ export class GradesController {
   }
 
   @Post('bulk')
-  async bulk(@Body() body: { classId?: string; type?: string; teacherId?: string; academicYearId?: string; grades?: unknown }) {
+  async bulk(@Body() body: { classId?: string; type?: string; category?: string; teacherId?: string; academicYearId?: string; grades?: unknown }) {
     const scope = await this.scope.resolve();
     this.scope.assertClass(scope, body.classId);
+    this.refuseExamMarkFromTeacher(scope, body.category, body.type);
     const res = await this.call('bulkCreate', { ...body });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'bulk create failed');
     return res.payload; // { grades, count }
@@ -190,6 +192,7 @@ export class GradesController {
   ) {
     const scope = await this.scope.resolve();
     this.scope.assertClass(scope, body.classId);
+    this.refuseExamMarkFromTeacher(scope, (body as { category?: unknown }).category, body.type);
     const res = await this.call('create', { ...body });
     if (!res.ok) throw new BadRequestException(res.error?.message ?? 'create failed');
     return res.payload; // { grade }
@@ -198,6 +201,7 @@ export class GradesController {
   @Patch(':id')
   async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     await this.assertOwnsGrade(id);
+    this.refuseExamMarkFromTeacher(await this.scope.resolve(), body?.category, body?.type);
     const res = await this.call('update', { ...body, id });
     if (!res.ok) {
       const msg = res.error?.message ?? 'update failed';
@@ -219,13 +223,27 @@ export class GradesController {
     return res.payload; // { id, deleted: true }
   }
 
+  /**
+   * Exam marks — the exam itself and its retake — are entered by the pedagogical service, never by
+   * the teacher (feedback #517). A teacher keeps CC, DS, TP, quizzes, homework and projects. Enforced
+   * here, not only by hiding the option in the form: the API is reachable without the form.
+   */
+  private refuseExamMarkFromTeacher(scope: { kind: string }, ...kinds: unknown[]): void {
+    if (scope.kind !== 'teacher') return;
+    if (kinds.some((k) => ['exam', 'rattrapage'].includes(String(k ?? '').trim().toLowerCase()))) {
+      throw new ForbiddenException("L'enseignant ne saisit pas les notes d'examen : elles sont saisies par le service pédagogique.");
+    }
+  }
+
   /** For scoped roles: load the grade and 403 unless it belongs to their class/student. */
   private async assertOwnsGrade(id: string): Promise<void> {
     const scope = await this.scope.resolve();
     if (!scope.scoped) return;
     const look = await this.call('getById', { id });
-    const grade = (look.payload as { grade?: { class_id?: unknown; student_id?: unknown } })?.grade;
+    const grade = (look.payload as { grade?: { class_id?: unknown; student_id?: unknown; category?: unknown; type?: unknown } })?.grade;
     if (!grade) throw new NotFoundException('grade not found');
     this.scope.assertClassOrStudent(scope, grade.class_id, grade.student_id);
+    // An exam mark already on file is not the teacher's to change or delete either.
+    this.refuseExamMarkFromTeacher(scope, grade.category, grade.type);
   }
 }
