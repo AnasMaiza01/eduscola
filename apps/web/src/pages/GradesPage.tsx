@@ -495,10 +495,7 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
                 broken picker (#437) — say why there is nothing to pick. */}
             <option value="">{visibleClasses.length === 0 ? t('No class for this academic year') : t('Select a class…')}</option>
             {visibleClasses.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-                {c.course_name ? ` · ${c.course_name}` : ''}
-              </option>
+              <option key={c.id} value={c.id}>{c.name}</option>
             ))}
           </select>
         </div>

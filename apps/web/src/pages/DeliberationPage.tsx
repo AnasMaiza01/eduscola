@@ -159,7 +159,7 @@ function JuryTab() {
           className="rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"
         >
           <option value="">Select a class…</option>
-          {classes.map((c) => <option key={c.id} value={c.id}>{c.name}{c.course_name ? ` · ${c.course_name}` : ''}</option>)}
+          {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
         <button onClick={compute} disabled={!selected || busy} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
           {busy ? <Loader2 size={14} className="animate-spin" /> : <Gavel size={14} />} Compute

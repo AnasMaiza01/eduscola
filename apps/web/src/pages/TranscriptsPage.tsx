@@ -272,10 +272,7 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
                 <div className="mb-2 flex items-baseline justify-between">
                   <div>
                     <p className="font-semibold">{c.className ?? c.courseName ?? 'Class'}</p>
-                    <p className="text-xs text-surface-500">
-                      {c.courseName ?? '—'}
-                      {c.teacherName ? ` · ${c.teacherName}` : ''}
-                    </p>
+                    {c.teacherName && <p className="text-xs text-surface-500">{c.teacherName}</p>}
                   </div>
                   <p className="text-sm">
                     Average: <span className="font-bold">{fmt(c.average)}</span>

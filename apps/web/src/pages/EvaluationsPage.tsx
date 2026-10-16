@@ -209,7 +209,7 @@ function FormulasTab() {
         </div>
         <select className="field max-w-sm" value={classId} onChange={(e) => loadClass(e.target.value)}>
           <option value="">{t('Select a class…')}</option>
-          {classes.map((c) => <option key={c.id} value={c.id}>{c.name}{c.course_name ? ` · ${c.course_name}` : ''}</option>)}
+          {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
         {classId && (
           <div className="flex flex-wrap items-end gap-3">
@@ -338,7 +338,7 @@ function AveragesTab() {
     <div className="space-y-4">
       <select className="field max-w-sm" value={classId} onChange={(e) => loadClassAvg(e.target.value)}>
         <option value="">{t('Select a class…')}</option>
-        {classes.map((c) => <option key={c.id} value={c.id}>{c.name}{c.course_name ? ` · ${c.course_name}` : ''}</option>)}
+        {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
@@ -479,7 +479,7 @@ function RetakesTab() {
       <div className="card space-y-3">
         <select className="field max-w-sm" value={classId} onChange={(e) => loadClass(e.target.value)}>
           <option value="">{t('Select a class…')}</option>
-          {classes.map((c) => <option key={c.id} value={c.id}>{c.name}{c.course_name ? ` · ${c.course_name}` : ''}</option>)}
+          {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
 
         {classId && !latest && (
@@ -646,7 +646,7 @@ function PublicationTab() {
                 const p = pubs.get(c.id);
                 return (
                   <tr key={c.id}>
-                    <td className="px-4 py-2 font-medium">{c.name}{c.course_name ? <span className="block text-xs font-normal text-surface-400">{c.course_name}</span> : null}</td>
+                    <td className="px-4 py-2 font-medium">{c.name}</td>
                     <td className="px-4 py-2">
                       {p?.published ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-500/10 dark:text-green-300">
