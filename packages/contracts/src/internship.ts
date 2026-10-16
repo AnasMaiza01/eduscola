@@ -78,6 +78,8 @@ export const CreateInternshipSchema = blankToUndefined(
   companyId: optionalId(),
   subject: z.string().min(1),
   description: z.string().optional(),
+  /** The skills (compétences) the internship covers, one entry each — not free text in `description` (feedback #513). */
+  skills: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   compensation: z.number().nonnegative().optional(),
@@ -95,6 +97,7 @@ export const UpdateInternshipSchema = z
     company: z.string().min(1).optional(),
     subject: z.string().min(1).optional(),
     description: z.string().nullable().optional(),
+    skills: z.array(z.string().trim().min(1).max(60)).max(30).nullable().optional(),
     startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     compensation: z.number().nonnegative().nullable().optional(),
@@ -128,6 +131,8 @@ export interface InternshipResponse {
   offerId: string | null;
   subject: string;
   description: string | null;
+  /** The skills the internship covers (empty when none were listed). */
+  skills: string[];
   startDate: string;
   endDate: string;
   compensation: number | null;

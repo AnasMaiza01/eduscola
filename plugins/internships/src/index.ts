@@ -49,6 +49,7 @@ interface InternshipRow {
   offer_id: string | null;
   subject: string;
   description: string | null;
+  skills: string | null;
   start_date: string;
   end_date: string;
   compensation: number | null;
@@ -122,12 +123,32 @@ interface InternshipDocRow {
 const COLUMNS = `id, student_id, supervisor_teacher_id,
   professional_supervisor_name, professional_supervisor_email, professional_supervisor_phone,
   supervisors_validated, company, company_id::text AS company_id, offer_id::text AS offer_id,
-  subject, description,
+  subject, description, skills,
   start_date::text AS start_date, end_date::text AS end_date,
   compensation::float8 AS compensation, status, report_submitted,
   report_filename, report_file_size::int4 AS report_file_size,
   report_uploaded_at::text AS report_uploaded_at,
   evaluation_grade::float8 AS evaluation_grade, validated, created_at, updated_at`;
+
+/**
+ * The skills of an internship live in the existing text column `skills` (an iteam-parity column
+ * that offers use the same way): a comma-separated list. Read tolerantly (commas, semicolons or
+ * line breaks — whatever an import wrote), written back as ", "-joined, unique, trimmed.
+ */
+function parseSkills(text: string | null): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of (text ?? '').split(/[,;\n]+/)) {
+    const skill = part.trim();
+    if (skill && !seen.has(skill.toLowerCase())) { seen.add(skill.toLowerCase()); out.push(skill); }
+  }
+  return out;
+}
+function formatSkills(skills: string[] | null | undefined): string | null {
+  // A separator inside an item would split on the way back anyway, so it splits here too.
+  const list = parseSkills((skills ?? []).join(','));
+  return list.length ? list.join(', ') : null;
+}
 
 const COMPANY_COLUMNS = `id, name, address, phone, email, website, contact_person, sector, created_at, updated_at`;
 
@@ -453,6 +474,7 @@ const internships: PluginModule = {
         offerId: r.offer_id,
         subject: r.subject,
         description: r.description,
+        skills: parseSkills(r.skills),
         startDate: r.start_date,
         endDate: r.end_date,
         compensation: r.compensation,
@@ -492,8 +514,8 @@ const internships: PluginModule = {
         const rows = await t.query<{ id: string }>(
           `INSERT INTO internships__internship
              (student_id, supervisor_teacher_id, professional_supervisor_name, professional_supervisor_email,
-              professional_supervisor_phone, company, company_id, subject, description, start_date, end_date, compensation, status)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$11::date,$12,$13)
+              professional_supervisor_phone, company, company_id, subject, description, start_date, end_date, compensation, status, skills)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$11::date,$12,$13,$14)
            RETURNING id`,
           [
             p.studentId,
@@ -509,6 +531,7 @@ const internships: PluginModule = {
             p.endDate,
             p.compensation ?? null,
             p.status,
+            formatSkills(p.skills),
           ],
         );
         t.emit('internships.internship.created', 1, { id: rows[0].id, studentId: p.studentId });
@@ -567,6 +590,7 @@ const internships: PluginModule = {
                   end_date     = COALESCE($9::date, end_date),
                   compensation = CASE WHEN $10::boolean THEN $11::numeric ELSE compensation END,
                   status       = COALESCE($12, status),
+                  skills       = CASE WHEN $19::boolean THEN $20 ELSE skills END,
                   updated_at   = now()
             WHERE id = $1
           RETURNING id`,
@@ -589,6 +613,8 @@ const internships: PluginModule = {
             p.professionalSupervisorEmail?.trim() ?? null,
             p.professionalSupervisorPhone !== undefined,
             p.professionalSupervisorPhone?.trim() ?? null,
+            p.skills !== undefined,
+            formatSkills(p.skills),
           ],
         );
         if (!rows[0]) throw new Error('internship not found');

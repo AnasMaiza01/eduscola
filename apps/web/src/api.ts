@@ -6003,6 +6003,8 @@ export interface Internship {
   offerId: string | null;
   subject: string;
   description: string | null;
+  /** The skills the internship covers (feedback #513). */
+  skills: string[];
   startDate: string;
   endDate: string;
   compensation: number | null;
@@ -6026,6 +6028,7 @@ export interface InternshipInput {
   companyId?: string;
   subject: string;
   description?: string;
+  skills?: string[] | null;
   startDate: string;
   endDate: string;
   compensation?: number;

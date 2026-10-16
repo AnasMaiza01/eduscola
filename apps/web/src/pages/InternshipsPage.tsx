@@ -1,9 +1,10 @@
-import { useEffect, useState, FormEvent } from 'react';
+import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { useAcademicYear } from '../academic-year';
 import { createPortal } from 'react-dom';
 import { modalHost } from '../components/ui/Modal';
 import { StudentPicker } from '../components/StudentPicker';
 import { EntityPicker } from '../components/EntityPicker';
+import { TagInput } from '../components/ui/TagInput';
 import { Award, Briefcase, CheckCircle2, Download, FileText, Loader2, PenLine, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import {
   apiCreateInternship,
@@ -63,6 +64,12 @@ export function InternshipsPage() {
 
 export function InternshipsList() {
   const [internships, setInternships] = useState<Internship[]>([]);
+  // Skills already listed on other internships, most used first — offered as suggestions in the form.
+  const skillSuggestions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const i of internships) for (const sk of i.skills ?? []) counts.set(sk, (counts.get(sk) ?? 0) + 1);
+    return [...counts.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([sk]) => sk);
+  }, [internships]);
   const [stats, setStats] = useState<InternshipStats | null>(null);
   const [filter, setFilter] = useState<InternshipStatus | 'all'>('all');
   const [loading, setLoading] = useState(true);
@@ -92,7 +99,7 @@ export function InternshipsList() {
   }, [filter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function onDelete(i: Internship) {
-    if (!window.confirm(`Delete the internship of ${i.studentName ?? i.studentId} at ${i.company}?`)) return;
+    if (!window.confirm(`Delete the internship of ${studentLabel(i)} at ${i.company}?`)) return;
     try {
       await apiDeleteInternship(i.id);
       reload();
@@ -185,10 +192,17 @@ export function InternshipsList() {
             <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
               {internships.map((i) => (
                 <tr key={i.id}>
-                  <td className="px-4 py-3 font-medium">{i.studentName ?? i.studentId}</td>
+                  <td className="px-4 py-3 font-medium">
+                    {i.studentName ?? <span className="font-normal text-surface-400" title="Aucun étudiant ne correspond à cet identifiant">{studentLabel(i)}</span>}
+                  </td>
                   <td className="px-4 py-3">
                     <p className="font-medium">{i.company}</p>
                     <p className="text-xs text-surface-500">{i.subject}</p>
+                    {(i.skills ?? []).length > 0 && (
+                      <p className="mt-1 flex flex-wrap gap-1">
+                        {(i.skills ?? []).map((s) => <span key={s} className="rounded-full bg-surface-100 px-2 py-0.5 text-[11px] font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300">{s}</span>)}
+                      </p>
+                    )}
                   </td>
                   <td className="px-4 py-3">{i.supervisorTeacherName ?? <span className="text-surface-400">—</span>}</td>
                   <td className="px-4 py-3 text-xs">{i.startDate} → {i.endDate}</td>
@@ -242,6 +256,7 @@ export function InternshipsList() {
 
       {(creating || editing) && (
         <InternshipModal
+          skillSuggestions={skillSuggestions}
           internship={editing}
           onClose={() => { setCreating(false); setEditing(null); }}
           onSaved={() => { setCreating(false); setEditing(null); reload(); }}
@@ -307,7 +322,7 @@ function ReportModal({ internship, onClose, onError, onSaved }: { internship: In
           <button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="text-sm text-surface-500">
-          {internship.studentName ?? internship.studentId} · {internship.company} · {internship.subject}
+          {studentLabel(internship)} · {internship.company} · {internship.subject}
         </p>
         {internship.reportFilename ? (
           <>
@@ -443,7 +458,7 @@ function DocumentsModal({ internship, onClose, onError }: { internship: Internsh
           <button onClick={onClose} className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label="Close"><X size={18} /></button>
         </div>
         <p className="text-sm text-surface-500">
-          {internship.studentName ?? internship.studentId} · {internship.company} · {internship.subject}
+          {studentLabel(internship)} · {internship.company} · {internship.subject}
         </p>
         <div className="flex flex-col gap-1.5 overflow-y-auto">
           <div className="text-xs font-semibold uppercase tracking-wide text-surface-400">Generate a form</div>
@@ -524,7 +539,13 @@ function readAsBase64(file: File): Promise<string> {
   });
 }
 
-function InternshipModal({ internship, onClose, onSaved }: { internship: Internship | null; onClose: () => void; onSaved: () => void }) {
+/**
+ * What the Student column shows. A bare number was printed when the internship's student could not
+ * be found, and read as a name (feedback #512) — say what it is instead.
+ */
+const studentLabel = (i: { studentName: string | null; studentId: string }) => i.studentName ?? `Étudiant introuvable (#${i.studentId})`;
+
+function InternshipModal({ internship, skillSuggestions = [], onClose, onSaved }: { internship: Internship | null; skillSuggestions?: string[]; onClose: () => void; onSaved: () => void }) {
   const [students, setStudents] = useState<Student[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [form, setForm] = useState<InternshipInput>({
@@ -533,6 +554,7 @@ function InternshipModal({ internship, onClose, onSaved }: { internship: Interns
     company: internship?.company ?? '',
     subject: internship?.subject ?? '',
     description: internship?.description ?? undefined,
+    skills: internship?.skills ?? [],
     startDate: internship?.startDate ?? '',
     endDate: internship?.endDate ?? '',
     compensation: internship?.compensation ?? undefined,
@@ -618,6 +640,15 @@ function InternshipModal({ internship, onClose, onSaved }: { internship: Interns
           <textarea value={form.description ?? ''} onChange={(e) => setForm({ ...form, description: e.target.value || undefined })} rows={2} className={input} />
         </label>
 
+        {/* A list of skills is a list, not a paragraph (feedback #513). */}
+        <TagInput
+          label="Compétences visées"
+          value={form.skills ?? []}
+          onChange={(skills) => setForm({ ...form, skills })}
+          suggestions={skillSuggestions}
+          placeholder="Ex. Java, React, SQL…"
+        />
+
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium">
             Start date
@@ -694,7 +725,7 @@ function EvaluateModal({ internship, onClose, onSaved }: { internship: Internshi
     <div className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
       <form onSubmit={onSubmit} onClick={(e) => e.stopPropagation()} className="flex w-full max-w-sm flex-col gap-3 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
         <h2 className="text-lg font-bold">Evaluate internship</h2>
-        <p className="text-sm text-surface-500">{internship.studentName ?? internship.studentId} · {internship.company}</p>
+        <p className="text-sm text-surface-500">{studentLabel(internship)} · {internship.company}</p>
         <label className="text-sm font-medium">
           Grade (/20)
           <input
