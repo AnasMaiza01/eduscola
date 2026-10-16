@@ -165,7 +165,11 @@ export function StudentMarksTable() {
             </div>
           </div>
         )
-      ) : null}
+      ) : (
+        <p className="card py-8 text-center text-sm text-surface-500">
+          {!classId ? 'Veuillez sélectionner une classe et une matière pour afficher les notes.' : 'Veuillez sélectionner une matière pour afficher les notes.'}
+        </p>
+      )}
     </div>
   );
 }
