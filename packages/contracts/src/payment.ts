@@ -29,6 +29,9 @@ export const PAYMENT_FEE_TYPES = ['tuition', 'registration', 'examination', 'tra
 export type PaymentFeeType = (typeof PAYMENT_FEE_TYPES)[number];
 
 /** How a payment was (or will be) settled. `reference` holds a bank-transfer ref. */
+/** Règlement: money received from the student (Encaissement) or paid back out to them (Décaissement). */
+export const PAYMENT_DIRECTIONS = ['in', 'out'] as const;
+export type PaymentDirection = (typeof PAYMENT_DIRECTIONS)[number];
 export const PAYMENT_METHODS = ['cash', 'cheque', 'bank_transfer', 'versement', 'western_union', 'mobile_money', 'card'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
@@ -50,6 +53,14 @@ export const CreatePaymentSchema = blankToUndefined(
   status: z.enum(PAYMENT_STATUSES).default('unpaid'),
   feeType: z.enum(PAYMENT_FEE_TYPES).default('tuition'),
   paymentMethod: z.enum(PAYMENT_METHODS).default('cash'),
+  /** Encaissement ('in', default) or Décaissement ('out', a refund paid back to the student). */
+  direction: z.enum(PAYMENT_DIRECTIONS).default('in'),
+  /**
+   * Record the payment in the same step (feedback #501): a receipt for the full amount
+   * is created with `paymentMethod`, which settles the charge through the normal path.
+   * A Décaissement is always settled.
+   */
+  settle: z.boolean().optional(),
   /** Free-text reference (bank transfer id, cheque number, ...). */
   reference: z.string().min(1).optional(),
   /** Optional explicit invoice number; when omitted one is generated server-side. */
@@ -122,6 +133,8 @@ export interface PaymentResponse {
   status: PaymentStatus;
   paymentDate: string | null;
   description: string | null;
+  /** 'in' = Encaissement, 'out' = Décaissement (refund). */
+  direction: PaymentDirection;
   feeType: PaymentFeeType;
   paymentMethod: PaymentMethod;
   /** Unique invoice number (auto-generated `INV-YYYY-######` unless provided). */
@@ -421,6 +434,8 @@ export interface ReceiptResponse {
   note: string | null;
   /** Unique, sequential per tenant: `REC-YYYY-######`. */
   receiptNumber: string;
+  /** Direction of the charge this receipt settles — 'out' for a refund. */
+  direction?: PaymentDirection;
   createdAt: string;
 }
 

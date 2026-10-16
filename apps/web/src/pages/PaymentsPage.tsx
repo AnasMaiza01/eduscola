@@ -311,7 +311,9 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
                         {p.studentName ?? <span className="text-surface-400">#{p.studentId}</span>}
                         {p.description && <span className="block text-xs font-normal text-surface-400">{p.description}</span>}
                       </td>
-                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{money(p.amount)}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
+                        {p.direction === 'out' ? <>−{money(p.amount)} <Badge tone="warning">Décaissement</Badge></> : money(p.amount)}
+                      </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{PAYMENT_METHOD_LABEL[p.paymentMethod] ?? p.paymentMethod}</td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.dueDate}</td>
                       <td className="px-4 py-3">
@@ -478,6 +480,16 @@ function StatusBadge({ payment }: { payment: Payment }) {
   return <Badge tone={tone}>{label}</Badge>;
 }
 
+/** Payment methods offered when recording a payment (feedback #501), in the admin's order. */
+const FORM_METHODS: Array<[PaymentMethod, string]> = [
+  ['cash', 'Espèce'],
+  ['cheque', 'Chèque'],
+  ['versement', 'Versement'],
+  ['bank_transfer', 'Virement'],
+  ['western_union', 'Western Union'],
+  ['card', 'TPE'],
+];
+
 function PaymentModal({
   payment,
   students,
@@ -491,14 +503,14 @@ function PaymentModal({
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
-  // This modal creates a CHARGE (what the student owes) — the fee's TYPE is
-  // what a charge needs (the receipt prints "Objet : Frais de <type>"), and
-  // it used to be missing, so every charge recorded here silently became
-  // "tuition" (feedback #410). Payment method / reference / status belong to
-  // the money RECEIVED, i.e. a receipt — recorded afterwards with "Encaisser"
-  // on the Paiements row (the "money already received" section that used to sit
-  // here was removed, feedback #487). On edit, status/reference stay editable for
-  // the legacy rows that predate the receipt ledger.
+  // This modal records a payment (feedback #501): the charge and a receipt for
+  // its full amount are created together, so the status is "paid" automatically,
+  // with a payment method and a direction — Encaissement (default) or
+  // Décaissement (a refund paid back to the student). The fee's TYPE is what the
+  // receipt prints ("Objet : Frais de <type>", feedback #410). The old partial-
+  // amount section ("Montant déjà reçu") stays gone (feedback #487): partial
+  // payments are still recorded with "Encaisser" on the Paiements row. On edit,
+  // status/reference stay editable for the legacy rows that predate the ledger.
   const [form, setForm] = useState<PaymentInput>({
     studentId: payment?.studentId ?? '',
     amount: payment?.amount ?? 0,
@@ -507,6 +519,7 @@ function PaymentModal({
     feeType: payment?.feeType ?? 'tuition',
     status: payment?.status ?? 'unpaid',
     paymentMethod: payment?.paymentMethod ?? 'cash',
+    direction: payment?.direction ?? 'in',
     reference: payment?.reference ?? '',
     academicYearId,
   });
@@ -579,6 +592,9 @@ function PaymentModal({
           dueDate: form.dueDate,
           feeType: form.feeType,
           description: (form.description ?? '').toString().trim() || undefined,
+          paymentMethod: form.paymentMethod,
+          direction: form.direction ?? 'in',
+          settle: true,
           academicYearId,
           templateFields,
         });
@@ -685,6 +701,34 @@ function PaymentModal({
               </p>
             )}
           </div>
+        )}
+        {!payment && (
+          <>
+            <div className="sm:col-span-2">
+              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Règlement</span>
+              <div role="radiogroup" aria-label="Règlement" className="flex gap-6 text-sm">
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="direction" checked={form.direction !== 'out'} onChange={() => set('direction', 'in')} /> Encaissement
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="direction" checked={form.direction === 'out'} onChange={() => set('direction', 'out')} /> Décaissement
+                </label>
+              </div>
+              {form.direction === 'out' && (
+                <p className="mt-1 text-xs text-surface-400">Remboursement versé à l'étudiant : il est enregistré comme une sortie d'argent et n'entre pas dans les sommes encaissées.</p>
+              )}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Mode de paiement</label>
+              <select className="field" value={form.paymentMethod ?? 'cash'} onChange={(e) => set('paymentMethod', e.target.value as PaymentMethod)}>
+                {FORM_METHODS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </div>
+            <div>
+              <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Statut</span>
+              <p className="flex h-[2.625rem] items-center"><Badge tone="success">Payé automatiquement</Badge></p>
+            </div>
+          </>
         )}
         {payment ? (
           <>

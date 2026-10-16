@@ -874,6 +874,7 @@ model ParentsStudentParent {
 model PaymentsPayment {
   id               BigInt                @id @default(autoincrement())
   student_id       String
+  direction        String                @default("in")
   amount           Decimal               @db.Decimal
   due_date         DateTime              @db.Date
   status           String                @default("unpaid")

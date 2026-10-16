@@ -3098,6 +3098,8 @@ export interface Payment {
   amount: number;
   dueDate: string;
   status: PaymentStatus;
+  /** 'out' = Décaissement (refund). Absent on rows from before the column existed. */
+  direction?: PaymentDirection;
   paymentDate: string | null;
   description: string | null;
   feeType: PaymentFeeType;
@@ -3111,6 +3113,8 @@ export interface Payment {
   updatedAt: string;
 }
 
+export type PaymentDirection = 'in' | 'out';
+
 export interface PaymentInput {
   studentId: string;
   amount: number;
@@ -3119,6 +3123,10 @@ export interface PaymentInput {
   status?: PaymentStatus;
   feeType?: PaymentFeeType;
   paymentMethod?: PaymentMethod;
+  /** Encaissement ('in', default) or Décaissement ('out', a refund). */
+  direction?: PaymentDirection;
+  /** Record the payment in the same step (a receipt for the full amount → status paid). */
+  settle?: boolean;
   invoiceNumber?: string;
   reference?: string | null;
   academicYearId?: string | null;

@@ -67,6 +67,7 @@ interface PaymentRow {
   description: string | null;
   fee_type: PaymentFeeType;
   payment_method: string;
+  direction: string;
   invoice_number: string | null;
   reference: string | null;
   deleted_at: string | null;
@@ -93,6 +94,8 @@ interface ScholarshipRow {
 }
 
 interface ReceiptRow {
+  /** Only present on rows read through the charge join (the receipts ledger). */
+  direction?: string;
   id: string;
   payment_id: string;
   student_id: string;
@@ -144,7 +147,7 @@ interface FeeTemplateRow {
 
 const COLUMNS = `id, student_id, amount::float8 AS amount, due_date::text AS due_date,
   status, payment_date::text AS payment_date, description, fee_type,
-  payment_method, invoice_number, reference, deleted_at::text AS deleted_at,
+  payment_method, direction, invoice_number, reference, deleted_at::text AS deleted_at,
   academic_year_id::text AS academic_year_id, template_fields, created_at, updated_at`;
 
 const SCHOLARSHIP_COLUMNS = `id, student_id, amount::float8 AS amount,
@@ -199,6 +202,7 @@ async function resolvePayments(ctx: PluginExecutionContext, rows: PaymentRow[]):
     description: r.description,
     feeType: r.fee_type,
     paymentMethod: r.payment_method as PaymentResponse['paymentMethod'],
+    direction: (r.direction === 'out' ? 'out' : 'in') as PaymentResponse['direction'],
     invoiceNumber: r.invoice_number,
     reference: r.reference,
     deletedAt: r.deleted_at,
@@ -239,6 +243,7 @@ function mapReceipt(r: ReceiptRow, studentName: string | null): ReceiptResponse 
     reference: r.reference,
     note: r.note,
     receiptNumber: r.receipt_number,
+    direction: r.direction === 'out' ? 'out' : undefined,
     createdAt: r.created_at,
   };
 }
@@ -711,6 +716,13 @@ const payments: PluginModule = {
         up: `ALTER TABLE payments__payment ADD COLUMN IF NOT EXISTS template_fields JSONB NOT NULL DEFAULT '{}'::jsonb;`,
         down: `ALTER TABLE payments__payment DROP COLUMN IF EXISTS template_fields;`,
       },
+      {
+        // Feedback #501 — Règlement: Encaissement ('in', every existing row) or
+        // Décaissement ('out', a refund paid back to the student).
+        id: '0015_direction',
+        up: `ALTER TABLE payments__payment ADD COLUMN IF NOT EXISTS direction TEXT NOT NULL DEFAULT 'in';`,
+        down: `ALTER TABLE payments__payment DROP COLUMN IF EXISTS direction;`,
+      },
     ],
   },
 
@@ -733,12 +745,16 @@ const payments: PluginModule = {
       const studentCheck = await ctx.request('students', 'get', 1, { id: p.studentId });
       if (!studentCheck.ok) throw new Error(`student ${p.studentId} not found`);
       const academicYearId = payload.academicYearId != null ? String(payload.academicYearId).trim() || null : await resolveActiveYearId(ctx);
+      // Recording a payment settles it in the same step: a receipt for the full
+      // amount, so the status becomes 'paid' through the one path that derives it
+      // (feedback #501). A refund (Décaissement) is always settled.
+      const settle = p.settle === true || p.direction === 'out';
       let id: string;
       try {
-        id = await ctx.tx(async (t) => {
+        id = await withNumberRetry(() => ctx.tx(async (t) => {
           const rows = await t.query<{ id: string }>(
-            `INSERT INTO payments__payment (student_id, amount, due_date, status, description, fee_type, payment_method, reference, invoice_number, academic_year_id, template_fields)
-             VALUES ($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11::jsonb) RETURNING id`,
+            `INSERT INTO payments__payment (student_id, amount, due_date, status, description, fee_type, payment_method, direction, reference, invoice_number, academic_year_id, template_fields)
+             VALUES ($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb) RETURNING id`,
             [
               p.studentId,
               p.amount,
@@ -747,6 +763,7 @@ const payments: PluginModule = {
               p.description?.trim() ?? null,
               p.feeType,
               p.paymentMethod,
+              p.direction,
               p.reference?.trim() ?? null,
               p.invoiceNumber?.trim() ?? null,
               academicYearId,
@@ -761,9 +778,18 @@ const payments: PluginModule = {
               WHERE id = $1`,
             [rows[0].id],
           );
-          t.emit('payments.payment.created', 1, { id: rows[0].id, studentId: p.studentId, amount: p.amount });
+          if (settle) {
+            const receiptNumber = await nextDocumentNumber(t, 'payments__receipt', 'receipt_number', 'REC');
+            await t.query(
+              `INSERT INTO payments__receipt (payment_id, student_id, amount, received_on, method, reference, receipt_number)
+               VALUES ($1,$2,$3,CURRENT_DATE,$4,$5,$6)`,
+              [rows[0].id, p.studentId, p.amount, p.paymentMethod, p.reference?.trim() ?? null, receiptNumber],
+            );
+            await syncChargeStatus(t, rows[0].id);
+          }
+          t.emit('payments.payment.created', 1, { id: rows[0].id, studentId: p.studentId, amount: p.amount, direction: p.direction });
           return rows[0].id;
-        });
+        }));
       } catch (err) {
         guardUniqueInvoice(err);
         throw err;
@@ -834,6 +860,8 @@ const payments: PluginModule = {
       const where: string[] = [LIVE];
       if (studentId) { params.push(studentId); where.push(`student_id = $${params.length}`); }
       if (academicYearId) { params.push(academicYearId); where.push(`academic_year_id = $${params.length}`); }
+      // A refund (Décaissement) is money going back out, never a fee the student owes.
+      where.push("direction = 'in'");
       const whereSql = 'WHERE ' + where.join(' AND ');
       // Same definition of "due" as getBalance: the UNSETTLED part of each
       // charge, net of receipts. The two are read side by side (a student's
@@ -891,7 +919,7 @@ const payments: PluginModule = {
       const where = 'WHERE ' + conds.join(' AND ');
       const byDate = await ctx.db.query<{ date: string; collected: number; count: number }>(
         `SELECT payment_date::text AS date,
-                COALESCE(SUM(amount) FILTER (WHERE status IN ('paid','partial')), 0)::float8 AS collected,
+                COALESCE(SUM(CASE WHEN direction = 'out' THEN -amount ELSE amount END) FILTER (WHERE status IN ('paid','partial')), 0)::float8 AS collected,
                 COUNT(*) FILTER (WHERE status IN ('paid','partial'))::int AS count
            FROM payments__payment ${where}
           GROUP BY payment_date
@@ -900,7 +928,7 @@ const payments: PluginModule = {
       );
       const byFeeType = await ctx.db.query<{ fee_type: PaymentFeeType; collected: number; count: number }>(
         `SELECT fee_type,
-                COALESCE(SUM(amount) FILTER (WHERE status IN ('paid','partial')), 0)::float8 AS collected,
+                COALESCE(SUM(CASE WHEN direction = 'out' THEN -amount ELSE amount END) FILTER (WHERE status IN ('paid','partial')), 0)::float8 AS collected,
                 COUNT(*) FILTER (WHERE status IN ('paid','partial'))::int AS count
            FROM payments__payment ${where}
           GROUP BY fee_type
@@ -950,7 +978,7 @@ const payments: PluginModule = {
            SELECT p.id, p.amount, p.status, p.due_date,
                   COALESCE((SELECT SUM(r.amount) FROM payments__receipt r WHERE r.payment_id = p.id), 0) AS received
              FROM payments__payment p
-            WHERE p.${LIVE} AND p.student_id = $1${yearFilter}
+            WHERE p.${LIVE} AND p.direction = 'in' AND p.student_id = $1${yearFilter}
          )
          SELECT
            COALESCE(SUM(CASE WHEN status = 'paid' THEN 0 ELSE GREATEST(amount - received, 0) END)
@@ -1368,7 +1396,7 @@ const payments: PluginModule = {
       // without this join a deleted fee's money stayed visible in the till
       // ledger while the fee itself was gone from every other screen.
       const rows = await ctx.db.query<ReceiptRow>(
-        `SELECT ${RECEIPT_COLUMNS_R}
+        `SELECT ${RECEIPT_COLUMNS_R}, p.direction AS direction
            FROM payments__receipt r
            JOIN payments__payment p ON p.id = r.payment_id AND p.${LIVE}
           ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
