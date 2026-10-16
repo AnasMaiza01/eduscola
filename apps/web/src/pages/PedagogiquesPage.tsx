@@ -15,7 +15,8 @@ import {
   CourseTeacherAssignment, apiAssignCourseTeacher,
 } from '../api';
 import { StaffExams } from './ExamsPage';
-import { classStudyYear, programmeCoursesFor } from './ClassesPage';
+import { classStudyYear, linkedCoursesFor } from './ClassesPage';
+import { matchPlanToCourses, UnmatchedModule } from '../utils/planMatch';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useI18n } from '../i18n';
 import { useToast } from '../toast';
@@ -276,7 +277,7 @@ function TeacherAssignment() {
   /* Feedback #396: the class's subject list, in study-plan order, derived
      exactly as the class page's Matières tab derives it. */
   const classSubjects = useMemo(
-    () => (klass && programModules ? programmeCoursesFor(courses, moduleById, klass.program_id ?? null, classStudyYear(klass.level ?? null)) : []),
+    () => (klass && programModules ? linkedCoursesFor(courses, moduleById, klass.program_id ?? null, classStudyYear(klass.level ?? null)) : []),
     [klass, programModules, moduleById, courses],
   );
 
@@ -299,27 +300,7 @@ function TeacherAssignment() {
    */
   const planFallback = useMemo(() => {
     if (!klass || !programModules || programModules.length === 0 || classSubjects.length > 0) return null;
-    const year = classStudyYear(klass.level ?? null);
-    const norm = (x: string) => x.trim().toLowerCase().replace(/\s+/g, ' ');
-    const byName = new Map<string, Course[]>();
-    for (const c of allCourses) {
-      const k = norm(c.name ?? '');
-      if (k) byName.set(k, [...(byName.get(k) ?? []), c]);
-    }
-    const mods = programModules
-      .filter((m) => year == null || m.studyYear === year)
-      .sort((a, b) => a.studyYear - b.studyYear || a.semester - b.semester || a.code.localeCompare(b.code));
-    const matched: Course[] = [];
-    const seen = new Set<string>();
-    const unmatched: UnmatchedModule[] = [];
-    for (const m of mods) {
-      const hits = byName.get(norm(m.name)) ?? [];
-      if (hits.length === 1) {
-        if (!seen.has(String(hits[0].id))) { seen.add(String(hits[0].id)); matched.push(hits[0]); }
-      } else {
-        unmatched.push({ key: String(m.id), name: m.name, code: m.code, ambiguous: hits.length > 1 });
-      }
-    }
+    const { matched, unmatched } = matchPlanToCourses(programModules, allCourses, classStudyYear(klass.level ?? null));
     return matched.length || unmatched.length ? { matched, unmatched } : null;
   }, [klass, programModules, classSubjects, allCourses]);
   const tableSubjects = classSubjects.length > 0 ? classSubjects : planFallback?.matched ?? [];
@@ -424,8 +405,6 @@ function TeacherAssignment() {
  * teachers are deliberately NOT shown here (feedback #477).
  */
 /** A study-plan module the provisional fallback could not tie to exactly one course sheet. */
-type UnmatchedModule = { key: string; name: string; code: string; ambiguous: boolean };
-
 function ClassSubjectsTable({ klass, subjects, provisional = false, unmatched = [], resolved, assignments, courses, teacherOptions, onAssign, onOpenAcademics }: {
   klass: ClassItem;
   subjects: Course[];

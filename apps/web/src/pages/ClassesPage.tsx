@@ -39,6 +39,7 @@ import { StudentAvatar } from '../components/StudentAvatar';
 import { StudentPicker } from '../components/StudentPicker';
 import { useStudentPhotos } from '../hooks/useStudentPhotos';
 import { semesterKey, semesterLabel, studyYearLabel } from '../utils/studyYear';
+import { matchPlanToCourses } from '../utils/planMatch';
 
 const PAGE_SIZE = 5;
 
@@ -719,6 +720,16 @@ export function classStudyYear(level: string | null): number | null {
  * dialog's inherited hours so the two can never count different subjects.
  */
 export function programmeCoursesFor(courses: Course[], moduleById: Map<string, Module>, programId: string | null, studyYear: number | null): Course[] {
+  const linked = linkedCoursesFor(courses, moduleById, programId, studyYear);
+  if (linked.length > 0 || !programId) return linked;
+  // No course sheet is linked to the plan (most of iteam_university): the plan's modules for the
+  // year stand in as the subjects, matched to their sheets by name — the same rule the
+  // Affectations tab uses, so every page that lists a class's subjects agrees (feedback #507).
+  return matchPlanToCourses([...moduleById.values()], courses, studyYear).matched;
+}
+
+/** Only the sheets LINKED to the programme (through a module of the year, or directly) — no name matching. */
+export function linkedCoursesFor(courses: Course[], moduleById: Map<string, Module>, programId: string | null, studyYear: number | null): Course[] {
   if (!programId) return [];
   const position = (c: Course) => (c.module_id ? moduleById.get(String(c.module_id)) : undefined);
   return courses
