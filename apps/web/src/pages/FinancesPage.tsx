@@ -4,7 +4,6 @@ import {
   Wallet,
   ClipboardList,
   FileText,
-  Award,
   BarChart3,
   Banknote,
   CreditCard,
@@ -16,7 +15,6 @@ import {
   Trash2,
   X,
   Download,
-  Receipt,
   Ban,
   Send,
   LayoutDashboard,
@@ -33,12 +31,7 @@ import {
   apiAssignFeeTemplate,
   apiListPrograms,
   apiListStudents,
-  apiListPayments,
-  apiUpdatePayment,
   apiOpenDocumentPdf,
-  apiListScholarships,
-  apiSetScholarship,
-  apiDeleteScholarship,
   apiPaymentReport,
   apiTeacherPaymentSummary,
   apiListInvoices,
@@ -55,13 +48,8 @@ import {
   FeeTemplateInput,
   Program,
   Student,
-  Payment,
-  PaymentStatus,
   PAYMENT_FEE_TYPES,
   PaymentFeeType,
-  Scholarship,
-  ScholarshipType,
-  SCHOLARSHIP_TYPES,
   PaymentReport,
   TeacherPaymentSummary,
   Invoice,
@@ -128,7 +116,7 @@ const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
 };
 
 type Tab =
-  | 'dashboard' | 'fees' | 'payments' | 'invoices' | 'documents' | 'scholarships' | 'reports'
+  | 'dashboard' | 'fees' | 'payments' | 'invoices' | 'reports'
   | 'payroll' | 'expenses' | 'register' | 'installments';
 
 /**
@@ -148,12 +136,10 @@ type Tab =
  */
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode; feature: string }> = [
   { key: 'dashboard', label: 'Tableau de bord', icon: <LayoutDashboard size={16} />, feature: 'student-payments' },
-  { key: 'fees', label: 'Frais de scolarité', icon: <ClipboardList size={16} />, feature: 'student-payments' },
+  { key: 'fees', label: 'Liste des frais', icon: <ClipboardList size={16} />, feature: 'student-payments' },
   { key: 'payments', label: 'Paiements', icon: <Wallet size={16} />, feature: 'student-payments' },
-  { key: 'installments', label: 'Échéanciers', icon: <CalendarClock size={16} />, feature: 'cash' },
+  { key: 'installments', label: 'Fiche de paiement', icon: <CalendarClock size={16} />, feature: 'cash' },
   { key: 'invoices', label: 'Factures & Reçus', icon: <FileText size={16} />, feature: 'student-payments' },
-  { key: 'documents', label: 'Échéances facturées', icon: <Receipt size={16} />, feature: 'student-payments' },
-  { key: 'scholarships', label: 'Bourses', icon: <Award size={16} />, feature: 'student-payments' },
   { key: 'payroll', label: 'Horaire enseignants', icon: <Banknote size={16} />, feature: 'teacher-payments' },
   { key: 'expenses', label: 'Dépenses', icon: <CreditCard size={16} />, feature: 'cash' },
   { key: 'register', label: 'Caisse', icon: <Landmark size={16} />, feature: 'cash' },
@@ -198,8 +184,6 @@ export function FinancesPage() {
         {tab === 'payments' && <PaymentsPage embedded />}
         {tab === 'installments' && <InstallmentsPage embedded />}
         {tab === 'invoices' && <InvoicesTab />}
-        {tab === 'documents' && <DocumentsTab />}
-        {tab === 'scholarships' && <ScholarshipsTab />}
         {tab === 'reports' && <ReportsTab />}
         {tab === 'payroll' && <TeacherPaymentsPage embedded />}
         {tab === 'expenses' && <ExpensesPage embedded />}
@@ -374,10 +358,10 @@ function CashFlowChart({ byDate }: { byDate: PaymentReport['byDate'] }) {
 /* ======================= 0b. Factures ======================= */
 
 /**
- * Real multi-line invoices. The neighbouring "Échéances facturées" tab lists
- * CHARGES (one row, one amount, the `invoice_number` on a payment); this tab is
- * the document that bills several of them at once, which a charge row can never
- * represent however it is styled.
+ * Real multi-line invoices. The Paiements tab lists CHARGES (one row, one
+ * amount, the `invoice_number` on a payment); this tab is the document that
+ * bills several of them at once, which a charge row can never represent however
+ * it is styled.
  */
 function InvoicesTab() {
   const toast = useToast();
@@ -679,7 +663,7 @@ function InvoiceModal({ invoice, onClose, onSaved }: { invoice: Invoice | null; 
   );
 }
 
-/* ======================= 1. Frais de scolarité ======================= */
+/* ======================= 1. Liste des frais ======================= */
 
 const FEE_TYPE_LABEL: Record<PaymentFeeType, string> = {
   tuition: 'Tuition',
@@ -990,369 +974,6 @@ function AssignFeeModal({
           <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn-primary" disabled={saving}>
             {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Send size={16} className="mr-1.5" />} {saving ? 'Assigning…' : `Assign to ${selected.size || ''} student${selected.size === 1 ? '' : 's'}`}
-          </button>
-        </div>
-      </form>
-    </Overlay>
-  );
-}
-
-/* ===================== 3. Factures & Reçus ===================== */
-
-function DocumentsTab() {
-  const toast = useToast();
-  const { academicYearId } = useAcademicYear();
-  const [payments, setPayments] = useState<Payment[]>([]);
-  const [statusFilter, setStatusFilter] = useState<'' | PaymentStatus>('');
-  const [loading, setLoading] = useState(true);
-
-  async function reload() {
-    setLoading(true);
-    try {
-      setPayments(await apiListPayments({ status: statusFilter || undefined, academicYearId }));
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    } finally {
-      setLoading(false);
-    }
-  }
-  useEffect(() => { reload(); }, [statusFilter, academicYearId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function voidDoc(p: Payment) {
-    if (!window.confirm(`Cancel invoice ${p.invoiceNumber ?? p.id}? Use this when a fee was waived.`)) return;
-    try {
-      await apiUpdatePayment(p.id, { status: 'cancelled' });
-      await reload();
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    }
-  }
-
-  const exportCsv = () => downloadCsv('invoices', payments, [
-    { header: 'Invoice #', value: (p) => p.invoiceNumber },
-    { header: 'Student', value: (p) => p.studentName ?? p.studentId },
-    { header: 'Amount', value: (p) => p.amount },
-    { header: 'Status', value: (p) => p.status },
-    { header: 'Due date', value: (p) => p.dueDate },
-    { header: 'Paid on', value: (p) => p.paymentDate },
-  ]);
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="w-48">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Status</label>
-          <select className="field" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as '' | PaymentStatus)}>
-            <option value="">All statuses</option>
-            <option value="unpaid">Unpaid (invoice only)</option>
-            <option value="partial">Partial (invoice + receipt)</option>
-            <option value="paid">Paid (invoice + receipt)</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-        </div>
-        <button
-          className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
-          onClick={exportCsv}
-          disabled={payments.length === 0}
-        >
-          <Download size={16} className="mr-1.5" /> Export
-        </button>
-      </div>
-
-      <div className="card p-0 overflow-hidden">
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
-        ) : payments.length === 0 ? (
-          <div className="py-12 text-center text-sm text-surface-400">No invoices yet.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                  <th className="px-4 py-2">Invoice #</th>
-                  <th className="px-4 py-2">Student</th>
-                  <th className="px-4 py-2 text-right">Amount</th>
-                  <th className="px-4 py-2">Status</th>
-                  <th className="px-4 py-2 text-right">Documents</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                {payments.map((p) => (
-                  <tr key={p.id}>
-                    <td className="px-4 py-2 font-mono text-xs">{p.invoiceNumber ?? `#${p.id}`}</td>
-                    <td className="px-4 py-2 font-medium">{p.studentName ?? p.studentId}</td>
-                    <td className="px-4 py-2 text-right font-semibold">{money(p.amount)}</td>
-                    {/* The same PaymentStatus enum is a coloured badge on the
-                        Paiements tab and was plain grey text here — identical
-                        data, two renderings, one click apart. */}
-                    <td className="px-4 py-2"><StatusBadge status={p.status} label={p.status.charAt(0).toUpperCase() + p.status.slice(1)} /></td>
-                    <td className="px-4 py-2">
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                          title="Invoice (PDF)"
-                          onClick={() => apiOpenDocumentPdf('invoice', { paymentId: p.id }).catch((e) => toast((e as Error).message, 'error'))}
-                        >
-                          <Download size={15} />
-                        </button>
-                        {(p.status === 'paid' || p.status === 'partial') && (
-                          <button
-                            className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                            title="Receipt (PDF)"
-                            onClick={() => apiOpenDocumentPdf('payment-receipt', { paymentId: p.id }).catch((e) => toast((e as Error).message, 'error'))}
-                          >
-                            <Receipt size={15} />
-                          </button>
-                        )}
-                        {p.status === 'paid' && (
-                          <button
-                            className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800"
-                            title="Attestation de paiement (PDF) — only if the student's balance is fully settled"
-                            onClick={() => apiOpenDocumentPdf('payment-certificate', { studentId: p.studentId }).catch((e) => toast((e as Error).message, 'error'))}
-                          >
-                            <Award size={15} />
-                          </button>
-                        )}
-                        {p.status !== 'cancelled' && (
-                          <button className="grid h-8 w-8 place-items-center rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-500/10" title="Cancel" onClick={() => voidDoc(p)}>
-                            <Ban size={15} />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/* ============================ 4. Bourses ============================ */
-
-const SCHOLARSHIP_TYPE_LABEL: Record<ScholarshipType, string> = {
-  full: 'Full',
-  partial: 'Partial',
-  merit: 'Merit-based',
-  need: 'Need-based',
-  external: 'External',
-  other: 'Other',
-};
-
-function ScholarshipsTab() {
-  const toast = useToast();
-  const [scholarships, setScholarships] = useState<Scholarship[]>([]);
-  const paged = usePaged(scholarships);
-  const [students, setStudents] = useState<Student[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState<{ scholarship: Scholarship | null } | null>(null);
-
-  async function reload() {
-    setLoading(true);
-    try {
-      const [s, st] = await Promise.all([apiListScholarships(), apiListStudents()]);
-      setScholarships(s);
-      setStudents(st);
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    } finally {
-      setLoading(false);
-    }
-  }
-  useEffect(() => { reload(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const studentName = useMemo(() => new Map(students.map((s) => [s.id, s.name])), [students]);
-  const total = scholarships.reduce((sum, s) => sum + s.amount, 0);
-
-  async function remove(s: Scholarship) {
-    if (!window.confirm(`Remove the scholarship for ${studentName.get(s.studentId) ?? s.studentId}?`)) return;
-    try {
-      await apiDeleteScholarship(s.studentId, s.academicYearId ?? undefined);
-      await reload();
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    }
-  }
-
-  return (
-    <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="card">
-          <p className="text-sm text-surface-500">Active scholarships</p>
-          <p className="mt-2 text-2xl font-bold">{scholarships.length}</p>
-        </div>
-        <div className="card">
-          <p className="text-sm text-surface-500">Total granted</p>
-          <p className="mt-2 text-2xl font-bold text-brand-700 dark:text-brand-300">{money(total)}</p>
-        </div>
-      </div>
-
-      <div className="card p-0 overflow-hidden">
-        <div className="flex items-center justify-between border-b border-surface-200 p-4 dark:border-surface-800">
-          <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">Scholarships</h3>
-          <button className="btn-primary" onClick={() => setEditing({ scholarship: null })}>
-            <Plus size={16} className="mr-1.5" /> Award scholarship
-          </button>
-        </div>
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-surface-500"><Loader2 size={18} className="animate-spin" /> Loading…</div>
-        ) : scholarships.length === 0 ? (
-          <div className="py-12 text-center text-sm text-surface-400">No scholarships awarded yet.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                  <th className="px-4 py-2">Student</th>
-                  <th className="px-4 py-2">Type</th>
-                  <th className="px-4 py-2">Provider</th>
-                  <th className="px-4 py-2 text-right">Amount</th>
-                  <th className="px-4 py-2">Dates</th>
-                  <th className="px-4 py-2 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                {paged.rows.map((s) => (
-                  <tr key={s.id}>
-                    <td className="px-4 py-2 font-medium">
-                      {studentName.get(s.studentId) ?? s.studentId}
-                      {s.description && <span className="block text-xs font-normal text-surface-400">{s.description}</span>}
-                    </td>
-                    <td className="px-4 py-2 text-surface-500">{SCHOLARSHIP_TYPE_LABEL[s.type]}</td>
-                    <td className="px-4 py-2 text-surface-500">{s.provider ?? '—'}</td>
-                    <td className="px-4 py-2 text-right font-semibold">{money(s.amount)}</td>
-                    <td className="px-4 py-2 text-xs text-surface-500">{s.startDate ?? '—'}{s.endDate ? ` → ${s.endDate}` : ''}</td>
-                    <td className="px-4 py-2">
-                      <div className="flex items-center justify-end gap-1">
-                        <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800" title="Edit" onClick={() => setEditing({ scholarship: s })}>
-                          <Pencil size={15} />
-                        </button>
-                        <button className="grid h-8 w-8 place-items-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10" title="Remove" onClick={() => remove(s)}>
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <Pager paged={paged} />
-      </div>
-
-      {editing && (
-        <ScholarshipModal
-          scholarship={editing.scholarship}
-          students={students}
-          onClose={() => setEditing(null)}
-          onSaved={async () => { setEditing(null); await reload(); }}
-        />
-      )}
-    </div>
-  );
-}
-
-function ScholarshipModal({
-  scholarship,
-  students,
-  onClose,
-  onSaved,
-}: {
-  scholarship: Scholarship | null;
-  students: Student[];
-  onClose: () => void;
-  onSaved: () => void | Promise<void>;
-}) {
-  const { academicYearId } = useAcademicYear();
-  const [studentId, setStudentId] = useState(scholarship?.studentId ?? '');
-  const [amount, setAmount] = useState(scholarship?.amount ?? 0);
-  const [type, setType] = useState<ScholarshipType>(scholarship?.type ?? 'merit');
-  const [provider, setProvider] = useState(scholarship?.provider ?? '');
-  const [startDate, setStartDate] = useState(scholarship?.startDate ?? '');
-  const [endDate, setEndDate] = useState(scholarship?.endDate ?? '');
-  const [description, setDescription] = useState(scholarship?.description ?? '');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      if (!studentId) throw new Error('Please select a student');
-      if (!(Number(amount) >= 0)) throw new Error('Amount must be 0 or more');
-      await apiSetScholarship({
-        studentId,
-        amount: Number(amount),
-        academicYearId: scholarship?.academicYearId ?? academicYearId,
-        description: description.trim() || undefined,
-        type,
-        provider: provider.trim() || null,
-        startDate: startDate || null,
-        endDate: endDate || null,
-      });
-      await onSaved();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Overlay onClose={onClose}>
-      <form onSubmit={onSubmit} className="w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl dark:bg-surface-900">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{scholarship ? 'Edit scholarship' : 'Award scholarship'}</h2>
-          <button type="button" onClick={onClose} className="text-surface-400 hover:text-surface-600" aria-label="Close"><X size={18} /></button>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            {scholarship ? (
-              <>
-                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Student</label>
-                <input className="field bg-surface-50 dark:bg-surface-800" value={students.find((s) => s.id === studentId)?.name ?? studentId} disabled />
-              </>
-            ) : (
-              <StudentPicker students={students} value={studentId} onChange={setStudentId} required autoFocus />
-            )}
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Type</label>
-            <select className="field" value={type} onChange={(e) => setType(e.target.value as ScholarshipType)}>
-              {SCHOLARSHIP_TYPES.map((t) => <option key={t} value={t}>{SCHOLARSHIP_TYPE_LABEL[t]}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Amount (DT, 0 clears it)</label>
-            <input className="field" type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(Number(e.target.value))} required />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Provider <span className="text-surface-400">(if external)</span></label>
-            <input className="field" value={provider} onChange={(e) => setProvider(e.target.value)} placeholder="e.g. Ministry of Education" />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Start date</label>
-            <input className="field" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">End date</label>
-            <input className="field" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-          </div>
-          <div className="sm:col-span-2">
-            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Description <span className="text-surface-400">(optional)</span></label>
-            <input className="field" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Merit award, top 5% of class" />
-          </div>
-        </div>
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <div className="flex justify-end gap-2 pt-2">
-          <button type="button" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={saving}>
-            {saving ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : null} {saving ? 'Saving…' : 'Save'}
           </button>
         </div>
       </form>
