@@ -69,10 +69,6 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
     }
   }
 
-  const overdueInstallments = plans.flatMap((p) =>
-    p.installments.filter((i) => !i.paidAt && i.dueDate < today()),
-  );
-
   const addButton = mayWrite ? (
     <button className="btn-primary" onClick={() => setShowCreate(true)}>
       <Plus size={16} /> New Fiche
@@ -93,28 +89,6 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
           subtitle="Split a balance into scheduled instalments and track what has been settled."
           actions={addButton}
         />
-      )}
-
-      {overdueInstallments.length > 0 && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-900/20"
-        >
-          <div className="flex items-center gap-2 text-red-700 dark:text-red-300">
-            <AlertTriangle size={18} aria-hidden="true" />
-            <span className="font-semibold">
-              {overdueInstallments.length} overdue installment{overdueInstallments.length > 1 ? 's' : ''}
-            </span>
-          </div>
-          <ul className="mt-2 space-y-1 text-sm text-red-600 dark:text-red-400">
-            {overdueInstallments.slice(0, 5).map((i) => (
-              <li key={i.id}>{money(i.amount)} — due {formatDate(i.dueDate)}</li>
-            ))}
-            {overdueInstallments.length > 5 && (
-              <li className="text-surface-500">…and {overdueInstallments.length - 5} more</li>
-            )}
-          </ul>
-        </div>
       )}
 
       {error && <ErrorBanner>{error}</ErrorBanner>}
