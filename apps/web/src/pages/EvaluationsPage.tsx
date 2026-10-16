@@ -49,6 +49,7 @@ import { GradesPage } from './GradesPage';
 import { DeliberationPage } from './DeliberationPage';
 import { TranscriptsPage } from './TranscriptsPage';
 import { PageTabs } from '../components/ui/Tabs';
+import { ConfirmModal } from '../components/ui/Modal';
 import { useClassSubjects } from '../hooks/useClassSubjects';
 import { describeFormula, formatFormula, parseFormula } from '../utils/gradeFormula';
 
@@ -239,6 +240,8 @@ function FormulasTab() {
         {msg && <p className="text-sm text-surface-500">{msg}</p>}
       </div>
 
+      <LevelFormulas programs={programs} onChanged={(updated) => setPrograms((prev) => prev.map((x) => updated.find((u) => u.id === x.id) ?? x))} />
+
       <div className="card space-y-3">
         <div>
           <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{t('Program defaults')}</h3>
@@ -272,12 +275,123 @@ function FormulasTab() {
   );
 }
 
+/** Level names are free text ("Ingenieur", "Ingénieur", "licence"): compare without case or accents. */
+const levelKey = (level: string | null | undefined) =>
+  (level ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+
+/** The formula a school usually gives a level — only a starting point in the editor, never applied on its own. */
+function suggestedFormula(key: string, fallback: string): string {
+  if (/licence|license|bachelor|master/.test(key)) return 'CC_30_EX_70';
+  if (/ingenieur|engineer/.test(key)) return 'CC_40_EX_60';
+  return fallback;
+}
+
+/**
+ * One formula for every programme of a level (feedback #514): the pedagogical service types the
+ * weights once for "Licence", "Master" or "Ingénieur" and applies them to all of that level's
+ * programmes, instead of editing dozens one by one. Nothing is applied until the button is
+ * clicked and confirmed; the programmes that already have the formula are left untouched.
+ */
+function LevelFormulas({ programs, onChanged }: { programs: Program[]; onChanged: (updated: Program[]) => void }) {
+  const toast = useToast();
+  const [applying, setApplying] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ key: string; label: string; formula: string; targets: Program[] } | null>(null);
+
+  const groups = useMemo(() => {
+    const byKey = new Map<string, { key: string; label: string; programs: Program[] }>();
+    for (const p of programs) {
+      const key = levelKey(p.level);
+      if (!key) continue;
+      const g = byKey.get(key) ?? { key, label: (p.level ?? '').trim(), programs: [] };
+      g.programs.push(p);
+      byKey.set(key, g);
+    }
+    const rank = (k: string) => (/licence|license|bachelor/.test(k) ? 0 : /master/.test(k) ? 1 : /ingenieur|engineer/.test(k) ? 2 : 3);
+    return [...byKey.values()].sort((a, b) => rank(a.key) - rank(b.key) || a.label.localeCompare(b.label));
+  }, [programs]);
+
+  async function apply() {
+    if (!confirm) return;
+    const { key, formula, targets } = confirm;
+    setConfirm(null);
+    setApplying(key);
+    const updated: Program[] = [];
+    try {
+      for (const p of targets) updated.push(await apiUpdateProgram(p.id, { gradeFormula: formula }));
+      toast(`Formule appliquée à ${updated.length} filière${updated.length > 1 ? 's' : ''}`, 'success');
+    } catch (e) {
+      toast(`${(e as Error).message} — ${updated.length} filière(s) déjà mise(s) à jour`, 'error');
+    } finally {
+      if (updated.length) onChanged(updated);
+      setApplying(null);
+    }
+  }
+
+  if (groups.length === 0) return null;
+  return (
+    <div className="card space-y-3">
+      <div>
+        <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">Formule par niveau</h3>
+        <p className="text-xs text-surface-500">Appliquez les mêmes poids à toutes les filières d'un niveau (Licence, Master, Ingénieur…). Rien n'est modifié avant votre confirmation.</p>
+      </div>
+      <div className="divide-y divide-surface-100 rounded-lg border border-surface-200 dark:divide-surface-800 dark:border-surface-800">
+        {groups.map((g) => {
+          const formulas = [...new Set(g.programs.map((p) => p.gradeFormula))];
+          const uniform = formulas.length === 1 ? describeFormula(parseFormula(formulas[0])) : null;
+          return (
+            <div key={g.key} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-[12rem]">
+                <p className="font-medium">{g.label}</p>
+                <p className="text-xs text-surface-500">
+                  {g.programs.length} filière{g.programs.length > 1 ? 's' : ''} · {uniform ? `actuellement ${uniform}` : `${formulas.length} formules différentes`}
+                </p>
+              </div>
+              <ProgramFormulaEditor
+                formula={suggestedFormula(g.key, formulas[0] ?? 'CC_40_EX_60')}
+                saving={applying === g.key}
+                requireChange={false}
+                actionLabel={`Appliquer aux ${g.programs.length} filière${g.programs.length > 1 ? 's' : ''}`}
+                onSave={(formula) => {
+                  const targets = g.programs.filter((p) => p.gradeFormula !== formula);
+                  if (targets.length === 0) { toast('Toutes les filières de ce niveau ont déjà cette formule', 'info'); return; }
+                  setConfirm({ key: g.key, label: g.label, formula, targets });
+                }}
+              />
+            </div>
+          );
+        })}
+      </div>
+      {confirm && (
+        <ConfirmModal
+          title={`Appliquer la formule aux filières « ${confirm.label} » ?`}
+          description={`${describeFormula(parseFormula(confirm.formula))} sera appliquée à ${confirm.targets.length} filière${confirm.targets.length > 1 ? 's' : ''} (${confirm.targets.slice(0, 5).map((p) => p.name).join(', ')}${confirm.targets.length > 5 ? '…' : ''}). Les moyennes et les PV de ces filières seront calculés avec ces poids.`}
+          confirmLabel="Appliquer"
+          cancelLabel="Annuler"
+          destructive={false}
+          busy={applying !== null}
+          onClose={() => setConfirm(null)}
+          onConfirm={apply}
+        />
+      )}
+    </div>
+  );
+}
+
 /**
  * The pedagogical service types the weights of a filière's average (feedback #511): CC, DS and
  * Examen — plus TP when the stored formula already has one, so nothing is hidden. Each weight is a
  * whole number 0–99 and the total must be 100.
  */
-function ProgramFormulaEditor({ formula, saving, onSave }: { formula: string; saving: boolean; onSave: (formula: string) => void }) {
+function ProgramFormulaEditor({
+  formula, saving, onSave, actionLabel = 'Enregistrer', requireChange = true,
+}: {
+  formula: string;
+  saving: boolean;
+  onSave: (formula: string) => void;
+  actionLabel?: string;
+  /** false = the action is available whenever the weights are valid (applying a formula to several programmes). */
+  requireChange?: boolean;
+}) {
   const current = useMemo(() => parseFormula(formula), [formula]);
   const [w, setW] = useState({ cc: String(current.cc), tp: String(current.tp), ds: String(current.ds), exam: String(current.exam) });
   useEffect(() => setW({ cc: String(current.cc), tp: String(current.tp), ds: String(current.ds), exam: String(current.exam) }), [current]);
@@ -286,7 +400,7 @@ function ProgramFormulaEditor({ formula, saving, onSave }: { formula: string; sa
   const valid = Object.values(parsed).every((n) => Number.isFinite(n));
   const total = valid ? parsed.cc + parsed.tp + parsed.ds + parsed.exam : NaN;
   const next = valid && total === 100 ? formatFormula(parsed) : null;
-  const dirty = next !== null && next !== formatFormula(current);
+  const dirty = next !== null && (!requireChange || next !== formatFormula(current));
   const field = (key: 'cc' | 'tp' | 'ds' | 'exam', label: string) => (
     <label key={key} className="flex items-center gap-1 text-xs text-surface-500">
       {label}
@@ -311,7 +425,7 @@ function ProgramFormulaEditor({ formula, saving, onSave }: { formula: string; sa
         Total {Number.isFinite(total) ? total : '—'} %
       </span>
       <button className="btn-secondary h-9 px-3 py-0 text-xs" disabled={!dirty || saving} onClick={() => next && onSave(next)}>
-        {saving ? '…' : 'Enregistrer'}
+        {saving ? '…' : actionLabel}
       </button>
     </div>
   );
