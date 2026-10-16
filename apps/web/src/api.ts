@@ -6474,7 +6474,7 @@ export async function apiDeleteStudentDocument(id: string): Promise<void> {
  * grade sheet is a class-wide document, and a module sheet is curriculum data.
  */
 /** `invoice` renders ONE charge; `student-invoice` renders the multi-line invoice entity. */
-export type FinancePdfKind = 'invoice' | 'student-invoice' | 'teacher-payslip';
+export type FinancePdfKind = 'invoice' | 'student-invoice' | 'teacher-payslip' | 'payment-sheet';
 export type AdditionalPdfKind = 'exam-convocation' | 'class-grade-sheet' | 'module-sheet' | 'course-sheet';
 export async function apiOpenDocumentPdf(
   kind: DocumentPdfKind | DeliberationPdfKind | FinancePdfKind | AdditionalPdfKind,

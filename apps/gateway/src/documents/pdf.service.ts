@@ -300,6 +300,54 @@ export class PdfService {
   }
 
   /**
+   * Fiche de paiement étudiant (feedback #503): what the student owes and when — each payment
+   * sheet (enrolment fee, tuition fee, scholarship, total) with its instalment schedule and what
+   * has been paid. Built from the cash plans; amounts are DT.
+   */
+  async paymentSheet(
+    header: PdfSchoolHeader,
+    student: { name: string; id: string; programLabel?: string | null },
+    academicYear: string | null,
+    plans: Array<{
+      label: string;
+      enrolmentAmount: number | null;
+      tuitionAmount: number | null;
+      tuitionNetAmount: number | null;
+      scholarshipPercent: number | null;
+      totalAmount: number;
+      startDate: string;
+      installments: Array<{ dueDate: string; amount: number; paidAt: string | null }>;
+    }>,
+  ): Promise<Buffer> {
+    const { doc, done } = this.start(header, 'FICHE DE PAIEMENT');
+    const dt = (n: number) => `${Number(n).toFixed(2)} DT`;
+    doc.text(`Étudiant(e) : ${student.name}`);
+    if (student.programLabel) doc.text(`Filière : ${student.programLabel}`);
+    doc.text(`Année universitaire : ${academicYear ?? 'en cours'}`);
+    for (const plan of plans) {
+      doc.moveDown(0.8);
+      doc.font('Helvetica-Bold').text(plan.label);
+      doc.font('Helvetica');
+      if (plan.enrolmentAmount != null) doc.text(`Frais d'inscription : ${dt(plan.enrolmentAmount)}`);
+      if (plan.tuitionAmount != null) doc.text(`Frais de scolarité : ${dt(plan.tuitionAmount)}`);
+      if (plan.tuitionNetAmount != null && plan.scholarshipPercent) {
+        doc.text(`Bourse : ${plan.scholarshipPercent} % — scolarité après bourse : ${dt(plan.tuitionNetAmount)}`);
+      }
+      doc.font('Helvetica-Bold').text(`Total à payer : ${dt(plan.totalAmount)}`);
+      doc.font('Helvetica');
+      doc.moveDown(0.3);
+      plan.installments.forEach((i, k) => {
+        doc.text(`${k + 1}. ${i.dueDate} — ${dt(i.amount)} — ${i.paidAt ? `payée le ${i.paidAt.slice(0, 10)}` : 'à payer'}`);
+      });
+      const paid = plan.installments.filter((i) => i.paidAt).reduce((sum, i) => sum + Number(i.amount), 0);
+      doc.text(`Réglé : ${dt(paid)} — Reste à payer : ${dt(Math.max(plan.totalAmount - paid, 0))}`);
+    }
+    this.footer(doc);
+    doc.end();
+    return done;
+  }
+
+  /**
    * Student fee INVOICE — the bill the school hands the family (distinct from
    * the receipt, which proves a payment was received). Carries the unique
    * invoice number, payment method and optional bank-transfer reference.

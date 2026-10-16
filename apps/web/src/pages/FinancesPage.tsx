@@ -168,7 +168,7 @@ export function FinancesPage() {
         title="Finances"
         subtitle="Tuition fees, payments, instalments, invoices, scholarships, payroll, expenses, the cash register and reports — in one place."
       />
-      {hasFeature('documents') && <FinanceTemplateSettings canEdit={canWrite('documents')} />}
+      <FinanceTemplateSettings canEdit={canWrite('documents')} />
       {visible.length === 0 ? (
         <div className="card p-0">
           <EmptyState
@@ -1176,12 +1176,36 @@ const FINANCE_KIND_LABEL: Record<string, string> = {
  */
 function FinanceTemplateSettings({ canEdit }: { canEdit: boolean }) {
   const toast = useToast();
+  const { hasFeature } = useSubscription();
   const [types, setTypes] = useState<DocumentType[] | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  // Generate a student's finance documents from here (feedback #503).
+  const [students, setStudents] = useState<Student[]>([]);
+  const [studentId, setStudentId] = useState('');
+  const [generating, setGenerating] = useState<string | null>(null);
+  const canCertificate = hasFeature('student-payments');
+  const canSheet = hasFeature('cash');
+  const canGenerate = canCertificate || canSheet;
 
   useEffect(() => {
-    apiListDocumentTypes().then(setTypes).catch(() => setTypes([]));
-  }, []);
+    if (hasFeature('documents')) apiListDocumentTypes().then(setTypes).catch(() => setTypes([]));
+    else setTypes([]);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (canGenerate) apiListStudents().then(setStudents).catch(() => setStudents([]));
+  }, [canGenerate]);
+
+  async function generate(kind: 'payment-certificate' | 'payment-sheet') {
+    if (!studentId) { toast('Sélectionnez d\'abord l\'étudiant concerné', 'error'); return; }
+    setGenerating(kind);
+    try {
+      await apiOpenDocumentPdf(kind, { studentId });
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setGenerating(null);
+    }
+  }
 
   async function choose(kind: string, current: DocumentType | undefined, id: string) {
     if (saving || current?.id === id) return;
@@ -1206,17 +1230,39 @@ function FinanceTemplateSettings({ canEdit }: { canEdit: boolean }) {
       options: types.filter((t) => t.pdfKind === kind && t.isActive && t.fileType),
     }))
     .filter((k) => k.options.length > 0);
-  if (byKind.length === 0) return null;
+  if (byKind.length === 0 && !canGenerate) return null;
 
   return (
     <section className="card space-y-3">
       <div>
         <h2 className="flex items-center gap-2 text-base font-semibold"><FileText size={16} /> Modèle de document</h2>
-        <p className="text-sm text-surface-500">
-          Quand plusieurs modèles sont liés au même type de document, choisissez celui que chaque
-          enregistrement de Finances doit utiliser. « Modèle intégré » revient à la mise en page par défaut.
-        </p>
+        {canGenerate && <p className="text-sm text-surface-500">Sélectionnez l'étudiant concerné pour générer son attestation de paiement ou sa fiche de paiement.</p>}
+        {byKind.length > 0 && (
+          <p className="text-sm text-surface-500">
+            Quand plusieurs modèles sont liés au même type de document, choisissez celui que chaque
+            enregistrement de Finances doit utiliser. « Modèle intégré » revient à la mise en page par défaut.
+          </p>
+        )}
       </div>
+      {canGenerate && (
+        <div className="space-y-2 rounded-lg border border-surface-200 p-3 dark:border-surface-700">
+          <StudentPicker students={students} value={studentId} onChange={setStudentId} label="Étudiant concerné" placeholder="Nom, e-mail ou code…" />
+          <div className="flex flex-wrap gap-2">
+            {canCertificate && (
+              <button type="button" className="btn-secondary" disabled={generating !== null} onClick={() => generate('payment-certificate')}>
+                {generating === 'payment-certificate' ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <FileText size={16} className="mr-1.5" />}
+                Attestation de paiement
+              </button>
+            )}
+            {canSheet && (
+              <button type="button" className="btn-secondary" disabled={generating !== null} onClick={() => generate('payment-sheet')}>
+                {generating === 'payment-sheet' ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <FileText size={16} className="mr-1.5" />}
+                Fiche de paiement
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         {byKind.map(({ kind, label, options }) => {
           const current = options.find((t) => t.isDefaultForFinance);

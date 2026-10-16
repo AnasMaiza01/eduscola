@@ -116,6 +116,7 @@ const PDF_KIND_FEATURE: Record<string, string> = {
   transcript: 'transcripts',
   'payment-receipt': 'student-payments',
   'payment-certificate': 'student-payments',
+  'payment-sheet': 'cash',
   invoice: 'student-payments',
   'student-invoice': 'student-payments',
   'teacher-payslip': 'teacher-payments',
@@ -889,6 +890,27 @@ export class DocumentsController {
             tokens.academicYear || null,
           ));
         filename = `attestation-paiement-${s.id}.pdf`;
+        break;
+      }
+      /**
+       * Fiche de paiement étudiant (feedback #503) — the student's payment sheets (cash plans) and
+       * their instalment schedules. Money data, so a teacher is refused like every other money kind;
+       * a student or parent only reaches their own (assertStudent ran above). Refuses rather than
+       * print an empty sheet when the student has none.
+       */
+      case 'payment-sheet': {
+        if (!studentId) throw new BadRequestException('studentId is required');
+        this.scope.assertNoTeacherMoney(pdfScope);
+        const { student: full } = await this.call('students', 'get', { id: studentId }).catch(() => ({ student: null }));
+        const s = (full as any) ?? (await findStudent());
+        const { plans } = await this.call('cash', 'listPlans', {});
+        const mine = ((plans as any[]) ?? []).filter((p) => String(p.studentId ?? '') === String(s.id));
+        if (mine.length === 0) {
+          throw new BadRequestException("aucune fiche de paiement n'existe pour cet étudiant");
+        }
+        const tokens = await this.identityTokens(s, header);
+        buffer = await this.pdf.paymentSheet(header, { name: s.name, id: String(s.id), programLabel: tokens.programLabel || null }, tokens.academicYear || null, mine);
+        filename = `fiche-paiement-${s.id}.pdf`;
         break;
       }
       /**
