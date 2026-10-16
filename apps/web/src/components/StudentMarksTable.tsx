@@ -22,7 +22,6 @@ import { EntityPicker } from './EntityPicker';
 const COLUMNS: Array<{ key: string; label: string; categories: string[] }> = [
   { key: 'cc', label: 'CC', categories: ['cc', 'project'] },
   { key: 'ds', label: 'DS', categories: ['ds'] },
-  { key: 'tp', label: 'TP', categories: ['tp'] },
   { key: 'exam', label: 'Examen', categories: ['exam'] },
 ];
 
