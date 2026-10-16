@@ -18,6 +18,7 @@ import { ModuleModal } from '../components/ModuleModal';
 import { CourseModal, CourseDeleteConfirm } from '../components/CourseModal';
 import { semesterLabel, semesterKey } from '../utils/studyYear';
 import { Overlay } from '../components/ui/Modal';
+import { EntityPicker } from '../components/EntityPicker';
 
 /**
  * Academics — the merged Filières / Modules / Courses surface.
@@ -904,6 +905,12 @@ function Breadcrumbs({
   );
 }
 
+/**
+ * ONE searchable control to pick the filière (feedback #510). It was a filter box plus a native
+ * <select> — two widgets for one choice, and a dropdown that must be scrolled once the list is
+ * long (real institutions run into the hundreds of programmes). Typing IS the filtering; code,
+ * name, level and duration are all searched, so "ING", "master" or "3 yr" find it.
+ */
 function ProgramSelector({
   programs,
   selectedId,
@@ -914,55 +921,25 @@ function ProgramSelector({
   onSelect: (id: string) => void;
 }) {
   const { t } = useI18n();
-  // A filter box only earns its place once the list is long enough that
-  // scrolling a plain <select> stops being the fastest way to find one
-  // (real institutions run into the hundreds of programs).
-  const [filter, setFilter] = useState('');
-  const fq = filter.trim().toLowerCase();
-  const filtered = fq
-    ? programs.filter((p) => p.code.toLowerCase().includes(fq) || p.name.toLowerCase().includes(fq))
-    : programs;
-  // The selected program must always render as an <option>, even when it does
-  // not match the filter — otherwise typing a filter silently clears the
-  // dropdown's visible value out from under the still-selected program.
-  const selected = programs.find((p) => p.id === selectedId);
-  const options = selected && !filtered.some((p) => p.id === selected.id) ? [selected, ...filtered] : filtered;
-  const hasFilter = programs.length > 8;
-  // CSS grid, not flex: with a flex row the filter input (flex-1) has to
-  // negotiate its width against the native <select>'s own content-based
-  // sizing, and on a wide viewport most of the row's free space ended up
-  // unclaimed by either. A grid's `1fr` track is not a negotiation — the
-  // filter column always gets exactly the row's remaining width.
+  const options = useMemo(
+    () => programs.map((p) => ({
+      id: String(p.id),
+      label: `${p.code} — ${p.name}`,
+      hint: [p.level, `${p.durationYears} ${t('yr')}`].filter(Boolean).join(' · '),
+    })),
+    [programs, t],
+  );
   return (
-    <div className={`grid w-full items-center gap-3 ${hasFilter ? 'grid-cols-[auto_1fr_auto]' : 'grid-cols-[auto_auto]'}`}>
-      <label className="text-sm font-medium text-surface-500">{t('Program')}</label>
-      {hasFilter && (
-        <div className="relative">
-          <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" />
-          <input
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder={t('Filter programs…')}
-            className="field w-full py-1.5 pl-8"
-          />
-        </div>
-      )}
-      <select
-        className="field w-auto max-w-sm justify-self-start"
+    <div className="w-full max-w-xl">
+      <EntityPicker
+        label={t('Program')}
+        options={options}
         value={selectedId ?? ''}
-        onChange={(e) => onSelect(e.target.value)}
-      >
-        {options.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.code} — {p.name}
-          </option>
-        ))}
-      </select>
-      {fq && (
-        <span className="col-span-full text-xs text-surface-500">
-          {filtered.length} / {programs.length}
-        </span>
-      )}
+        onChange={(id) => { if (id) onSelect(id); }}
+        allowClear={false}
+        placeholder={t('Search a program by name, code or level…')}
+        emptyText={t('No program matches your search.')}
+      />
     </div>
   );
 }

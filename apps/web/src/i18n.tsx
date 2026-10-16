@@ -743,6 +743,9 @@ export const FR: Record<string, string> = {
   'Exam session': 'Session d\'examen',
   'Main session': 'Session principale',
   'Retake session': 'Session de rattrapage',
+  // Filière picker on Académiques (feedback #510).
+  'Search a program by name, code or level…': 'Rechercher une filière par nom, code ou niveau…',
+  'No program matches your search.': 'Aucune filière ne correspond à votre recherche.',
   // Calendar event kinds and periods (feedback #504).
   'Public holiday': 'Jour férié',
   'Exam / DS period': 'Période DS / Examens',
