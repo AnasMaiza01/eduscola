@@ -140,6 +140,9 @@ function MyExams({ moduleTitle }: { moduleTitle: string }) {
   );
 }
 
+/** Session of an exam: the first sitting or the retake (feedback #506). */
+const SESSION_LABEL: Record<string, string> = { normal: 'Main session', retake: 'Retake session' };
+
 export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
   // Students/parents never reach this component (see ExamsPage above);
   // `canWrite` still gates a read-only staff role such as a restricted Manager.
@@ -296,11 +299,11 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
           </select>
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Session</label>
+          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Exam session</label>
           <select className="field" value={filterSession} onChange={(e) => setFilterSession(e.target.value)}>
             <option value="">All</option>
-            <option value="normal">Normal</option>
-            <option value="retake">Retake</option>
+            <option value="normal">{SESSION_LABEL.normal}</option>
+            <option value="retake">{SESSION_LABEL.retake}</option>
           </select>
         </div>
         <div>
@@ -356,7 +359,7 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
                     <th className="px-4 py-3 font-medium">Time</th>
                     <th className="px-4 py-3 font-medium">Room</th>
                     <th className="px-4 py-3 font-medium">Sem.</th>
-                    <th className="px-4 py-3 font-medium">Session</th>
+                    <th className="px-4 py-3 font-medium">Exam session</th>
                     <th className="px-4 py-3 font-medium">Status</th>
                     <th className="px-4 py-3 font-medium">Coef</th>
                     <th className="px-4 py-3 font-medium text-right">Actions</th>
@@ -376,7 +379,7 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
                       </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.room ?? '—'}</td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.semester ?? '—'}</td>
-                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{e.session}</td>
+                      <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{SESSION_LABEL[e.session] ?? e.session}</td>
                       <td className="px-4 py-3">
                         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[e.status] ?? 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300'}`}>
                           {e.status.replace('_', ' ')}
@@ -621,6 +624,17 @@ function ExamModal({
                 </select>
               </>
             )}
+          </div>
+          <div className="sm:col-span-2">
+            <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Exam session</span>
+            <div role="radiogroup" aria-label="Exam session" className="flex gap-6 text-sm">
+              {(['normal', 'retake'] as const).map((key) => (
+                <label key={key} className="flex items-center gap-2">
+                  <input type="radio" name="exam-session" checked={(form.session ?? 'normal') === key} onChange={() => set('session', key)} /> {SESSION_LABEL[key]}
+                </label>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-surface-400">Chosen per subject: each exam is for one subject, so a class can sit one subject's main session and another's retake.</p>
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Date</label>

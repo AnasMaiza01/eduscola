@@ -738,6 +738,11 @@ export const FR: Record<string, string> = {
   'Tuition': 'Scolarité',
   'Registration': 'Inscription',
   'Fee type': 'Type de frais',
+  // Exam session (feedback #506). The bare word 'Session' is 'Séance' elsewhere (planning), so exam
+  // labels use their own keys.
+  'Exam session': 'Session d\'examen',
+  'Main session': 'Session principale',
+  'Retake session': 'Session de rattrapage',
   'Scholarship applied': 'Bourse appliquée',
   'Installments': 'Échéances',
   'Total to pay': 'Total à payer',
