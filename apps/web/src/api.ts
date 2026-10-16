@@ -2377,6 +2377,67 @@ async function examError(res: Response, fallback: string): Promise<never> {
   throw new Error(body.message ?? fallback);
 }
 
+// --- Affectations de groupes (feedback #505) ----------------------------------
+
+export type GroupAssignmentKind = 'ds' | 'exam' | 'retake' | 'other';
+export interface GroupAssignmentStudent { studentId: string; studentName: string | null }
+export interface GroupAssignmentGroup {
+  id: string;
+  position: number;
+  roomId: string | null;
+  roomName: string | null;
+  roomCapacity: number | null;
+  overCapacity: boolean;
+  students: GroupAssignmentStudent[];
+}
+export interface GroupAssignmentSummary {
+  id: string;
+  label: string;
+  kind: GroupAssignmentKind;
+  startDate: string | null;
+  endDate: string | null;
+  classId: string;
+  className: string | null;
+  academicYearId: string | null;
+  groupCount: number;
+  studentCount: number;
+}
+export interface GroupAssignment extends Omit<GroupAssignmentSummary, 'groupCount' | 'studentCount'> {
+  groups: GroupAssignmentGroup[];
+}
+export interface GroupAssignmentInput {
+  label: string;
+  kind: GroupAssignmentKind;
+  startDate?: string | null;
+  endDate?: string | null;
+  classId: string;
+  groupCount: number;
+  academicYearId?: string;
+}
+
+async function groupApi<T>(method: string, path: string, body: unknown, key: string, fallback: string): Promise<T> {
+  const res = await fetch(`${BASE}/exam-groups${path}`, {
+    method,
+    headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...authHeader() },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) return examError(res, fallback);
+  return (await res.json())[key] as T;
+}
+export const apiListGroupAssignments = (academicYearId?: string) =>
+  groupApi<GroupAssignmentSummary[]>('GET', academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '', undefined, 'assignments', 'Failed to load the group assignments');
+export const apiGetGroupAssignment = (id: string) => groupApi<GroupAssignment>('GET', `/${id}`, undefined, 'assignment', 'Failed to load the group assignment');
+export const apiCreateGroupAssignment = (input: GroupAssignmentInput) => groupApi<GroupAssignment>('POST', '', input, 'assignment', 'Failed to create the group assignment');
+export const apiUpdateGroupAssignment = (id: string, patch: Partial<Pick<GroupAssignmentInput, 'label' | 'kind' | 'startDate' | 'endDate'>>) =>
+  groupApi<GroupAssignment>('PATCH', `/${id}`, patch, 'assignment', 'Failed to update the group assignment');
+export const apiDeleteGroupAssignment = (id: string) => groupApi<string>('DELETE', `/${id}`, undefined, 'id', 'Failed to delete the group assignment');
+export const apiResplitGroupAssignment = (id: string, groupCount: number) =>
+  groupApi<GroupAssignment>('POST', `/${id}/resplit`, { groupCount }, 'assignment', 'Failed to re-split the groups');
+export const apiSetGroupRoom = (id: string, groupId: string, roomId: string | null) =>
+  groupApi<GroupAssignment>('PUT', `/${id}/groups/${groupId}/room`, { roomId }, 'assignment', 'Failed to set the room');
+export const apiMoveGroupStudent = (id: string, studentId: string, groupId: string) =>
+  groupApi<GroupAssignment>('PUT', `/${id}/students/${studentId}`, { groupId }, 'assignment', 'Failed to move the student');
+
 /** GET /exams — exams (optionally filtered by class/course/date range/status/semester/session). */
 export async function apiListExams(
   filters?: { classId?: string; courseId?: string; from?: string; to?: string; status?: string; semester?: string; session?: string },

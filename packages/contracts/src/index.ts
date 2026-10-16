@@ -11,6 +11,7 @@ export * from './grade';
 export * from './transcript';
 export * from './attendance';
 export * from './exam';
+export * from './exam-group';
 export * from './program';
 export * from './module';
 export * from './role';

@@ -28,6 +28,7 @@ import { GradesController } from './grades/grades.controller';
 import { TranscriptsController } from './transcripts/transcripts.controller';
 import { AttendanceController } from './attendance/attendance.controller';
 import { ExamsController } from './exams/exams.controller';
+import { ExamGroupsController } from './exams/exam-groups.controller';
 import { ProgramsController } from './programs/programs.controller';
 import { PublicProgramsController } from './programs/public-programs.controller';
 import { BlogController } from './blog/blog.controller';
@@ -117,6 +118,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     TranscriptsController,
     AttendanceController,
     ExamsController,
+    ExamGroupsController,
     ProgramsController,
     PublicProgramsController,
     BlogController,

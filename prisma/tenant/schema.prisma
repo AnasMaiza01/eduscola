@@ -427,6 +427,48 @@ model ExamsSeating {
   @@map("exams__seating")
 }
 
+model ExamsGroupAssignment {
+  id               BigInt    @id @default(autoincrement())
+  label            String
+  kind             String    @default("exam")
+  start_date       DateTime? @db.Date
+  end_date         DateTime? @db.Date
+  class_id         String
+  academic_year_id String?
+  created_at       DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime  @default(now()) @db.Timestamptz(6)
+
+  groups  ExamsGroupAssignmentGroup[]
+  members ExamsGroupAssignmentMember[]
+
+  @@map("exams__group_assignment")
+}
+
+model ExamsGroupAssignmentGroup {
+  id            BigInt  @id @default(autoincrement())
+  assignment_id BigInt
+  position      Int
+  room_id       String?
+
+  assignment ExamsGroupAssignment         @relation(fields: [assignment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  members    ExamsGroupAssignmentMember[]
+
+  @@unique([assignment_id, position])
+  @@map("exams__group_assignment_group")
+}
+
+model ExamsGroupAssignmentMember {
+  assignment_id BigInt
+  group_id      BigInt
+  student_id    String
+
+  assignment ExamsGroupAssignment      @relation(fields: [assignment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  group      ExamsGroupAssignmentGroup @relation(fields: [group_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([assignment_id, student_id])
+  @@map("exams__group_assignment_member")
+}
+
 model ExamsAbsence {
   exam_id    BigInt
   student_id String

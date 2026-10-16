@@ -15,6 +15,7 @@ import {
   MarkExamAbsenceSchema,
   RemoveExamAbsenceSchema,
 } from '@eduscola/contracts';
+import { GROUP_ASSIGNMENT_MIGRATION, GROUP_ASSIGNMENT_RPC, registerGroupAssignments } from './group-assignments';
 
 /**
  * Exams — scheduled assessments for a class.
@@ -173,6 +174,7 @@ const exams: PluginModule = {
       { operation: 'markAbsence', version: 1 },
       { operation: 'listAbsences', version: 1 },
       { operation: 'removeAbsence', version: 1 },
+      ...GROUP_ASSIGNMENT_RPC,
     ],
     entitlement: 'exams',
     migrations: [
@@ -247,10 +249,13 @@ const exams: PluginModule = {
                ALTER TABLE exams__exam DROP COLUMN IF EXISTS status;
                ALTER TABLE exams__exam DROP COLUMN IF EXISTS deleted_at;`,
       },
+      // Affectations de groupes (feedback #505).
+      GROUP_ASSIGNMENT_MIGRATION,
     ],
   },
 
   register(reg: PluginRegistration): void {
+    registerGroupAssignments(reg);
     const fetchRow = (ctx: PluginExecutionContext, id: string) =>
       ctx.db
         .query<ExamRow>(`SELECT ${COLUMNS} FROM exams__exam WHERE id = $1 AND deleted_at IS NULL`, [id])

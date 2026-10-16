@@ -24,6 +24,7 @@ import { TeachersTab } from '../components/TeachersTab';
 import { useAcademicYear } from '../academic-year';
 import { useAuth } from '../auth';
 import { EventModal, TYPE_META } from './CalendarPage';
+import { GroupAssignments } from '../components/GroupAssignments';
 import { Overlay } from '../components/ui/Modal';
 import { EntityPicker } from '../components/EntityPicker';
 import { PageTabs } from '../components/ui/Tabs';
@@ -48,7 +49,7 @@ type Tab = 'absences' | 'teachers' | 'affectation' | 'planning' | 'calendar' | '
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'absences', label: 'Teacher absences', icon: <CalendarCheck size={16} /> },
   { key: 'teachers', label: 'Enseignants', icon: <GraduationCap size={16} /> },
-  { key: 'affectation', label: 'Affectation', icon: <Users2 size={16} /> },
+  { key: 'affectation', label: 'Affectations de groupes', icon: <Users2 size={16} /> },
   { key: 'planning', label: 'Planning des cours', icon: <CalendarClock size={16} /> },
   { key: 'calendar', label: 'Calendrier universitaire', icon: <CalendarRange size={16} /> },
   { key: 'exams', label: 'Examens/DS', icon: <FileSpreadsheet size={16} /> },
@@ -209,7 +210,20 @@ function TeacherAbsences() {
  * (2026-09-22): putting a student in a class is enrolment work.
  */
 function AffectationTab() {
-  return <TeacherAssignment />;
+  // Group assignments for evaluations first (feedback #505); the teacher ↔ class ↔ subject
+  // affectations stay below, as their own section.
+  return (
+    <div className="space-y-8">
+      <GroupAssignments />
+      <section className="space-y-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">Enseignants par matière</h2>
+          <p className="text-sm text-surface-500">Affectez un enseignant à chaque matière d'une classe.</p>
+        </div>
+        <TeacherAssignment />
+      </section>
+    </div>
+  );
 }
 
 /**
