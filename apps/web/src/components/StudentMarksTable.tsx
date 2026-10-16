@@ -24,7 +24,6 @@ const COLUMNS: Array<{ key: string; label: string; categories: string[] }> = [
   { key: 'ds', label: 'DS', categories: ['ds'] },
   { key: 'tp', label: 'TP', categories: ['tp'] },
   { key: 'exam', label: 'Examen', categories: ['exam'] },
-  { key: 'rattrapage', label: 'Rattrapage', categories: ['rattrapage'] },
 ];
 
 export function StudentMarksTable() {
