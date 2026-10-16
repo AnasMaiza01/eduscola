@@ -68,6 +68,9 @@ interface PaymentRow {
   fee_type: PaymentFeeType;
   payment_method: string;
   direction: string;
+  currency: string;
+  original_amount: number | null;
+  exchange_rate: number | null;
   invoice_number: string | null;
   reference: string | null;
   deleted_at: string | null;
@@ -147,7 +150,7 @@ interface FeeTemplateRow {
 
 const COLUMNS = `id, student_id, amount::float8 AS amount, due_date::text AS due_date,
   status, payment_date::text AS payment_date, description, fee_type,
-  payment_method, direction, invoice_number, reference, deleted_at::text AS deleted_at,
+  payment_method, direction, currency, original_amount::float8 AS original_amount, exchange_rate::float8 AS exchange_rate, invoice_number, reference, deleted_at::text AS deleted_at,
   academic_year_id::text AS academic_year_id, template_fields, created_at, updated_at`;
 
 const SCHOLARSHIP_COLUMNS = `id, student_id, amount::float8 AS amount,
@@ -203,6 +206,9 @@ async function resolvePayments(ctx: PluginExecutionContext, rows: PaymentRow[]):
     feeType: r.fee_type,
     paymentMethod: r.payment_method as PaymentResponse['paymentMethod'],
     direction: (r.direction === 'out' ? 'out' : 'in') as PaymentResponse['direction'],
+    currency: (r.currency === 'EUR' || r.currency === 'USD' ? r.currency : 'TND') as PaymentResponse['currency'],
+    originalAmount: r.original_amount ?? null,
+    exchangeRate: r.exchange_rate ?? null,
     invoiceNumber: r.invoice_number,
     reference: r.reference,
     deletedAt: r.deleted_at,
@@ -723,6 +729,16 @@ const payments: PluginModule = {
         up: `ALTER TABLE payments__payment ADD COLUMN IF NOT EXISTS direction TEXT NOT NULL DEFAULT 'in';`,
         down: `ALTER TABLE payments__payment DROP COLUMN IF EXISTS direction;`,
       },
+      {
+        // Feedback #498 — DT / Euro / Dollar. `amount` stays the DT value so no roll-up changes;
+        // the foreign amount and the rate it was converted at are kept for the receipt.
+        id: '0016_currency',
+        up: `
+          ALTER TABLE payments__payment ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'TND';
+          ALTER TABLE payments__payment ADD COLUMN IF NOT EXISTS original_amount NUMERIC;
+          ALTER TABLE payments__payment ADD COLUMN IF NOT EXISTS exchange_rate NUMERIC;`,
+        down: `ALTER TABLE payments__payment DROP COLUMN IF EXISTS currency, DROP COLUMN IF EXISTS original_amount, DROP COLUMN IF EXISTS exchange_rate;`,
+      },
     ],
   },
 
@@ -749,15 +765,23 @@ const payments: PluginModule = {
       // amount, so the status becomes 'paid' through the one path that derives it
       // (feedback #501). A refund (Décaissement) is always settled.
       const settle = p.settle === true || p.direction === 'out';
+      // A foreign-currency payment is stored at its DT value; the original amount and the
+      // rate stay on the row. Derived here, so the two can never disagree with `amount`.
+      if (p.currency !== 'TND' && (!p.originalAmount || !p.exchangeRate)) {
+        throw new Error('originalAmount and exchangeRate are required for a payment in ' + p.currency);
+      }
+      const foreign = p.currency !== 'TND';
+      const amountDt = foreign ? Math.round((p.originalAmount as number) * (p.exchangeRate as number) * 100) / 100 : p.amount;
+      if (!(amountDt > 0)) throw new Error('amount must be greater than 0');
       let id: string;
       try {
         id = await withNumberRetry(() => ctx.tx(async (t) => {
           const rows = await t.query<{ id: string }>(
-            `INSERT INTO payments__payment (student_id, amount, due_date, status, description, fee_type, payment_method, direction, reference, invoice_number, academic_year_id, template_fields)
-             VALUES ($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb) RETURNING id`,
+            `INSERT INTO payments__payment (student_id, amount, due_date, status, description, fee_type, payment_method, direction, reference, invoice_number, academic_year_id, template_fields, currency, original_amount, exchange_rate)
+             VALUES ($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15) RETURNING id`,
             [
               p.studentId,
-              p.amount,
+              amountDt,
               p.dueDate,
               p.status,
               p.description?.trim() ?? null,
@@ -768,6 +792,9 @@ const payments: PluginModule = {
               p.invoiceNumber?.trim() ?? null,
               academicYearId,
               JSON.stringify(p.templateFields ?? {}),
+              p.currency,
+              foreign ? p.originalAmount : null,
+              foreign ? p.exchangeRate : null,
             ],
           );
           // Backfill a generated invoice number when none was supplied. Same
@@ -783,11 +810,11 @@ const payments: PluginModule = {
             await t.query(
               `INSERT INTO payments__receipt (payment_id, student_id, amount, received_on, method, reference, receipt_number)
                VALUES ($1,$2,$3,CURRENT_DATE,$4,$5,$6)`,
-              [rows[0].id, p.studentId, p.amount, p.paymentMethod, p.reference?.trim() ?? null, receiptNumber],
+              [rows[0].id, p.studentId, amountDt, p.paymentMethod, p.reference?.trim() ?? null, receiptNumber],
             );
             await syncChargeStatus(t, rows[0].id);
           }
-          t.emit('payments.payment.created', 1, { id: rows[0].id, studentId: p.studentId, amount: p.amount, direction: p.direction });
+          t.emit('payments.payment.created', 1, { id: rows[0].id, studentId: p.studentId, amount: amountDt, direction: p.direction });
           return rows[0].id;
         }));
       } catch (err) {
@@ -1282,7 +1309,12 @@ const payments: PluginModule = {
           const rows = await t.query<{ id: string }>(
             `UPDATE payments__payment
                 SET student_id     = COALESCE($2, student_id),
-                    amount         = COALESCE($3, amount),
+                    amount         = COALESCE($3::numeric, amount),
+                    -- Re-typing the DT amount of a foreign-currency charge makes it a plain DT charge:
+                    -- the stored original amount and rate would no longer explain it.
+                    currency        = CASE WHEN $3::numeric IS NOT NULL AND $3::numeric <> amount THEN 'TND' ELSE currency END,
+                    original_amount = CASE WHEN $3::numeric IS NOT NULL AND $3::numeric <> amount THEN NULL ELSE original_amount END,
+                    exchange_rate   = CASE WHEN $3::numeric IS NOT NULL AND $3::numeric <> amount THEN NULL ELSE exchange_rate END,
                     due_date       = COALESCE($4::date, due_date),
                     status         = COALESCE($5, status),
                     fee_type       = COALESCE($6, fee_type),

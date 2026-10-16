@@ -10,6 +10,7 @@ import {
   apiListStudents,
   apiListClasses,
   apiListPrograms,
+  apiListFeeTemplates,
   ClassItem,
   Program,
   apiOpenDocumentPdf,
@@ -21,6 +22,8 @@ import {
   PaymentInput,
   PaymentStatus,
   PaymentMethod,
+  PaymentCurrency,
+  FeeTemplate,
   PAYMENT_METHODS,
   PaymentFeeType,
   apiGetTemplateFields,
@@ -315,6 +318,9 @@ export function PaymentsPage({ embedded = false }: { embedded?: boolean } = {}) 
                       </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">
                         {p.direction === 'out' ? <>−{money(p.amount)} <Badge tone="warning">Décaissement</Badge></> : money(p.amount)}
+                        {p.currency && p.currency !== 'TND' && p.originalAmount != null && (
+                          <span className="block text-xs text-surface-400">{p.originalAmount.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {p.currency}{p.exchangeRate ? ` × ${p.exchangeRate}` : ''}</span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{PAYMENT_METHOD_LABEL[p.paymentMethod] ?? p.paymentMethod}</td>
                       <td className="px-4 py-3 text-surface-600 dark:text-surface-300">{p.dueDate}</td>
@@ -539,14 +545,35 @@ function PaymentModal({
     apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([]));
     apiListPrograms().then(setPrograms).catch(() => setPrograms([]));
   }, [academicYearId, payment]);
+  // Filière (feedback #498): chosen among the programmes of the selected academic year,
+  // pre-filled from the student. It names the description and picks the fee-list amount.
+  const [templates, setTemplates] = useState<FeeTemplate[]>([]);
+  const [programId, setProgramId] = useState('');
+  const [programTouched, setProgramTouched] = useState(false);
+  useEffect(() => {
+    if (payment) return;
+    apiListFeeTemplates().then(setTemplates).catch(() => setTemplates([]));
+  }, [payment]);
+  const yearPrograms = useMemo(
+    () => programs.filter((p) => !academicYearId || !p.academicYearId || String(p.academicYearId) === String(academicYearId)),
+    [programs, academicYearId],
+  );
+  const student = students.find((x) => String(x.id) === String(form.studentId));
+  const studentClass = student?.class_id ? classes.find((c) => String(c.id) === String(student.class_id)) : undefined;
+  useEffect(() => {
+    if (payment || programTouched) return;
+    const fromStudent = String(studentClass?.program_id ?? student?.program_id ?? '');
+    setProgramId(yearPrograms.some((p) => String(p.id) === fromStudent) ? fromStudent : '');
+  }, [payment, programTouched, studentClass, student, yearPrograms]);
   const autoDescription = useMemo(() => {
-    const stu = students.find((x) => String(x.id) === String(form.studentId));
-    const cls = stu?.class_id ? classes.find((c) => String(c.id) === String(stu.class_id)) : undefined;
-    const programName = cls?.program_name ?? programs.find((p) => String(p.id) === String(stu?.program_id ?? ''))?.name ?? null;
+    const stu = student;
+    const cls = studentClass;
+    const programName = yearPrograms.find((p) => String(p.id) === programId)?.name
+      ?? cls?.program_name ?? programs.find((p) => String(p.id) === String(stu?.program_id ?? ''))?.name ?? null;
     return [FEE_TYPE_DESCRIPTION[(form.feeType ?? 'tuition') as PaymentFeeType], cls?.level ?? stu?.year ?? null, programName, selectedYear?.name ?? null]
       .filter((part): part is string => !!part && String(part).trim() !== '')
       .join(' — ');
-  }, [students, classes, programs, form.studentId, form.feeType, selectedYear]);
+  }, [student, studentClass, yearPrograms, programs, programId, form.feeType, selectedYear]);
   useEffect(() => {
     if (!payment && !descriptionTouched) setForm((f) => (f.description === autoDescription ? f : { ...f, description: autoDescription }));
   }, [autoDescription, descriptionTouched, payment]);
@@ -566,13 +593,46 @@ function PaymentModal({
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof PaymentInput>(k: K, v: PaymentInput[K]) => setForm((f) => ({ ...f, [k]: v }));
 
+  // Currency (feedback #498): DT, Euro or Dollar. A foreign payment is entered in that currency at
+  // a rate (DT per unit); the DT value — what every total uses — is derived from the two.
+  const [currency, setCurrency] = useState<PaymentCurrency>('TND');
+  const [original, setOriginal] = useState(0);
+  const [rate, setRate] = useState('');
+  const [amountTouched, setAmountTouched] = useState(false);
+  const foreign = currency !== 'TND';
+  const rateNum = parseAmount(rate);
+  const amountDt = foreign ? Math.round(original * rateNum * 100) / 100 : Number(form.amount) || 0;
+  function pickCurrency(c: PaymentCurrency) {
+    setCurrency(c);
+    if (c === 'TND') return;
+    // Offer the rate last used for this currency; the admin still confirms or changes it.
+    try { setRate(localStorage.getItem(`eduscola.fx.${c}`) ?? ''); } catch { setRate(''); }
+  }
+  // The fee list quotes the amount: the template of this filière and fee type — the student's level
+  // when one matches, otherwise the "every level" row — in euros when the payment is in euros.
+  const level = String(studentClass?.level ?? student?.year ?? '').trim().toLowerCase();
+  const template = useMemo(() => {
+    if (payment || !programId) return null;
+    const rows = templates.filter(
+      (t) => String(t.programId ?? '') === programId && t.feeType === (form.feeType ?? 'tuition')
+        && (!t.academicYearId || !academicYearId || String(t.academicYearId) === String(academicYearId)),
+    );
+    return rows.find((t) => level && String(t.level ?? '').trim().toLowerCase() === level) ?? rows.find((t) => !t.level) ?? rows[0] ?? null;
+  }, [payment, programId, templates, form.feeType, academicYearId, level]);
+  const quoted = template ? (currency === 'EUR' ? template.amountEur ?? null : currency === 'TND' ? template.amount : null) : null;
+  useEffect(() => {
+    if (payment || amountTouched || quoted == null) return;
+    if (foreign) setOriginal(quoted); else set('amount', quoted);
+  }, [quoted, foreign, amountTouched, payment]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
     setError(null);
     try {
-      const amount = Number(form.amount);
+      const amount = payment ? Number(form.amount) : amountDt;
       if (!(amount > 0)) throw new Error('Amount must be greater than 0');
+      if (!payment && foreign && !(rateNum > 0)) throw new Error('Saisissez le taux de change (DT pour 1 ' + currency + ')');
       if (!form.studentId) throw new Error('Please select a student');
       if (payment) {
         await apiUpdatePayment(payment.id, {
@@ -597,10 +657,12 @@ function PaymentModal({
           paymentMethod: form.paymentMethod,
           direction: form.direction ?? 'in',
           settle: true,
+          ...(foreign ? { currency, originalAmount: original, exchangeRate: rateNum } : {}),
           academicYearId,
           templateFields,
         });
       }
+      if (!payment && foreign) { try { localStorage.setItem(`eduscola.fx.${currency}`, rate); } catch { /* optional convenience */ } }
       await onSaved();
     } catch (err) {
       setError((err as Error).message);
@@ -637,8 +699,20 @@ function PaymentModal({
             <select> (two widgets for one choice, feedback on iteam_university
             with ~2 050 students). Typing IS the filtering; see StudentPicker. */}
         <div className="sm:col-span-2">
-          <StudentPicker students={students} value={form.studentId} onChange={(sid) => set('studentId', sid)} required autoFocus={!payment} />
+          <StudentPicker students={students} value={form.studentId} onChange={(sid) => { set('studentId', sid); setProgramTouched(false); }} required autoFocus={!payment} />
         </div>
+        {!payment && (
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Filière</label>
+            <select className="field" value={programId} onChange={(e) => { setProgramId(e.target.value); setProgramTouched(true); }}>
+              <option value="">— Aucune —</option>
+              {yearPrograms.map((p) => <option key={p.id} value={String(p.id)}>{p.name}</option>)}
+            </select>
+            <p className="mt-1 text-xs text-surface-400">
+              Filières de l'année universitaire sélectionnée{selectedYear?.name ? ` (${selectedYear.name})` : ''}. Elle détermine le montant de la liste des frais et la description.
+            </p>
+          </div>
+        )}
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Fee type</label>
           <select className="field" value={form.feeType ?? 'tuition'} onChange={(e) => set('feeType', e.target.value as PaymentFeeType)} required>
@@ -653,8 +727,37 @@ function PaymentModal({
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Amount</label>
-          <AmountInput value={Number(form.amount) || 0} onChange={(n) => set('amount', n)} required />
+          {payment || !foreign ? (
+            <AmountInput value={Number(form.amount) || 0} onChange={(n) => { setAmountTouched(true); set('amount', n); }} required />
+          ) : (
+            <AmountInput value={original} currency={currency} onChange={(n) => { setAmountTouched(true); setOriginal(n); }} required />
+          )}
+          {!payment && template && quoted != null && (
+            <p className="mt-1 text-xs text-surface-400">Liste des frais : {template.name} — {quoted.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} {foreign ? currency : 'DT'}</p>
+          )}
+          {!payment && template && quoted == null && (
+            <p className="mt-1 text-xs text-surface-400">Pas de prix en {currency} dans la liste des frais : saisissez le montant.</p>
+          )}
         </div>
+        {!payment && (
+          <>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Devise</label>
+              <select className="field" value={currency} onChange={(e) => { setAmountTouched(false); pickCurrency(e.target.value as PaymentCurrency); }}>
+                <option value="TND">DT (TND)</option>
+                <option value="EUR">Euro (EUR)</option>
+                <option value="USD">Dollar (USD)</option>
+              </select>
+            </div>
+            {foreign && (
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Taux de change</label>
+                <AmountInput value={rateNum} onChange={(n) => setRate(n ? String(n) : '')} currency={`DT / ${currency}`} decimals={4} required />
+                <p className="mt-1 text-xs text-surface-400">Valeur en DT : <span className="font-medium tabular-nums">{money(amountDt)}</span></p>
+              </div>
+            )}
+          </>
+        )}
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Due date</label>
           <input className="field" type="date" value={form.dueDate} onChange={(e) => set('dueDate', e.target.value)} required />

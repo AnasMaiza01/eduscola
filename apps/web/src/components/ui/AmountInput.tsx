@@ -13,15 +13,17 @@ export function parseAmount(text: string): number {
  * keyboard: clearing the box snaps it to "0", "12." loses its dot, and a French
  * keyboard's comma is rejected. This one keeps what was typed as text, accepts
  * "," or ".", ignores anything that is not a digit/separator, caps decimals at
- * two, selects the content on focus (the amount is usually pre-filled) and shows
+ * two (more for a rate), selects the content on focus (the amount is usually pre-filled) and shows
  * the currency as a suffix. The parent still receives a plain number.
  */
 export function AmountInput({
-  value, onChange, currency = 'DT', required, autoFocus, id,
+  value, onChange, currency = 'DT', decimals = 2, required, autoFocus, id,
 }: {
   value: number;
   onChange: (amount: number) => void;
   currency?: string;
+  /** Digits allowed after the separator — 2 for money, more for an exchange rate. */
+  decimals?: number;
   required?: boolean;
   autoFocus?: boolean;
   id?: string;
@@ -47,7 +49,7 @@ export function AmountInput({
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => {
           const raw = e.target.value;
-          if (!/^[\d\s]*[.,]?\d{0,2}$/.test(raw)) return;
+          if (!new RegExp(`^[\\d\\s]*[.,]?\\d{0,${decimals}}$`).test(raw)) return;
           setText(raw);
           onChange(parseAmount(raw));
         }}

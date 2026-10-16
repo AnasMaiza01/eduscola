@@ -32,6 +32,9 @@ export type PaymentFeeType = (typeof PAYMENT_FEE_TYPES)[number];
 /** Règlement: money received from the student (Encaissement) or paid back out to them (Décaissement). */
 export const PAYMENT_DIRECTIONS = ['in', 'out'] as const;
 export type PaymentDirection = (typeof PAYMENT_DIRECTIONS)[number];
+/** Currencies a payment can be taken in (feedback #498). `amount` is always the DT value; totals never mix currencies. */
+export const PAYMENT_CURRENCIES = ['TND', 'EUR', 'USD'] as const;
+export type PaymentCurrency = (typeof PAYMENT_CURRENCIES)[number];
 export const PAYMENT_METHODS = ['cash', 'cheque', 'bank_transfer', 'versement', 'western_union', 'mobile_money', 'card'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
@@ -55,6 +58,14 @@ export const CreatePaymentSchema = blankToUndefined(
   paymentMethod: z.enum(PAYMENT_METHODS).default('cash'),
   /** Encaissement ('in', default) or Décaissement ('out', a refund paid back to the student). */
   direction: z.enum(PAYMENT_DIRECTIONS).default('in'),
+  /**
+   * Foreign-currency payment (feedback #498): `originalAmount` in `currency` at `exchangeRate`
+   * (DT per 1 unit). The server derives `amount` (the DT value every roll-up uses) from the two,
+   * so a client cannot send a total that disagrees with them.
+   */
+  currency: z.enum(PAYMENT_CURRENCIES).default('TND'),
+  originalAmount: z.number().positive().optional(),
+  exchangeRate: z.number().positive().optional(),
   /**
    * Record the payment in the same step (feedback #501): a receipt for the full amount
    * is created with `paymentMethod`, which settles the charge through the normal path.
@@ -133,6 +144,12 @@ export interface PaymentResponse {
   status: PaymentStatus;
   paymentDate: string | null;
   description: string | null;
+  /** Currency the payment was taken in; `amount` is always its DT value. */
+  currency: PaymentCurrency;
+  /** Amount in `currency` (null for DT). */
+  originalAmount: number | null;
+  /** DT per 1 unit of `currency` (null for DT). */
+  exchangeRate: number | null;
   /** 'in' = Encaissement, 'out' = Décaissement (refund). */
   direction: PaymentDirection;
   feeType: PaymentFeeType;

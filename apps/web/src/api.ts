@@ -3100,6 +3100,10 @@ export interface Payment {
   status: PaymentStatus;
   /** 'out' = Décaissement (refund). Absent on rows from before the column existed. */
   direction?: PaymentDirection;
+  /** `amount` is always the DT value; these describe a payment taken in another currency. */
+  currency?: PaymentCurrency;
+  originalAmount?: number | null;
+  exchangeRate?: number | null;
   paymentDate: string | null;
   description: string | null;
   feeType: PaymentFeeType;
@@ -3114,6 +3118,7 @@ export interface Payment {
 }
 
 export type PaymentDirection = 'in' | 'out';
+export type PaymentCurrency = 'TND' | 'EUR' | 'USD';
 
 export interface PaymentInput {
   studentId: string;
@@ -3127,6 +3132,10 @@ export interface PaymentInput {
   direction?: PaymentDirection;
   /** Record the payment in the same step (a receipt for the full amount → status paid). */
   settle?: boolean;
+  /** Foreign-currency payment: the server derives the DT `amount` from originalAmount × exchangeRate. */
+  currency?: PaymentCurrency;
+  originalAmount?: number;
+  exchangeRate?: number;
   invoiceNumber?: string;
   reference?: string | null;
   academicYearId?: string | null;
@@ -3264,6 +3273,10 @@ export interface FeeTemplate {
   name: string;
   feeType: PaymentFeeType;
   amount: number;
+  /** Separately quoted euro price (international students); null when none. */
+  amountEur?: number | null;
+  /** Year of the programme this fee applies to; null = every level. */
+  level?: string | null;
   programId: string | null;
   programName: string | null;
   academicYearId: string | null;
