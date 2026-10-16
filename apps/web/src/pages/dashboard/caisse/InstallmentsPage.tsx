@@ -380,8 +380,6 @@ function CreatePlanModal({
     }
   }
 
-  const feeLabel = (t: FeeTemplate) => `${t.name} — ${money(t.amount)}`;
-
   return (
     <Modal
       onClose={onClose}
@@ -416,7 +414,6 @@ function CreatePlanModal({
           onAmount={setCustomEnrolment}
           disabled={!student}
           emptyHint={student && enrolmentOptions.length === 0 ? 'No enrolment fee defined for this filière.' : undefined}
-          optionLabel={feeLabel}
         />
         <FeeChoice
           label="Tuition fee"
@@ -429,7 +426,6 @@ function CreatePlanModal({
           onAmount={setCustomTuition}
           disabled={!student}
           emptyHint={student && tuitionOptions.length === 0 ? 'No tuition fee defined for this filière.' : undefined}
-          optionLabel={feeLabel}
         />
         {fieldErrors.fee && <p className="-mt-2 text-xs text-red-600">{fieldErrors.fee}</p>}
 
@@ -498,7 +494,7 @@ function CreatePlanModal({
 
 /** One fee line of the payment sheet: Standard (pick from the filière's fee list) or Customized (type the amount). */
 function FeeChoice({
-  label, custom, onCustom, options, templateId, onTemplate, amount, onAmount, disabled, emptyHint, optionLabel,
+  label, custom, onCustom, options, templateId, onTemplate, amount, onAmount, disabled, emptyHint,
 }: {
   label: string;
   custom: boolean;
@@ -510,9 +506,9 @@ function FeeChoice({
   onAmount: (v: string) => void;
   disabled: boolean;
   emptyHint?: string;
-  optionLabel: (t: FeeTemplate) => string;
 }) {
   const group = `fee-mode-${label}`;
+  const picked = options.find((t) => t.id === templateId);
   return (
     <div className="space-y-1.5">
       <div role="radiogroup" aria-label={label} className="flex items-center gap-4 text-sm">
@@ -536,11 +532,12 @@ function FeeChoice({
           placeholder="0.00"
         />
       ) : (
-        <Field label={<span className="sr-only">{label}</span>} hint={emptyHint}>
+        // The list shows names only; the price sits in gray under the field (feedback #497).
+        <Field label={<span className="sr-only">{label}</span>} hint={picked ? money(picked.amount) : emptyHint}>
           {(a11y) => (
             <select {...a11y} className="field" value={templateId} disabled={disabled} onChange={(e) => onTemplate(e.target.value)}>
               <option value="">— None —</option>
-              {options.map((t) => <option key={t.id} value={t.id}>{optionLabel(t)}</option>)}
+              {options.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           )}
         </Field>
