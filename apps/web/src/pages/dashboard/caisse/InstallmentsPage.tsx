@@ -75,7 +75,7 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
 
   const addButton = mayWrite ? (
     <button className="btn-primary" onClick={() => setShowCreate(true)}>
-      <Plus size={16} /> New Plan
+      <Plus size={16} /> New Fiche
     </button>
   ) : null;
 
@@ -132,7 +132,7 @@ export function InstallmentsPage({ embedded = false }: { embedded?: boolean } = 
             action={
               mayWrite ? (
                 <button className="btn-primary" onClick={() => setShowCreate(true)}>
-                  <Plus size={16} /> New Plan
+                  <Plus size={16} /> New Fiche
                 </button>
               ) : undefined
             }

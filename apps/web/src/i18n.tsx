@@ -410,7 +410,7 @@ export const FR: Record<string, string> = {
   'Delete expense?': 'Supprimer la dépense ?',
 // Installments
   'Installment Plans': 'Plans de paiement',
-  'New Plan': 'Nouveau plan',
+  'New Fiche': 'Nouveau Fiche',
   'No installment plans created': 'Aucun plan de paiement créé',
   'Delete plan?': 'Supprimer le plan ?',
   'Mark Paid': 'Marquer payé',
