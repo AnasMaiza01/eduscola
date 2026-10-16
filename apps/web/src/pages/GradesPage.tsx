@@ -41,6 +41,7 @@ import { downloadCsv } from '../utils/exportCsv';
 import { useAuth } from '../auth';
 import { useChild } from '../child-context';
 import { Overlay, modalHost } from '../components/ui/Modal';
+import { ClassAverages } from '../components/ClassAverages';
 
 const fmt = (n: number | null) => (n === null ? '—' : n.toFixed(2));
 
@@ -913,6 +914,15 @@ function StaffGrades({ moduleTitle }: { moduleTitle: string }) {
             </div>
           )}
         </div>
+      )}
+
+      {/* Moyennes de la classe (feedback #516): the former Moyennes tab, for the class being graded. */}
+      {selected && (
+        <ClassAverages
+          classId={selected}
+          klass={classes.find((c) => String(c.id) === String(selected)) ?? null}
+          courseId={selectedCourse || undefined}
+        />
       )}
     </div>
   );
