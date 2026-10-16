@@ -8,6 +8,7 @@ import { useAcademicYear } from '../academic-year';
 import { useAuth } from '../auth';
 import { useToast } from '../toast';
 import { useClassSubjects } from '../hooks/useClassSubjects';
+import { EntityPicker } from './EntityPicker';
 
 /**
  * "Saisie des notes", reset: pick a class, pick one of its subjects, and read the students' marks
@@ -59,6 +60,7 @@ export function StudentMarksTable() {
 
   const klass = useMemo(() => classes.find((c) => String(c.id) === classId) ?? null, [classes, classId]);
   const classSubjects = useClassSubjects(klass);
+  const classOptions = useMemo(() => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.course_name ?? null })), [classes]);
 
   useEffect(() => {
     setCourseId('');
@@ -102,13 +104,16 @@ export function StudentMarksTable() {
   return (
     <div className="space-y-4">
       <div className="card flex flex-wrap items-end gap-3">
-        <label className="text-xs text-surface-500">
-          <span className="mb-1 block">Classe</span>
-          <select className="field h-9 w-64" value={classId} onChange={(e) => setClassId(e.target.value)}>
-            <option value="">Choisir une classe…</option>
-            {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-        </label>
+        <div className="w-80">
+          <EntityPicker
+            label="Classe"
+            options={classOptions}
+            value={classId}
+            onChange={setClassId}
+            placeholder="Rechercher une classe…"
+            emptyText="Aucune classe"
+          />
+        </div>
         <label className="text-xs text-surface-500">
           <span className="mb-1 block">Matière</span>
           <select className="field h-9 w-80" value={courseId} disabled={!classId} onChange={(e) => setCourseId(e.target.value)}>
