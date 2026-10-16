@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import {
-  apiAuthMe, apiGetClassStudents, apiGradesByClass, apiListClasses, apiListCourseTeachers, apiListTeachers,
-  ClassItem, CourseTeacherAssignment, Grade, RosterStudent,
+  apiAuthMe, apiBulkCreateGrades, apiDeleteGrade, apiGetClassStudents, apiGradesByClass, apiListClasses, apiListCourseTeachers,
+  apiListTeachers, apiUpdateGrade, ClassItem, CourseTeacherAssignment, Grade, GradeCategory, RosterStudent,
 } from '../api';
 import { useAcademicYear } from '../academic-year';
 import { useAuth } from '../auth';
+import { useSubscription } from '../subscription';
 import { useToast } from '../toast';
 import { useClassSubjects } from '../hooks/useClassSubjects';
 import { EntityPicker } from './EntityPicker';
@@ -13,23 +14,32 @@ import { EntityPicker } from './EntityPicker';
 /**
  * "Saisie des notes", reset: pick a class, pick one of its subjects, and read the students' marks
  * in a table — one row per student, one column per kind of mark, every mark of that subject listed
- * in its cell. Read-only for now; what happens next on this page is decided step by step.
+ * in its cell. Marks are typed straight into the cells (feedback #482), and WHICH columns a person
+ * may type in depends on who they are: a teacher enters CC and DS marks only; an admin enters every
+ * kind, the exam included. The server enforces the same rule (the gateway refuses a teacher's exam
+ * or retake mark); the form only follows it.
  *
  * Subjects come from the class (the filière's plan for its year plus the subjects it has a teacher
  * for). A teacher is offered only the subjects they teach in that class.
  */
 
-const COLUMNS: Array<{ key: string; label: string; categories: string[] }> = [
-  { key: 'cc', label: 'CC', categories: ['cc', 'project'] },
-  { key: 'ds', label: 'DS', categories: ['ds'] },
-  { key: 'exam', label: 'Examen', categories: ['exam'] },
+/** `category` is what a NEW mark typed in that column is stored as; `categories` is what the column displays. */
+const COLUMNS: Array<{ key: string; label: string; category: GradeCategory; categories: string[]; teacher: boolean }> = [
+  { key: 'cc', label: 'CC', category: 'cc', categories: ['cc', 'project'], teacher: true },
+  { key: 'ds', label: 'DS', category: 'ds', categories: ['ds'], teacher: true },
+  { key: 'exam', label: 'Examen', category: 'exam', categories: ['exam'], teacher: false },
 ];
+type Column = (typeof COLUMNS)[number];
+const decimal = (v: string) => v.replace(/,/g, '.').replace(/[^0-9.]/g, '');
 
 export function StudentMarksTable() {
   const toast = useToast();
   const { user } = useAuth();
   const { academicYearId } = useAcademicYear();
   const isTeacher = user?.role === 'Teacher';
+  const mayWrite = useSubscription().canWrite('grades');
+  // Who may type in which column: a teacher CC and DS; an admin everything; any other role nothing.
+  const canEditColumn = (col: Column) => mayWrite && (user?.role === 'Admin' || (isTeacher && col.teacher));
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [myTeacherId, setMyTeacherId] = useState<string | null>(null);
   const [classId, setClassId] = useState('');
@@ -38,6 +48,9 @@ export function StudentMarksTable() {
   const [grades, setGrades] = useState<Grade[]>([]);
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[]>([]);
   const [loading, setLoading] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [extra, setExtra] = useState<Record<string, number>>({});
+  const [saving, setSaving] = useState<string | null>(null);
 
   // GET /classes is already scoped to a teacher's own classes (ScopeService).
   useEffect(() => {
@@ -65,6 +78,8 @@ export function StudentMarksTable() {
     setRoster([]);
     setGrades([]);
     setAssignments([]);
+    setDrafts({});
+    setExtra({});
     if (!classId) return;
     let live = true;
     setLoading(true);
@@ -87,6 +102,7 @@ export function StudentMarksTable() {
     return mine.size ? all.filter((s) => mine.has(s.id)) : all;
   }, [classSubjects, assignments, isTeacher, myTeacherId]);
   useEffect(() => { if (subjects.length === 1) setCourseId(subjects[0].id); }, [subjects]);
+  useEffect(() => { setDrafts({}); setExtra({}); }, [courseId]);
 
   const bySubject = useMemo(() => {
     const map = new Map<string, Grade[]>();
@@ -97,6 +113,51 @@ export function StudentMarksTable() {
     for (const list of map.values()) list.sort((a, b) => a.date.localeCompare(b.date) || Number(a.id) - Number(b.id));
     return map;
   }, [grades, courseId]);
+
+  const cellKey = (sid: string, col: string) => `${sid}:${col}`;
+  const inputKey = (sid: string, col: string, i: number) => `${sid}:${col}:${i}`;
+  const cellMarks = (sid: string, col: Column) => (bySubject.get(sid) ?? []).filter((g) => col.categories.includes(g.category));
+
+  /** A cell saves when it loses focus: a new value updates the mark, a cleared one deletes it, a value in a new box creates one. */
+  async function commit(sid: string, col: Column, i: number) {
+    const k = inputKey(sid, col.key, i);
+    const draft = drafts[k];
+    if (draft === undefined) return;
+    const done = () => setDrafts((d) => { const { [k]: _gone, ...rest } = d; return rest; });
+    const existing = cellMarks(sid, col)[i];
+    const raw = draft.trim();
+    if (raw === '' && !existing) return done();
+    const value = Number(raw);
+    if (raw !== '' && (!Number.isFinite(value) || value < 0 || value > 20)) {
+      toast('La note doit être comprise entre 0 et 20.', 'error');
+      return done();
+    }
+    if (existing && raw !== '' && value === existing.value) return done();
+    setSaving(k);
+    try {
+      if (existing && raw === '') {
+        await apiDeleteGrade(existing.id);
+        setGrades((g) => g.filter((x) => x.id !== existing.id));
+      } else if (existing) {
+        const updated = await apiUpdateGrade(existing.id, { value });
+        setGrades((g) => g.map((x) => (x.id === existing.id ? { ...x, ...updated } : x)));
+      } else {
+        const created = await apiBulkCreateGrades({
+          classId, courseId, type: col.key, category: col.category, teacherId: myTeacherId ?? undefined, academicYearId,
+          grades: [{ studentId: sid, value, coefficient: 1 }],
+        });
+        setGrades((g) => [...g, ...created.grades]);
+        // The new mark now exists, so the extra box that held it is no longer needed.
+        setExtra((x) => ({ ...x, [cellKey(sid, col.key)]: Math.max(0, (x[cellKey(sid, col.key)] ?? 0) - 1) }));
+      }
+      done();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+      done();
+    } finally {
+      setSaving(null);
+    }
+  }
 
   const subjectName = subjects.find((s) => s.id === courseId)?.name;
   return (
@@ -132,14 +193,19 @@ export function StudentMarksTable() {
           <div className="card p-0 overflow-hidden">
             <div className="border-b border-surface-200 px-4 py-3 dark:border-surface-800">
               <p className="font-semibold">{subjectName}</p>
-              <p className="text-xs text-surface-500">{klass?.name} · {roster.length} étudiant{roster.length > 1 ? 's' : ''}</p>
+              <p className="text-xs text-surface-500">
+                {klass?.name} · {roster.length} étudiant{roster.length > 1 ? 's' : ''}
+                {mayWrite ? (isTeacher ? ' · vous saisissez les notes CC et DS ; la colonne Examen est en lecture seule' : user?.role === 'Admin' ? ' · saisie de tous les types de notes' : '') : ' · lecture seule'}
+              </p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
                     <th className="px-4 py-2">Étudiant</th>
-                    {COLUMNS.map((c) => <th key={c.key} className="px-3 py-2">{c.label}</th>)}
+                    {COLUMNS.map((c) => (
+                      <th key={c.key} className="px-3 py-2" title={canEditColumn(c) ? undefined : 'Lecture seule pour votre rôle'}>{c.label}</th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
@@ -149,14 +215,50 @@ export function StudentMarksTable() {
                       <tr key={r.id}>
                         <td className="px-4 py-2 font-medium">{r.name ?? `#${r.id}`}</td>
                         {COLUMNS.map((c) => {
+                          const sid = String(r.id);
                           const cell = marks.filter((g) => c.categories.includes(g.category));
+                          if (!canEditColumn(c)) {
+                            return (
+                              <td key={c.key} className="px-3 py-2 tabular-nums text-surface-500">
+                                {cell.length === 0 ? <span className="text-surface-300">—</span> : (
+                                  <span className="flex flex-wrap gap-x-2">
+                                    {cell.map((g) => <span key={g.id} title={`${g.date}${g.coefficient !== 1 ? ` · coef. ${g.coefficient}` : ''}`}>{g.value}</span>)}
+                                  </span>
+                                )}
+                              </td>
+                            );
+                          }
+                          const boxes = cell.length + (extra[cellKey(sid, c.key)] ?? 0);
+                          const shown = (i: number) => drafts[inputKey(sid, c.key, i)] ?? (cell[i] ? String(cell[i].value) : '');
                           return (
-                            <td key={c.key} className="px-3 py-2 tabular-nums">
-                              {cell.length === 0 ? <span className="text-surface-300">—</span> : (
-                                <span className="flex flex-wrap gap-x-2">
-                                  {cell.map((g) => <span key={g.id} title={`${g.date}${g.coefficient !== 1 ? ` · coef. ${g.coefficient}` : ''}`}>{g.value}</span>)}
-                                </span>
-                              )}
+                            <td key={c.key} className="px-2 py-1">
+                              <div className="flex flex-wrap items-center gap-1">
+                                {Array.from({ length: Math.max(boxes, 1) }, (_, i) => (
+                                  <input
+                                    key={i}
+                                    className="field h-8 w-14 px-1 text-center tabular-nums"
+                                    inputMode="decimal"
+                                    value={shown(i)}
+                                    disabled={saving === inputKey(sid, c.key, i)}
+                                    aria-label={`${r.name ?? sid} — ${c.label}${boxes > 1 ? ` ${i + 1}` : ''}`}
+                                    title={cell[i] ? `${cell[i].date}${cell[i].coefficient !== 1 ? ` · coef. ${cell[i].coefficient}` : ''}` : undefined}
+                                    onChange={(e) => setDrafts((d) => ({ ...d, [inputKey(sid, c.key, i)]: decimal(e.target.value) }))}
+                                    onBlur={() => void commit(sid, c, i)}
+                                    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                                  />
+                                ))}
+                                {cell.length > 0 && (extra[cellKey(sid, c.key)] ?? 0) === 0 && (
+                                  <button
+                                    type="button"
+                                    className="grid h-6 w-6 place-items-center rounded-md text-surface-400 hover:bg-surface-100 hover:text-surface-700 dark:hover:bg-surface-800"
+                                    title={`Ajouter une note ${c.label}`}
+                                    aria-label={`Ajouter une note ${c.label} à ${r.name ?? sid}`}
+                                    onClick={() => setExtra((x) => ({ ...x, [cellKey(sid, c.key)]: 1 }))}
+                                  >
+                                    +
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           );
                         })}
