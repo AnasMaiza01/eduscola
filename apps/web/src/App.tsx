@@ -263,7 +263,10 @@ export default function App() {
     <AuthProvider>
       <I18nProvider>
       <ToastProvider>
-      <BrowserRouter>
+      {/* Opt in to React Router v7 behaviour now (silences the dev warnings): state updates run in
+          startTransition, and relative paths inside splat routes resolve the v7 way — the only splat
+          route here redirects to an absolute "/", so nothing relative changes. */}
+      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         {/* BrandingProvider wraps the whole app (sign-in and dashboard are both
             white-labelled) but sits INSIDE the router so it can react to route
             changes: a tenant's theme applies only on the tenant's own surfaces
