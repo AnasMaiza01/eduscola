@@ -23,7 +23,6 @@ import {
   PaymentMethod,
   PAYMENT_METHODS,
   PaymentFeeType,
-  PAYMENT_FEE_TYPES,
   apiGetTemplateFields,
   TemplateFieldsResponse,
   PaymentSummary,
@@ -47,6 +46,9 @@ function humanizeToken(token: string): string {
   const spaced = token.replace(/[_]+/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').trim();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
 }
+
+/** The fee types a payment can be recorded for (feedback #500), in the order offered. */
+const FORM_FEE_TYPES: PaymentFeeType[] = ['registration', 'tuition'];
 
 /** What a charge is FOR — printed on the receipt as "Objet : Frais de …". */
 const FEE_TYPE_LABEL: Record<PaymentFeeType, string> = {
@@ -640,7 +642,9 @@ function PaymentModal({
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Fee type</label>
           <select className="field" value={form.feeType ?? 'tuition'} onChange={(e) => set('feeType', e.target.value as PaymentFeeType)} required>
-            {PAYMENT_FEE_TYPES.map((ft) => (
+            {/* Inscription or Scolarité only (feedback #500). A legacy row of another type keeps its
+                type in the list, so opening it for edit does not silently re-type it. */}
+            {[...FORM_FEE_TYPES, ...(payment && !FORM_FEE_TYPES.includes(payment.feeType) ? [payment.feeType] : [])].map((ft) => (
               <option key={ft} value={ft}>
                 {FEE_TYPE_LABEL[ft]}
               </option>

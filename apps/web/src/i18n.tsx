@@ -737,6 +737,7 @@ export const FR: Record<string, string> = {
   'Tuition fee': 'Frais de scolarité',
   'Tuition': 'Scolarité',
   'Registration': 'Inscription',
+  'Fee type': 'Type de frais',
   'Scholarship applied': 'Bourse appliquée',
   'Installments': 'Échéances',
   'Total to pay': 'Total à payer',
