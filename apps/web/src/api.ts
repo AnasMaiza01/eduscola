@@ -3604,6 +3604,12 @@ export interface PeriodSummary { credits: number; debits: number; net: number; c
 export interface PlanItem {
   id: string; label: string; totalAmount: number; installmentCount: number;
   startDate: string; description: string | null; createdAt: string; updatedAt: string;
+  studentId: string | null;
+  enrolmentFeeId: string | null; enrolmentAmount: number | null;
+  tuitionFeeId: string | null; tuitionAmount: number | null;
+  scholarshipPercent: number | null;
+  /** tuitionAmount after the scholarship %. */
+  tuitionNetAmount: number | null;
   installments: InstallmentItem[];
 }
 export interface InstallmentItem {
@@ -3725,7 +3731,11 @@ export async function apiListPlans(): Promise<PlanItem[]> {
 }
 
 /** POST /cash/plans */
-export async function apiCreatePlan(input: { label: string; totalAmount: number; installmentCount: number; startDate: string; description?: string }): Promise<PlanItem> {
+export async function apiCreatePlan(input: {
+  label: string; totalAmount?: number; installmentCount: number; startDate: string; description?: string;
+  studentId?: string; enrolmentFeeId?: string; enrolmentAmount?: number;
+  tuitionFeeId?: string; tuitionAmount?: number; scholarshipPercent?: number;
+}): Promise<PlanItem> {
   const res = await fetch(`${BASE}/cash/plans`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() },
     body: JSON.stringify(input),

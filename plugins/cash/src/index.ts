@@ -8,12 +8,12 @@ import {
 
 interface ExpenseRow { id: string; description: string; amount: number; category: string; status: string; paid_at: string | null; paid_by: string | null; notes: string | null; created_at: string; updated_at: string; }
 interface TxRow { id: string; type: string; amount: number; description: string; category: string | null; reference_type: string | null; reference_id: string | null; balance_after: number; created_at: string; }
-interface PlanRow { id: string; label: string; total_amount: number; installment_count: number; start_date: string; description: string | null; created_at: string; updated_at: string; }
+interface PlanRow { id: string; label: string; total_amount: number; installment_count: number; start_date: string; description: string | null; student_id: string | null; enrolment_fee_id: string | null; enrolment_amount: number | null; tuition_fee_id: string | null; tuition_amount: number | null; scholarship_percent: number | null; created_at: string; updated_at: string; }
 interface InstRow { id: string; plan_id: string; amount: number; due_date: string; paid_at: string | null; notes: string | null; created_at: string; updated_at: string; }
 
 const EXP_COLUMNS = `id, description, amount::float8 AS amount, category, status, paid_at::text AS paid_at, paid_by, notes, created_at, updated_at`;
 const TX_COLUMNS = `id, type, amount::float8 AS amount, description, category, reference_type, reference_id, balance_after::float8 AS balance_after, created_at`;
-const PLAN_COLUMNS = `id, label, total_amount::float8 AS total_amount, installment_count, start_date::text AS start_date, description, created_at, updated_at`;
+const PLAN_COLUMNS = `id, label, total_amount::float8 AS total_amount, installment_count, start_date::text AS start_date, description, student_id, enrolment_fee_id, enrolment_amount::float8 AS enrolment_amount, tuition_fee_id, tuition_amount::float8 AS tuition_amount, scholarship_percent::float8 AS scholarship_percent, created_at, updated_at`;
 const INST_COLUMNS = `id, plan_id, amount::float8 AS amount, due_date::text AS due_date, paid_at::text AS paid_at, notes, created_at, updated_at`;
 
 function mapExpense(r: ExpenseRow): ExpenseResponse {
@@ -22,8 +22,11 @@ function mapExpense(r: ExpenseRow): ExpenseResponse {
 function mapTransaction(r: TxRow): TransactionResponse {
   return { id: r.id, type: r.type as any, amount: r.amount, description: r.description, category: r.category, referenceType: r.reference_type, referenceId: r.reference_id, balanceAfter: r.balance_after, createdAt: r.created_at };
 }
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const netTuition = (tuition: number, pct: number | null) => round2(tuition * (1 - (pct ?? 0) / 100));
+
 function mapPlan(r: PlanRow): Omit<InstallmentPlanResponse, 'installments'> {
-  return { id: r.id, label: r.label, totalAmount: r.total_amount, installmentCount: r.installment_count, startDate: r.start_date, description: r.description, createdAt: r.created_at, updatedAt: r.updated_at };
+  return { id: r.id, label: r.label, totalAmount: r.total_amount, installmentCount: r.installment_count, startDate: r.start_date, description: r.description, studentId: r.student_id, enrolmentFeeId: r.enrolment_fee_id, enrolmentAmount: r.enrolment_amount, tuitionFeeId: r.tuition_fee_id, tuitionAmount: r.tuition_amount, scholarshipPercent: r.scholarship_percent, tuitionNetAmount: r.tuition_amount == null ? null : netTuition(r.tuition_amount, r.scholarship_percent), createdAt: r.created_at, updatedAt: r.updated_at };
 }
 function mapInstallment(r: InstRow): InstallmentResponse {
   return { id: r.id, planId: r.plan_id, amount: r.amount, dueDate: r.due_date, paidAt: r.paid_at, notes: r.notes, createdAt: r.created_at, updatedAt: r.updated_at };
@@ -121,6 +124,18 @@ const cash: PluginModule = {
             created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
           );
+        `,
+      },
+      {
+        // Feedback #490 — the plan becomes a per-student "fiche de paiement".
+        id: '0002_plan_student_sheet',
+        up: `
+          ALTER TABLE cash__installment_plan ADD COLUMN IF NOT EXISTS student_id TEXT;
+          ALTER TABLE cash__installment_plan ADD COLUMN IF NOT EXISTS enrolment_fee_id TEXT;
+          ALTER TABLE cash__installment_plan ADD COLUMN IF NOT EXISTS enrolment_amount NUMERIC;
+          ALTER TABLE cash__installment_plan ADD COLUMN IF NOT EXISTS tuition_fee_id TEXT;
+          ALTER TABLE cash__installment_plan ADD COLUMN IF NOT EXISTS tuition_amount NUMERIC;
+          ALTER TABLE cash__installment_plan ADD COLUMN IF NOT EXISTS scholarship_percent NUMERIC;
         `,
       },
     ],
@@ -367,12 +382,23 @@ const cash: PluginModule = {
       const parsed = CreateInstallmentPlanSchema.safeParse(payload);
       if (!parsed.success) throw new Error('label, totalAmount and installmentCount are required');
       const p = parsed.data;
-      const installmentAmount = Math.round((p.totalAmount / p.installmentCount) * 100) / 100;
-      const remainder = Math.round((p.totalAmount - installmentAmount * p.installmentCount) * 100) / 100;
+      const sheet = p.studentId != null;
+      if (sheet && p.installmentCount > 20) throw new Error('installmentCount must be between 1 and 20');
+      if (sheet && p.enrolmentAmount == null && p.tuitionAmount == null) throw new Error('an enrolment or tuition fee is required');
+      // The total of a student sheet is derived here, never trusted from the client:
+      // enrolment + tuition after the scholarship %.
+      const total = sheet
+        ? round2((p.enrolmentAmount ?? 0) + netTuition(p.tuitionAmount ?? 0, p.scholarshipPercent ?? null))
+        : p.totalAmount;
+      if (total == null || total <= 0) throw new Error('label, totalAmount and installmentCount are required');
+      p.totalAmount = total;
+      const installmentAmount = Math.round((total / p.installmentCount) * 100) / 100;
+      const remainder = Math.round((total - installmentAmount * p.installmentCount) * 100) / 100;
       const planId = await ctx.tx(async (t) => {
         const plans = await t.query<{ id: string }>(
-          `INSERT INTO cash__installment_plan (label, total_amount, installment_count, start_date, description) VALUES ($1,$2,$3,$4::date,$5) RETURNING id`,
-          [p.label, p.totalAmount, p.installmentCount, p.startDate, p.description?.trim() ?? null],
+          `INSERT INTO cash__installment_plan (label, total_amount, installment_count, start_date, description, student_id, enrolment_fee_id, enrolment_amount, tuition_fee_id, tuition_amount, scholarship_percent) VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+          [p.label, total, p.installmentCount, p.startDate, p.description?.trim() ?? null,
+            p.studentId ?? null, p.enrolmentFeeId ?? null, p.enrolmentAmount ?? null, p.tuitionFeeId ?? null, p.tuitionAmount ?? null, p.scholarshipPercent ?? null],
         );
         const pid = plans[0].id;
         for (let i = 0; i < p.installmentCount; i++) {

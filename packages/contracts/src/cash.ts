@@ -55,10 +55,20 @@ export type CreateTransactionDto = z.infer<typeof CreateTransactionSchema>;
 
 export const CreateInstallmentPlanSchema = z.object({
   label: z.string().min(1),
-  totalAmount: z.number().positive(),
+  /** Required for a free-form plan; ignored (recomputed) when the student-sheet fields are sent. */
+  totalAmount: z.number().positive().optional(),
   installmentCount: z.number().int().positive(),
   startDate: z.string().min(1),
   description: z.string().optional(),
+  // "Fiche de paiement Étudiant" (feedback #490): the plan belongs to a student and
+  // is priced from the filière's fee templates. Ids are plain TEXT (payments plugin,
+  // resolved over the bus by the UI); amounts are the template amounts at the time.
+  studentId: z.string().min(1).optional(),
+  enrolmentFeeId: z.string().min(1).optional(),
+  enrolmentAmount: z.number().min(0).optional(),
+  tuitionFeeId: z.string().min(1).optional(),
+  tuitionAmount: z.number().min(0).optional(),
+  scholarshipPercent: z.number().min(0).max(100).optional(),
 });
 export type CreateInstallmentPlanDto = z.infer<typeof CreateInstallmentPlanSchema>;
 
@@ -126,6 +136,14 @@ export interface InstallmentPlanResponse {
   installmentCount: number;
   startDate: string;
   description: string | null;
+  studentId: string | null;
+  enrolmentFeeId: string | null;
+  enrolmentAmount: number | null;
+  tuitionFeeId: string | null;
+  tuitionAmount: number | null;
+  scholarshipPercent: number | null;
+  /** tuitionAmount after the scholarship %; null when no tuition fee is on the sheet. */
+  tuitionNetAmount: number | null;
   createdAt: string;
   updatedAt: string;
   installments: InstallmentResponse[];

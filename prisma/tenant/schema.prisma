@@ -236,6 +236,12 @@ model CashInstallmentPlan {
   installment_count Int
   start_date        DateTime @db.Date
   description       String?
+  student_id          String?
+  enrolment_fee_id    String?
+  enrolment_amount    Decimal? @db.Decimal
+  tuition_fee_id      String?
+  tuition_amount      Decimal? @db.Decimal
+  scholarship_percent Decimal? @db.Decimal
   created_at        DateTime @default(now()) @db.Timestamptz(6)
   updated_at        DateTime @default(now()) @db.Timestamptz(6)
 
