@@ -293,8 +293,10 @@ function CreatePlanModal({
   const [studentId, setStudentId] = useState('');
   const [enrolmentFeeId, setEnrolmentFeeId] = useState('');
   const [tuitionFeeId, setTuitionFeeId] = useState('');
-  // Standard = fees from the filière's fee list; Customized = the admin types the amounts (feedback #494).
-  const [mode, setMode] = useState<'standard' | 'custom'>('standard');
+  // Standard = the fee from the filière's fee list; Customized = the admin types the amount (feedback #494).
+  // Chosen per fee (feedback #496): standard enrolment + customized tuition, or the opposite.
+  const [enrolmentCustom, setEnrolmentCustom] = useState(false);
+  const [tuitionCustom, setTuitionCustom] = useState(false);
   const [customEnrolment, setCustomEnrolment] = useState('');
   const [customTuition, setCustomTuition] = useState('');
   const [scholarshipPercent, setScholarshipPercent] = useState('0');
@@ -318,13 +320,12 @@ function CreatePlanModal({
   const forStudent = templates.filter((t) => !t.programId || !student?.program_id || String(t.programId) === String(student.program_id));
   const enrolmentOptions = forStudent.filter((t) => t.feeType === 'registration');
   const tuitionOptions = forStudent.filter((t) => t.feeType === 'tuition');
-  const custom = mode === 'custom';
   const parseAmount = (v: string) => { const n = parseFloat(v); return v.trim() !== '' && !isNaN(n) && n >= 0 ? n : null; };
-  const enrolmentTpl = custom ? null : enrolmentOptions.find((t) => t.id === enrolmentFeeId) ?? null;
-  const tuitionTpl = custom ? null : tuitionOptions.find((t) => t.id === tuitionFeeId) ?? null;
-  // One shape for both modes: the amount that goes on the sheet, and the template it came from (none when typed).
-  const enrolment = custom ? (parseAmount(customEnrolment) != null ? { id: undefined, amount: parseAmount(customEnrolment) as number } : null) : enrolmentTpl;
-  const tuition = custom ? (parseAmount(customTuition) != null ? { id: undefined, amount: parseAmount(customTuition) as number } : null) : tuitionTpl;
+  const enrolmentTpl = enrolmentCustom ? null : enrolmentOptions.find((t) => t.id === enrolmentFeeId) ?? null;
+  const tuitionTpl = tuitionCustom ? null : tuitionOptions.find((t) => t.id === tuitionFeeId) ?? null;
+  // One shape for both modes (per fee): the amount that goes on the sheet, and the template it came from (none when typed).
+  const enrolment = enrolmentCustom ? (parseAmount(customEnrolment) != null ? { id: undefined, amount: parseAmount(customEnrolment) as number } : null) : enrolmentTpl;
+  const tuition = tuitionCustom ? (parseAmount(customTuition) != null ? { id: undefined, amount: parseAmount(customTuition) as number } : null) : tuitionTpl;
 
   function pickStudent(id: string) {
     setStudentId(id);
@@ -348,8 +349,8 @@ function CreatePlanModal({
     e.preventDefault();
     const next: typeof fieldErrors = {};
     if (!student) next.student = 'Select a student.';
-    if (!enrolment && !tuition) next.fee = custom ? 'Enter an enrolment fee or a tuition fee.' : 'Select an enrolment fee or a tuition fee.';
-    if (custom && (customEnrolment.trim() !== '' && parseAmount(customEnrolment) == null || customTuition.trim() !== '' && parseAmount(customTuition) == null)) next.fee = 'Amounts must be zero or more.';
+    if (!enrolment && !tuition) next.fee = 'Select or enter an enrolment fee or a tuition fee.';
+    if ((enrolmentCustom && customEnrolment.trim() !== '' && parseAmount(customEnrolment) == null) || (tuitionCustom && customTuition.trim() !== '' && parseAmount(customTuition) == null)) next.fee = 'Amounts must be zero or more.';
     const rawPct = parseFloat(scholarshipPercent);
     if (scholarshipPercent !== '' && (isNaN(rawPct) || rawPct < 0 || rawPct > 100)) next.scholarship = 'Enter a percentage between 0 and 100.';
     if (!count || count < 1 || count > 20) next.installmentCount = 'Between 1 and 20 installments.';
@@ -404,57 +405,32 @@ function CreatePlanModal({
           {fieldErrors.student && <p className="mt-1 text-xs text-red-600">{fieldErrors.student}</p>}
         </div>
 
-        <div role="radiogroup" aria-label="Fees" className="flex gap-4 text-sm">
-          <label className="flex items-center gap-2">
-            <input type="radio" name="fee-mode" checked={!custom} onChange={() => setMode('standard')} /> Standard fees
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="radio" name="fee-mode" checked={custom} onChange={() => setMode('custom')} /> Customized
-          </label>
-        </div>
-        {custom ? (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <InputField
-              label="Enrolment fee"
-              hint="In DT"
-              type="number"
-              min="0"
-              step="0.01"
-              value={customEnrolment}
-              onChange={(e) => setCustomEnrolment(e.target.value)}
-              placeholder="0.00"
-            />
-            <InputField
-              label="Tuition fee"
-              hint="In DT"
-              type="number"
-              min="0"
-              step="0.01"
-              value={customTuition}
-              onChange={(e) => setCustomTuition(e.target.value)}
-              placeholder="0.00"
-            />
-          </div>
-        ) : (
-          <>
-          <Field label="Enrolment fee" hint={student && enrolmentOptions.length === 0 ? 'No enrolment fee defined for this filière.' : undefined}>
-            {(a11y) => (
-              <select {...a11y} className="field" value={enrolmentFeeId} disabled={!student} onChange={(e) => setEnrolmentFeeId(e.target.value)}>
-                <option value="">— None —</option>
-                {enrolmentOptions.map((t) => <option key={t.id} value={t.id}>{feeLabel(t)}</option>)}
-              </select>
-            )}
-          </Field>
-          <Field label="Tuition fee" hint={student && tuitionOptions.length === 0 ? 'No tuition fee defined for this filière.' : undefined}>
-            {(a11y) => (
-              <select {...a11y} className="field" value={tuitionFeeId} disabled={!student} onChange={(e) => setTuitionFeeId(e.target.value)}>
-                <option value="">— None —</option>
-                {tuitionOptions.map((t) => <option key={t.id} value={t.id}>{feeLabel(t)}</option>)}
-              </select>
-            )}
-          </Field>
-          </>
-        )}
+        <FeeChoice
+          label="Enrolment fee"
+          custom={enrolmentCustom}
+          onCustom={setEnrolmentCustom}
+          options={enrolmentOptions}
+          templateId={enrolmentFeeId}
+          onTemplate={setEnrolmentFeeId}
+          amount={customEnrolment}
+          onAmount={setCustomEnrolment}
+          disabled={!student}
+          emptyHint={student && enrolmentOptions.length === 0 ? 'No enrolment fee defined for this filière.' : undefined}
+          optionLabel={feeLabel}
+        />
+        <FeeChoice
+          label="Tuition fee"
+          custom={tuitionCustom}
+          onCustom={setTuitionCustom}
+          options={tuitionOptions}
+          templateId={tuitionFeeId}
+          onTemplate={setTuitionFeeId}
+          amount={customTuition}
+          onAmount={setCustomTuition}
+          disabled={!student}
+          emptyHint={student && tuitionOptions.length === 0 ? 'No tuition fee defined for this filière.' : undefined}
+          optionLabel={feeLabel}
+        />
         {fieldErrors.fee && <p className="-mt-2 text-xs text-red-600">{fieldErrors.fee}</p>}
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -517,5 +493,58 @@ function CreatePlanModal({
         </Field>
       </div>
     </Modal>
+  );
+}
+
+/** One fee line of the payment sheet: Standard (pick from the filière's fee list) or Customized (type the amount). */
+function FeeChoice({
+  label, custom, onCustom, options, templateId, onTemplate, amount, onAmount, disabled, emptyHint, optionLabel,
+}: {
+  label: string;
+  custom: boolean;
+  onCustom: (custom: boolean) => void;
+  options: FeeTemplate[];
+  templateId: string;
+  onTemplate: (id: string) => void;
+  amount: string;
+  onAmount: (v: string) => void;
+  disabled: boolean;
+  emptyHint?: string;
+  optionLabel: (t: FeeTemplate) => string;
+}) {
+  const group = `fee-mode-${label}`;
+  return (
+    <div className="space-y-1.5">
+      <div role="radiogroup" aria-label={label} className="flex items-center gap-4 text-sm">
+        <span className="font-medium text-surface-700 dark:text-surface-300">{label}</span>
+        <label className="flex items-center gap-1.5">
+          <input type="radio" name={group} checked={!custom} onChange={() => onCustom(false)} /> Standard
+        </label>
+        <label className="flex items-center gap-1.5">
+          <input type="radio" name={group} checked={custom} onChange={() => onCustom(true)} /> Customized
+        </label>
+      </div>
+      {custom ? (
+        <InputField
+          label={<span className="sr-only">{label}</span>}
+          hint="In DT"
+          type="number"
+          min="0"
+          step="0.01"
+          value={amount}
+          onChange={(e) => onAmount(e.target.value)}
+          placeholder="0.00"
+        />
+      ) : (
+        <Field label={<span className="sr-only">{label}</span>} hint={emptyHint}>
+          {(a11y) => (
+            <select {...a11y} className="field" value={templateId} disabled={disabled} onChange={(e) => onTemplate(e.target.value)}>
+              <option value="">— None —</option>
+              {options.map((t) => <option key={t.id} value={t.id}>{optionLabel(t)}</option>)}
+            </select>
+          )}
+        </Field>
+      )}
+    </div>
   );
 }
