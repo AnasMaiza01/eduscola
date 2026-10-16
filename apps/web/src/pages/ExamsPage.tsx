@@ -6,6 +6,8 @@ import { useSubscription } from '../subscription';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { useAcademicYear } from '../academic-year';
 import { downloadCsv } from '../utils/exportCsv';
+import { printExamCalendar } from '../utils/printExamCalendar';
+import { useBranding } from '../branding';
 import { useAuth } from '../auth';
 import { useChild } from '../child-context';
 import { Overlay } from '../components/ui/Modal';
@@ -144,6 +146,7 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
   const mayWrite = useSubscription().canWrite('exams');
   // Exams are scoped to the header's selected year (list, class picker, create).
   const { academicYearId } = useAcademicYear();
+  const { branding } = useBranding();
   const [exams, setExams] = useState<Exam[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -207,6 +210,21 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
     { header: 'Status', value: (r) => r.status },
   ]);
 
+  // The whole filtered set as a printable week-by-week calendar (feedback #508).
+  const printCalendar = () => {
+    const scope = [
+      filterSemester || null,
+      filterSession === 'normal' ? 'Session principale' : filterSession === 'retake' ? 'Session de rattrapage' : null,
+    ].filter(Boolean).join(' · ');
+    const blocked = printExamCalendar({
+      exams,
+      className: classes.find((c) => String(c.id) === filterClass)?.name ?? null,
+      scope: scope || null,
+      logoUrl: branding?.logoUrl ?? null,
+    });
+    if (blocked) setError(blocked);
+  };
+
   async function onDeleteConfirmed() {
     if (!deleting) return;
     try {
@@ -233,6 +251,13 @@ export function StaffExams({ moduleTitle }: { moduleTitle: string }) {
             title="Download the current list as a CSV (opens in Excel)"
           >
             <Download size={16} className="mr-1.5" /> Export
+          </button>
+          <button
+            className="inline-flex items-center rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-semibold hover:bg-surface-50 disabled:opacity-40 dark:border-surface-700 dark:hover:bg-surface-800"
+            onClick={printCalendar} disabled={exams.length === 0}
+            title="Print the exam calendar, one page per week"
+          >
+            <Printer size={16} className="mr-1.5" /> Print calendar
           </button>
           {mayWrite && (
             <button className="btn-primary" onClick={() => setEditing({ exam: null })}>
