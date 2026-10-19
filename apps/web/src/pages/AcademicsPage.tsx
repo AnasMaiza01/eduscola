@@ -11,6 +11,7 @@ import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
 import { useModuleLabel } from '../hooks/useModuleLabel';
 import { StudentCoursesView } from '../components/StudentCoursesView';
+import { TeacherCoursesView } from '../components/TeacherCoursesView';
 import { useAcademicYear } from '../academic-year';
 import { useI18n } from '../i18n';
 import { ProgramModal } from '../components/ProgramModal';
@@ -32,16 +33,19 @@ import { EntityPicker } from '../components/EntityPicker';
  * legacy routes (/programs, /modules, /courses) keep working for bookmarks.
  */
 /**
- * A STUDENT gets their own class's subjects ("Mes cours", feedback #448), not
- * the staff curriculum browser — branched here, before the staff page's
- * effects, so a student never loads every programme of the school.
+ * A STUDENT gets their own class's subjects ("Mes cours", feedback #448), and a TEACHER the
+ * subjects assigned to them (#532) — not the staff curriculum browser. Branched here, before
+ * the staff page's effects, so neither loads every programme of the school.
  */
 export function AcademicsPage() {
   const { user } = useAuth();
   const title = useModuleLabel('courses');
   // A parent sees what their child sees (feedback #452) — the class's subjects,
   // not the staff curriculum browser of every filière.
-  return user?.role === 'Student' || user?.role === 'Parent' ? <StudentCoursesView title={title} /> : <StaffAcademicsPage />;
+  if (user?.role === 'Student' || user?.role === 'Parent') return <StudentCoursesView title={title} />;
+  // A TEACHER gets only the subjects they are assigned to (feedback #532), not every filière.
+  if (user?.role === 'Teacher') return <TeacherCoursesView title={title} />;
+  return <StaffAcademicsPage />;
 }
 
 function StaffAcademicsPage() {

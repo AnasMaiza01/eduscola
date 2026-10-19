@@ -18,6 +18,16 @@ test.describe('teacher portal', () => {
     }
   });
 
+  // Feedback #532: Académique, for a teacher, is only the subjects assigned to them — not the staff
+  // curriculum browser (programme selector, modules, every filière). Whether the seeded teacher has
+  // an assignment is not this test's business: either the cards or the empty line is fine.
+  test('the Académique page lists only the teacher\'s own subjects, not every filière', async ({ teacherPage }) => {
+    await teacherPage.goto('/dashboard/academics');
+    await expect(teacherPage.getByPlaceholder('Search a subject or a class…')).toBeVisible();
+    await expect(teacherPage.getByPlaceholder('Search modules, courses or teachers…')).toHaveCount(0);
+    await expect(teacherPage.getByText('Filière', { exact: true })).toHaveCount(0);
+  });
+
   test('the roster of the teacher\'s students loads', async ({ teacherPage, seedData }) => {
     await teacherPage.goto('/dashboard/students');
     // NOTE: moduleLabels.ts declares a Teacher-specific label ("My Students"),
