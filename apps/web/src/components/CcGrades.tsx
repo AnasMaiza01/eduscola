@@ -230,11 +230,6 @@ export function CcGrades() {
               {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </label>
-          {mayWrite && courseId && (
-            <button className="btn-secondary h-9" onClick={() => setExtraCols((n) => n + 1)}>
-              <Plus size={15} className="mr-1.5" /> Ajouter une note CC
-            </button>
-          )}
         </div>
       </div>
 
@@ -310,6 +305,18 @@ export function CcGrades() {
                         <span className="block text-[10px] font-normal normal-case text-surface-400">coef. {columnCoefficient(k)}</span>
                       </th>
                     ))}
+                    {mayWrite && (
+                      <th className="px-2 py-2 text-center">
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 rounded-md border border-dashed border-surface-300 px-2 py-1 text-[11px] font-medium normal-case tracking-normal text-brand-700 hover:border-brand-400 hover:bg-brand-50 dark:border-surface-700 dark:text-brand-300 dark:hover:bg-brand-500/10"
+                          title="Ajouter une colonne de note CC"
+                          onClick={() => setExtraCols((n) => n + 1)}
+                        >
+                          <Plus size={13} /> Note CC
+                        </button>
+                      </th>
+                    )}
                     <th className="px-3 py-2 text-right">Note CC</th>
                   </tr>
                 </thead>
@@ -337,13 +344,14 @@ export function CcGrades() {
                             )}
                           </td>
                         ))}
+                        {mayWrite && <td />}
                         <td className="px-3 py-1.5 text-right font-bold tabular-nums">{fmt(ccNote(sid))}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
-              {columns === 0 && <p className="px-4 pb-6 pt-2 text-center text-sm text-surface-500">Aucune note CC pour cette matière. {mayWrite ? 'Cliquez sur « Ajouter une note CC ».' : ''}</p>}
+              {columns === 0 && <p className="px-4 pb-6 pt-2 text-center text-sm text-surface-500">Aucune note CC pour cette matière. {mayWrite ? 'Cliquez sur « + Note CC » dans l\'en-tête du tableau.' : ''}</p>}
             </div>
           </div>
         )
