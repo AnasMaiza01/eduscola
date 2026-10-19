@@ -22,7 +22,7 @@ import { EntityPicker } from './EntityPicker';
  *
  * CC is ONE note per student and subject (feedback #520), and it is the very mark "Gestion notes CC"
  * reads and writes — the column is inherited from there, not a second copy. A student with several
- * legacy CC marks shows their weighted average, read-only.
+ * legacy CC marks shows their weighted average; typing a new value collapses them into one mark.
  *
  * Subjects come from the class (the filière's plan for its year plus the subjects it has a teacher
  * for). A teacher is offered only the subjects they teach in that class.
@@ -135,7 +135,8 @@ export function StudentMarksTable() {
     const draft = drafts[k];
     if (draft === undefined) return;
     const done = () => setDrafts((d) => { const { [k]: _gone, ...rest } = d; return rest; });
-    const existing = cellMarks(sid, col)[i];
+    const [existing, ...extras] = col.single ? cellMarks(sid, col) : [cellMarks(sid, col)[i]];
+    const current = extras.length ? Number(average(cellMarks(sid, col))) : existing?.value;
     const raw = draft.trim();
     if (raw === '' && !existing) return done();
     const value = Number(raw);
@@ -143,15 +144,18 @@ export function StudentMarksTable() {
       toast('La note doit être comprise entre 0 et 20.', 'error');
       return done();
     }
-    if (existing && raw !== '' && value === existing.value) return done();
+    if (existing && raw !== '' && value === current) return done();
     setSaving(k);
     try {
       if (existing && raw === '') {
-        await apiDeleteGrade(existing.id);
-        setGrades((g) => g.filter((x) => x.id !== existing.id));
+        const gone = new Set([existing, ...extras].map((x) => x.id));
+        for (const id of gone) await apiDeleteGrade(id);
+        setGrades((g) => g.filter((x) => !gone.has(x.id)));
       } else if (existing) {
         const updated = await apiUpdateGrade(existing.id, { value });
-        setGrades((g) => g.map((x) => (x.id === existing.id ? { ...x, ...updated } : x)));
+        for (const x of extras) await apiDeleteGrade(x.id);
+        const gone = new Set(extras.map((x) => x.id));
+        setGrades((g) => g.filter((x) => !gone.has(x.id)).map((x) => (x.id === existing.id ? { ...x, ...updated } : x)));
       } else {
         const created = await apiBulkCreateGrades({
           classId, courseId, type: col.key, category: col.category, teacherId: myTeacherId ?? undefined, academicYearId,
@@ -235,7 +239,8 @@ export function StudentMarksTable() {
                         {COLUMNS.map((c) => {
                           const sid = String(r.id);
                           const cell = marks.filter((g) => c.categories.includes(g.category));
-                          if (c.single && cell.length > 1) {
+                          const legacy = c.single && cell.length > 1;
+                          if (legacy && !canEditColumn(c)) {
                             return (
                               <td key={c.key} className="px-3 py-2 tabular-nums text-surface-500" title={`Moyenne de ${cell.length} notes CC saisies avant la règle « une seule note CC »`}>{average(cell)}</td>
                             );
@@ -252,7 +257,7 @@ export function StudentMarksTable() {
                             );
                           }
                           const boxes = c.single ? 1 : cell.length + (extra[cellKey(sid, c.key)] ?? 0);
-                          const shown = (i: number) => drafts[inputKey(sid, c.key, i)] ?? (cell[i] ? String(cell[i].value) : '');
+                          const shown = (i: number) => drafts[inputKey(sid, c.key, i)] ?? (legacy ? String(Number(average(cell))) : cell[i] ? String(cell[i].value) : '');
                           return (
                             <td key={c.key} className="px-2 py-1">
                               <div className="flex flex-wrap items-center gap-1">

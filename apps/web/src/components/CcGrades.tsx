@@ -15,7 +15,8 @@ import { useToast } from '../toast';
  * class; a teacher sees (and edits) the subjects they teach in their own classes. The cell saves
  * when it loses focus: a new value updates the mark, a cleared cell deletes it, a value in an
  * empty cell creates it. A student who already carries several CC marks (entered before the
- * one-note rule) shows their coefficient-weighted average, read-only, rather than losing them.
+ * one-note rule) shows their coefficient-weighted average; typing a new value there collapses
+ * them into that single mark (feedback #523 — it used to be locked).
  *
  * Each (class, subject) also carries a CC formula — the written rule for how its CC note is
  * calculated ("=50 %Note1 + 50 %Note2"). It is listed for every subject of the class, and edited
@@ -115,19 +116,21 @@ export function CcGrades() {
   }, [grades, courseId]);
 
   const marksOf = (studentId: string) => byStudent.get(studentId) ?? [];
-  /** Several marks = legacy data: shown as their average, not editable in place. */
+  /** Several marks = legacy data: shown as their average until a new value collapses them into one. */
   const isLegacy = (studentId: string) => marksOf(studentId).length > 1;
+  const storedNote = (studentId: string) => {
+    const marks = marksOf(studentId);
+    return marks.length > 1 ? weightedAverage(marks.map((g) => ({ value: g.value, coefficient: g.coefficient }))) : marks[0]?.value ?? null;
+  };
   const shownValue = (studentId: string) => {
     const d = drafts[studentId];
     if (d !== undefined) return d;
-    const g = marksOf(studentId)[0];
-    return g ? String(g.value) : '';
+    const v = storedNote(studentId);
+    return v === null ? '' : String(Number(v.toFixed(2)));
   };
   const ccNote = (studentId: string) => {
-    const marks = marksOf(studentId);
-    if (marks.length > 1) return weightedAverage(marks.map((g) => ({ value: g.value, coefficient: g.coefficient })));
     const draft = drafts[studentId];
-    const v = draft !== undefined ? (draft.trim() === '' ? null : Number(draft)) : marks[0] ? marks[0].value : null;
+    const v = draft !== undefined ? (draft.trim() === '' ? null : Number(draft)) : storedNote(studentId);
     return v !== null && Number.isFinite(v) && v >= 0 && v <= 20 ? v : null;
   };
   const classAverage = useMemo(() => {
@@ -138,8 +141,9 @@ export function CcGrades() {
 
   async function commit(studentId: string) {
     const draft = drafts[studentId];
-    if (draft === undefined || isLegacy(studentId)) return;
-    const existing = marksOf(studentId)[0];
+    if (draft === undefined) return;
+    const [existing, ...extras] = marksOf(studentId);
+    const current = isLegacy(studentId) ? Number((storedNote(studentId) ?? 0).toFixed(2)) : existing?.value;
     const done = () => setDrafts((d) => { const { [studentId]: _gone, ...rest } = d; return rest; });
     const raw = draft.trim();
     if (raw === '' && !existing) return done();
@@ -148,15 +152,18 @@ export function CcGrades() {
       toast('La note doit être comprise entre 0 et 20.', 'error');
       return done();
     }
-    if (existing && raw !== '' && value === existing.value) return done();
+    if (existing && raw !== '' && value === current) return done();
     setSaving(studentId);
     try {
       if (existing && raw === '') {
-        await apiDeleteGrade(existing.id);
-        setGrades((g) => g.filter((x) => x.id !== existing.id));
+        const gone = new Set([existing, ...extras].map((x) => x.id));
+        for (const id of gone) await apiDeleteGrade(id);
+        setGrades((g) => g.filter((x) => !gone.has(x.id)));
       } else if (existing) {
         const updated = await apiUpdateGrade(existing.id, { value });
-        setGrades((g) => g.map((x) => (x.id === existing.id ? { ...x, ...updated } : x)));
+        for (const x of extras) await apiDeleteGrade(x.id);
+        const gone = new Set(extras.map((x) => x.id));
+        setGrades((g) => g.filter((x) => !gone.has(x.id)).map((x) => (x.id === existing.id ? { ...x, ...updated } : x)));
       } else {
         const created = await apiBulkCreateGrades({
           classId, courseId, type: 'cc', category: 'cc', teacherId: myTeacherId ?? undefined, academicYearId,
@@ -307,7 +314,7 @@ export function CcGrades() {
                       <tr key={sid}>
                         <td className="px-4 py-1.5">{r.name ?? sid}</td>
                         <td className="px-3 py-1 text-right">
-                          {canEdit && !isLegacy(sid) ? (
+                          {canEdit ? (
                             <input
                               className="field h-8 w-20 px-1 text-center tabular-nums"
                               inputMode="decimal"
