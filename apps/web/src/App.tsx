@@ -101,6 +101,7 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ de
 const SubscriptionPage = lazy(() => import('./pages/SubscriptionPage').then((m) => ({ default: m.SubscriptionPage })));
 const ParentDetailPage = lazy(() => import('./pages/ParentDetailPage').then((m) => ({ default: m.ParentDetailPage })));
 const IsoPage = lazy(() => import('./pages/IsoPage').then((m) => ({ default: m.IsoPage })));
+const StatisticsPage = lazy(() => import('./pages/StatisticsPage').then((m) => ({ default: m.StatisticsPage })));
 const CompetenciesPage = lazy(() => import('./pages/CompetenciesPage').then((m) => ({ default: m.CompetenciesPage })));
 const BlogAdminPage = lazy(() => import('./pages/BlogAdminPage').then((m) => ({ default: m.BlogAdminPage })));
 const ContactInboxPage = lazy(() => import('./pages/ContactInboxPage').then((m) => ({ default: m.ContactInboxPage })));
@@ -522,6 +523,8 @@ export default function App() {
                     404, for bookmarks. */}
                 <Route path="analytics" element={<Navigate to="/dashboard" replace />} />
                 <Route path="iso" element={<AdminOnly><FeatureGate feature="iso" title="ISO 21001"><IsoPage /></FeatureGate></AdminOnly>} />
+                {/* Admin/Manager only, like the gateway's @Roles; each section re-checks its own key server-side. */}
+                <Route path="statistics" element={<StaffOnly><FeatureGate feature="statistics" title="Statistics"><StatisticsPage /></FeatureGate></StaffOnly>} />
                 {/* Competencies is a shared module: a teacher assesses, a student and
                     parent look. It moved off AdminOnly + @Feature('iso') onto the
                     `competency` key so opening it no longer implies ISO admin —

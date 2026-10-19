@@ -7,6 +7,8 @@ import {
   CreateProgramSchema,
   UpdateProgramSchema,
   GetProgramsSchema,
+  DEMO_MARKERS,
+  StatsMetaSchema,
 } from '@eduscola/contracts';
 
 /**
@@ -105,6 +107,7 @@ const programs: PluginModule = {
       { operation: 'getByCode', version: 1 },
       { operation: 'update', version: 1 },
       { operation: 'delete', version: 1 },
+      { operation: 'statsMeta', version: 1 },
     ],
     entitlement: 'programs',
     migrations: [
@@ -199,6 +202,25 @@ const programs: PluginModule = {
   },
 
   register(reg: PluginRegistration): void {
+    /**
+     * Statistics: names for the given ids, plus the demo world's ids — rows the
+     * demo seeder created, recognised by its own markers (`DEMO-` code or
+     * `[DEMO]` name prefix), never by resemblance.
+     */
+    reg.onRequest('statsMeta', 1, async (payload, ctx) => {
+      const { ids } = StatsMetaSchema.parse(payload ?? {});
+      const named = ids.length
+        ? await ctx.db.query<{ id: string; name: string }>(
+            'SELECT id::text AS id, name FROM programs__program WHERE id::text = ANY($1::text[])', [ids],
+          )
+        : [];
+      const demo = await ctx.db.query<{ id: string }>(
+        'SELECT id::text AS id FROM programs__program WHERE code LIKE $1 OR name LIKE $2',
+        [`${DEMO_MARKERS.codePrefix}%`, `${DEMO_MARKERS.namePrefix}%`],
+      );
+      return { names: Object.fromEntries(named.map((r) => [r.id, r.name])), demoIds: demo.map((r) => r.id) };
+    });
+
     const fetchRow = (ctx: PluginExecutionContext, id: string) =>
       ctx.db
         .query<ProgramRow>(`SELECT ${COLUMNS} FROM programs__program WHERE id = $1 AND deleted_at IS NULL`, [id])

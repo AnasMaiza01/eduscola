@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, ChevronRight, UserCheck } from 'lucide-react';
+import { LayoutDashboard, Users, GraduationCap, BookMarked, Briefcase, FolderKanban, CalendarDays, ClipboardList, ClipboardCheck, Gavel, FileText, FileUp, CalendarCheck, FileSpreadsheet, Wallet, UserPlus, CalendarClock, CalendarCog, Layers, ScrollText, ShieldCheck, Settings, Timer, CreditCard, BarChart3, BadgeCheck, Target, Mail, MessagesSquare, MonitorPlay, LogOut, Moon, Sun, KeyRound, Menu, X, UserRound, Database, Bell, Megaphone, ChevronRight, UserCheck, TrendingUp } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth';
 import { useBranding } from '../branding';
@@ -434,6 +434,7 @@ export function AppShell() {
         label: 'Insights',
         icon: BarChart3,
         items: [
+          { to: '/dashboard/statistics', icon: TrendingUp, label: mLabel('statistics'), show: mShow('statistics') },
           { to: '/dashboard/iso', icon: BadgeCheck, label: mLabel('iso'), show: mShow('iso') },
           { to: '/dashboard/competencies', icon: Target, label: mLabel('competencies'), show: mShow('competencies') },
         ],

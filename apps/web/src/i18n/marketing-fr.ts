@@ -311,6 +311,7 @@ export const FR: Catalogue = {
   'Attendance registers': 'Registres d’assiduité',
   'Transcripts (relevés de notes)': 'Relevés de notes',
   'Student complaints (réclamations)': 'Réclamations des étudiants',
+  'Institution statistics: enrolments, teaching, marks, attendance and fees': "Statistiques de l'établissement : effectifs, enseignement, notes, assiduité et frais",
   'Jury deliberation, decisions and printable PV': 'Délibération du jury, décisions et PV imprimables',
 
   // offer capabilities (Institutional)

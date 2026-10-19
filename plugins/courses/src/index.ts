@@ -7,7 +7,9 @@ import {
   CreateCourseSchema,
   UpdateCourseSchema,
   GetCoursesSchema,
-  zodMessage
+  zodMessage,
+  DEMO_MARKERS,
+  StatsMetaSchema,
 } from '@eduscola/contracts';
 
 /**
@@ -295,6 +297,7 @@ const courses: PluginModule = {
       { operation: 'delete', version: 1 },
       { operation: 'getCountByProgram', version: 1 },
       { operation: 'getCountByModule', version: 1 },
+      { operation: 'statsMeta', version: 1 },
     ],
     entitlement: 'courses',
     migrations: [
@@ -424,6 +427,25 @@ const courses: PluginModule = {
   },
 
   register(reg: PluginRegistration): void {
+    /**
+     * Statistics: names for the given ids, plus the demo world's ids — rows the
+     * demo seeder created, recognised by its own markers (`DEMO-` code or
+     * `[DEMO]` name prefix), never by resemblance.
+     */
+    reg.onRequest('statsMeta', 1, async (payload, ctx) => {
+      const { ids } = StatsMetaSchema.parse(payload ?? {});
+      const named = ids.length
+        ? await ctx.db.query<{ id: string; name: string }>(
+            'SELECT id::text AS id, name FROM courses__course WHERE id::text = ANY($1::text[])', [ids],
+          )
+        : [];
+      const demo = await ctx.db.query<{ id: string }>(
+        'SELECT id::text AS id FROM courses__course WHERE code LIKE $1 OR name LIKE $2',
+        [`${DEMO_MARKERS.codePrefix}%`, `${DEMO_MARKERS.namePrefix}%`],
+      );
+      return { names: Object.fromEntries(named.map((r) => [r.id, r.name])), demoIds: demo.map((r) => r.id) };
+    });
+
     // Create a course, then announce it. Teacher name is resolved AFTER commit
     // (a bus call must never run inside the DB transaction).
     reg.onRequest('create', 1, async (payload, ctx) => {

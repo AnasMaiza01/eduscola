@@ -1145,4 +1145,28 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
     id: '0047_document_logo_toggle',
     up: `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS show_logo_on_documents BOOLEAN NOT NULL DEFAULT true;`,
   },
+  {
+    /**
+     * The Statistics module: Manager gains VIEW on `statistics` (no write —
+     * the module has none). Mirrors DEFAULT_ROLE_PERMISSIONS.Manager in
+     * @eduscola/contracts — keep in sync.
+     *
+     * Same additive shape as 0045: only the DEFAULT Manager role, only when its
+     * permissions are a real object (NULL = unrestricted, nothing to add), and
+     * only when the key is not already there — so a re-run, or a tenant whose
+     * Admin already granted it, is a no-op, and an Admin who customised the
+     * role keeps every other grant. Custom roles and Teacher/Student/Parent are
+     * untouched: they get the module only if an Admin grants it, and the
+     * gateway still refuses them (@Roles Admin/Manager) in this first version.
+     *
+     * The tier still decides: a Starter tenant's Manager now holds the key but
+     * FeatureGuard refuses it until the plan includes `statistics`.
+     */
+    id: '0048_statistics_manager_view',
+    up: `
+      UPDATE roles SET permissions = jsonb_set(
+               permissions, '{view}', COALESCE(permissions->'view', '[]'::jsonb) || '["statistics"]'::jsonb, true)
+       WHERE name = 'Manager' AND is_default = true AND permissions IS NOT NULL
+         AND NOT (COALESCE(permissions->'view', '[]'::jsonb) ? 'statistics');`,
+  },
 ];

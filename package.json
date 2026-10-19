@@ -59,6 +59,7 @@
     "e2e:parent-portal": "ts-node -r tsconfig-paths/register apps/server/src/parent-portal.e2e.ts",
     "e2e:search": "ts-node -r tsconfig-paths/register apps/server/src/search.e2e.ts",
     "e2e:analytics": "ts-node -r tsconfig-paths/register apps/server/src/analytics.e2e.ts",
+    "e2e:statistics": "ts-node -r tsconfig-paths/register apps/server/src/statistics.e2e.ts",
     "e2e:ai-assistant": "ts-node -r tsconfig-paths/register apps/server/src/ai-assistant.e2e.ts",
     "e2e:iso-competency": "ts-node -r tsconfig-paths/register apps/server/src/iso-competency.e2e.ts",
     "e2e:subdomain": "ts-node -r tsconfig-paths/register apps/server/src/subdomain.e2e.ts",

@@ -13,6 +13,8 @@ import {
   GetTodaySessionsSchema,
   GetAttendanceHistorySchema,
   GetAttendanceStatsSchema,
+  StatsScopeSchema,
+  withStatsTimeout,
 } from '@eduscola/contracts';
 
 /**
@@ -127,6 +129,7 @@ const attendance: PluginModule = {
       { operation: 'getToday', version: 1 },
       { operation: 'getHistory', version: 1 },
       { operation: 'getStats', version: 1 },
+      { operation: 'statsAttendance', version: 1 },
     ],
     entitlement: 'attendance',
     migrations: [
@@ -207,6 +210,43 @@ const attendance: PluginModule = {
   },
 
   register(reg: PluginRegistration): void {
+    /**
+     * Statistics: attendance of one academic year, without any student-level
+     * row. Rate = present / (present + absent); a JUSTIFIED absence is still an
+     * absence (the register's own rule — `justified` is a flag on an absent
+     * record, the same counting getStats does), reported beside it. Sessions of
+     * demo groups and records of demo students are left out.
+     */
+    reg.onRequest('statsAttendance', 1, async (payload, ctx) => withStatsTimeout(ctx, async (db) => {
+      const scope = StatsScopeSchema.parse(payload ?? {});
+      const params = [scope.academicYearId, scope.exclude.groupIds, scope.exclude.studentIds];
+      const from = `FROM attendance__record r JOIN attendance__session s ON s.id = r.session_id
+                    WHERE s.academic_year_id = $1 AND NOT (s.class_id = ANY($2::text[])) AND NOT (r.student_id = ANY($3::text[]))`;
+      const totals = await db.query<{ sessions: number; present: number; absent: number; justified: number }>(
+        `SELECT count(DISTINCT s.id)::int AS sessions,
+                count(*) FILTER (WHERE r.status = 'present')::int AS present,
+                count(*) FILTER (WHERE r.status = 'absent')::int AS absent,
+                count(*) FILTER (WHERE r.status = 'absent' AND r.justified)::int AS justified
+           ${from}`,
+        params,
+      );
+      const byGroup = await db.query<{ id: string; present: number; absent: number }>(
+        `SELECT s.class_id AS id, count(*) FILTER (WHERE r.status = 'present')::int AS present,
+                count(*) FILTER (WHERE r.status = 'absent')::int AS absent
+           ${from} GROUP BY s.class_id ORDER BY count(*) DESC`,
+        params,
+      );
+      const byMonth = await db.query<{ month: string; present: number; absent: number }>(
+        `SELECT to_char(date_trunc('month', s.date), 'YYYY-MM') AS month,
+                count(*) FILTER (WHERE r.status = 'present')::int AS present,
+                count(*) FILTER (WHERE r.status = 'absent')::int AS absent
+           ${from} GROUP BY 1 ORDER BY 1`,
+        params,
+      );
+      const t = totals[0];
+      return { sessions: t?.sessions ?? 0, present: t?.present ?? 0, absent: t?.absent ?? 0, justified: t?.justified ?? 0, byGroup, byMonth };
+    }));
+
     const fetchSession = (ctx: PluginExecutionContext, id: string) =>
       ctx.db.query<SessionRow>(`SELECT ${SESSION_COLS} FROM attendance__session WHERE id = $1`, [id]).then((r) => r[0] ?? null);
 
@@ -439,11 +479,14 @@ const attendance: PluginModule = {
         c[row.status] = row.c;
         classMap.set(row.class_id, c);
       }
+      // ONE bus call for every class label (was one classes.getById per class).
       const classInfo = new Map<string, { className: string | null; courseName: string | null }>();
-      for (const cid of classMap.keys()) {
-        const res = await ctx.request('classes', 'getById', 1, { id: cid });
-        const cls = res.ok ? (res.payload as { class?: { name?: string; course_name?: string | null } }).class : null;
-        classInfo.set(cid, { className: cls?.name ?? null, courseName: cls?.course_name ?? null });
+      if (classMap.size) {
+        const res = await ctx.request('classes', 'statsMeta', 1, { ids: [...classMap.keys()] });
+        const meta = res.ok ? (res.payload as { names?: Record<string, string>; courseNames?: Record<string, string | null> }) : {};
+        for (const cid of classMap.keys()) {
+          classInfo.set(cid, { className: meta.names?.[cid] ?? null, courseName: meta.courseNames?.[cid] ?? null });
+        }
       }
       const byClass = [...classMap.entries()].map(([classId, v]) => ({
         classId,

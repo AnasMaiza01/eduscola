@@ -8,6 +8,10 @@ import {
   UpdateClassSchema,
   EnrollStudentSchema,
   GetTotalHoursByTeacherSchema,
+  DEMO_MARKERS,
+  StatsScopeSchema,
+  StatsMetaSchema,
+  withStatsTimeout,
 } from '@eduscola/contracts';
 
 /**
@@ -540,6 +544,8 @@ const classes: PluginModule = {
       { operation: 'listCourseTeachers', version: 1 },
       { operation: 'assignCourseTeacher', version: 1 },
       { operation: 'removeCourseTeacher', version: 1 },
+      { operation: 'statsAssignments', version: 1 },
+      { operation: 'statsMeta', version: 1 },
     ],
     entitlement: 'classes',
     migrations: [
@@ -706,6 +712,103 @@ const classes: PluginModule = {
   },
 
   register(reg: PluginRegistration): void {
+    /**
+     * Statistics: subject-teacher assignments of one academic year.
+     *
+     * The year's GROUPS are its classes__class rows plus its live cohorts —
+     * both, not whichever cohortMode() picks: a tenant that created a few
+     * classes on top of its imported cohorts (iteam_university since
+     * 2026-10-14) still has its enrolments and assignments on the cohorts, and
+     * counting only the classes would erase them from the figures. Demo groups
+     * (passed in `exclude.groupIds`) never count.
+     *
+     * A classes__class_course_teacher row means "this (group, subject) HAS a
+     * teacher"; the subjects a group SHOULD have are derived on read from the
+     * programme plan, so the missing pairs cannot be counted here — only the
+     * groups with no assignment at all, which is exact.
+     */
+    reg.onRequest('statsAssignments', 1, async (payload, ctx) => withStatsTimeout(ctx, async (db) => {
+      const scope = StatsScopeSchema.parse(payload ?? {});
+      const includePairs = (payload as { includePairs?: unknown }).includePairs === true;
+      // A tenant still at classes migration 0002 has no cohort table (see selectCohorts).
+      const groupsSql = async (): Promise<string> => {
+        const probe = await db.query<{ present: boolean }>(`SELECT to_regclass('classes__cohort') IS NOT NULL AS present`);
+        return probe[0]?.present
+          ? `SELECT id::text AS id FROM classes__class WHERE academic_year_id = $1
+             UNION SELECT id::text AS id FROM classes__cohort WHERE academic_year_id = $1 AND deleted_at IS NULL`
+          : 'SELECT id::text AS id FROM classes__class WHERE academic_year_id = $1';
+      };
+      const cte = `WITH g AS (SELECT id FROM (${await groupsSql()}) all_groups WHERE NOT (id = ANY($2::text[]))),
+                        a AS (SELECT a.class_id, a.course_id, a.teacher_id FROM classes__class_course_teacher a
+                               JOIN g ON g.id = a.class_id WHERE a.teacher_id IS NOT NULL)`;
+      const params = [scope.academicYearId, scope.exclude.groupIds];
+      const totals = await db.query<{ groups_in_year: number; groups_without: number; pairs: number; teachers_assigned: number }>(
+        `${cte} SELECT (SELECT count(*) FROM g)::int AS groups_in_year,
+                       (SELECT count(*) FROM g WHERE NOT EXISTS (SELECT 1 FROM a WHERE a.class_id = g.id))::int AS groups_without,
+                       (SELECT count(*) FROM (SELECT DISTINCT class_id, course_id FROM a) p)::int AS pairs,
+                       (SELECT count(DISTINCT teacher_id) FROM a)::int AS teachers_assigned`,
+        params,
+      );
+      const perTeacher = await db.query<{ bucket: string; teachers: number }>(
+        `${cte} SELECT CASE WHEN n = 1 THEN '1' WHEN n = 2 THEN '2' WHEN n <= 4 THEN '3-4' ELSE '5+' END AS bucket,
+                       count(*)::int AS teachers
+                  FROM (SELECT teacher_id, count(DISTINCT (class_id, course_id)) AS n FROM a GROUP BY teacher_id) t
+                 GROUP BY 1`,
+        params,
+      );
+      const pairs = includePairs
+        ? await db.query<{ classId: string; courseId: string }>(
+            `${cte} SELECT DISTINCT class_id AS "classId", course_id AS "courseId" FROM a WHERE course_id IS NOT NULL LIMIT 5000`,
+            params,
+          )
+        : undefined;
+      const t = totals[0];
+      return {
+        groupsInYear: t?.groups_in_year ?? 0,
+        groupsWithoutAssignment: t?.groups_without ?? 0,
+        pairs: t?.pairs ?? 0,
+        teachersAssigned: t?.teachers_assigned ?? 0,
+        perTeacher,
+        ...(pairs ? { pairList: pairs } : {}),
+      };
+    }));
+
+    /**
+     * Statistics: labels for group ids — a class or a cohort, whichever holds
+     * the id — plus every demo group id (the seed's `[DEMO]` name prefix).
+     * Also what attendance.getStats uses to label its classes in ONE call.
+     */
+    reg.onRequest('statsMeta', 1, async (payload, ctx) => {
+      const { ids } = StatsMetaSchema.parse(payload ?? {});
+      const prefix = `${DEMO_MARKERS.namePrefix}%`;
+      const names: Record<string, string> = {};
+      const courseNames: Record<string, string | null> = {};
+      const demoIds: string[] = [];
+      const fromCohorts = async <T>(fn: () => Promise<T[]>): Promise<T[]> => {
+        try { return await fn(); } catch { return []; } // tenant without the cohort table
+      };
+      if (ids.length) {
+        for (const r of await fromCohorts(() =>
+          ctx.db.query<{ id: string; name: string }>('SELECT id::text AS id, name FROM classes__cohort WHERE id::text = ANY($1::text[])', [ids]))) {
+          names[r.id] = r.name;
+          courseNames[r.id] = null;
+        }
+        // A class wins over a cohort with the same id: classes are what the app shows outside cohort mode.
+        const cls = await ctx.db.query<{ id: string; name: string; course_id: string | null }>(
+          'SELECT id::text AS id, name, course_id FROM classes__class WHERE id::text = ANY($1::text[])', [ids],
+        );
+        for (const r of cls) names[r.id] = r.name;
+        const courseIds = [...new Set(cls.map((r) => r.course_id).filter((x): x is string => !!x))];
+        const courseLabels = courseIds.length ? await ctx.request('courses', 'statsMeta', 1, { ids: courseIds }) : null;
+        const labels = courseLabels?.ok ? (courseLabels.payload as { names?: Record<string, string> }).names ?? {} : {};
+        for (const r of cls) courseNames[r.id] = r.course_id ? labels[r.course_id] ?? null : null;
+      }
+      for (const r of await ctx.db.query<{ id: string }>('SELECT id::text AS id FROM classes__class WHERE name LIKE $1', [prefix])) demoIds.push(r.id);
+      for (const r of await fromCohorts(() =>
+        ctx.db.query<{ id: string }>('SELECT id::text AS id FROM classes__cohort WHERE name LIKE $1', [prefix]))) demoIds.push(r.id);
+      return { names, courseNames, demoIds: [...new Set(demoIds)] };
+    });
+
     // Re-fetch one class row (with roster count) by id.
     const fetchRow = (ctx: PluginExecutionContext, id: string) =>
       ctx.db.query<ClassRow>(`${SELECT_CLASS} WHERE c.id = $1`, [id]).then((r) => r[0] ?? null);

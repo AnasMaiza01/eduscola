@@ -5,6 +5,9 @@ import {
   PluginRegistration,
   SetStudentPhotoSchema,
   isStoredStudentPhoto,
+  DEMO_MARKERS,
+  StatsScopeSchema,
+  withStatsTimeout,
 } from '@eduscola/contracts';
 
 /**
@@ -434,6 +437,8 @@ const students: PluginModule = {
       { operation: 'delete', version: 1 },
       { operation: 'getCountByProgram', version: 1 },
       { operation: 'getCountsByClass', version: 1 },
+      { operation: 'statsEnrollment', version: 1 },
+      { operation: 'statsMeta', version: 1 },
       { operation: 'createFromApplicant', version: 1 },
       { operation: 'enrollStudent', version: 1 },
       { operation: 'listEnrollments', version: 1 },
@@ -1546,6 +1551,120 @@ const students: PluginModule = {
       const counts: Record<string, number> = {};
       for (const r of rows) counts[String(r.class_id)] = r.count;
       return { counts };
+    });
+
+    /**
+     * Statistics: enrolment aggregates for one academic year (and the previous
+     * one, for the comparison and re-enrolment) — every figure a GROUP BY here,
+     * nothing listed. Same projection precedence as `list`: the enrolment row
+     * decides programme / cohort / status, the legacy column answers where
+     * there is none.
+     *
+     * "Enrolled" = a student row of the year that is not soft-deleted, not
+     * cancelled and past pre-enrolment. People, not rows: a person is
+     * `person_id` (a row without one counts as its own person), so a student
+     * with two rows in a year counts once. Demo-world rows (seed markers, or a
+     * demo programme / group passed in `exclude`) never count.
+     */
+    reg.onRequest('statsEnrollment', 1, async (payload, ctx) => withStatsTimeout(ctx, async (db) => {
+      const scope = StatsScopeSchema.parse(payload ?? {});
+      const years = [scope.academicYearId, ...(scope.previousAcademicYearId ? [scope.previousAcademicYearId] : [])];
+      const params: unknown[] = [
+        years,
+        `%@${DEMO_MARKERS.emailDomain}`,
+        `${DEMO_MARKERS.namePrefix}%`,
+        scope.exclude.programIds,
+        scope.exclude.groupIds,
+        scope.exclude.studentIds,
+      ];
+      const base = `WITH base AS (
+          SELECT s.academic_year_id AS year,
+                 s.person_id,
+                 COALESCE(s.person_id::text, 'row:' || s.id::text) AS person,
+                 COALESCE(e.program_id, s.program_id) AS program_id,
+                 COALESCE(e.cohort_id, s.class_id) AS group_id,
+                 s.gender, s.nationality
+            FROM students__student s ${ENROLLMENT_JOIN}
+           WHERE s.academic_year_id = ANY($1::text[])
+             AND s.deleted_at IS NULL
+             AND COALESCE(e.is_cancelled, s.is_cancelled, false) = false
+             AND COALESCE(e.status, s.status, 'registered') <> 'pre_enrolled'
+             AND lower(COALESCE(s.email, '')) NOT LIKE $2
+             AND COALESCE(s.name, '') NOT LIKE $3
+             AND NOT (COALESCE(e.program_id, s.program_id, '') = ANY($4::text[]))
+             AND NOT (COALESCE(e.cohort_id, s.class_id, '') = ANY($5::text[]))
+             AND NOT (s.id::text = ANY($6::text[]))
+        )`;
+      const perYear = await db.query<{ year: string; rows: number; people: number }>(
+        `${base} SELECT year, count(*)::int AS rows, count(DISTINCT person)::int AS people FROM base GROUP BY year`,
+        params,
+      );
+      const cur = perYear.find((r) => r.year === scope.academicYearId);
+      const prev = scope.previousAcademicYearId ? perYear.find((r) => r.year === scope.previousAcademicYearId) : undefined;
+
+      // Re-enrolment can only be traced through person_id: a previous-year row
+      // without one cannot be matched, so it is left out of the denominator.
+      let reEnrollment: { eligible: number; returned: number } | null = null;
+      if (scope.previousAcademicYearId) {
+        const rows = await db.query<{ eligible: number; returned: number }>(
+          `${base}, prev AS (SELECT DISTINCT person_id FROM base WHERE year = $7 AND person_id IS NOT NULL),
+                   cur AS (SELECT DISTINCT person_id FROM base WHERE year = $8 AND person_id IS NOT NULL)
+           SELECT (SELECT count(*) FROM prev)::int AS eligible,
+                  (SELECT count(*) FROM prev JOIN cur USING (person_id))::int AS returned`,
+          [...params, scope.previousAcademicYearId, scope.academicYearId],
+        );
+        reEnrollment = rows[0] ?? { eligible: 0, returned: 0 };
+      }
+
+      const yearParams = [...params, scope.academicYearId];
+      const byProgram = await db.query<{ id: string | null; count: number }>(
+        `${base} SELECT program_id AS id, count(DISTINCT person)::int AS count FROM base WHERE year = $7 GROUP BY program_id ORDER BY count DESC`,
+        yearParams,
+      );
+      const byGroup = await db.query<{ id: string | null; count: number }>(
+        `${base} SELECT group_id AS id, count(DISTINCT person)::int AS count FROM base WHERE year = $7 GROUP BY group_id ORDER BY count DESC`,
+        yearParams,
+      );
+      // Free-text gender as imported (M / F / Femme / blank…) folded onto four keys.
+      const gender = await db.query<{ key: string; count: number }>(
+        `${base} SELECT CASE
+             WHEN NULLIF(trim(gender), '') IS NULL THEN 'unspecified'
+             WHEN upper(trim(gender)) IN ('F', 'FEMALE', 'FEMME', 'FÉMININ', 'FEMININ', 'FILLE') THEN 'female'
+             WHEN upper(trim(gender)) IN ('M', 'MALE', 'H', 'HOMME', 'MASCULIN', 'GARÇON', 'GARCON') THEN 'male'
+             ELSE 'other' END AS key,
+           count(DISTINCT person)::int AS count
+           FROM base WHERE year = $7 GROUP BY 1 ORDER BY count DESC`,
+        yearParams,
+      );
+      const nationality = await db.query<{ key: string | null; count: number }>(
+        `${base} SELECT initcap(lower(NULLIF(trim(nationality), ''))) AS key, count(DISTINCT person)::int AS count
+           FROM base WHERE year = $7 GROUP BY 1 ORDER BY count DESC`,
+        yearParams,
+      );
+      return {
+        enrolled: cur?.people ?? 0,
+        enrollmentRows: cur?.rows ?? 0,
+        previousEnrolled: scope.previousAcademicYearId ? prev?.people ?? 0 : null,
+        reEnrollment,
+        byProgram,
+        byGroup,
+        gender,
+        nationality,
+      };
+    }));
+
+    /**
+     * Statistics: the demo world's student ids (seed markers only — never a
+     * resemblance), so other plugins can leave their rows out. `names` stays
+     * empty on purpose: statistics never carry a student's name.
+     */
+    reg.onRequest('statsMeta', 1, async (_payload, ctx) => {
+      const rows = await ctx.db.query<{ id: string }>(
+        `SELECT id::text AS id FROM students__student
+          WHERE lower(COALESCE(email, '')) LIKE $1 OR COALESCE(name, '') LIKE $2`,
+        [`%@${DEMO_MARKERS.emailDomain}`, `${DEMO_MARKERS.namePrefix}%`],
+      );
+      return { names: {}, demoIds: rows.map((r) => r.id) };
     });
 
     /**

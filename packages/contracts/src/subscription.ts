@@ -29,6 +29,11 @@ export type SubscriptionTier = (typeof SUBSCRIPTION_TIERS)[number];
 // Starter therefore gets "what did this student pay?", not the institution's
 // full accounting.
 const STARTER_FEATURES = ['students', 'teachers', 'courses', 'classes', 'programs', 'modules', 'student-payments'] as const;
+// `statistics` (the Statistiques module) starts at PROFESSIONAL: it is the
+// institution-level read of the data a Starter school mostly does not have
+// yet (grades, attendance). Its Évaluations / Assiduité / Finances views also
+// need their own keys, so a tier or role without `grades` still gets no grade
+// statistics — the gateway demands both keys on those routes.
 const PROFESSIONAL_FEATURES = [
   ...STARTER_FEATURES,
   'grades',
@@ -36,6 +41,7 @@ const PROFESSIONAL_FEATURES = [
   'attendance',
   'transcripts',
   'complaints',
+  'statistics',
 ] as const;
 /**
  * Portal TAB feature keys. Each tab of the teacher/student/parent portals is its
@@ -130,6 +136,7 @@ export const MANAGEABLE_FEATURES: { key: string; label: string; group: string }[
   { key: 'student-portal', label: 'Student Portal', group: 'Portals' },
   { key: 'parent-portal', label: 'Parent Portal', group: 'Portals' },
   { key: 'ai', label: 'AI & Analytics', group: 'Insights' },
+  { key: 'statistics', label: 'Statistics', group: 'Insights' },
   { key: 'iso', label: 'ISO 21001', group: 'Insights' },
   { key: 'competency', label: 'Competencies', group: 'Insights' },
   { key: 'internships', label: 'Internships', group: 'People' },

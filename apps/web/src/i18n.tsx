@@ -178,6 +178,7 @@ export const FR: Record<string, string> = {
   Insights: 'Analyses',
   Administration: 'Administration',
   'ISO 21001': 'ISO 21001',
+  Statistics: 'Statistiques',
   Competencies: 'Compétences',
   // Dashboard page
   avg: 'moy.',

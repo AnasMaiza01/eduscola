@@ -23,7 +23,7 @@
 export type ModuleId =
   | 'dashboard' | 'students' | 'teachers' | 'courses' | 'classes' | 'grades'
   | 'attendance' | 'exams' | 'timetable' | 'payments' | 'cash' | 'admissions'
-  | 'documents' | 'messages' | 'iso' | 'competencies' | 'elearning' | 'settings';
+  | 'documents' | 'messages' | 'iso' | 'competencies' | 'elearning' | 'statistics' | 'settings';
 
 /** The five roles seeded into every tenant (DEFAULT_ROLE_NAMES in contracts). */
 export type RoleName = 'Admin' | 'Manager' | 'Teacher' | 'Student' | 'Parent';
@@ -176,12 +176,23 @@ export const MODULES: readonly ModuleDef[] = [
     labels: { default: 'ISO 21001' },
   },
   {
+    // Institution-wide figures: Admin + Manager only (the gateway's @Roles), so
+    // it is absent from the Teacher/Student/Parent sets below AND withheld from
+    // custom roles (STAFF_ONLY_MODULES) — a custom role granted the key would
+    // otherwise see an entry that 403s.
+    id: 'statistics', path: 'statistics', feature: 'statistics', group: 'admin',
+    labels: { default: 'Statistics' },
+  },
+  {
     id: 'settings', path: 'settings', feature: null, group: 'admin',
     labels: { default: 'Settings' },
   },
 ];
 
 const BY_ID = new Map<ModuleId, ModuleDef>(MODULES.map((m) => [m.id, m]));
+
+/** Modules the gateway restricts to Admin/Manager by @Roles, not only by feature key. */
+const STAFF_ONLY_MODULES: ReadonlySet<ModuleId> = new Set<ModuleId>(['statistics']);
 
 /**
  * Default module set per role — the ❌ column of the matrix. Roles absent from
@@ -251,8 +262,9 @@ export function moduleFeature(id: ModuleId, _role?: string | null): string | nul
  */
 export function modulesForRole(role: string | null | undefined): ModuleId[] {
   if (role && role in ROLE_MODULES) return [...ROLE_MODULES[role as RoleName]];
-  // Custom role: offer everything and let permissions decide.
-  return MODULES.map((m) => m.id);
+  // Custom role: offer everything and let permissions decide — except the
+  // modules the server reserves to Admin/Manager whatever the permissions.
+  return MODULES.map((m) => m.id).filter((id) => !STAFF_ONLY_MODULES.has(id));
 }
 
 /** Whether the matrix grants this role the module (before permission checks). */

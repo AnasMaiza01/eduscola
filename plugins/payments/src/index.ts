@@ -33,7 +33,9 @@ import {
   ListInvoicesSchema,
   InvoiceResponse,
   InvoiceStatus,
-  zodMessage
+  zodMessage,
+  StatsScopeSchema,
+  withStatsTimeout,
 } from '@eduscola/contracts';
 
 /**
@@ -423,6 +425,7 @@ const payments: PluginModule = {
       { operation: 'getOverdue', version: 1 },
       { operation: 'getSummary', version: 1 },
       { operation: 'getReport', version: 1 },
+      { operation: 'statsFinance', version: 1 },
       { operation: 'getBalance', version: 1 },
       { operation: 'setScholarship', version: 1 },
       { operation: 'getScholarship', version: 1 },
@@ -743,6 +746,94 @@ const payments: PluginModule = {
   },
 
   register(reg: PluginRegistration): void {
+    /**
+     * Statistics: the payments ledger of one academic year. Same definitions as
+     * getSummary / getBalance, so the figures never disagree with a student's
+     * balance or the finance dashboard:
+     *   billed      = Σ amount of incoming, non-cancelled charges
+     *   collected   = a 'paid' charge in full, otherwise its receipts (capped at the charge)
+     *   outstanding = Σ max(amount − receipts, 0) over unsettled charges   (= getSummary.totalDue)
+     * so billed = collected + outstanding. Refunds (direction 'out', paid) are
+     * reported beside collected, never folded into "billed". A 'partial' charge
+     * with no receipt has an unknown paid share: it stays fully outstanding and
+     * is counted in `partialWithoutReceipts` so the gap is visible.
+     * Charges of demo students (`exclude.studentIds`) are left out. This is the
+     * payments ledger only — the legacy imported students__student.total_due /
+     * total_paid figures are a different source and are not mixed in.
+     */
+    reg.onRequest('statsFinance', 1, async (payload, ctx) => withStatsTimeout(ctx, async (db) => {
+      const scope = StatsScopeSchema.parse(payload ?? {});
+      const params = [scope.academicYearId, scope.exclude.studentIds];
+      const charge = `WITH charge AS (
+          SELECT p.amount::float8 AS amount, p.status, p.due_date, p.payment_date, p.fee_type,
+                 COALESCE((SELECT SUM(r.amount) FROM payments__receipt r WHERE r.payment_id = p.id), 0)::float8 AS received
+            FROM payments__payment p
+           WHERE p.${LIVE} AND p.direction = 'in' AND p.status <> 'cancelled'
+             AND p.academic_year_id = $1 AND NOT (p.student_id = ANY($2::text[]))
+        ), c AS (
+          SELECT *, CASE WHEN status = 'paid' THEN amount ELSE LEAST(received, amount) END AS collected,
+                    CASE WHEN status = 'paid' THEN 0 ELSE GREATEST(amount - received, 0) END AS outstanding
+            FROM charge
+        )`;
+      const totals = await db.query<{
+        billed: number; collected: number; outstanding: number; charges: number;
+        overdue_amount: number; overdue_count: number; partial_without_receipts: number;
+      }>(
+        `${charge} SELECT COALESCE(SUM(amount), 0)::float8 AS billed,
+                          COALESCE(SUM(collected), 0)::float8 AS collected,
+                          COALESCE(SUM(outstanding), 0)::float8 AS outstanding,
+                          count(*)::int AS charges,
+                          COALESCE(SUM(outstanding) FILTER (WHERE status <> 'paid' AND due_date < CURRENT_DATE), 0)::float8 AS overdue_amount,
+                          count(*) FILTER (WHERE status <> 'paid' AND due_date < CURRENT_DATE AND outstanding > 0)::int AS overdue_count,
+                          count(*) FILTER (WHERE status = 'partial' AND received = 0)::int AS partial_without_receipts
+                     FROM c`,
+        params,
+      );
+      const refunds = await db.query<{ refunded: number }>(
+        `SELECT COALESCE(SUM(amount), 0)::float8 AS refunded FROM payments__payment
+          WHERE ${LIVE} AND direction = 'out' AND status = 'paid' AND academic_year_id = $1 AND NOT (student_id = ANY($2::text[]))`,
+        params,
+      );
+      const byFeeType = await db.query<{ feeType: string; billed: number; collected: number; outstanding: number }>(
+        `${charge} SELECT COALESCE(fee_type, 'other') AS "feeType", SUM(amount)::float8 AS billed,
+                          SUM(collected)::float8 AS collected, SUM(outstanding)::float8 AS outstanding
+                     FROM c GROUP BY 1 ORDER BY billed DESC`,
+        params,
+      );
+      // Billed by the month a charge falls due; collected by the month money
+      // arrived — the payment date of a paid charge, the receipt date otherwise.
+      const byMonth = await db.query<{ month: string; billed: number; collected: number }>(
+        `WITH live AS (
+            SELECT p.id, p.amount::float8 AS amount, p.status, p.due_date, p.payment_date
+              FROM payments__payment p
+             WHERE p.${LIVE} AND p.direction = 'in' AND p.status <> 'cancelled'
+               AND p.academic_year_id = $1 AND NOT (p.student_id = ANY($2::text[]))
+          ), moves AS (
+            SELECT to_char(due_date, 'YYYY-MM') AS month, amount AS billed, 0::float8 AS collected FROM live WHERE due_date IS NOT NULL
+            UNION ALL
+            SELECT to_char(COALESCE(payment_date, due_date), 'YYYY-MM'), 0, amount FROM live WHERE status = 'paid'
+            UNION ALL
+            SELECT to_char(r.received_on, 'YYYY-MM'), 0, r.amount::float8
+              FROM payments__receipt r JOIN live l ON l.id = r.payment_id WHERE l.status <> 'paid'
+          )
+          SELECT month, SUM(billed)::float8 AS billed, SUM(collected)::float8 AS collected
+            FROM moves WHERE month IS NOT NULL GROUP BY month ORDER BY month`,
+        params,
+      );
+      const t = totals[0];
+      return {
+        billed: t?.billed ?? 0,
+        collected: t?.collected ?? 0,
+        outstanding: t?.outstanding ?? 0,
+        charges: t?.charges ?? 0,
+        overdue: { amount: t?.overdue_amount ?? 0, count: t?.overdue_count ?? 0 },
+        partialWithoutReceipts: t?.partial_without_receipts ?? 0,
+        refunded: refunds[0]?.refunded ?? 0,
+        byFeeType,
+        byMonth,
+      };
+    }));
+
     const fetchRow = (ctx: PluginExecutionContext, id: string) =>
       ctx.db
         .query<PaymentRow>(`SELECT ${COLUMNS} FROM payments__payment WHERE id = $1 AND ${LIVE}`, [id])

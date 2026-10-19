@@ -27,6 +27,7 @@ export * from './subscription-request';
 export * from './parent';
 export * from './search';
 export * from './analytics';
+export * from './statistics';
 export * from './ai-assistant';
 export * from './iso';
 export * from './blog';

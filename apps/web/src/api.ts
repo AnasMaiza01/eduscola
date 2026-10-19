@@ -2922,6 +2922,7 @@ export const MANAGEABLE_FEATURES: { key: string; label: string; group: string }[
   { key: 'student-portal', label: 'Student Portal', group: 'Portals' },
   { key: 'parent-portal', label: 'Parent Portal', group: 'Portals' },
   { key: 'ai', label: 'AI & Analytics', group: 'Insights' },
+  { key: 'statistics', label: 'Statistics', group: 'Insights' },
   { key: 'iso', label: 'ISO 21001', group: 'Insights' },
   { key: 'competency', label: 'Competencies', group: 'Insights' },
   { key: 'internships', label: 'Internships', group: 'People' },
@@ -5129,6 +5130,72 @@ export async function apiExportAnalyticsCsv(academicYearId?: string): Promise<vo
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+// ---------------------------------------------------------------------------
+// Statistics module (/statistics/*). Hand-mirrors packages/contracts/src/
+// statistics.ts (the SPA never imports @eduscola/contracts) — keep in sync.
+// ---------------------------------------------------------------------------
+
+export type StatisticsMetricStatus = 'ok' | 'insufficient' | 'unavailable';
+export type StatisticsMetricReason =
+  | 'no_academic_year' | 'no_previous_year' | 'small_sample' | 'no_data' | 'source_unavailable'
+  | 'unassigned_pairs_not_derivable' | 'final_results_not_reliable' | 'inconsistent_sources';
+/** `value` is null whenever the figure cannot be shown — never a stand-in zero. */
+export interface StatisticsMetric { value: number | null; n: number; status: StatisticsMetricStatus; reason?: StatisticsMetricReason }
+export interface StatisticsPeriod { academicYearId: string | null; academicYearName: string | null; previousAcademicYearId: string | null; previousAcademicYearName: string | null }
+export interface StatisticsQuality {
+  demoExcluded: { programs: number; groups: number; courses: number; students: number };
+  unavailableSources: string[];
+}
+export interface StatisticsCountItem { id: string; name: string | null; count: number }
+export interface StatisticsOverview { period: StatisticsPeriod; enrolled: StatisticsMetric; change: StatisticsMetric; teachers: StatisticsMetric; groupsWithoutAssignment: StatisticsMetric; quality: StatisticsQuality }
+export interface StatisticsEnrollment {
+  period: StatisticsPeriod; enrolled: StatisticsMetric; enrollmentRows: number; previousEnrolled: StatisticsMetric;
+  change: StatisticsMetric; reEnrollment: StatisticsMetric; byProgram: StatisticsCountItem[]; byGroup: StatisticsCountItem[];
+  gender: Array<{ key: 'female' | 'male' | 'other' | 'unspecified'; count: number }>;
+  nationality: Array<{ key: string; count: number }>; quality: StatisticsQuality;
+}
+export interface StatisticsTeachers {
+  period: StatisticsPeriod; teachers: StatisticsMetric; previousTeachers: StatisticsMetric;
+  assignments: { pairs: number; teachersAssigned: number; groupsInYear: number; groupsWithoutAssignment: StatisticsMetric; perTeacher: Array<{ bucket: '1' | '2' | '3-4' | '5+'; teachers: number }> };
+  unassignedPairs: StatisticsMetric; quality: StatisticsQuality;
+}
+export interface StatisticsGrades {
+  period: StatisticsPeriod; pairCoverage: StatisticsMetric; studentCoverage: StatisticsMetric;
+  ccNotes: { n: number; mean: StatisticsMetric; bins: Array<{ from: number; to: number; count: number }>; status: StatisticsMetricStatus; reason?: StatisticsMetricReason };
+  examMarks: number; finalResults: StatisticsMetric; quality: StatisticsQuality;
+}
+export interface StatisticsAttendance {
+  period: StatisticsPeriod; rate: StatisticsMetric; sessions: number; present: number; absent: number; justified: number;
+  byGroup: Array<{ id: string; name: string | null; present: number; absent: number; rate: StatisticsMetric }>;
+  byMonth: Array<{ month: string; present: number; absent: number }>; quality: StatisticsQuality;
+}
+export interface StatisticsFinance {
+  period: StatisticsPeriod; currency: 'TND'; billed: number; collected: number; outstanding: number; refunded: number;
+  collectionRate: StatisticsMetric; overdue: { amount: number; count: number }; charges: number;
+  byFeeType: Array<{ feeType: string; billed: number; collected: number; outstanding: number }>;
+  byMonth: Array<{ month: string; billed: number; collected: number }>; partialWithoutReceipts: number; quality: StatisticsQuality;
+}
+export interface StatisticsBySection {
+  overview: StatisticsOverview; enrollment: StatisticsEnrollment; teachers: StatisticsTeachers;
+  grades: StatisticsGrades; attendance: StatisticsAttendance; finance: StatisticsFinance;
+}
+export type StatisticsSection = keyof StatisticsBySection;
+
+/** An error that keeps the HTTP status, so the page can tell "forbidden" from "failed". */
+export class StatisticsError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+export async function apiStatistics<S extends StatisticsSection>(section: S, academicYearId?: string | null): Promise<StatisticsBySection[S]> {
+  const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
+  const res = await fetch(`${BASE}/statistics/${section}${qs}`, { headers: authHeader() });
+  if (!res.ok) {
+    handleUnauthorized(res);
+    throw new StatisticsError(`Failed to load statistics (${section})`, res.status);
+  }
+  return (await res.json()) as StatisticsBySection[S];
 }
 
 // --- Dashboard widgets (Tableau de bord) -------------------------------------

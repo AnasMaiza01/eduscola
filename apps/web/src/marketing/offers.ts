@@ -114,6 +114,7 @@ export const MARKETING_OFFERS: MarketingOffer[] = [
       { label: 'Attendance registers', requires: ['attendance'] },
       { label: 'Transcripts (relevés de notes)', requires: ['transcripts'] },
       { label: 'Student complaints (réclamations)', requires: ['complaints'] },
+      { label: 'Institution statistics: enrolments, teaching, marks, attendance and fees', requires: ['statistics'] },
       // Jury deliberation is core platform (no feature key), but it computes on
       // marks — so it is only USABLE from the tier that owns `grades`, and it is
       // advertised from there rather than on the Essential card.

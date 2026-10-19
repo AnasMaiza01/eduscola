@@ -6,6 +6,14 @@ import {
   DashboardStatsResponse,
   DashboardUpcomingEvent,
 } from '@eduscola/contracts';
+import {
+  statisticsAttendance,
+  statisticsEnrollment,
+  statisticsFinance,
+  statisticsGrades,
+  statisticsOverview,
+  statisticsTeachers,
+} from './statistics';
 
 /**
  * Analytics — cross-platform roll-up computed entirely over the bus (each list
@@ -81,12 +89,29 @@ const analytics: PluginModule = {
       { operation: 'getAnalytics', version: 1 },
       { operation: 'getDashboardStats', version: 1 },
       { operation: 'getUpcomingEvents', version: 1 },
+      { operation: 'getStatisticsOverview', version: 1 },
+      { operation: 'getStatisticsEnrollment', version: 1 },
+      { operation: 'getStatisticsTeachers', version: 1 },
+      { operation: 'getStatisticsGrades', version: 1 },
+      { operation: 'getStatisticsAttendance', version: 1 },
+      { operation: 'getStatisticsFinance', version: 1 },
     ],
     entitlement: 'analytics',
     migrations: [], // owns no data — pure aggregation over the bus
   },
 
   register(reg: PluginRegistration): void {
+    // The Statistics module (/statistics/*): SQL aggregates from the owning
+    // plugins, composed in ./statistics — see that file. getAnalytics below is
+    // the older list-and-count roll-up, left as it is for the dashboard.
+    const statsPayload = (p: unknown) => (p ?? {}) as Record<string, unknown>;
+    reg.onRequest('getStatisticsOverview', 1, (p, ctx) => statisticsOverview(ctx, statsPayload(p)));
+    reg.onRequest('getStatisticsEnrollment', 1, (p, ctx) => statisticsEnrollment(ctx, statsPayload(p)));
+    reg.onRequest('getStatisticsTeachers', 1, (p, ctx) => statisticsTeachers(ctx, statsPayload(p)));
+    reg.onRequest('getStatisticsGrades', 1, (p, ctx) => statisticsGrades(ctx, statsPayload(p)));
+    reg.onRequest('getStatisticsAttendance', 1, (p, ctx) => statisticsAttendance(ctx, statsPayload(p)));
+    reg.onRequest('getStatisticsFinance', 1, (p, ctx) => statisticsFinance(ctx, statsPayload(p)));
+
     reg.onRequest('getAnalytics', 1, async (payload, ctx) => {
       const today = new Date().toISOString().slice(0, 10);
 

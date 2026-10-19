@@ -5,6 +5,10 @@ import {
   CreateTeacherSchema,
   TeacherListQuerySchema,
   EnrollTeachersInYearSchema,
+  DEMO_MARKERS,
+  StatsScopeSchema,
+  StatsMetaSchema,
+  withStatsTimeout,
 } from '@eduscola/contracts';
 
 /**
@@ -94,6 +98,8 @@ const teachers: PluginModule = {
       { operation: 'delete', version: 1 },
       { operation: 'enrollInYear', version: 1 },
       { operation: 'unenrollFromYear', version: 1 },
+      { operation: 'statsByYear', version: 1 },
+      { operation: 'statsMeta', version: 1 },
     ],
     entitlement: 'teachers',
     migrations: [
@@ -185,6 +191,48 @@ const teachers: PluginModule = {
   },
 
   register(reg: PluginRegistration): void {
+    /**
+     * Statistics: distinct teachers who are MEMBERS of the year (and of the
+     * previous one) — membership is teachers__teacher_year, the same rule the
+     * year-scoped `list` applies. `is_active` is deliberately not used: it is
+     * NULL for most imported rows and NULL is not "inactive". Demo teachers
+     * (seed markers) never count.
+     */
+    reg.onRequest('statsByYear', 1, async (payload, ctx) => withStatsTimeout(ctx, async (db) => {
+      const scope = StatsScopeSchema.parse(payload ?? {});
+      const years = [scope.academicYearId, ...(scope.previousAcademicYearId ? [scope.previousAcademicYearId] : [])];
+      const rows = await db.query<{ year: string; teachers: number }>(
+        `SELECT ty.academic_year_id AS year, count(DISTINCT ty.teacher_id)::int AS teachers
+           FROM teachers__teacher_year ty JOIN teachers__teacher t ON t.id = ty.teacher_id
+          WHERE ty.academic_year_id = ANY($1::text[])
+            AND lower(COALESCE(t.email, '')) NOT LIKE $2
+            AND COALESCE(t.name, '') NOT LIKE $3
+          GROUP BY ty.academic_year_id`,
+        [years, `%@${DEMO_MARKERS.emailDomain}`, `${DEMO_MARKERS.namePrefix}%`],
+      );
+      const of = (y: string) => rows.find((r) => r.year === y)?.teachers ?? 0;
+      return {
+        teachers: of(scope.academicYearId),
+        previousTeachers: scope.previousAcademicYearId ? of(scope.previousAcademicYearId) : null,
+      };
+    }));
+
+    /** Statistics: names for the given teacher ids, plus the demo world's teacher ids. */
+    reg.onRequest('statsMeta', 1, async (payload, ctx) => {
+      const { ids } = StatsMetaSchema.parse(payload ?? {});
+      const named = ids.length
+        ? await ctx.db.query<{ id: string; name: string }>(
+            'SELECT id::text AS id, name FROM teachers__teacher WHERE id::text = ANY($1::text[])',
+            [ids],
+          )
+        : [];
+      const demo = await ctx.db.query<{ id: string }>(
+        `SELECT id::text AS id FROM teachers__teacher WHERE lower(COALESCE(email, '')) LIKE $1 OR COALESCE(name, '') LIKE $2`,
+        [`%@${DEMO_MARKERS.emailDomain}`, `${DEMO_MARKERS.namePrefix}%`],
+      );
+      return { names: Object.fromEntries(named.map((r) => [r.id, r.name])), demoIds: demo.map((r) => r.id) };
+    });
+
     // Create a teacher in the current tenant's schema, then announce it.
     reg.onRequest('create', 1, async (payload, ctx) => {
       const parsed = CreateTeacherSchema.safeParse(payload);

@@ -21,6 +21,8 @@ import {
   PublishResultsSchema,
   parseGradeFormula,
   DEFAULT_GRADE_FORMULA,
+  StatsScopeSchema,
+  withStatsTimeout,
 } from '@eduscola/contracts';
 
 /**
@@ -272,6 +274,7 @@ const grades: PluginModule = {
       { operation: 'getSubjectSheet', version: 1 },
       { operation: 'publishResults', version: 1 },
       { operation: 'getPublication', version: 1 },
+      { operation: 'statsCcCoverage', version: 1 },
     ],
     entitlement: 'grades',
     migrations: [
@@ -343,6 +346,74 @@ const grades: PluginModule = {
   },
 
   register(reg: PluginRegistration): void {
+    /**
+     * Statistics: CC assessment coverage and the CC note distribution of one
+     * academic year.
+     *
+     * A CC note is per (student, group, subject): Σ(value × coefficient) /
+     * Σ coefficient over its `cc` and `project` marks — exactly the Gestion
+     * notes CC calculation (CcGrades.tsx), so the two never disagree. Bins are
+     * [0,4) [4,8) [8,12) [12,16) [16,20]: lower bound inclusive, the last one
+     * closed, so a 12.00 lands in 12–16 and nothing is counted twice.
+     *
+     * `pairs` are the year's recorded (group, subject) assignments, handed over
+     * by the composer from classes.statsAssignments; pair coverage is measured
+     * against them only. Demo groups / subjects / students are excluded.
+     */
+    reg.onRequest('statsCcCoverage', 1, async (payload, ctx) => withStatsTimeout(ctx, async (db) => {
+      const scope = StatsScopeSchema.parse(payload ?? {});
+      const rawPairs = (payload as { pairs?: unknown }).pairs;
+      const pairs = Array.isArray(rawPairs)
+        ? rawPairs.slice(0, 5000).map((p) => p as { classId?: unknown; courseId?: unknown })
+            .filter((p) => p.classId != null && p.courseId != null)
+            .map((p) => ({ classId: String(p.classId), courseId: String(p.courseId) }))
+        : [];
+      const base = `WITH g AS (
+          SELECT student_id, class_id, course_id, category, value::float8 AS value, coefficient::float8 AS coefficient
+            FROM grades__grade
+           WHERE academic_year_id = $1 AND deleted_at IS NULL
+             AND NOT (class_id = ANY($2::text[]))
+             AND NOT (COALESCE(course_id, '') = ANY($3::text[]))
+             AND NOT (student_id = ANY($4::text[]))
+        )`;
+      const params = [scope.academicYearId, scope.exclude.groupIds, scope.exclude.courseIds, scope.exclude.studentIds];
+      const notes = await db.query<{ bin: number; count: number; total: number }>(
+        `${base}, notes AS (
+            SELECT SUM(value * coefficient) / NULLIF(SUM(coefficient), 0) AS note
+              FROM g WHERE category IN ('cc', 'project')
+             GROUP BY student_id, class_id, course_id
+         )
+         SELECT LEAST(floor(GREATEST(note, 0) / 4), 4)::int AS bin, count(*)::int AS count, SUM(note)::float8 AS total
+           FROM notes WHERE note IS NOT NULL GROUP BY 1 ORDER BY 1`,
+        params,
+      );
+      const counts = await db.query<{ students_with_cc: number; exam_marks: number }>(
+        `${base} SELECT count(DISTINCT student_id) FILTER (WHERE category IN ('cc', 'project'))::int AS students_with_cc,
+                        count(*) FILTER (WHERE category = 'exam')::int AS exam_marks FROM g`,
+        params,
+      );
+      let pairsWithCc = 0;
+      if (pairs.length) {
+        const rows = await db.query<{ c: number }>(
+          `${base} SELECT count(*)::int AS c
+             FROM unnest($5::text[], $6::text[]) AS p(class_id, course_id)
+            WHERE EXISTS (SELECT 1 FROM g WHERE g.class_id = p.class_id AND g.course_id = p.course_id AND g.category IN ('cc', 'project'))`,
+          [...params, pairs.map((p) => p.classId), pairs.map((p) => p.courseId)],
+        );
+        pairsWithCc = rows[0]?.c ?? 0;
+      }
+      const n = notes.reduce((s, r) => s + r.count, 0);
+      return {
+        bins: [0, 1, 2, 3, 4].map((bin) => notes.find((r) => r.bin === bin)?.count ?? 0),
+        notes: n,
+        mean: n > 0 ? notes.reduce((s, r) => s + r.total, 0) / n : null,
+        studentsWithCc: counts[0]?.students_with_cc ?? 0,
+        examMarks: counts[0]?.exam_marks ?? 0,
+        pairs: pairs.length,
+        pairsWithCc,
+      };
+    }));
+
     const fetchRow = (ctx: PluginExecutionContext, id: string) =>
       ctx.db
         .query<GradeRow>(`SELECT ${COLUMNS} FROM grades__grade WHERE id = $1 AND deleted_at IS NULL`, [id])

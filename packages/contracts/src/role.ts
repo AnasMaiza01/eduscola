@@ -92,6 +92,11 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, RolePermissions | null> = 
       // module and read what is published, but uploading or removing a course
       // document is the teacher's call, so there is no matching `write`.
       'course-materials',
+      // Institution-level statistics (VIEW only — the module has no writes).
+      // The Finances view additionally needs `student-payments` (held above);
+      // the Évaluations / Assiduité views need `grades` / `attendance`, which
+      // Manager does not hold, so those stay closed. Backfilled by 0048.
+      'statistics',
     ],
     write: [
       'students', 'teachers', 'parent-portal', 'admissions', 'internships',

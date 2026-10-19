@@ -29,6 +29,7 @@ import { useI18n } from '../i18n';
 import { useToast } from '../toast';
 import { Skeleton } from '../components/Skeleton';
 import { money } from '../utils/format';
+import { ChartCard, ChartPlaceholder } from '../components/ui/ChartCard';
 
 /** BCP-47 locale for date/time formatting, following the app language. */
 const localeFor = (lang: string) => (lang === 'fr' ? 'fr-FR' : 'en-US');
@@ -380,20 +381,6 @@ function EnrolmentsByProgram({ data, loading }: { data: Array<{ programId: strin
 
 const GRADE_COLORS: Record<string, string> = { A: '#10b981', B: '#84cc16', C: '#f59e0b', D: '#f97316', F: '#ef4444' };
 
-function ChartCard({ icon, title, className = '', children }: { icon: React.ReactNode; title: string; className?: string; children: React.ReactNode }) {
-  return (
-    <div className={`card ${className}`}>
-      <p className="mb-3 flex items-center gap-1.5 text-sm font-medium text-surface-700 dark:text-surface-300">
-        {icon} {title}
-      </p>
-      {/* The body is data (axis ticks, class names, grade letters), not prose:
-          left to the runtime machine translator, the SVG tick "2025-08" came
-          out as "Dim Aug". Titles above still go through t(). */}
-      <div data-no-translate>{children}</div>
-    </div>
-  );
-}
-
 /** '2025-08' → 'août 25' / 'Aug 25', in the UI language. */
 function monthTick(month: string, lang: string): string {
   const [y, m] = month.split('-').map(Number);
@@ -401,14 +388,6 @@ function monthTick(month: string, lang: string): string {
   return new Date(y, m - 1, 1).toLocaleDateString(localeFor(lang), { month: 'short', year: '2-digit' });
 }
 
-function ChartPlaceholder({ loading }: { loading: boolean }) {
-  const { t } = useI18n();
-  return loading ? (
-    <div className="grid h-[200px] place-items-center"><Loader2 size={20} className="animate-spin text-surface-400" /></div>
-  ) : (
-    <div className="grid h-[200px] place-items-center text-sm text-surface-400">{t('No data yet')}</div>
-  );
-}
 
 function AnalyticsSection() {
   const { t, lang } = useI18n();
