@@ -826,7 +826,7 @@ function AdminDashboard() {
 // enterprise-gated, so every fetch degrades to "—" rather than throwing.
 // ---------------------------------------------------------------------------
 
-/** Shared shell: greeting, a row of stat tiles, shortcuts and the calendar. */
+/** Shared shell: greeting, the calendar with what is coming up, a row of stat tiles and shortcuts. */
 function RoleDashboardShell({
   tiles,
   strip,
@@ -847,31 +847,35 @@ function RoleDashboardShell({
     return email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
   }, [identity]);
 
+  const actionsCard = (
+    <div className="card">
+      <p className="mb-3 text-sm font-medium text-surface-700 dark:text-surface-300">{t('Quick actions')}</p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {actions.map((a) => (
+          <button
+            key={a.to}
+            onClick={() => navigate(a.to)}
+            className="flex items-center gap-2 rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-medium text-surface-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 dark:border-surface-700 dark:text-surface-300 dark:hover:border-brand-500/40 dark:hover:bg-brand-500/10 dark:hover:text-brand-300"
+          >
+            <span className="text-brand-600 dark:text-brand-400">{a.icon}</span>
+            <span className="truncate">{t(a.label)}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  // The calendar is the first thing under the greeting (feedback #530), beside what is coming up
+  // (or, for a role with no upcoming list, beside the shortcuts); the tiles follow.
   return (
     <div className="space-y-6">
       <GreetingClock name={displayName} school={user?.school} />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{tiles}</div>
-      {strip && <div className="grid gap-4 lg:grid-cols-2">{strip}</div>}
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="space-y-4 lg:col-span-2">
-          <div className="card">
-            <p className="mb-3 text-sm font-medium text-surface-700 dark:text-surface-300">{t('Quick actions')}</p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {actions.map((a) => (
-                <button
-                  key={a.to}
-                  onClick={() => navigate(a.to)}
-                  className="flex items-center gap-2 rounded-lg border border-surface-200 px-3 py-2.5 text-sm font-medium text-surface-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 dark:border-surface-700 dark:text-surface-300 dark:hover:border-brand-500/40 dark:hover:bg-brand-500/10 dark:hover:text-brand-300"
-                >
-                  <span className="text-brand-600 dark:text-brand-400">{a.icon}</span>
-                  <span className="truncate">{t(a.label)}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
         <MiniCalendar />
+        <div className="lg:col-span-2">{strip ?? actionsCard}</div>
       </div>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{tiles}</div>
+      {strip && actionsCard}
     </div>
   );
 }
