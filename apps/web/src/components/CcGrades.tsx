@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Check, Loader2, Pencil } from 'lucide-react';
 import {
   apiAuthMe, apiBulkCreateGrades, apiDeleteGrade, apiGetClassStudents, apiGradesByClass, apiListClasses, apiListCourseTeachers,
   apiListTeachers, apiSetSubjectCcFormula, apiUpdateGrade, ClassItem, CourseTeacherAssignment, Grade, RosterStudent,
@@ -46,6 +46,7 @@ export function CcGrades() {
   const [roster, setRoster] = useState<RosterStudent[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
   const [loading, setLoading] = useState(false);
+  const [editMode, setEditMode] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[]>([]);
@@ -100,7 +101,7 @@ export function CcGrades() {
     return () => { live = false; };
   }, [classId, academicYearId, myTeacherId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { setDrafts({}); setEditingFormula(false); }, [courseId]);
+  useEffect(() => { setDrafts({}); setEditingFormula(false); setEditMode(false); }, [courseId]);
 
   // A student's CC marks, oldest first — normally one; several only for legacy data.
   const byStudent = useMemo(() => {
@@ -192,6 +193,8 @@ export function CcGrades() {
     }
   }
 
+  // View mode is the default: marks are read, never edited by a stray click. "Modifier" turns the cells into inputs.
+  const canEdit = mayWrite && editMode;
   const subjectName = subjects.find((s) => s.id === courseId)?.name;
   return (
     <div className="space-y-4">
@@ -200,7 +203,7 @@ export function CcGrades() {
           <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">Gestion notes CC</h3>
           <p className="text-xs text-surface-500">
             Chaque étudiant a une seule note CC par matière : c'est elle qui entre dans la formule de la filière.
-            {mayWrite ? ' Saisissez-la dans le tableau : elle est enregistrée dès que vous quittez la case.' : ''}
+            {mayWrite ? ' Cliquez sur « Modifier » pour la saisir : elle est enregistrée dès que vous quittez la case.' : ''}
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
@@ -260,9 +263,16 @@ export function CcGrades() {
           <div className="card p-0 overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-200 px-4 py-3 dark:border-surface-800">
               <p className="font-semibold">{subjectName}</p>
-              <p className="text-sm text-surface-500">
-                Moyenne de la classe (note CC) <span className="font-bold text-brand-700 dark:text-brand-300">{fmt(classAverage)}</span>
-              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="text-sm text-surface-500">
+                  Moyenne de la classe (note CC) <span className="font-bold text-brand-700 dark:text-brand-300">{fmt(classAverage)}</span>
+                </p>
+                {mayWrite && (
+                  <button className={editMode ? 'btn-primary h-9' : 'btn-secondary h-9'} aria-pressed={editMode} onClick={() => setEditMode((m) => !m)}>
+                    {editMode ? <><Check size={15} className="mr-1.5" /> Terminer</> : <><Pencil size={15} className="mr-1.5" /> Modifier</>}
+                  </button>
+                )}
+              </div>
             </div>
             <div className="border-b border-surface-200 px-4 py-3 text-sm dark:border-surface-800">
               <p className="text-xs font-medium uppercase tracking-wide text-surface-400">Formule de la note CC</p>
@@ -297,7 +307,7 @@ export function CcGrades() {
                       <tr key={sid}>
                         <td className="px-4 py-1.5">{r.name ?? sid}</td>
                         <td className="px-3 py-1 text-right">
-                          {mayWrite && !isLegacy(sid) ? (
+                          {canEdit && !isLegacy(sid) ? (
                             <input
                               className="field h-8 w-20 px-1 text-center tabular-nums"
                               inputMode="decimal"
