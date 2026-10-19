@@ -6,8 +6,6 @@ import {
   MARKETING_LOCALES, MarketingLocale, PUBLISHABLE_COVERAGE, applyDocumentLocale, isRtl, registerCatalogue,
 } from './marketing-locale';
 import { startCatalogueTranslate, measureCoverage } from './catalogue-translate';
-import { FR } from './marketing-fr';
-import { AR } from './marketing-ar';
 
 /**
  * Language handling for the public site (cahier des charges §12).
@@ -36,8 +34,25 @@ const STORAGE_KEY = 'eduscola.site.lang';
 /** §12: «La première version devra être disponible au minimum en français.» */
 const DEFAULT_LOCALE: MarketingLocale = 'fr';
 
-registerCatalogue('fr', FR);
-registerCatalogue('ar', AR);
+/**
+ * The catalogues (marketing-fr is ~130 kB of source) load ON DEMAND, not in the entry chunk:
+ * the dashboard never uses them (this provider is inert under /dashboard), so a signed-in user
+ * no longer downloads the whole public-site French copy on every visit. Public routes wait for
+ * them before rendering (App.tsx `publicPage`), so a page still lands already in French — no
+ * English flash, and the prerendered HTML is unchanged. A failed load is forgotten so the next
+ * navigation retries.
+ */
+let cataloguesLoading: Promise<void> | null = null;
+export function loadMarketingCatalogues(): Promise<void> {
+  if (!cataloguesLoading) {
+    cataloguesLoading = Promise.all([import('./marketing-fr'), import('./marketing-ar')]).then(([fr, ar]) => {
+      registerCatalogue('fr', fr.FR);
+      registerCatalogue('ar', ar.AR);
+    });
+    cataloguesLoading.catch(() => { cataloguesLoading = null; });
+  }
+  return cataloguesLoading;
+}
 
 interface Ctx {
   locale: MarketingLocale;
@@ -87,6 +102,15 @@ export function MarketingLocaleProvider({ children }: { children: ReactNode }) {
    */
   const { pathname } = useLocation();
   const isDashboard = pathname.startsWith('/dashboard');
+  // Flips once the catalogues are registered, so the translation pass below re-runs over
+  // anything already on screen (the cookie banner, a header rendered before the page chunk).
+  const [catalogueReady, setCatalogueReady] = useState(false);
+  useEffect(() => {
+    if (isDashboard || catalogueReady) return;
+    let live = true;
+    loadMarketingCatalogues().then(() => { if (live) setCatalogueReady(true); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [isDashboard, catalogueReady]);
 
   const setLocale = useCallback((l: MarketingLocale) => {
     setLocaleState(l);
@@ -115,7 +139,7 @@ export function MarketingLocaleProvider({ children }: { children: ReactNode }) {
       clearTimeout(t);
       stop();
     };
-  }, [locale, isDashboard, pathname]);
+  }, [locale, isDashboard, pathname, catalogueReady]);
 
   const available = useMemo(() => {
     const list: MarketingLocale[] = ['fr', 'en'];

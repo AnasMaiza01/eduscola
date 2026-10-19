@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, X } from 'lucide-react';
-import html2canvas from 'html2canvas';
+import { loadHtml2canvas } from '../utils/html2canvas';
 
 /**
  * Full-screen "drag to select an area" screenshot picker for the feedback
@@ -33,6 +33,7 @@ const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min)
 const ignoreWidget = (el: Element) => el instanceof HTMLElement && el.dataset.feedbackWidget !== undefined;
 
 async function captureRegion(box: Box): Promise<string> {
+  const html2canvas = await loadHtml2canvas();
   const canvas = await html2canvas(document.body, {
     x: Math.round(box.x + window.scrollX),
     y: Math.round(box.y + window.scrollY),
@@ -60,6 +61,7 @@ function safeCaptureScale(width: number, height: number): number {
 /** Fallback when a region capture fails — the same full-page capture FeedbackWidget's "Full page" mode uses. */
 async function captureFullPage(): Promise<string> {
   const height = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+  const html2canvas = await loadHtml2canvas();
   const canvas = await html2canvas(document.body, {
     scale: safeCaptureScale(window.innerWidth, height),
     logging: false,

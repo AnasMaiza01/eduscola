@@ -1,6 +1,6 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { Bug, Camera, CheckCircle2, Crop, Image as ImageIcon, Loader2, MessageSquareWarning, Send, Wrench, X } from 'lucide-react';
-import html2canvas from 'html2canvas';
+import { loadHtml2canvas } from '../utils/html2canvas';
 import { apiSubmitFeedback, FeedbackType } from '../api';
 import { useFloatingWidgetCoordination } from '../floatingWidgets';
 import { ScreenshotAreaSelector } from './ScreenshotAreaSelector';
@@ -54,6 +54,7 @@ function safeCaptureScale(width: number, height: number): number {
 /** Capture the page (excluding the widget itself) as a compressed JPEG data URI. */
 async function capturePage(): Promise<string> {
   const height = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+  const html2canvas = await loadHtml2canvas();
   const canvas = await html2canvas(document.body, {
     scale: safeCaptureScale(window.innerWidth, height),
     logging: false,
@@ -89,6 +90,11 @@ export function FeedbackWidget({ assistantPresent = false }: { assistantPresent?
   // Closes us (and hides our launcher) the moment another floating widget
   // opens, and vice versa — see floatingWidgets.ts.
   const othersOpen = useFloatingWidgetCoordination('feedback', open, setOpen);
+
+  // Fetch the capture library as the panel opens, not on Send (see utils/html2canvas.ts).
+  useEffect(() => {
+    if (open) loadHtml2canvas().catch(() => undefined);
+  }, [open]);
 
   useEffect(() => {
     if (!toast) return;

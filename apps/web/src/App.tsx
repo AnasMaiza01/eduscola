@@ -20,7 +20,7 @@ import { AnalyticsRouteTracker } from './components/AnalyticsRouteTracker';
 const DevEditor = import.meta.env.DEV ? lazy(() => import('./dev/DevEditor')) : null;
 // Same arrangement: the developer's Mistral Q&A panel (src/dev/MistralChat.tsx).
 const MistralChat = import.meta.env.DEV ? lazy(() => import('./dev/MistralChat')) : null;
-import { MarketingLocaleProvider } from './i18n/MarketingLocaleProvider';
+import { MarketingLocaleProvider, loadMarketingCatalogues } from './i18n/MarketingLocaleProvider';
 import { getTenantCode } from './api';
 
 /**
@@ -31,36 +31,43 @@ import { getTenantCode } from './api';
  *     the AppShell. Lazy-loading keeps the heavy admin JS out of the public site.
  */
 
+// Every non-dashboard page waits for the marketing catalogues, which now load on demand
+// (MarketingLocaleProvider): both requests start together, and the page renders already
+// translated. A failed catalogue load still renders the page (in English) rather than erroring.
+function publicPage<T>(load: () => Promise<T>): () => Promise<T> {
+  return () => Promise.all([load(), loadMarketingCatalogues().catch(() => undefined)]).then(([page]) => page);
+}
+
 // --- public marketing chunk -------------------------------------------------
-const LandingPage = lazy(() => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })));
-const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
-const RegisterPage = lazy(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })));
-const VerifyPage = lazy(() => import('./pages/VerifyPage').then((m) => ({ default: m.VerifyPage })));
-const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
-const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
-const ApplyPage = lazy(() => import('./pages/ApplyPage').then((m) => ({ default: m.ApplyPage })));
-const PreEnrollPage = lazy(() => import('./pages/PreEnrollPage').then((m) => ({ default: m.PreEnrollPage })));
-const ProgramsPublicPage = lazy(() => import('./pages/public/ProgramsPublicPage').then((m) => ({ default: m.ProgramsPublicPage })));
-const ProgramDetailPage = lazy(() => import('./pages/public/ProgramDetailPage').then((m) => ({ default: m.ProgramDetailPage })));
-const BlogListPage = lazy(() => import('./pages/public/BlogListPage').then((m) => ({ default: m.BlogListPage })));
-const BlogPostPage = lazy(() => import('./pages/public/BlogPostPage').then((m) => ({ default: m.BlogPostPage })));
-const ContactPage = lazy(() => import('./pages/public/ContactPage').then((m) => ({ default: m.ContactPage })));
-const DemoPage = lazy(() => import('./pages/public/DemoPage').then((m) => ({ default: m.DemoPage })));
-const AccessPage = lazy(() => import('./pages/public/AccessPage').then((m) => ({ default: m.AccessPage })));
-const LegalNoticePage = lazy(() => import('./pages/public/LegalNoticePage').then((m) => ({ default: m.LegalNoticePage })));
-const PrivacyPolicyPage = lazy(() => import('./pages/public/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })));
-const TermsPage = lazy(() => import('./pages/public/TermsPage').then((m) => ({ default: m.TermsPage })));
-const CookiePolicyPage = lazy(() => import('./pages/public/CookiePolicyPage').then((m) => ({ default: m.CookiePolicyPage })));
-const ExplorePage = lazy(() => import('./pages/public/ExplorePage').then((m) => ({ default: m.ExplorePage })));
+const LandingPage = lazy(publicPage(() => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage }))));
+const LoginPage = lazy(publicPage(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage }))));
+const RegisterPage = lazy(publicPage(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage }))));
+const VerifyPage = lazy(publicPage(() => import('./pages/VerifyPage').then((m) => ({ default: m.VerifyPage }))));
+const ForgotPasswordPage = lazy(publicPage(() => import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage }))));
+const ResetPasswordPage = lazy(publicPage(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))));
+const ApplyPage = lazy(publicPage(() => import('./pages/ApplyPage').then((m) => ({ default: m.ApplyPage }))));
+const PreEnrollPage = lazy(publicPage(() => import('./pages/PreEnrollPage').then((m) => ({ default: m.PreEnrollPage }))));
+const ProgramsPublicPage = lazy(publicPage(() => import('./pages/public/ProgramsPublicPage').then((m) => ({ default: m.ProgramsPublicPage }))));
+const ProgramDetailPage = lazy(publicPage(() => import('./pages/public/ProgramDetailPage').then((m) => ({ default: m.ProgramDetailPage }))));
+const BlogListPage = lazy(publicPage(() => import('./pages/public/BlogListPage').then((m) => ({ default: m.BlogListPage }))));
+const BlogPostPage = lazy(publicPage(() => import('./pages/public/BlogPostPage').then((m) => ({ default: m.BlogPostPage }))));
+const ContactPage = lazy(publicPage(() => import('./pages/public/ContactPage').then((m) => ({ default: m.ContactPage }))));
+const DemoPage = lazy(publicPage(() => import('./pages/public/DemoPage').then((m) => ({ default: m.DemoPage }))));
+const AccessPage = lazy(publicPage(() => import('./pages/public/AccessPage').then((m) => ({ default: m.AccessPage }))));
+const LegalNoticePage = lazy(publicPage(() => import('./pages/public/LegalNoticePage').then((m) => ({ default: m.LegalNoticePage }))));
+const PrivacyPolicyPage = lazy(publicPage(() => import('./pages/public/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage }))));
+const TermsPage = lazy(publicPage(() => import('./pages/public/TermsPage').then((m) => ({ default: m.TermsPage }))));
+const CookiePolicyPage = lazy(publicPage(() => import('./pages/public/CookiePolicyPage').then((m) => ({ default: m.CookiePolicyPage }))));
+const ExplorePage = lazy(publicPage(() => import('./pages/public/ExplorePage').then((m) => ({ default: m.ExplorePage }))));
 // The eight content pages required by CDC §6/§7.
-const SolutionPage = lazy(() => import('./pages/public/SolutionPage').then((m) => ({ default: m.SolutionPage })));
-const ModulesMarketingPage = lazy(() => import('./pages/public/ModulesMarketingPage').then((m) => ({ default: m.ModulesMarketingPage })));
-const IntelligencePage = lazy(() => import('./pages/public/IntelligencePage').then((m) => ({ default: m.IntelligencePage })));
-const MigrationPage = lazy(() => import('./pages/public/MigrationPage').then((m) => ({ default: m.MigrationPage })));
-const PartnersPage = lazy(() => import('./pages/public/PartnersPage').then((m) => ({ default: m.PartnersPage })));
-const OffersPage = lazy(() => import('./pages/public/OffersPage').then((m) => ({ default: m.OffersPage })));
-const ResourcesPage = lazy(() => import('./pages/public/ResourcesPage').then((m) => ({ default: m.ResourcesPage })));
-const AboutNeivosPage = lazy(() => import('./pages/public/AboutPage').then((m) => ({ default: m.AboutPage })));
+const SolutionPage = lazy(publicPage(() => import('./pages/public/SolutionPage').then((m) => ({ default: m.SolutionPage }))));
+const ModulesMarketingPage = lazy(publicPage(() => import('./pages/public/ModulesMarketingPage').then((m) => ({ default: m.ModulesMarketingPage }))));
+const IntelligencePage = lazy(publicPage(() => import('./pages/public/IntelligencePage').then((m) => ({ default: m.IntelligencePage }))));
+const MigrationPage = lazy(publicPage(() => import('./pages/public/MigrationPage').then((m) => ({ default: m.MigrationPage }))));
+const PartnersPage = lazy(publicPage(() => import('./pages/public/PartnersPage').then((m) => ({ default: m.PartnersPage }))));
+const OffersPage = lazy(publicPage(() => import('./pages/public/OffersPage').then((m) => ({ default: m.OffersPage }))));
+const ResourcesPage = lazy(publicPage(() => import('./pages/public/ResourcesPage').then((m) => ({ default: m.ResourcesPage }))));
+const AboutNeivosPage = lazy(publicPage(() => import('./pages/public/AboutPage').then((m) => ({ default: m.AboutPage }))));
 
 // --- admin dashboard chunk --------------------------------------------------
 const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));
