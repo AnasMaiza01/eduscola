@@ -18,8 +18,10 @@ import {
   apiGetPublication,
   apiPublishResults,
   apiListStudents,
+  apiListRooms,
   apiOpenDocumentPdf,
   ClassItem,
+  Room,
   Deliberation,
   ModuleDebt,
   Publication,
@@ -124,9 +126,12 @@ function RetakesTab() {
   const [latest, setLatest] = useState<Deliberation | null>(null);
   const [debts, setDebts] = useState<ModuleDebt[] | null>(null);
   const [scheduling, setScheduling] = useState(false);
-  const [form, setForm] = useState({ date: '', startTime: '', endTime: '', room: '' });
+  const [form, setForm] = useState({ date: '', startTime: '', endTime: '', room: '', roomId: '' });
+  // The school's rooms (feedback #539): pick one instead of typing it, like the Exams form.
+  const [rooms, setRooms] = useState<Room[] | null>(null);
 
   useEffect(() => { apiListClasses(academicYearId).then(setClasses).catch(() => setClasses([])); }, [academicYearId]);
+  useEffect(() => { apiListRooms().then((r) => setRooms(r.filter((x) => x.isActive))).catch(() => setRooms([])); }, []);
   useEffect(() => { apiModuleDebts().then(setDebts).catch(() => setDebts([])); }, []);
 
   async function loadClass(id: string) {
@@ -155,11 +160,12 @@ function RetakesTab() {
         date: form.date,
         startTime: form.startTime,
         endTime: form.endTime,
-        room: form.room.trim() || undefined,
+        room: (form.roomId ? rooms?.find((r) => r.id === form.roomId)?.name : form.room.trim()) || undefined,
+        roomId: form.roomId || undefined,
         session: 'rattrapage',
       });
       toast(t('Retake session created'), 'success');
-      setForm({ date: '', startTime: '', endTime: '', room: '' });
+      setForm({ date: '', startTime: '', endTime: '', room: '', roomId: '' });
     } catch (e2) {
       toast((e2 as Error).message, 'error');
     } finally {
@@ -228,9 +234,19 @@ function RetakesTab() {
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('End')}</label>
               <input className="field" type="time" value={form.endTime} onChange={(e) => setForm((f) => ({ ...f, endTime: e.target.value }))} required />
             </div>
-            <div className="w-40">
+            <div className="w-56">
               <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Room')}</label>
-              <input className="field" value={form.room} onChange={(e) => setForm((f) => ({ ...f, room: e.target.value }))} />
+              {rooms && rooms.length === 0 ? (
+                // No room catalogue yet (Planning → Salles): typing one in stays possible.
+                <input className="field" value={form.room} onChange={(e) => setForm((f) => ({ ...f, room: e.target.value }))} />
+              ) : (
+                <select className="field" value={form.roomId} disabled={rooms === null} onChange={(e) => setForm((f) => ({ ...f, roomId: e.target.value }))}>
+                  <option value="">{t('Choose a room…')}</option>
+                  {(rooms ?? []).map((r) => (
+                    <option key={r.id} value={r.id}>{r.name} ({r.capacity} {t('seats')})</option>
+                  ))}
+                </select>
+              )}
             </div>
             <button className="btn-primary" disabled={scheduling}>
               {scheduling ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Plus size={16} className="mr-1.5" />} {t('Schedule retake session')}

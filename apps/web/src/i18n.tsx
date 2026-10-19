@@ -827,6 +827,8 @@ export const FR: Record<string, string> = {
   'Requests': 'Demandes',
   'Review applications, verify documents, and convert accepted applicants into students.': 'Examiner les candidatures, vérifier les documents et convertir les candidats acceptés en étudiants.',
   'Room': 'Salle',
+  'Choose a room…': 'Choisir une salle…',
+  'seats': 'places',
   'Save formula': 'Enregistrer la formule',
   'Saving…': 'Enregistrement…',
   'Schedule': 'Emploi du temps',
