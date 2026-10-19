@@ -6951,8 +6951,13 @@ export async function apiAuditStats(excludeTechnical = true): Promise<{ total: n
 export async function apiReportError(input: { message: string; stack?: string; url?: string; severity?: ErrorSeverity }): Promise<void> {
   await fetch(`${BASE}/errors`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(input) }).catch(() => undefined);
 }
-export async function apiListErrorLogs(severity?: ErrorSeverity): Promise<{ errors: ErrorLog[]; total: number }> {
-  const res = await fetch(`${BASE}/errors${severity ? `?severity=${severity}` : ''}`, { headers: authHeader() });
+export async function apiListErrorLogs(severity?: ErrorSeverity, page?: { limit?: number; offset?: number }): Promise<{ errors: ErrorLog[]; total: number }> {
+  const params = new URLSearchParams();
+  if (severity) params.set('severity', severity);
+  if (page?.limit !== undefined) params.set('limit', String(page.limit));
+  if (page?.offset !== undefined) params.set('offset', String(page.offset));
+  const qs = params.toString();
+  const res = await fetch(`${BASE}/errors${qs ? `?${qs}` : ''}`, { headers: authHeader() });
   if (!res.ok) return auditError(res, 'Failed to load error logs');
   return res.json();
 }

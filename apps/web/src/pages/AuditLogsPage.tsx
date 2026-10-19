@@ -183,6 +183,10 @@ function ErrorsTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<ErrorLog | null>(null);
+  // Server-side pages, like the audit trail (feedback #537): only the latest 100 errors were reachable.
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const pageCount = Math.max(1, Math.ceil(total / AUDIT_PAGE_SIZE));
 
   useEffect(() => {
     if (!open) return;
@@ -197,8 +201,12 @@ function ErrorsTab() {
     setLoading(true);
     setError(null);
     try {
-      const [res, s] = await Promise.all([apiListErrorLogs(severity || undefined), apiErrorStats()]);
+      const [res, s] = await Promise.all([
+        apiListErrorLogs(severity || undefined, { limit: AUDIT_PAGE_SIZE, offset: (page - 1) * AUDIT_PAGE_SIZE }),
+        apiErrorStats(),
+      ]);
       setErrors(res.errors);
+      setTotal(res.total);
       setStats(s);
     } catch (e) {
       setError((e as Error).message);
@@ -206,15 +214,18 @@ function ErrorsTab() {
       setLoading(false);
     }
   }
+  // A new severity filter starts again from the first page.
+  useEffect(() => { setPage(1); }, [severity]);
   useEffect(() => {
     reload();
-  }, [severity]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [severity, page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function cleanup() {
     if (!window.confirm('Delete error logs older than 30 days?')) return;
     try {
       await apiCleanupErrors(30);
-      reload();
+      // Back to page 1 (the effect reloads); the current page may no longer exist.
+      if (page !== 1) setPage(1); else reload();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -280,6 +291,7 @@ function ErrorsTab() {
             </tbody>
           </table>
         )}
+        <Pager paged={{ page: Math.min(page, pageCount), pageCount, total, pageSize: AUDIT_PAGE_SIZE, setPage }} />
       </div>
 
       {open && createPortal(
