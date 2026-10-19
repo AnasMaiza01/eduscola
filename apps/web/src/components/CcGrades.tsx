@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Loader2, Plus } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import {
   apiAuthMe, apiBulkCreateGrades, apiDeleteGrade, apiGetClassStudents, apiGradesByClass, apiListClasses, apiListCourseTeachers,
   apiListTeachers, apiSetSubjectCcFormula, apiUpdateGrade, ClassItem, CourseTeacherAssignment, Grade, RosterStudent,
@@ -10,12 +10,12 @@ import { useSubscription } from '../subscription';
 import { useToast } from '../toast';
 
 /**
- * Gestion notes CC (feedback #515). For one class and one subject: every continuous-control mark
- * of every student, side by side, and the CC note they make — the coefficient-weighted average,
- * the same one the filière formula uses. An admin sees every subject of every class; a teacher
- * sees (and edits) the subjects they teach in their own classes. A cell saves when it loses
- * focus: a new value updates the mark, a cleared cell deletes it, a value in an empty cell
- * creates one.
+ * Gestion notes CC (feedback #515). For one class and one subject: ONE CC note per student
+ * (feedback #520) — the note the filière formula uses. An admin sees every subject of every
+ * class; a teacher sees (and edits) the subjects they teach in their own classes. The cell saves
+ * when it loses focus: a new value updates the mark, a cleared cell deletes it, a value in an
+ * empty cell creates it. A student who already carries several CC marks (entered before the
+ * one-note rule) shows their coefficient-weighted average, read-only, rather than losing them.
  *
  * Each (class, subject) also carries a CC formula — the written rule for how its CC note is
  * calculated ("=50 %Note1 + 50 %Note2"). It is listed for every subject of the class, and edited
@@ -46,7 +46,6 @@ export function CcGrades() {
   const [roster, setRoster] = useState<RosterStudent[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
   const [loading, setLoading] = useState(false);
-  const [extraCols, setExtraCols] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[]>([]);
@@ -74,7 +73,6 @@ export function CcGrades() {
     setRoster([]);
     setGrades([]);
     setDrafts({});
-    setExtraCols(0);
     setAssignments([]);
     setEditingFormula(false);
     if (!classId) return;
@@ -102,9 +100,9 @@ export function CcGrades() {
     return () => { live = false; };
   }, [classId, academicYearId, myTeacherId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { setDrafts({}); setExtraCols(0); setEditingFormula(false); }, [courseId]);
+  useEffect(() => { setDrafts({}); setEditingFormula(false); }, [courseId]);
 
-  // The k-th CC mark of a student (oldest first) lands in column k.
+  // A student's CC marks, oldest first — normally one; several only for legacy data.
   const byStudent = useMemo(() => {
     const map = new Map<string, Grade[]>();
     for (const g of grades) {
@@ -114,44 +112,34 @@ export function CcGrades() {
     for (const list of map.values()) list.sort((a, b) => a.date.localeCompare(b.date) || Number(a.id) - Number(b.id));
     return map;
   }, [grades, courseId]);
-  const columns = Math.max(0, ...[...byStudent.values()].map((l) => l.length)) + extraCols;
 
-  const key = (studentId: string, k: number) => `${studentId}:${k}`;
-  const cellGrade = (studentId: string, k: number) => byStudent.get(studentId)?.[k];
-  const shownValue = (studentId: string, k: number) => {
-    const d = drafts[key(studentId, k)];
+  const marksOf = (studentId: string) => byStudent.get(studentId) ?? [];
+  /** Several marks = legacy data: shown as their average, not editable in place. */
+  const isLegacy = (studentId: string) => marksOf(studentId).length > 1;
+  const shownValue = (studentId: string) => {
+    const d = drafts[studentId];
     if (d !== undefined) return d;
-    const g = cellGrade(studentId, k);
+    const g = marksOf(studentId)[0];
     return g ? String(g.value) : '';
   };
-  /** The coefficient of a column: the one its existing marks carry (they were entered together), else 1. */
-  const columnCoefficient = (k: number) => {
-    const counts = new Map<number, number>();
-    for (const list of byStudent.values()) if (list[k]) counts.set(list[k].coefficient, (counts.get(list[k].coefficient) ?? 0) + 1);
-    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 1;
-  };
   const ccNote = (studentId: string) => {
-    const marks: Array<{ value: number; coefficient: number }> = [];
-    for (let k = 0; k < columns; k++) {
-      const g = cellGrade(studentId, k);
-      const draft = drafts[key(studentId, k)];
-      const v = draft !== undefined ? (draft.trim() === '' ? null : Number(draft)) : g ? g.value : null;
-      if (v !== null && Number.isFinite(v) && v >= 0 && v <= 20) marks.push({ value: v, coefficient: g?.coefficient ?? columnCoefficient(k) });
-    }
-    return weightedAverage(marks);
+    const marks = marksOf(studentId);
+    if (marks.length > 1) return weightedAverage(marks.map((g) => ({ value: g.value, coefficient: g.coefficient })));
+    const draft = drafts[studentId];
+    const v = draft !== undefined ? (draft.trim() === '' ? null : Number(draft)) : marks[0] ? marks[0].value : null;
+    return v !== null && Number.isFinite(v) && v >= 0 && v <= 20 ? v : null;
   };
   const classAverage = useMemo(() => {
     const notes = roster.map((r) => ccNote(String(r.id))).filter((x): x is number => x !== null);
     return notes.length ? notes.reduce((s, x) => s + x, 0) / notes.length : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roster, byStudent, drafts, columns]);
+  }, [roster, byStudent, drafts]);
 
-  async function commit(studentId: string, k: number) {
-    const k2 = key(studentId, k);
-    const draft = drafts[k2];
-    if (draft === undefined) return;
-    const existing = cellGrade(studentId, k);
-    const done = () => setDrafts((d) => { const { [k2]: _gone, ...rest } = d; return rest; });
+  async function commit(studentId: string) {
+    const draft = drafts[studentId];
+    if (draft === undefined || isLegacy(studentId)) return;
+    const existing = marksOf(studentId)[0];
+    const done = () => setDrafts((d) => { const { [studentId]: _gone, ...rest } = d; return rest; });
     const raw = draft.trim();
     if (raw === '' && !existing) return done();
     const value = Number(raw);
@@ -160,7 +148,7 @@ export function CcGrades() {
       return done();
     }
     if (existing && raw !== '' && value === existing.value) return done();
-    setSaving(k2);
+    setSaving(studentId);
     try {
       if (existing && raw === '') {
         await apiDeleteGrade(existing.id);
@@ -171,7 +159,7 @@ export function CcGrades() {
       } else {
         const created = await apiBulkCreateGrades({
           classId, courseId, type: 'cc', category: 'cc', teacherId: myTeacherId ?? undefined, academicYearId,
-          grades: [{ studentId, value, coefficient: columnCoefficient(k) }],
+          grades: [{ studentId, value, coefficient: 1 }],
         });
         setGrades((g) => [...g, ...created.grades]);
       }
@@ -211,8 +199,8 @@ export function CcGrades() {
         <div>
           <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">Gestion notes CC</h3>
           <p className="text-xs text-surface-500">
-            La note CC d'un étudiant est la moyenne, pondérée par les coefficients, de toutes ses notes de contrôle continu dans la matière : c'est elle qui entre dans la formule de la filière.
-            {mayWrite ? ' Modifiez une note dans le tableau : elle est enregistrée dès que vous quittez la case.' : ''}
+            Chaque étudiant a une seule note CC par matière : c'est elle qui entre dans la formule de la filière.
+            {mayWrite ? ' Saisissez-la dans le tableau : elle est enregistrée dès que vous quittez la case.' : ''}
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
@@ -299,25 +287,6 @@ export function CcGrades() {
                 <thead>
                   <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
                     <th className="px-4 py-2">Étudiant</th>
-                    {Array.from({ length: columns }, (_, k) => (
-                      <th key={k} className="px-2 py-2 text-center" title={`Coefficient ${columnCoefficient(k)}`}>
-                        CC {k + 1}
-                        <span className="block text-[10px] font-normal normal-case text-surface-400">coef. {columnCoefficient(k)}</span>
-                      </th>
-                    ))}
-                    {mayWrite && (
-                      <th className="px-2 py-2 text-center">
-                        <button
-                          type="button"
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-dashed border-surface-300 text-brand-700 hover:border-brand-400 hover:bg-brand-50 dark:border-surface-700 dark:text-brand-300 dark:hover:bg-brand-500/10"
-                          title="Ajouter une colonne de contrôle (CC)"
-                          aria-label="Ajouter une colonne de contrôle (CC)"
-                          onClick={() => setExtraCols((n) => n + 1)}
-                        >
-                          <Plus size={14} />
-                        </button>
-                      </th>
-                    )}
                     <th className="px-3 py-2 text-right">Note CC</th>
                   </tr>
                 </thead>
@@ -327,32 +296,27 @@ export function CcGrades() {
                     return (
                       <tr key={sid}>
                         <td className="px-4 py-1.5">{r.name ?? sid}</td>
-                        {Array.from({ length: columns }, (_, k) => (
-                          <td key={k} className="px-2 py-1 text-center">
-                            {mayWrite ? (
-                              <input
-                                className="field h-8 w-16 px-1 text-center tabular-nums"
-                                inputMode="decimal"
-                                value={shownValue(sid, k)}
-                                disabled={saving === key(sid, k)}
-                                aria-label={`${r.name ?? sid} — CC ${k + 1}`}
-                                onChange={(e) => setDrafts((d) => ({ ...d, [key(sid, k)]: decimal(e.target.value) }))}
-                                onBlur={() => void commit(sid, k)}
-                                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                              />
-                            ) : (
-                              <span className="tabular-nums">{shownValue(sid, k) || '—'}</span>
-                            )}
-                          </td>
-                        ))}
-                        {mayWrite && <td />}
-                        <td className="px-3 py-1.5 text-right font-bold tabular-nums">{fmt(ccNote(sid))}</td>
+                        <td className="px-3 py-1 text-right">
+                          {mayWrite && !isLegacy(sid) ? (
+                            <input
+                              className="field h-8 w-20 px-1 text-center tabular-nums"
+                              inputMode="decimal"
+                              value={shownValue(sid)}
+                              disabled={saving === sid}
+                              aria-label={`${r.name ?? sid} — note CC`}
+                              onChange={(e) => setDrafts((d) => ({ ...d, [sid]: decimal(e.target.value) }))}
+                              onBlur={() => void commit(sid)}
+                              onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                            />
+                          ) : (
+                            <span className="font-bold tabular-nums" title={isLegacy(sid) ? `Moyenne de ${marksOf(sid).length} notes CC saisies avant la règle « une seule note CC »` : undefined}>{fmt(ccNote(sid))}</span>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
-              {columns === 0 && <p className="px-4 pb-6 pt-2 text-center text-sm text-surface-500">Aucune note CC pour cette matière. {mayWrite ? 'Cliquez sur « + » dans l\'en-tête du tableau pour ajouter un contrôle.' : ''}</p>}
             </div>
           </div>
         )
