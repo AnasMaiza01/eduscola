@@ -309,11 +309,12 @@ export function CcGrades() {
                       <th className="px-2 py-2 text-center">
                         <button
                           type="button"
-                          className="inline-flex items-center gap-1 rounded-md border border-dashed border-surface-300 px-2 py-1 text-[11px] font-medium normal-case tracking-normal text-brand-700 hover:border-brand-400 hover:bg-brand-50 dark:border-surface-700 dark:text-brand-300 dark:hover:bg-brand-500/10"
-                          title="Ajouter une colonne de note CC"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-dashed border-surface-300 text-brand-700 hover:border-brand-400 hover:bg-brand-50 dark:border-surface-700 dark:text-brand-300 dark:hover:bg-brand-500/10"
+                          title="Ajouter une colonne de contrôle (CC)"
+                          aria-label="Ajouter une colonne de contrôle (CC)"
                           onClick={() => setExtraCols((n) => n + 1)}
                         >
-                          <Plus size={13} /> Note CC
+                          <Plus size={14} />
                         </button>
                       </th>
                     )}
@@ -351,7 +352,7 @@ export function CcGrades() {
                   })}
                 </tbody>
               </table>
-              {columns === 0 && <p className="px-4 pb-6 pt-2 text-center text-sm text-surface-500">Aucune note CC pour cette matière. {mayWrite ? 'Cliquez sur « + Note CC » dans l\'en-tête du tableau.' : ''}</p>}
+              {columns === 0 && <p className="px-4 pb-6 pt-2 text-center text-sm text-surface-500">Aucune note CC pour cette matière. {mayWrite ? 'Cliquez sur « + » dans l\'en-tête du tableau pour ajouter un contrôle.' : ''}</p>}
             </div>
           </div>
         )
