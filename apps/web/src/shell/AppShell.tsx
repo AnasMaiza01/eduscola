@@ -264,7 +264,7 @@ export function AppShell() {
           // Admin/Manager now manage students via Scolarité → Étudiants
           // (paginated, same page as before merged in) instead of this
           // standalone list — only Teacher still needs it, for their own
-          // "My Students" roster (already scoped to their own classes). The
+          // "My Classes" roster (already scoped to their own classes). The
           // route itself stays reachable (ModuleGuard, unchanged) for both.
           { to: '/dashboard/students', icon: Users, label: mLabel('students'), show: role === 'Teacher' && mShow('students') },
           // Teacher management moved into Scolarité → Enseignants (Admin/Manager
@@ -288,9 +288,10 @@ export function AppShell() {
             raw: isStaffAdmin,
           },
           // Staff manage classes from Scolarité → Classes (the route redirects
-          // them there, see MergedIntoScolarite); Teacher/Student/Parent keep
-          // this entry — it is their only "My Classes" surface.
-          { to: '/dashboard/classes', icon: CalendarDays, label: mLabel('classes'), show: mShow('classes') && !isStaffAdmin },
+          // them there, see MergedIntoScolarite). A Teacher's "Mes classes" is the
+          // roster page above (feedback #533), so the separate list has no entry for
+          // them; Parent keeps this one.
+          { to: '/dashboard/classes', icon: CalendarDays, label: mLabel('classes'), show: mShow('classes') && !isStaffAdmin && role !== 'Teacher' },
           { to: '/dashboard/grades', icon: ClipboardList, label: mLabel('grades'), show: mShow('grades') },
           // Unified control panel over the grading lifecycle (formulas, ranking,
           // PV workflow, retakes, publication, certificates). Admin/Manager get

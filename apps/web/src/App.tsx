@@ -157,13 +157,16 @@ function MergedIntoFinances({ tab, children }: { tab: string; children: ReactNod
 
 /**
  * Same rule for a route Scolarité absorbed: staff land in the tab, everyone
- * else keeps the standalone page. /dashboard/classes is the ONLY classes
- * surface a Teacher/Student/Parent has ("My Classes" — see ROLE_MODULES), and
- * Scolarité is StaffOnly, so redirecting them would be a dead end.
+ * else keeps the standalone page — except a Teacher's classes LIST, which is the
+ * "Mes classes" roster page now (see below). Scolarité is StaffOnly, so sending a
+ * Parent there would be a dead end.
  */
 function MergedIntoScolarite({ tab, children }: { tab: string; children: ReactNode }) {
   const { user } = useAuth();
   const staff = user?.role === 'Admin' || user?.role === 'Manager';
+  // A Teacher's "Mes classes" is the roster page (feedback #533): the separate list is gone for
+  // them, so an old link or bookmark to it lands there. Class DETAIL routes are untouched.
+  if (user?.role === 'Teacher' && tab === 'classes') return <Navigate to="/dashboard/students" replace />;
   return staff ? <Navigate to={`/dashboard/scolarite?tab=${tab}`} replace /> : <>{children}</>;
 }
 

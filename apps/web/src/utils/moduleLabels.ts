@@ -58,7 +58,9 @@ export const MODULES: readonly ModuleDef[] = [
   },
   {
     id: 'students', path: 'students', feature: 'students', group: 'academic',
-    labels: { default: 'Students', Teacher: 'My Students' },
+    // A teacher's "Mes classes" (feedback #533): their students class by class. It replaced the
+    // separate classes list in their sidebar, so this page carries the name.
+    labels: { default: 'Students', Teacher: 'My Classes' },
   },
   {
     id: 'teachers', path: 'teachers', feature: 'teachers', group: 'academic',

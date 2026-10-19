@@ -1046,7 +1046,7 @@ function TeacherDashboard() {
     <RoleDashboardShell
       tiles={
         <>
-          <StatTile icon={<CalendarDays size={22} />} label={t('My classes')} value={classes?.length ?? '—'} loading={classes === null} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/classes')} />
+          <StatTile icon={<CalendarDays size={22} />} label={t('My classes')} value={classes?.length ?? '—'} loading={classes === null} tone="bg-brand-50 text-brand-600 dark:bg-brand-500/10" onClick={() => navigate('/dashboard/students')} />
           <StatTile icon={<Users size={22} />} label={t('My students')} value={students?.length ?? '—'} loading={students === null} tone="bg-accent-50 text-accent-600 dark:bg-accent-500/10" onClick={() => navigate('/dashboard/students')} />
           <StatTile icon={<ClipboardList size={22} />} label={t('Grades')} value={t('Enter')} tone="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10" onClick={() => navigate('/dashboard/grades')} />
           <StatTile icon={<Briefcase size={22} />} label={t('Supervised internships')} value={supervised?.length ?? '—'} loading={supervised === null} tone="bg-violet-50 text-violet-600 dark:bg-violet-500/10" />
@@ -1055,7 +1055,7 @@ function TeacherDashboard() {
       }
       strip={<UpcomingStrip title={t('Today & coming up')} items={strip} />}
       actions={[
-        { label: 'My Classes', icon: <GraduationCap size={18} />, to: '/dashboard/classes' },
+        { label: 'My Classes', icon: <GraduationCap size={18} />, to: '/dashboard/students' },
         { label: 'Grades', icon: <ClipboardList size={18} />, to: '/dashboard/grades' },
         { label: 'Roll call', icon: <CalendarCheck size={18} />, to: '/dashboard/roll-call' },
         { label: 'Exams', icon: <FileSpreadsheet size={18} />, to: '/dashboard/exams' },

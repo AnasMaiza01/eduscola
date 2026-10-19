@@ -10,12 +10,18 @@ import { selectByText } from '../utils/ui';
  * to the signed-in teacher by matching the JWT email to a teacher record.
  */
 test.describe('teacher portal', () => {
-  test('the teacher\'s classes list loads', async ({ teacherPage, seedData }) => {
+  // Feedback #533: a teacher's "Mes classes" is the roster page — their students class by class.
+  // The separate classes list has no sidebar entry any more and its old URL lands on that page.
+  test('the teacher\'s classes page loads, and the old classes list lands on it', async ({ teacherPage, seedData }) => {
     await teacherPage.goto('/dashboard/classes');
+    await expect(teacherPage).toHaveURL(/\/dashboard\/students$/);
     await expect(teacherPage.getByRole('heading', { name: 'My Classes', level: 1 })).toBeVisible();
     for (const klass of seedData.classes) {
-      await expect(teacherPage.getByRole('cell', { name: klass.name })).toBeVisible();
+      await expect(teacherPage.getByText(klass.name).first()).toBeVisible();
     }
+    // One "My Classes" entry, pointing at the roster page — no second one for the old list.
+    await expect(teacherPage.locator('aside a[href="/dashboard/classes"]')).toHaveCount(0);
+    await expect(teacherPage.locator('aside a[href="/dashboard/students"]')).toHaveCount(1);
   });
 
   // Feedback #532: Académique, for a teacher, is only the subjects assigned to them — not the staff
@@ -30,11 +36,8 @@ test.describe('teacher portal', () => {
 
   test('the roster of the teacher\'s students loads', async ({ teacherPage, seedData }) => {
     await teacherPage.goto('/dashboard/students');
-    // NOTE: moduleLabels.ts declares a Teacher-specific label ("My Students"),
-    // but StudentsPage.tsx's heading is hardcoded to "Students" and never calls
-    // useModuleLabel() — the two are out of sync. Asserting current reality,
-    // not the documented intent (flagged separately, not fixed here).
-    await expect(teacherPage.getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
+    // A teacher's page here is TeacherStudentsView, titled "My Classes" (#533).
+    await expect(teacherPage.getByRole('heading', { name: 'My Classes', level: 1 })).toBeVisible();
 
     // Every student the seed enrolled in this teacher's classes shows up.
     await expect(teacherPage.getByRole('cell', { name: seedData.students[0].name })).toBeVisible();

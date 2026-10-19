@@ -120,7 +120,7 @@ export function TeacherStudentsView() {
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">{t('My Students')}</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{t('My Classes')}</h1>
         <p className="mt-1 text-surface-500">
           {t('The students of the classes you teach, class by class.')}
           {selected ? <span className="text-surface-400"> · {selected.name}</span> : null}
