@@ -928,6 +928,24 @@ function formatDay(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+const capitalise = (str: string) => str.charAt(0).toUpperCase() + str.slice(1);
+
+/**
+ * "Lundi" … "Dimanche" (feedback #531), in the UI language, for a timetable `dayOfWeek`
+ * (Monday = 0 … Sunday = 6). Built from a real Monday (2024-01-01) so the names come from Intl
+ * rather than a hand-kept list; the index is never shown.
+ */
+function weekdayName(dayOfWeek: number, lang: string): string {
+  if (!Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6) return '—';
+  return capitalise(new Date(2024, 0, 1 + dayOfWeek).toLocaleDateString(localeFor(lang), { weekday: 'long' }));
+}
+
+/** "Lundi 19 oct." for a dated item — the weekday name leads, then the date. */
+function formatDayNamed(iso: string, lang: string): string {
+  const d = new Date(iso);
+  return `${capitalise(d.toLocaleDateString(localeFor(lang), { weekday: 'long' }))} ${d.toLocaleDateString(localeFor(lang), { day: 'numeric', month: 'short' })}`;
+}
+
 /**
  * Manager home: an operational finance/HR view, not the academic one Admin
  * gets (AdminDashboard's success-rate/exam-convocation widgets are outside a
@@ -985,7 +1003,7 @@ function ManagerDashboard() {
 }
 
 function TeacherDashboard() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const navigate = useNavigate();
   // Classes and students of the HEADER year, from the same scoped endpoints as
   // "Mes classes" / "Mes étudiants" (feedback #457): the portal lists counted
@@ -1012,17 +1030,17 @@ function TeacherDashboard() {
     const today = (summary?.todaySessions ?? []).map((s) => ({
       icon: <CalendarCheck size={16} />,
       text: s.courseName ?? s.className ?? `Session #${s.id}`,
-      meta: `${formatDay(s.date)} · ${s.presentCount}/${s.presentCount + s.absentCount} present`,
+      meta: `${formatDayNamed(s.date, lang)} · ${s.presentCount}/${s.presentCount + s.absentCount} present`,
       to: '/dashboard/roll-call' as string | undefined,
     }));
     const slots = (summary?.upcomingSlots ?? []).map((s) => ({
       icon: <CalendarClock size={16} />,
       text: s.courseName ?? s.className ?? `Slot #${s.id}`,
-      meta: `${s.specificDate ? formatDay(s.specificDate) : `Day ${s.dayOfWeek}`} · ${s.startTime}–${s.endTime}`,
+      meta: `${s.specificDate ? formatDayNamed(s.specificDate, lang) : weekdayName(s.dayOfWeek, lang)} · ${s.startTime}–${s.endTime}`,
       to: '/dashboard/timetable' as string | undefined,
     }));
     return [...today, ...slots];
-  }, [summary]);
+  }, [summary, lang]);
 
   return (
     <RoleDashboardShell
