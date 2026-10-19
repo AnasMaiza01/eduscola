@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Check, Loader2, Pencil } from 'lucide-react';
 import {
   apiAuthMe, apiBulkCreateGrades, apiDeleteGrade, apiGetClassStudents, apiGradesByClass, apiListClasses, apiListCourseTeachers,
   apiListTeachers, apiUpdateGrade, ClassItem, CourseTeacherAssignment, Grade, GradeCategory, RosterStudent,
@@ -17,20 +17,29 @@ import { EntityPicker } from './EntityPicker';
  * in its cell. Marks are typed straight into the cells (feedback #482), and WHICH columns a person
  * may type in depends on who they are: a teacher enters CC and DS marks only; an admin enters every
  * kind, the exam included. The server enforces the same rule (the gateway refuses a teacher's exam
- * or retake mark); the form only follows it.
+ * or retake mark); the form only follows it. The table opens in view mode; "Modifier" turns the
+ * columns a person may type in into inputs (feedback #522).
+ *
+ * CC is ONE note per student and subject (feedback #520), and it is the very mark "Gestion notes CC"
+ * reads and writes — the column is inherited from there, not a second copy. A student with several
+ * legacy CC marks shows their weighted average, read-only.
  *
  * Subjects come from the class (the filière's plan for its year plus the subjects it has a teacher
  * for). A teacher is offered only the subjects they teach in that class.
  */
 
 /** `category` is what a NEW mark typed in that column is stored as; `categories` is what the column displays. */
-const COLUMNS: Array<{ key: string; label: string; category: GradeCategory; categories: string[]; teacher: boolean }> = [
-  { key: 'cc', label: 'CC', category: 'cc', categories: ['cc', 'project'], teacher: true },
+const COLUMNS: Array<{ key: string; label: string; category: GradeCategory; categories: string[]; teacher: boolean; single?: boolean }> = [
+  { key: 'cc', label: 'CC', category: 'cc', categories: ['cc', 'project'], teacher: true, single: true },
   { key: 'ds', label: 'DS', category: 'ds', categories: ['ds'], teacher: true },
   { key: 'exam', label: 'Examen', category: 'exam', categories: ['exam'], teacher: false },
 ];
 type Column = (typeof COLUMNS)[number];
 const decimal = (v: string) => v.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+const average = (marks: Grade[]) => {
+  const total = marks.reduce((s, g) => s + g.coefficient, 0);
+  return total > 0 ? (marks.reduce((s, g) => s + g.value * g.coefficient, 0) / total).toFixed(2) : '—';
+};
 
 export function StudentMarksTable() {
   const toast = useToast();
@@ -38,8 +47,10 @@ export function StudentMarksTable() {
   const { academicYearId } = useAcademicYear();
   const isTeacher = user?.role === 'Teacher';
   const mayWrite = useSubscription().canWrite('grades');
+  const [editMode, setEditMode] = useState(false);
   // Who may type in which column: a teacher CC and DS; an admin everything; any other role nothing.
-  const canEditColumn = (col: Column) => mayWrite && (user?.role === 'Admin' || (isTeacher && col.teacher));
+  const roleEditsColumn = (col: Column) => mayWrite && (user?.role === 'Admin' || (isTeacher && col.teacher));
+  const canEditColumn = (col: Column) => editMode && roleEditsColumn(col);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [myTeacherId, setMyTeacherId] = useState<string | null>(null);
   const [classId, setClassId] = useState('');
@@ -102,7 +113,7 @@ export function StudentMarksTable() {
     return mine.size ? all.filter((s) => mine.has(s.id)) : all;
   }, [classSubjects, assignments, isTeacher, myTeacherId]);
   useEffect(() => { if (subjects.length === 1) setCourseId(subjects[0].id); }, [subjects]);
-  useEffect(() => { setDrafts({}); setExtra({}); }, [courseId]);
+  useEffect(() => { setDrafts({}); setExtra({}); setEditMode(false); }, [courseId]);
 
   const bySubject = useMemo(() => {
     const map = new Map<string, Grade[]>();
@@ -191,12 +202,19 @@ export function StudentMarksTable() {
           <p className="card py-8 text-center text-sm text-surface-500">Aucun étudiant dans cette classe.</p>
         ) : (
           <div className="card p-0 overflow-hidden">
-            <div className="border-b border-surface-200 px-4 py-3 dark:border-surface-800">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-surface-200 px-4 py-3 dark:border-surface-800">
+              <div>
               <p className="font-semibold">{subjectName}</p>
               <p className="text-xs text-surface-500">
                 {klass?.name} · {roster.length} étudiant{roster.length > 1 ? 's' : ''}
                 {mayWrite ? (isTeacher ? ' · vous saisissez les notes CC et DS ; la colonne Examen est en lecture seule' : user?.role === 'Admin' ? ' · saisie de tous les types de notes' : '') : ' · lecture seule'}
               </p>
+              </div>
+              {COLUMNS.some(roleEditsColumn) && (
+                <button className={editMode ? 'btn-primary h-9' : 'btn-secondary h-9'} aria-pressed={editMode} onClick={() => setEditMode((m) => !m)}>
+                  {editMode ? <><Check size={15} className="mr-1.5" /> Terminer</> : <><Pencil size={15} className="mr-1.5" /> Modifier</>}
+                </button>
+              )}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -204,7 +222,7 @@ export function StudentMarksTable() {
                   <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
                     <th className="px-4 py-2">Étudiant</th>
                     {COLUMNS.map((c) => (
-                      <th key={c.key} className="px-3 py-2" title={canEditColumn(c) ? undefined : 'Lecture seule pour votre rôle'}>{c.label}</th>
+                      <th key={c.key} className="px-3 py-2" title={roleEditsColumn(c) ? undefined : 'Lecture seule pour votre rôle'}>{c.label}</th>
                     ))}
                   </tr>
                 </thead>
@@ -217,6 +235,11 @@ export function StudentMarksTable() {
                         {COLUMNS.map((c) => {
                           const sid = String(r.id);
                           const cell = marks.filter((g) => c.categories.includes(g.category));
+                          if (c.single && cell.length > 1) {
+                            return (
+                              <td key={c.key} className="px-3 py-2 tabular-nums text-surface-500" title={`Moyenne de ${cell.length} notes CC saisies avant la règle « une seule note CC »`}>{average(cell)}</td>
+                            );
+                          }
                           if (!canEditColumn(c)) {
                             return (
                               <td key={c.key} className="px-3 py-2 tabular-nums text-surface-500">
@@ -228,7 +251,7 @@ export function StudentMarksTable() {
                               </td>
                             );
                           }
-                          const boxes = cell.length + (extra[cellKey(sid, c.key)] ?? 0);
+                          const boxes = c.single ? 1 : cell.length + (extra[cellKey(sid, c.key)] ?? 0);
                           const shown = (i: number) => drafts[inputKey(sid, c.key, i)] ?? (cell[i] ? String(cell[i].value) : '');
                           return (
                             <td key={c.key} className="px-2 py-1">
@@ -247,7 +270,7 @@ export function StudentMarksTable() {
                                     onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                                   />
                                 ))}
-                                {cell.length > 0 && (extra[cellKey(sid, c.key)] ?? 0) === 0 && (
+                                {!c.single && cell.length > 0 && (extra[cellKey(sid, c.key)] ?? 0) === 0 && (
                                   <button
                                     type="button"
                                     className="grid h-6 w-6 place-items-center rounded-md text-surface-400 hover:bg-surface-100 hover:text-surface-700 dark:hover:bg-surface-800"
