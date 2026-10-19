@@ -13,6 +13,7 @@ import {
   ErrorSeverity,
 } from '../api';
 import { PageTabs } from '../components/ui/Tabs';
+import { Pager } from '../components/ui/Pager';
 
 /**
  * Audit & errors (/dashboard/audit, Admin-only) — the audit trail written
@@ -54,6 +55,8 @@ export function AuditLogsPage() {
   );
 }
 
+const AUDIT_PAGE_SIZE = 50;
+
 function AuditTab() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [total, setTotal] = useState(0);
@@ -63,32 +66,34 @@ function AuditTab() {
   const [showTechnical, setShowTechnical] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Server-side pages (feedback #536): the trail runs to thousands of rows and only the latest
+  // 100 used to be reachable. GET /audit already takes limit/offset and answers the filtered total.
+  const [page, setPage] = useState(1);
+  const pageCount = Math.max(1, Math.ceil(total / AUDIT_PAGE_SIZE));
 
-  async function reload() {
+  // A new filter starts again from the first page.
+  useEffect(() => { setPage(1); }, [entityType, action, showTechnical]);
+
+  useEffect(() => {
+    apiAuditStats(!showTechnical).then(setStats).catch(() => undefined);
+  }, [showTechnical]);
+
+  useEffect(() => {
+    let live = true;
     setLoading(true);
     setError(null);
-    try {
-      const [res, s] = await Promise.all([
-        apiListAuditLogs({
-          entityType: entityType || undefined,
-          action: action || undefined,
-          limit: 100,
-          excludeTechnical: !showTechnical,
-        }),
-        apiAuditStats(!showTechnical),
-      ]);
-      setLogs(res.logs);
-      setTotal(res.total);
-      setStats(s);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }
-  useEffect(() => {
-    reload();
-  }, [entityType, action, showTechnical]); // eslint-disable-line react-hooks/exhaustive-deps
+    apiListAuditLogs({
+      entityType: entityType || undefined,
+      action: action || undefined,
+      limit: AUDIT_PAGE_SIZE,
+      offset: (page - 1) * AUDIT_PAGE_SIZE,
+      excludeTechnical: !showTechnical,
+    })
+      .then((res) => { if (live) { setLogs(res.logs); setTotal(res.total); } })
+      .catch((e) => { if (live) setError((e as Error).message); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [entityType, action, showTechnical, page]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -165,6 +170,7 @@ function AuditTab() {
             </tbody>
           </table>
         )}
+        <Pager paged={{ page: Math.min(page, pageCount), pageCount, total, pageSize: AUDIT_PAGE_SIZE, setPage }} />
       </div>
     </div>
   );
