@@ -36,26 +36,28 @@ BACKOFFICE_ROOT=/var/www/eduscola-backoffice # served by BOTH the public vhost a
 PM2_APP=eduscola2-prod                   # the process nginx proxies to (127.0.0.1:4020)
 
 echo "▶ 1/7  Config"
-# The gateway must know the base domain, or it reads "test" out of
-# test.admin.iteam.courses and 403s every request with
-# "Token does not belong to this tenant subdomain".
-grep -q '^PUBLIC_DOMAIN=' .env || echo "PUBLIC_DOMAIN=$BASE_DOMAIN" >> .env
-ENV_DOMAIN=$(grep '^PUBLIC_DOMAIN=' .env | cut -d= -f2)
-echo "   .env PUBLIC_DOMAIN=$ENV_DOMAIN"
-# ...but PM2's ecosystem `env:` block is injected into process.env BEFORE dotenv
-# runs, and dotenv does not overwrite existing vars — so whatever the PM2 config
-# says WINS and the line above is inert. Report the disagreement instead of
-# implying .env is in force. Harmless while the app is served from a single
-# domain (both values resolve to "no tenant subdomain"), but it silently breaks
-# {code}.$BASE_DOMAIN tenant routing, so it should be visible at deploy time.
+# Production's PUBLIC_DOMAIN / TENANT_SUBDOMAINS come from PM2, never from .env:
+# .env is the DEV stack's file (dev runs on loopback with PUBLIC_DOMAIN empty on
+# purpose), and prod only falls back to it for variables PM2 does not set. The old
+# check compared prod's PM2 value with that dev .env and reported a "mismatch" on
+# every deploy — and it also APPENDED the prod domain to .env when the line was
+# missing, i.e. into the dev stack's config. Both are gone.
+#
+# scripts/check-deploy-config.mjs computes the value prod will ACTUALLY run with
+# after `pm2 restart --update-env` (deploy-shell export, else the running process,
+# else the ecosystem file) and fails on a genuine conflict: an empty domain, a
+# domain the SPA is not built for, an ecosystem-file edit that was never applied.
+# The SPA's VITE_TENANT_SUBDOMAINS is baked from the SAME value (step 4), so the
+# build and the server cannot disagree. Read-only; prints only these two keys.
 PM2_CONF=/root/eduscola2-prod.config.cjs
-if [ -f "$PM2_CONF" ]; then
-  PM2_DOMAIN=$(grep -o "PUBLIC_DOMAIN: *'[^']*'" "$PM2_CONF" | sed "s/.*'\(.*\)'/\1/")
-  if [ -n "$PM2_DOMAIN" ] && [ "$PM2_DOMAIN" != "$ENV_DOMAIN" ]; then
-    echo "   ! PM2 config sets PUBLIC_DOMAIN=$PM2_DOMAIN and OVERRIDES .env"
-    echo "     tenant subdomains ({code}.$BASE_DOMAIN) will not resolve until they agree"
-  fi
-fi
+EFFECTIVE_TENANT_SUBDOMAINS=$(node scripts/check-deploy-config.mjs --pm2-config "$PM2_CONF" --app "$PM2_APP" --base-domain "$BASE_DOMAIN" --print tenant-subdomains)
+# Configuration only: whether {slug}.$BASE_DOMAIN actually resolves and has a
+# certificate is DNS/TLS, which this check does not (and cannot) prove.
+
+echo "▶ 1b/7 Node.js runtime"
+# The deploy shell builds native modules (argon2) that the pm2 app then loads, so
+# both must be a supported Node and the same major (see DEPLOYMENT.md "Node.js").
+node scripts/check-node-runtime.mjs --app "$PM2_APP"
 
 echo "▶ 2/7  Dependencies"
 npm install --no-audit --no-fund
@@ -80,11 +82,13 @@ npm run build                            # typecheck — stops here if the tree 
 # LIVE since 2026-08-17: wildcard DNS *.eduscola.net → this VPS, the wildcard
 # nginx vhost and the per-tenant-slug SAN cert all exist, and the PM2 prod
 # config sets TENANT_SUBDOMAINS='true' (server-side email/SSO links honour the
-# same switch — build and PM2 config MUST agree). Default is therefore true;
-# export TENANT_SUBDOMAINS=false only to deliberately build a no-subdomain SPA.
+# same switch — build and PM2 config MUST agree, so the build now takes the
+# value step 1 resolved for the running app). Exporting TENANT_SUBDOMAINS=false
+# for a deliberate no-subdomain build still works: --update-env pushes the same
+# value into the app, and step 1 warns that the PM2 file no longer matches.
 VITE_GATEWAY_URL="https://$DOMAIN/api" \
 VITE_PUBLIC_DOMAIN="$BASE_DOMAIN" \
-VITE_TENANT_SUBDOMAINS="${TENANT_SUBDOMAINS:-true}" \
+VITE_TENANT_SUBDOMAINS="$EFFECTIVE_TENANT_SUBDOMAINS" \
   npm run build --workspace @eduscola/web
 
 # §15 «contenus indexables»: the SPA serves the same empty shell on every route,
@@ -123,7 +127,9 @@ echo "▶ 5/7  Publish + restart"
 rsync -a --delete apps/web/dist/ "$WEB_ROOT"/
 # Backoffice goes to its OWN loopback-only root, never under $WEB_ROOT.
 rsync -a --delete apps/admin/dist/ "$BACKOFFICE_ROOT"/
-pm2 restart "$PM2_APP" --update-env      # --update-env so PUBLIC_DOMAIN is picked up
+# --update-env merges THIS shell's environment over the app's saved env (it does
+# not re-read $PM2_CONF) — which is exactly what step 1 modelled.
+pm2 restart "$PM2_APP" --update-env
 
 echo "▶ 6/7  Health"
 # ts-node compiles on boot. Until it listens, nginx returns 502 to every

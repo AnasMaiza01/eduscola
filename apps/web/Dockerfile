@@ -11,7 +11,7 @@
 # `server_name _` and history-API fallback (see nginx.conf).
 
 # --- build -----------------------------------------------------------------
-FROM node:20-slim AS build
+FROM node:24-slim AS build
 WORKDIR /app
 ARG VITE_GATEWAY_URL=https://api.eduscola.com
 ARG VITE_PUBLIC_DOMAIN=eduscola.com

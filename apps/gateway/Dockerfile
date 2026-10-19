@@ -8,13 +8,13 @@
 # `npm ci --omit=dev`. Multi-stage keeps build tooling out of the final image.
 
 # --- deps: production node_modules only ------------------------------------
-FROM node:20-slim AS deps
+FROM node:24-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 
 # --- runner ----------------------------------------------------------------
-FROM node:20-slim AS runner
+FROM node:24-slim AS runner
 ENV NODE_ENV=production \
     EVENT_TRANSPORT=nats \
     GATEWAY_PORT=4010 \

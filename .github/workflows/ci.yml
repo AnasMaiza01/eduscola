@@ -30,9 +30,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # One pin for CI, local dev (nvm use) and the deploy preflight
+          # (scripts/check-node-runtime.mjs): Node 24 LTS.
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - name: Deploy preflight checks
+        run: npm run test:deploy-preflight
       - name: Typecheck (backend + web)
         run: |
           npm run typecheck

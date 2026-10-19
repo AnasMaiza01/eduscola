@@ -4,7 +4,7 @@
   "private": true,
   "description": "eduscola2 — the platform foundation (\"operating system for plugins\") for the eduscola multi-tenant education ERP. Phase 1: core platform, plugin runtime, event backbone, data/tenancy layer, contract enforcement, observability.",
   "engines": {
-    "node": ">=20"
+    "node": "^22.12.0 || >=24.0.0"
   },
   "workspaces": [
     "packages/*",
@@ -29,6 +29,7 @@
     "test:ui:debug": "playwright test --debug",
     "test:ui:report": "playwright show-report",
     "test:template-generation": "node scripts/test-template-generation.mjs",
+    "test:deploy-preflight": "node --test scripts/check-deploy-config.test.mjs scripts/check-node-runtime.test.mjs",
     "test:ui:deep": "playwright test --config=playwright.deep.config.ts",
     "test:ui:deep:report": "playwright show-report playwright-report-deep",
     "test:ui:typecheck": "tsc --noEmit -p apps/web/tests/tsconfig.json",

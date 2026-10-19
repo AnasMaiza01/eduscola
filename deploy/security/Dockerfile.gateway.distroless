@@ -7,7 +7,7 @@
 # cap-drop, no-new-privileges).
 
 # --- build stage (full toolchain) -------------------------------------------
-FROM node:20-bookworm-slim AS build
+FROM node:24-bookworm-slim AS build
 WORKDIR /app
 COPY package*.json ./
 COPY packages ./packages
@@ -18,9 +18,9 @@ RUN npm ci && npm run build:gateway 2>/dev/null || npm run build
 RUN npm prune --omit=dev
 
 # --- runtime stage (distroless: no shell, no package manager) ---------------
-# gcr.io/distroless/nodejs20-debian12 ships only Node + libc. :nonroot runs as
+# gcr.io/distroless/nodejs24-debian12 ships only Node + libc. :nonroot runs as
 # uid 65532. There is no shell, so an RCE has almost nothing to pivot with.
-FROM gcr.io/distroless/nodejs20-debian12:nonroot
+FROM gcr.io/distroless/nodejs24-debian12:nonroot
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/node_modules ./node_modules

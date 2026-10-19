@@ -427,6 +427,82 @@ for `/health`. It is idempotent; run it after every change.
 `scripts/redeploy.sh` (called by the AI Fixer watcher) forwards to it, so there
 is exactly one deploy path.
 
+### Production configuration — where PUBLIC_DOMAIN / TENANT_SUBDOMAINS come from
+
+**The PM2 ecosystem file `/root/eduscola2-prod.config.cjs` is the source of
+truth** for the production app (`eduscola2-prod`). `.env` in the repo is the
+**dev** stack's file: dev runs on loopback with `PUBLIC_DOMAIN=` empty on
+purpose, and prod only falls back to `.env` (via dotenv) for variables PM2 does
+not set. An empty `.env` `PUBLIC_DOMAIN` is therefore expected and not a
+conflict. Do not copy the prod domain into `.env`, because that would switch
+the dev stack to subdomain mode.
+
+What prod actually runs with is decided at restart: `pm2 restart <app>
+--update-env` does **not** re-read the ecosystem file. It keeps the process's
+saved env and merges the deploy shell's environment over it. Step 1 of
+`deploy.sh` (`scripts/check-deploy-config.mjs`) computes that effective value
+(a deploy-shell export, else the running process, else the file on a first
+start). It fails on:
+
+- an empty `PUBLIC_DOMAIN`;
+- a `PUBLIC_DOMAIN` other than the domain the SPA is built for (`BASE_DOMAIN`);
+- a non-boolean `TENANT_SUBDOMAINS`;
+- an ecosystem-file edit that was never applied.
+
+The SPA's `VITE_TENANT_SUBDOMAINS` is baked from the same value. The check
+only proves configuration. Whether `{slug}.eduscola.net` resolves and has a
+certificate is DNS/TLS (see "Tenant slug hostnames"), and is not tested by it.
+
+To apply an edited ecosystem file deliberately (this restarts the app):
+
+```bash
+pm2 startOrReload /root/eduscola2-prod.config.cjs --only eduscola2-prod --update-env
+pm2 save
+```
+
+### Node.js
+
+Target: **Node.js 24 LTS** (`.nvmrc`). Supported range (`package.json`
+`engines.node`): `^22.12.0 || >=24.0.0`, which is what the installed dependency
+tree declares. `@prisma/streams-local` (pulled in by `prisma` → `@prisma/dev`)
+requires node >=22. Prisma 7.8 itself accepts ^20.19, ^22.12 or >=24. That
+package only backs `prisma dev` (a local Prisma Postgres) and is never run here:
+our URLs are plain `postgresql://`. Its `bun >=1.3.6` engine is therefore
+irrelevant, and Bun is not needed. Node 20 reached end-of-life on 2026-04-30.
+
+Step 1b of `deploy.sh` (`scripts/check-node-runtime.mjs`) fails when the deploy
+shell's or the pm2 app's Node is outside that range. It also fails when the two
+are different majors, because native modules such as argon2 are compiled by the
+deploy's `npm install` and loaded by the app. To deploy deliberately on the
+current runtime while the upgrade is pending (Prisma's floor 20.19 still
+applies):
+
+```bash
+ALLOW_UNSUPPORTED_NODE=1 ./deploy.sh
+```
+
+Upgrading the server is a manual, planned change. The dev stack (`eduscola2-backend`)
+and prod (`eduscola2-prod` and its workers) share ONE checkout and ONE
+`node_modules`, so they must move together:
+
+```bash
+# 1. install Node 24 next to the current one (e.g. nvm, or the NodeSource 24.x repo)
+# 2. with Node 24 first on PATH, in /root/eduscola2:
+npm ci                                   # rebuilds native modules (argon2) for Node 24's ABI
+npm run build && npm run test:deploy-preflight
+# 3. restart every eduscola2 pm2 process on Node 24, e.g.
+pm2 startOrReload /root/eduscola2-prod.config.cjs --update-env   # prod app + workers
+pm2 startOrReload ecosystem.config.js --update-env               # dev stack
+pm2 save
+# 4. confirm: pm2 jlist shows node_version 24.x for eduscola2-prod, then ./deploy.sh
+```
+
+Verified in an isolated worktree on Node 24.22.0 (2026-10-19): `npm ci` with no
+EBADENGINE warnings, `prisma generate`, the backend typecheck, boundaries, the
+web and backoffice builds, `admin:typecheck`, `test:ui:typecheck`, argon2, and
+`e2e:statistics`, `e2e:grades` and `e2e:scoping` against the isolated
+`eduscola2_e2e_ui` database. The live processes still run Node 20.19.6.
+
 ### Super Admin backoffice — https://admin.test.admin.iteam.courses
 
 The platform-owner control panel (`apps/admin`) is served publicly at
