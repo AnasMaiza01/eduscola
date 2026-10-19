@@ -34,6 +34,23 @@ ADMIN_DOMAIN=admin.eduscola.net          # Super Admin backoffice (public, super
                                          # the SAME bundle (relative /api base), so both names keep working.
 BACKOFFICE_ROOT=/var/www/eduscola-backoffice # served by BOTH the public vhost and 127.0.0.1:8081
 PM2_APP=eduscola2-prod                   # the process nginx proxies to (127.0.0.1:4020)
+PM2_CONF=/root/eduscola2-prod.config.cjs # prod's PM2 ecosystem file (outside the repo; holds the secrets)
+
+# Build with the SAME Node the production app runs on. The app is pinned to a
+# project-specific Node by its PM2 config (`interpreter`, e.g. /opt/node24/bin/node)
+# while /usr/bin/node stays the host default for the other apps — so a plain
+# `./deploy.sh` would otherwise build with the system Node and fail step 1b.
+# This only prefixes PATH for THIS script (and, through `pm2 restart --update-env`,
+# the app it restarts, whose config already puts that directory first); no shell
+# profile or system setting is touched. No `interpreter` in the config → unchanged.
+if [ -f "$PM2_CONF" ]; then
+  APP_NODE=$(node -e 'const a=(require(process.argv[1]).apps||[]).find((x)=>x.name===process.argv[2]);process.stdout.write((a&&a.interpreter)||"")' "$PM2_CONF" "$PM2_APP" 2>/dev/null || true)
+  case "$APP_NODE" in
+    /*) if [ -x "$APP_NODE" ]; then export PATH="$(dirname "$APP_NODE"):$PATH"
+        else echo "❌ $PM2_CONF pins $PM2_APP to $APP_NODE, which does not exist"; exit 1; fi ;;
+  esac
+fi
+echo "   using node $(node -v) ($(command -v node)), npm $(npm -v)"
 
 echo "▶ 1/7  Config"
 # Production's PUBLIC_DOMAIN / TENANT_SUBDOMAINS come from PM2, never from .env:
@@ -49,7 +66,6 @@ echo "▶ 1/7  Config"
 # domain the SPA is not built for, an ecosystem-file edit that was never applied.
 # The SPA's VITE_TENANT_SUBDOMAINS is baked from the SAME value (step 4), so the
 # build and the server cannot disagree. Read-only; prints only these two keys.
-PM2_CONF=/root/eduscola2-prod.config.cjs
 EFFECTIVE_TENANT_SUBDOMAINS=$(node scripts/check-deploy-config.mjs --pm2-config "$PM2_CONF" --app "$PM2_APP" --base-domain "$BASE_DOMAIN" --print tenant-subdomains)
 # Configuration only: whether {slug}.$BASE_DOMAIN actually resolves and has a
 # certificate is DNS/TLS, which this check does not (and cannot) prove.

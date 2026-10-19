@@ -470,6 +470,13 @@ package only backs `prisma dev` (a local Prisma Postgres) and is never run here:
 our URLs are plain `postgresql://`. Its `bun >=1.3.6` engine is therefore
 irrelevant, and Bun is not needed. Node 20 reached end-of-life on 2026-04-30.
 
+Production is pinned to a project-specific Node, `/opt/node24` (installed beside
+the system `/usr/bin/node`, which the host's other apps keep using). The pin is the
+`interpreter` field in `/root/eduscola2-prod.config.cjs`. `deploy.sh` reads that
+field and puts its directory first on PATH for its own run, so a plain
+`./deploy.sh` builds with the app's Node. No shell profile or system setting is
+involved.
+
 Step 1b of `deploy.sh` (`scripts/check-node-runtime.mjs`) fails when the deploy
 shell's or the pm2 app's Node is outside that range. It also fails when the two
 are different majors, because native modules such as argon2 are compiled by the
