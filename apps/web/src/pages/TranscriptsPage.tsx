@@ -228,10 +228,13 @@ function bySubject(grades: Transcript['data']['classes'][number]['grades']) {
 }
 
 /**
- * The transcript as a document (feedback #538): the school's letterhead, the student, one table
- * per class with a row per SUBJECT (its marks and its average), the general average and a place
- * for the stamp. "Print" prints this sheet alone — index.css hides the app behind it
- * (`.print-sheet`), so the output is the document, not the dashboard with a dialog on top.
+ * The transcript, two ways from one component (feedback #538, #540).
+ *
+ * ON SCREEN it is a dialog meant for reading: a title bar with Print/Close that stays put while the
+ * body scrolls, the student, three headline figures, then a card per class with a row per subject.
+ * PRINTED (the `print:` variants, and index.css hiding the app) it is the official document: the
+ * school's letterhead, the student block, ruled tables, the general average and a stamp block.
+ * The printed output is unchanged by the dialog redesign — only what is shown on screen differs.
  */
 function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClose: () => void }) {
   const d = transcript.data;
@@ -240,6 +243,7 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
   const issued = new Date(transcript.generatedAt).toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   // Snapshots generated before marks carried their subject cannot be split by subject.
   const legacy = d.classes.some((c) => c.grades.some((g) => g.courseName === undefined));
+  const classCount = d.classes.length;
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -249,6 +253,9 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
     };
   }, []);
 
+  const avgTone = (n: number | null | undefined) =>
+    n === null || n === undefined ? 'text-surface-500' : n >= 10 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400';
+
   return createPortal(
     <div
       className="print-overlay fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
@@ -256,109 +263,148 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="print-sheet w-full max-w-3xl rounded-xl bg-white p-10 text-surface-900 shadow-xl">
-        <div className="mb-6 flex justify-end gap-1 print:hidden">
-          <button
-            className="inline-flex items-center rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700"
-            onClick={() => window.print()}
-          >
-            <Printer size={15} className="mr-1.5" /> {t('Print')}
-          </button>
-          <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-400 hover:bg-surface-100" onClick={onClose} aria-label={t('Close')}>
-            <X size={18} />
-          </button>
+      <div className="print-sheet flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white text-surface-900 shadow-xl print:block print:max-h-none print:overflow-visible">
+        {/* Screen title bar — sticky because only the body below scrolls. */}
+        <div className="flex items-center justify-between gap-3 border-b border-surface-200 px-6 py-3 print:hidden">
+          <div className="min-w-0">
+            <h2 className="truncate text-lg font-bold">{t('Academic Transcript')}</h2>
+            <p className="text-xs text-surface-500">{t('Generated')} {when(transcript.generatedAt)}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              className="inline-flex items-center rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700"
+              onClick={() => window.print()}
+            >
+              <Printer size={15} className="mr-1.5" /> {t('Print')}
+            </button>
+            <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-400 hover:bg-surface-100" onClick={onClose} aria-label={t('Close')}>
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
-        {/* Letterhead */}
-        <header className="flex items-center justify-between gap-6 border-b-2 border-surface-800 pb-4">
-          <div className="flex items-center gap-4">
-            {branding?.logoUrl && <img src={branding.logoUrl} alt="" className="h-14 w-auto object-contain" />}
-            <p className="text-lg font-bold uppercase tracking-wide" data-no-translate>{branding?.name ?? ''}</p>
-          </div>
-          <p className="text-right text-xs text-surface-500">{t('Issued on')} {issued}</p>
-        </header>
-
-        <h2 className="mt-6 text-center text-2xl font-bold uppercase tracking-widest">{t('Academic Transcript')}</h2>
-
-        {/* Student */}
-        <section className="mt-6 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
-          <span className="text-surface-500">{t('Student')}</span>
-          <span className="font-semibold" data-no-translate>{d.student.name ?? `#${d.student.id}`}</span>
-          <span className="text-surface-500">{t('Student code')}</span>
-          <span className="tabular-nums" data-no-translate>{d.student.id}</span>
-          {d.student.email && (
-            <>
-              <span className="text-surface-500">{t('Email')}</span>
-              <span data-no-translate>{d.student.email}</span>
-            </>
-          )}
-        </section>
-
-        {legacy && (
-          <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 print:hidden">
-            {t('This transcript was generated before marks recorded their subject. Generate it again to list the marks subject by subject.')}
-          </p>
-        )}
-
-        {d.classes.length === 0 ? (
-          <p className="py-10 text-center text-sm text-surface-500">{t('No graded classes for this student.')}</p>
-        ) : (
-          d.classes.map((c) => (
-            <section key={c.classId} className="mt-6 break-inside-avoid">
-              <div className="mb-2 flex items-baseline justify-between gap-4">
-                <p className="font-semibold" data-no-translate>{c.className ?? c.courseName ?? '—'}</p>
-                {c.teacherName && <p className="text-xs text-surface-500" data-no-translate>{c.teacherName}</p>}
+        <div className="overflow-y-auto px-6 py-5 print:overflow-visible print:p-0">
+          {/* Letterhead and title — the printed document only. */}
+          <div className="hidden print:block">
+            <header className="flex items-center justify-between gap-6 border-b-2 border-surface-800 pb-4">
+              <div className="flex items-center gap-4">
+                {branding?.logoUrl && <img src={branding.logoUrl} alt="" className="h-14 w-auto object-contain" />}
+                <p className="text-lg font-bold uppercase tracking-wide" data-no-translate>{branding?.name ?? ''}</p>
               </div>
-              <table className="w-full border-collapse text-sm">
-                <thead>
-                  <tr className="bg-surface-100 text-left text-xs uppercase tracking-wide text-surface-600">
-                    <th className="border border-surface-300 px-3 py-2 font-semibold">{t('Course')}</th>
-                    <th className="border border-surface-300 px-3 py-2 font-semibold">{t('Marks')}</th>
-                    <th className="w-28 border border-surface-300 px-3 py-2 text-right font-semibold">{t('Average')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {bySubject(c.grades).map(({ subject, marks, average }) => (
-                    <tr key={subject || '-'} className="break-inside-avoid align-top">
-                      <td className="border border-surface-300 px-3 py-2 font-medium" data-no-translate>{subject || c.courseName || '—'}</td>
-                      <td className="border border-surface-300 px-3 py-2 text-surface-700">
-                        {marks.map((g, i) => (
-                          <span key={i} className="mr-3 inline-block whitespace-nowrap">
-                            <span className="text-surface-500">{g.type ?? '—'}</span>{' '}
-                            <span className="font-semibold tabular-nums">{fmt(g.value)}</span>
-                            {g.coefficient !== 1 && <span className="text-xs text-surface-500"> ×{g.coefficient}</span>}
-                          </span>
-                        ))}
-                      </td>
-                      <td className="border border-surface-300 px-3 py-2 text-right font-semibold tabular-nums">{fmt(average)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="bg-surface-50">
-                    <td colSpan={2} className="border border-surface-300 px-3 py-2 text-right font-semibold">{t('Class average')}</td>
-                    <td className="border border-surface-300 px-3 py-2 text-right font-bold tabular-nums">{fmt(c.average)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </section>
-          ))
-        )}
-
-        {/* Result */}
-        <section className="mt-8 flex flex-wrap justify-end gap-8 border-t-2 border-surface-800 pt-4 text-sm break-inside-avoid">
-          {d.totalCredits !== undefined && (
-            <p>{t('Total credits')} : <span className="font-bold tabular-nums">{d.totalCredits}</span></p>
-          )}
-          <p className="text-base">{t('Overall average')} : <span className="font-bold tabular-nums">{fmt(d.overallAverage)}</span> / 20</p>
-        </section>
-
-        <section className="mt-14 flex justify-end break-inside-avoid">
-          <div className="w-64 text-center text-xs text-surface-500">
-            <div className="h-20 border-b border-surface-300" />
-            <p className="mt-1">{t('Stamp and signature')}</p>
+              <p className="text-right text-xs text-surface-500">{t('Issued on')} {issued}</p>
+            </header>
+            <h2 className="mt-6 text-center text-2xl font-bold uppercase tracking-widest">{t('Academic Transcript')}</h2>
           </div>
-        </section>
+
+          {/* Student — a card on screen, a ruled block in print. */}
+          <section className="rounded-xl bg-surface-50 px-4 py-3 print:mt-6 print:grid print:grid-cols-[auto_1fr] print:gap-x-6 print:gap-y-1 print:rounded-none print:bg-transparent print:p-0 print:text-sm">
+            <span className="hidden text-surface-500 print:inline">{t('Student')}</span>
+            <span className="text-base font-semibold print:text-sm" data-no-translate>{d.student.name ?? `#${d.student.id}`}</span>
+            <span className="hidden text-surface-500 print:inline">{t('Student code')}</span>
+            <span className="text-xs text-surface-500 print:text-sm print:text-surface-900" data-no-translate>
+              <span className="print:hidden">{t('Student code')} </span><span className="tabular-nums">{d.student.id}</span>
+              {d.student.email && <span className="print:hidden"> · {d.student.email}</span>}
+            </span>
+            {d.student.email && (
+              <>
+                <span className="hidden text-surface-500 print:inline">{t('Email')}</span>
+                <span className="hidden print:inline" data-no-translate>{d.student.email}</span>
+              </>
+            )}
+          </section>
+
+          {/* Headline figures — screen only (print carries them in the footer). */}
+          <div className="mt-4 grid grid-cols-3 gap-3 print:hidden">
+            <div className="rounded-xl border border-surface-200 px-4 py-3">
+              <p className="text-xs text-surface-500">{t('Overall average')}</p>
+              <p className={`text-2xl font-bold tabular-nums ${avgTone(d.overallAverage)}`}>{fmt(d.overallAverage)}<span className="text-sm font-medium text-surface-400"> / 20</span></p>
+            </div>
+            <div className="rounded-xl border border-surface-200 px-4 py-3">
+              <p className="text-xs text-surface-500">{t('Total credits')}</p>
+              <p className="text-2xl font-bold tabular-nums">{d.totalCredits ?? '—'}</p>
+            </div>
+            <div className="rounded-xl border border-surface-200 px-4 py-3">
+              <p className="text-xs text-surface-500">{t('Classes')}</p>
+              <p className="text-2xl font-bold tabular-nums">{classCount}</p>
+            </div>
+          </div>
+
+          {legacy && (
+            <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 print:hidden">
+              {t('This transcript was generated before marks recorded their subject. Generate it again to list the marks subject by subject.')}
+            </p>
+          )}
+
+          {d.classes.length === 0 ? (
+            <p className="py-10 text-center text-sm text-surface-500">{t('No graded classes for this student.')}</p>
+          ) : (
+            d.classes.map((c) => (
+              <section key={c.classId} className="mt-5 break-inside-avoid rounded-xl border border-surface-200 print:rounded-none print:border-0">
+                <div className="flex items-baseline justify-between gap-4 border-b border-surface-200 bg-surface-50 px-4 py-2.5 print:border-0 print:bg-transparent print:px-0">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold" data-no-translate>{c.className ?? c.courseName ?? '—'}</p>
+                    {c.teacherName && <p className="truncate text-xs text-surface-500" data-no-translate>{c.teacherName}</p>}
+                  </div>
+                  <p className="shrink-0 text-sm text-surface-500 print:hidden">
+                    {t('Class average')} <span className={`text-base font-bold tabular-nums ${avgTone(c.average)}`}>{fmt(c.average)}</span>
+                  </p>
+                </div>
+                <table className="w-full border-collapse text-sm">
+                  <thead>
+                    <tr className="text-left text-xs uppercase tracking-wide text-surface-500 print:bg-surface-100 print:text-surface-600">
+                      <th className="px-4 py-2 font-medium print:border print:border-surface-300 print:px-3 print:font-semibold">{t('Course')}</th>
+                      <th className="px-4 py-2 font-medium print:border print:border-surface-300 print:px-3 print:font-semibold">{t('Marks')}</th>
+                      <th className="w-24 px-4 py-2 text-right font-medium print:w-28 print:border print:border-surface-300 print:px-3 print:font-semibold">{t('Average')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-surface-100 print:divide-y-0">
+                    {bySubject(c.grades).map(({ subject, marks, average }) => (
+                      <tr key={subject || '-'} className="break-inside-avoid align-top">
+                        <td className="px-4 py-2.5 font-medium print:border print:border-surface-300 print:px-3 print:py-2" data-no-translate>
+                          {subject || c.courseName || <span className="font-normal text-surface-400">{t('All subjects')}</span>}
+                        </td>
+                        <td className="px-4 py-2.5 print:border print:border-surface-300 print:px-3 print:py-2">
+                          <div className="flex flex-wrap gap-1.5 print:block">
+                            {marks.map((g, i) => (
+                              <span key={i} className="inline-flex items-baseline gap-1 rounded-md bg-surface-100 px-2 py-0.5 text-xs print:mr-3 print:bg-transparent print:p-0 print:text-sm">
+                                <span className="text-surface-500">{g.type ?? '—'}</span>
+                                <span className="font-semibold tabular-nums text-surface-900">{fmt(g.value)}</span>
+                                {g.coefficient !== 1 && <span className="text-surface-400">×{g.coefficient}</span>}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className={`px-4 py-2.5 text-right font-bold tabular-nums print:border print:border-surface-300 print:px-3 print:py-2 print:text-surface-900 ${avgTone(average)}`}>{fmt(average)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="hidden print:table-footer-group">
+                    <tr className="bg-surface-50">
+                      <td colSpan={2} className="border border-surface-300 px-3 py-2 text-right font-semibold">{t('Class average')}</td>
+                      <td className="border border-surface-300 px-3 py-2 text-right font-bold tabular-nums">{fmt(c.average)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </section>
+            ))
+          )}
+
+          {/* Result and stamp — the printed document only. */}
+          <div className="hidden print:block">
+            <section className="mt-8 flex flex-wrap justify-end gap-8 border-t-2 border-surface-800 pt-4 text-sm break-inside-avoid">
+              {d.totalCredits !== undefined && (
+                <p>{t('Total credits')} : <span className="font-bold tabular-nums">{d.totalCredits}</span></p>
+              )}
+              <p className="text-base">{t('Overall average')} : <span className="font-bold tabular-nums">{fmt(d.overallAverage)}</span> / 20</p>
+            </section>
+            <section className="mt-14 flex justify-end break-inside-avoid">
+              <div className="w-64 text-center text-xs text-surface-500">
+                <div className="h-20 border-b border-surface-300" />
+                <p className="mt-1">{t('Stamp and signature')}</p>
+              </div>
+            </section>
+          </div>
+        </div>
       </div>
     </div>,
     modalHost(),
