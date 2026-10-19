@@ -232,9 +232,11 @@ export function StudentMarksTable() {
             emptyText="Aucune classe"
           />
         </div>
-        <label className="text-xs text-surface-500">
-          <span className="mb-1 block">Matière</span>
-          <select className="field h-9 w-80" value={courseId} disabled={!classId} onChange={(e) => setCourseId(e.target.value)}>
+        {/* Same label and field styling as the EntityPicker beside it (feedback #527): the two used
+            to differ in label size and input height, so they sat out of line. */}
+        <label className="w-80">
+          <span className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Matière</span>
+          <select className="field w-full" value={courseId} disabled={!classId} onChange={(e) => setCourseId(e.target.value)}>
             <option value="">
               {!classId ? "Choisissez d'abord une classe" : classSubjects === null ? 'Chargement…' : subjects.length === 0 ? 'Aucune matière pour cette classe' : 'Choisir une matière…'}
             </option>
