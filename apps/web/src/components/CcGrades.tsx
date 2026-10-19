@@ -20,8 +20,7 @@ import { useToast } from '../toast';
  *
  * Each (class, subject) also carries a CC formula — the written rule for how its CC note is
  * calculated ("=50 %Note1 + 50 %Note2"). It is listed for every subject of the class, and edited
- * by the teacher the subject is assigned to (the route only lets them; an admin's lever is the
- * filière's formula, in Barèmes & Formules).
+ * by the teacher the subject is assigned to (the route only lets them).
  */
 
 const isCc = (g: Grade) => g.category === 'cc' || g.category === 'project';
