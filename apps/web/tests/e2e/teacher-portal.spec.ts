@@ -44,12 +44,13 @@ test.describe('teacher portal', () => {
     await expect(row).toBeVisible();
 
     // Mark fields are decimal TEXT inputs since #459 (a French "17,5" broke
-    // type=number); the comma is normalised, and the saved chip reads 17.5.
+    // type=number); the comma is normalised, and the row's average reads 17.50.
     await row.locator('input[data-grade-row]').fill('17,5');
     // .first(): once a mark is typed the grid's sticky bar repeats the button (#458).
     await teacherPage.getByRole('button', { name: 'Save all grades' }).first().click();
 
-    // The saved grade shows up in the student's existing grades after reload.
+    // The saved grade shows up in the student's average after reload (the old "existing grades"
+    // chips were removed, feedback #529).
     await teacherPage.reload();
     await selectByText(teacherPage.locator('select').first(), klass.name);
     await expect(teacherPage.locator('tr', { hasText: student.name }).getByText('17.5')).toBeVisible();
