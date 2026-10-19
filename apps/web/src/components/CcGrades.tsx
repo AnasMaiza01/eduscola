@@ -10,8 +10,10 @@ import { useSubscription } from '../subscription';
 import { useToast } from '../toast';
 
 /**
- * Gestion notes CC (feedback #515). For one class and one subject: ONE CC note per student
- * (feedback #520) — the note the filière formula uses. An admin sees every subject of every
+ * Gestion notes CC (feedback #515). For one class: ONE table, a row per student and a column per
+ * subject (feedback #535 — the subject list and the marks used to be two tables), each column
+ * header carrying the subject's teacher and CC formula; the subject picker narrows it to one
+ * column. ONE CC note per student per subject (feedback #520) — the note the filière formula uses. An admin sees every subject of every
  * class; a teacher sees (and edits) the subjects they teach in their own classes. The cell saves
  * when it loses focus: a new value updates the mark, a cleared cell deletes it, a value in an
  * empty cell creates it. A student who already carries several CC marks (entered before the
@@ -50,7 +52,7 @@ export function CcGrades() {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [assignments, setAssignments] = useState<CourseTeacherAssignment[]>([]);
-  const [editingFormula, setEditingFormula] = useState(false);
+  const [editingFormula, setEditingFormula] = useState<string | null>(null);
   const [formulaDraft, setFormulaDraft] = useState('');
   const [savingFormula, setSavingFormula] = useState(false);
 
@@ -75,7 +77,7 @@ export function CcGrades() {
     setGrades([]);
     setDrafts({});
     setAssignments([]);
-    setEditingFormula(false);
+    setEditingFormula(null);
     if (!classId) return;
     let live = true;
     setLoading(true);
@@ -94,56 +96,59 @@ export function CcGrades() {
         setAssignments(pool);
         const unique = [...new Map(pool.map((a) => [String(a.courseId), { id: String(a.courseId), name: a.courseName ?? `#${a.courseId}` }])).values()];
         setSubjects(unique.sort((a, b) => a.name.localeCompare(b.name, 'fr')));
-        if (unique.length === 1) setCourseId(unique[0].id);
       })
       .catch((e) => { if (live) toast((e as Error).message, 'error'); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [classId, academicYearId, myTeacherId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { setDrafts({}); setEditingFormula(false); setEditMode(false); }, [courseId]);
+  useEffect(() => { setDrafts({}); setEditingFormula(null); setEditMode(false); }, [courseId]);
 
-  // A student's CC marks, oldest first — normally one; several only for legacy data.
+  const KEY = (studentId: string, cid: string) => `${studentId}:${cid}`;
+  // A student's CC marks in one subject, oldest first — normally one; several only for legacy data.
   const byStudent = useMemo(() => {
     const map = new Map<string, Grade[]>();
     for (const g of grades) {
-      if (!isCc(g) || String(g.course_id ?? '') !== courseId) continue;
-      map.set(String(g.student_id), [...(map.get(String(g.student_id)) ?? []), g]);
+      if (!isCc(g) || g.course_id == null) continue;
+      const k = KEY(String(g.student_id), String(g.course_id));
+      map.set(k, [...(map.get(k) ?? []), g]);
     }
     for (const list of map.values()) list.sort((a, b) => a.date.localeCompare(b.date) || Number(a.id) - Number(b.id));
     return map;
-  }, [grades, courseId]);
+  }, [grades]);
 
-  const marksOf = (studentId: string) => byStudent.get(studentId) ?? [];
+  const marksOf = (sid: string, cid: string) => byStudent.get(KEY(sid, cid)) ?? [];
   /** Several marks = legacy data: shown as their average until a new value collapses them into one. */
-  const isLegacy = (studentId: string) => marksOf(studentId).length > 1;
-  const storedNote = (studentId: string) => {
-    const marks = marksOf(studentId);
+  const isLegacy = (sid: string, cid: string) => marksOf(sid, cid).length > 1;
+  const storedNote = (sid: string, cid: string) => {
+    const marks = marksOf(sid, cid);
     return marks.length > 1 ? weightedAverage(marks.map((g) => ({ value: g.value, coefficient: g.coefficient }))) : marks[0]?.value ?? null;
   };
-  const shownValue = (studentId: string) => {
-    const d = drafts[studentId];
+  const shownValue = (sid: string, cid: string) => {
+    const d = drafts[KEY(sid, cid)];
     if (d !== undefined) return d;
-    const v = storedNote(studentId);
+    const v = storedNote(sid, cid);
     return v === null ? '' : String(Number(v.toFixed(2)));
   };
-  const ccNote = (studentId: string) => {
-    const draft = drafts[studentId];
-    const v = draft !== undefined ? (draft.trim() === '' ? null : Number(draft)) : storedNote(studentId);
+  const ccNote = (sid: string, cid: string) => {
+    const draft = drafts[KEY(sid, cid)];
+    const v = draft !== undefined ? (draft.trim() === '' ? null : Number(draft)) : storedNote(sid, cid);
     return v !== null && Number.isFinite(v) && v >= 0 && v <= 20 ? v : null;
   };
-  const classAverage = useMemo(() => {
-    const notes = roster.map((r) => ccNote(String(r.id))).filter((x): x is number => x !== null);
-    return notes.length ? notes.reduce((s, x) => s + x, 0) / notes.length : null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roster, byStudent, drafts]);
+  /** The columns: every subject of the class, or the one picked in the filter. */
+  const columns = useMemo(() => (courseId ? subjects.filter((x) => x.id === courseId) : subjects), [subjects, courseId]);
+  const columnAverage = (cid: string) => {
+    const notes = roster.map((r) => ccNote(String(r.id), cid)).filter((x): x is number => x !== null);
+    return notes.length ? notes.reduce((sum, x) => sum + x, 0) / notes.length : null;
+  };
 
-  async function commit(studentId: string) {
-    const draft = drafts[studentId];
+  async function commit(studentId: string, cid: string) {
+    const key = KEY(studentId, cid);
+    const draft = drafts[key];
     if (draft === undefined) return;
-    const [existing, ...extras] = marksOf(studentId);
-    const current = isLegacy(studentId) ? Number((storedNote(studentId) ?? 0).toFixed(2)) : existing?.value;
-    const done = () => setDrafts((d) => { const { [studentId]: _gone, ...rest } = d; return rest; });
+    const [existing, ...extras] = marksOf(studentId, cid);
+    const current = isLegacy(studentId, cid) ? Number((storedNote(studentId, cid) ?? 0).toFixed(2)) : existing?.value;
+    const done = () => setDrafts((d) => { const { [key]: _gone, ...rest } = d; return rest; });
     const raw = draft.trim();
     if (raw === '' && !existing) return done();
     const value = Number(raw);
@@ -152,7 +157,7 @@ export function CcGrades() {
       return done();
     }
     if (existing && raw !== '' && value === current) return done();
-    setSaving(studentId);
+    setSaving(key);
     try {
       if (existing && raw === '') {
         const gone = new Set([existing, ...extras].map((x) => x.id));
@@ -165,7 +170,7 @@ export function CcGrades() {
         setGrades((g) => g.filter((x) => !gone.has(x.id)).map((x) => (x.id === existing.id ? { ...x, ...updated } : x)));
       } else {
         const created = await apiBulkCreateGrades({
-          classId, courseId, type: 'cc', category: 'cc', teacherId: myTeacherId ?? undefined, academicYearId,
+          classId, courseId: cid, type: 'cc', category: 'cc', teacherId: myTeacherId ?? undefined, academicYearId,
           grades: [{ studentId, value, coefficient: 1 }],
         });
         setGrades((g) => [...g, ...created.grades]);
@@ -179,18 +184,20 @@ export function CcGrades() {
     }
   }
 
-  const assignment = assignments.find((a) => String(a.courseId) === courseId) ?? null;
+  const assignmentOf = (cid: string) => assignments.find((a) => String(a.courseId) === cid) ?? null;
   // Only the teacher the subject is assigned to edits its CC formula (the route refuses everyone else).
-  const mayEditFormula = user?.role === 'Teacher' && !!assignment && !!myTeacherId && String(assignment.teacherId) === String(myTeacherId);
-  const ccCount = (cid: string) => grades.filter((g) => isCc(g) && String(g.course_id ?? '') === String(cid)).length;
+  const mayEditFormula = (cid: string) => {
+    const a = assignmentOf(cid);
+    return user?.role === 'Teacher' && !!a && !!myTeacherId && String(a.teacherId) === String(myTeacherId);
+  };
 
-  async function saveFormula() {
-    if (!classId || !courseId) return;
+  async function saveFormula(cid: string) {
+    if (!classId) return;
     setSavingFormula(true);
     try {
-      const saved = await apiSetSubjectCcFormula(classId, courseId, formulaDraft.trim() || null);
-      setAssignments((list) => list.map((a) => (String(a.courseId) === courseId ? { ...a, ccFormula: saved.ccFormula } : a)));
-      setEditingFormula(false);
+      const saved = await apiSetSubjectCcFormula(classId, cid, formulaDraft.trim() || null);
+      setAssignments((list) => list.map((a) => (String(a.courseId) === cid ? { ...a, ccFormula: saved.ccFormula } : a)));
+      setEditingFormula(null);
       toast('Formule enregistrée', 'success');
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -201,7 +208,6 @@ export function CcGrades() {
 
   // View mode is the default: marks are read, never edited by a stray click. "Modifier" turns the cells into inputs.
   const canEdit = mayWrite && editMode;
-  const subjectName = subjects.find((s) => s.id === courseId)?.name;
   return (
     <div className="space-y-4">
       <div className="card space-y-3">
@@ -223,87 +229,55 @@ export function CcGrades() {
           <label className="text-xs text-surface-500">
             <span className="mb-1 block">Matière</span>
             <select className="field h-9 w-72" value={courseId} disabled={!classId} onChange={(e) => setCourseId(e.target.value)}>
-              <option value="">{!classId ? 'Choisissez d\'abord une classe' : subjects.length === 0 && !loading ? 'Aucune matière affectée à cette classe' : 'Choisir une matière…'}</option>
-              {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              <option value="">{!classId ? 'Choisissez d\'abord une classe' : subjects.length === 0 && !loading ? 'Aucune matière affectée à cette classe' : 'Toutes les matières'}</option>
+              {subjects.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
           </label>
         </div>
       </div>
 
-      {classId && !loading && assignments.length > 0 && (
-        <div className="card p-0 overflow-hidden">
-          <div className="border-b border-surface-200 px-4 py-3 dark:border-surface-800">
-            <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">Mode de calcul de la note CC, par matière</h3>
-            <p className="text-xs text-surface-500">Chaque matière de la classe avec sa formule, rédigée par son enseignant. Cliquez sur une matière pour voir et gérer ses notes.</p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                  <th className="px-4 py-2">Matière</th><th className="px-4 py-2">Enseignant</th><th className="px-4 py-2">Formule de la note CC</th><th className="px-4 py-2 text-right">Notes CC</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                {assignments.map((a) => (
-                  <tr key={String(a.courseId)} className={String(a.courseId) === courseId ? 'bg-brand-50/60 dark:bg-brand-500/10' : ''}>
-                    <td className="px-4 py-2">
-                      <button type="button" className="text-left font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => setCourseId(String(a.courseId))}>{a.courseName ?? `#${a.courseId}`}</button>
-                    </td>
-                    <td className="px-4 py-2 text-surface-500">{a.teacherName ?? '—'}</td>
-                    <td className="px-4 py-2 font-mono text-xs">{a.ccFormula ?? <span className="font-sans text-surface-400">Non renseignée</span>}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{ccCount(String(a.courseId))}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
       {loading ? (
         <div className="card flex items-center justify-center gap-2 py-10 text-surface-500"><Loader2 size={18} className="animate-spin" /> Chargement…</div>
-      ) : classId && courseId ? (
+      ) : classId && columns.length > 0 ? (
         roster.length === 0 ? (
           <p className="card py-8 text-center text-sm text-surface-500">Aucun étudiant dans cette classe.</p>
         ) : (
           <div className="card p-0 overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-200 px-4 py-3 dark:border-surface-800">
-              <p className="font-semibold">{subjectName}</p>
-              <div className="flex flex-wrap items-center gap-3">
-                <p className="text-sm text-surface-500">
-                  Moyenne de la classe (note CC) <span className="font-bold text-brand-700 dark:text-brand-300">{fmt(classAverage)}</span>
-                </p>
-                {mayWrite && (
-                  <button className={editMode ? 'btn-primary h-9' : 'btn-secondary h-9'} aria-pressed={editMode} onClick={() => setEditMode((m) => !m)}>
-                    {editMode ? <><Check size={15} className="mr-1.5" /> Terminer</> : <><Pencil size={15} className="mr-1.5" /> Modifier</>}
-                  </button>
-                )}
+            {mayWrite && (
+              <div className="flex justify-end border-b border-surface-200 px-4 py-3 dark:border-surface-800">
+                <button className={editMode ? 'btn-primary h-9' : 'btn-secondary h-9'} aria-pressed={editMode} onClick={() => setEditMode((m) => !m)}>
+                  {editMode ? <><Check size={15} className="mr-1.5" /> Terminer</> : <><Pencil size={15} className="mr-1.5" /> Modifier</>}
+                </button>
               </div>
-            </div>
-            <div className="border-b border-surface-200 px-4 py-3 text-sm dark:border-surface-800">
-              <p className="text-xs font-medium uppercase tracking-wide text-surface-400">Formule de la note CC</p>
-              {editingFormula ? (
-                <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <input className="field h-9 min-w-[18rem] flex-1 font-mono text-xs" value={formulaDraft} maxLength={500} autoFocus placeholder="=50 %Note1 + 50 %Note2" onChange={(e) => setFormulaDraft(e.target.value)} />
-                  <button className="btn-primary h-9" disabled={savingFormula} onClick={() => void saveFormula()}>{savingFormula ? '…' : 'Enregistrer'}</button>
-                  <button className="btn-secondary h-9" disabled={savingFormula} onClick={() => setEditingFormula(false)}>Annuler</button>
-                </div>
-              ) : (
-                <p className="mt-0.5 flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs">{assignment?.ccFormula ?? <span className="font-sans text-surface-400">Non renseignée</span>}</span>
-                  {mayEditFormula && (
-                    <button className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => { setFormulaDraft(assignment?.ccFormula ?? ''); setEditingFormula(true); }}>Modifier</button>
-                  )}
-                  {!mayEditFormula && assignment && <span className="text-xs text-surface-400">· rédigée par {assignment.teacherName ?? "l'enseignant de la matière"}</span>}
-                </p>
-              )}
-            </div>
+            )}
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
-                    <th className="px-4 py-2">Étudiant</th>
-                    <th className="px-3 py-2 text-right">Note CC</th>
+                  <tr className="border-b border-surface-200 text-left align-top text-xs dark:border-surface-800">
+                    <th className="sticky left-0 z-10 bg-white px-4 py-2 uppercase tracking-wide text-surface-400 dark:bg-surface-900">Étudiant</th>
+                    {columns.map((c) => {
+                      const a = assignmentOf(c.id);
+                      return (
+                        <th key={c.id} className="min-w-[11rem] px-3 py-2 text-right font-normal">
+                          <p className="font-semibold text-surface-800 dark:text-surface-200">{c.name}</p>
+                          <p className="text-surface-500">{a?.teacherName ?? '—'}</p>
+                          {editingFormula === c.id ? (
+                            <span className="mt-1 flex flex-wrap items-center justify-end gap-1">
+                              <input className="field h-8 w-40 font-mono text-xs" value={formulaDraft} maxLength={500} autoFocus placeholder="=50 %Note1 + 50 %Note2" onChange={(e) => setFormulaDraft(e.target.value)} />
+                              <button className="btn-primary h-8 px-2" disabled={savingFormula} onClick={() => void saveFormula(c.id)}>{savingFormula ? '…' : 'OK'}</button>
+                              <button className="btn-secondary h-8 px-2" disabled={savingFormula} onClick={() => setEditingFormula(null)}>Annuler</button>
+                            </span>
+                          ) : (
+                            <p className="font-mono">
+                              {a?.ccFormula ?? <span className="font-sans text-surface-400">Non renseignée</span>}
+                              {mayEditFormula(c.id) && (
+                                <button className="ml-1.5 font-sans font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => { setFormulaDraft(a?.ccFormula ?? ''); setEditingFormula(c.id); }}>Modifier</button>
+                              )}
+                            </p>
+                          )}
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
@@ -311,27 +285,37 @@ export function CcGrades() {
                     const sid = String(r.id);
                     return (
                       <tr key={sid}>
-                        <td className="px-4 py-1.5">{r.name ?? sid}</td>
-                        <td className="px-3 py-1 text-right">
-                          {canEdit ? (
-                            <input
-                              className="field h-8 w-20 px-1 text-center tabular-nums"
-                              inputMode="decimal"
-                              value={shownValue(sid)}
-                              disabled={saving === sid}
-                              aria-label={`${r.name ?? sid} — note CC`}
-                              onChange={(e) => setDrafts((d) => ({ ...d, [sid]: decimal(e.target.value) }))}
-                              onBlur={() => void commit(sid)}
-                              onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                            />
-                          ) : (
-                            <span className="font-bold tabular-nums" title={isLegacy(sid) ? `Moyenne de ${marksOf(sid).length} notes CC saisies avant la règle « une seule note CC »` : undefined}>{fmt(ccNote(sid))}</span>
-                          )}
-                        </td>
+                        <td className="sticky left-0 z-10 bg-white px-4 py-1.5 dark:bg-surface-900">{r.name ?? sid}</td>
+                        {columns.map((c) => (
+                          <td key={c.id} className="px-3 py-1 text-right">
+                            {canEdit ? (
+                              <input
+                                className="field h-8 w-20 px-1 text-center tabular-nums"
+                                inputMode="decimal"
+                                value={shownValue(sid, c.id)}
+                                disabled={saving === KEY(sid, c.id)}
+                                aria-label={`${r.name ?? sid} — ${c.name} — note CC`}
+                                onChange={(e) => setDrafts((d) => ({ ...d, [KEY(sid, c.id)]: decimal(e.target.value) }))}
+                                onBlur={() => void commit(sid, c.id)}
+                                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                              />
+                            ) : (
+                              <span className="font-bold tabular-nums" title={isLegacy(sid, c.id) ? `Moyenne de ${marksOf(sid, c.id).length} notes CC saisies avant la règle « une seule note CC »` : undefined}>{fmt(ccNote(sid, c.id))}</span>
+                            )}
+                          </td>
+                        ))}
                       </tr>
                     );
                   })}
                 </tbody>
+                <tfoot>
+                  <tr className="border-t border-surface-200 bg-surface-50 text-xs dark:border-surface-800 dark:bg-surface-800/40">
+                    <td className="sticky left-0 z-10 bg-surface-50 px-4 py-2 font-medium uppercase tracking-wide text-surface-500 dark:bg-surface-800">Moyenne de la classe</td>
+                    {columns.map((c) => (
+                      <td key={c.id} className="px-3 py-2 text-right font-bold tabular-nums text-brand-700 dark:text-brand-300">{fmt(columnAverage(c.id))}</td>
+                    ))}
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </div>
