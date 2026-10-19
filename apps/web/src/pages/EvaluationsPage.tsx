@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ClipboardList,
   Gavel,
@@ -35,6 +35,7 @@ import { DeliberationPage } from './DeliberationPage';
 import { TranscriptsPage } from './TranscriptsPage';
 import { PageTabs } from '../components/ui/Tabs';
 import { CcGrades } from '../components/CcGrades';
+import { StudentPicker } from '../components/StudentPicker';
 
 /**
  * Evaluations — a staff-only umbrella page over the grading lifecycle. Grade
@@ -85,7 +86,7 @@ export function EvaluationsPage() {
         <p className="mt-1 text-surface-500">
           {isTeacher
             ? t('Grade entry and class averages for the classes you teach.')
-            : t('Grade entry, formulas, averages, PVs, retakes, publication and transcripts — in one place.')}
+            : t('Grade entry, CC marks, PVs, retakes, publication and transcripts — in one place.')}
         </p>
       </div>
       <PageTabs
@@ -383,18 +384,11 @@ function CertificatesPanel() {
   const { t } = useI18n();
   const toast = useToast();
   const [students, setStudents] = useState<Student[]>([]);
-  const [query, setQuery] = useState('');
   const [studentId, setStudentId] = useState('');
   const [kind, setKind] = useState<DocumentPdfKind>('success-attestation');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { apiListStudents().then(setStudents).catch(() => setStudents([])); }, []);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter((s) => String(s.id) === studentId || (s.name ?? '').toLowerCase().includes(q));
-  }, [students, query, studentId]);
 
   async function generate() {
     if (!studentId) return;
@@ -414,14 +408,9 @@ function CertificatesPanel() {
         <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{t('Certificates & attestations')}</h3>
         <p className="text-xs text-surface-500">{t('Generate a pass certificate or enrollment attestation for one student, on demand.')}</p>
       </div>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-[220px] flex-1">
-          <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Student')}</label>
-          <input className="field mb-2" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Search students by name…')} />
-          <select className="field" value={studentId} onChange={(e) => setStudentId(e.target.value)}>
-            <option value="">{t('Select a student…')}</option>
-            {filtered.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
+          <StudentPicker students={students} value={studentId} onChange={setStudentId} label={t('Student')} placeholder={t('Search students by name…')} />
         </div>
         <div className="w-56">
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Document')}</label>
@@ -429,7 +418,7 @@ function CertificatesPanel() {
             {CERT_KINDS.map((c) => <option key={c.kind} value={c.kind}>{c.label}</option>)}
           </select>
         </div>
-        <button className="btn-primary" disabled={!studentId || busy} onClick={generate}>
+        <button className="btn-primary sm:mt-[1.625rem]" disabled={!studentId || busy} onClick={generate}>
           {busy ? <Loader2 size={16} className="mr-1.5 animate-spin" /> : <Award size={16} className="mr-1.5" />} {t('Generate')}
         </button>
       </div>
