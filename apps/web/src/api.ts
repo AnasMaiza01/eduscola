@@ -6649,7 +6649,7 @@ export type FinancePdfKind = 'invoice' | 'student-invoice' | 'teacher-payslip' |
 export type AdditionalPdfKind = 'exam-convocation' | 'class-grade-sheet' | 'module-sheet' | 'course-sheet';
 export async function apiOpenDocumentPdf(
   kind: DocumentPdfKind | DeliberationPdfKind | FinancePdfKind | AdditionalPdfKind,
-  params: { studentId?: string; paymentId?: string; invoiceId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string },
+  params: { studentId?: string; paymentId?: string; invoiceId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string; academicYearId?: string },
 ): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
   const res = await fetch(`${BASE}/documents/pdf/${kind}?${qs}`, { headers: authHeader() });
@@ -6669,7 +6669,7 @@ export async function apiOpenDocumentPdf(
  */
 export async function apiDownloadDocumentPdf(
   kind: DocumentPdfKind | DeliberationPdfKind | FinancePdfKind | AdditionalPdfKind,
-  params: { studentId?: string; paymentId?: string; invoiceId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string },
+  params: { studentId?: string; paymentId?: string; invoiceId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string; academicYearId?: string },
   filename: string,
 ): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);

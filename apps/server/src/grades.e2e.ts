@@ -286,6 +286,16 @@ async function main(): Promise<void> {
       clsAvg?.classAverage === 14,
   );
 
+  // The complete subject sheet behind Saisie des notes and its printout (feedback #526): the
+  // Moyenne SP is the formula before the retake, the Moyenne finale after it.
+  const sheet = (await send('GET', `/grades/subject-sheet?classId=${mathClass.id}&courseId=${analysis.id}`, acme)).body.sheet;
+  const sheetRow = (sheet?.students ?? []).find((r: any) => String(r.studentId) === String(stu[1].id));
+  check('subject sheet: Moyenne SP 10.4, rattrapage 14, Moyenne finale 14', sheetRow?.principale === 10.4 && sheetRow?.rattrapage === 14 && sheetRow?.final === 14);
+  const otherYear = (await send('GET', `/grades/subject-sheet?classId=${mathClass.id}&courseId=${analysis.id}&academicYearId=999999999`, acme)).body.sheet;
+  check('subject sheet honours academicYearId (no marks in an unrelated year)', (otherYear?.students ?? []).every((r: any) => r.principale === null && r.final === null));
+  const pdfRes = await fetch(`${B}/documents/pdf/class-grade-sheet?classId=${mathClass.id}&courseId=${analysis.id}&academicYearId=999999999`, { headers: { Authorization: `Bearer ${acme}` } });
+  check('class-grade-sheet PDF accepts academicYearId → 200 application/pdf', pdfRes.status === 200 && (pdfRes.headers.get('content-type') ?? '').includes('application/pdf'));
+
   // ==========================================================================
   banner('9. Publication — student-facing visibility gate');
   const pubBefore = (await send('GET', `/grades/publication?classId=${mathClass.id}`, acme)).body.publications as any[];

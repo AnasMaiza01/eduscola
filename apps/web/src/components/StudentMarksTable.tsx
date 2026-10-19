@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Check, Loader2, Pencil } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Check, Loader2, Pencil, Printer } from 'lucide-react';
 import {
-  apiAuthMe, apiBulkCreateGrades, apiDeleteGrade, apiGetClassStudents, apiGradesByClass, apiListClasses, apiListCourseTeachers,
-  apiListTeachers, apiUpdateGrade, ClassItem, CourseTeacherAssignment, Grade, GradeCategory, RosterStudent,
+  apiAuthMe, apiBulkCreateGrades, apiDeleteGrade, apiGetClassStudents, apiGetSubjectSheet, apiGradesByClass, apiListClasses, apiListCourseTeachers,
+  apiListTeachers, apiOpenDocumentPdf, apiUpdateGrade, ClassItem, CourseTeacherAssignment, Grade, GradeCategory, RosterStudent, SubjectSheetRow,
 } from '../api';
 import { useAcademicYear } from '../academic-year';
 import { useAuth } from '../auth';
@@ -24,6 +24,12 @@ import { EntityPicker } from './EntityPicker';
  * reads and writes — the column is inherited from there, not a second copy. A student with several
  * legacy CC marks shows their weighted average; typing a new value collapses them into one mark.
  *
+ * The sheet is complete (feedback #526): after the marks come the Moyenne SP (session principale),
+ * the retake mark and the Moyenne finale. The two averages are NOT computed here: they come from
+ * GET /grades/subject-sheet — the same computeGradeAverages and filière weights the PV and the PDF
+ * use — and are re-read after every saved mark. "Imprimer la fiche" opens that same sheet as the
+ * landscape class-grade-sheet PDF, for the selected academic year.
+ *
  * Subjects come from the class (the filière's plan for its year plus the subjects it has a teacher
  * for). A teacher is offered only the subjects they teach in that class.
  */
@@ -33,6 +39,12 @@ const COLUMNS: Array<{ key: string; label: string; category: GradeCategory; cate
   { key: 'cc', label: 'CC', category: 'cc', categories: ['cc', 'project'], teacher: true, single: true },
   { key: 'ds', label: 'DS', category: 'ds', categories: ['ds'], teacher: true },
   { key: 'exam', label: 'Examen', category: 'exam', categories: ['exam'], teacher: false },
+  { key: 'rattrapage', label: 'Rattrapage', category: 'rattrapage', categories: ['rattrapage'], teacher: false },
+];
+/** Computed columns, from the subject sheet, shown after the mark column named in `after`. */
+const AVERAGES: Array<{ after: string; key: 'principale' | 'final'; label: string; title: string }> = [
+  { after: 'exam', key: 'principale', label: 'Moyenne SP', title: 'Moyenne de la session principale (formule de la filière, avant rattrapage)' },
+  { after: 'rattrapage', key: 'final', label: 'Moyenne finale', title: 'Moyenne après rattrapage (la note de rattrapage remplace l\'examen si elle est meilleure)' },
 ];
 type Column = (typeof COLUMNS)[number];
 const decimal = (v: string) => v.replace(/,/g, '.').replace(/[^0-9.]/g, '');
@@ -62,6 +74,8 @@ export function StudentMarksTable() {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [extra, setExtra] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState<string | null>(null);
+  const [averages, setAverages] = useState<Map<string, SubjectSheetRow> | null>(null);
+  const [printing, setPrinting] = useState(false);
 
   // GET /classes is already scoped to a teacher's own classes (ScopeService).
   useEffect(() => {
@@ -174,6 +188,36 @@ export function StudentMarksTable() {
     }
   }
 
+  // Re-read after every change to `grades` (a saved, cleared or new mark), so the averages follow.
+  useEffect(() => {
+    setAverages(null);
+    if (!classId || !courseId) return;
+    let live = true;
+    apiGetSubjectSheet(classId, courseId, academicYearId)
+      .then((sheet) => { if (live) setAverages(new Map(sheet.students.map((r) => [String(r.studentId), r]))); })
+      .catch(() => { if (live) setAverages(new Map()); });
+    return () => { live = false; };
+  }, [classId, courseId, academicYearId, grades]);
+
+  async function printSheet() {
+    setPrinting(true);
+    try {
+      await apiOpenDocumentPdf('class-grade-sheet', { classId, courseId, academicYearId: academicYearId ?? undefined });
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setPrinting(false);
+    }
+  }
+  const averageCell = (sid: string, a: (typeof AVERAGES)[number]) => {
+    const v = averages?.get(sid)?.[a.key];
+    return (
+      <td key={a.key} className="bg-surface-50 px-3 py-2 font-semibold tabular-nums dark:bg-surface-800/40">
+        {averages === null ? <Loader2 size={12} className="animate-spin text-surface-300" /> : v == null ? <span className="font-normal text-surface-300">—</span> : v.toFixed(2)}
+      </td>
+    );
+  };
+
   const subjectName = subjects.find((s) => s.id === courseId)?.name;
   return (
     <div className="space-y-4">
@@ -211,14 +255,19 @@ export function StudentMarksTable() {
               <p className="font-semibold">{subjectName}</p>
               <p className="text-xs text-surface-500">
                 {klass?.name} · {roster.length} étudiant{roster.length > 1 ? 's' : ''}
-                {mayWrite ? (isTeacher ? ' · vous saisissez les notes CC et DS ; la colonne Examen est en lecture seule' : user?.role === 'Admin' ? ' · saisie de tous les types de notes' : '') : ' · lecture seule'}
+                {mayWrite ? (isTeacher ? ' · vous saisissez les notes CC et DS ; les colonnes Examen et Rattrapage sont en lecture seule' : user?.role === 'Admin' ? ' · saisie de tous les types de notes' : '') : ' · lecture seule'}
               </p>
               </div>
-              {COLUMNS.some(roleEditsColumn) && (
-                <button className={editMode ? 'btn-primary h-9' : 'btn-secondary h-9'} aria-pressed={editMode} onClick={() => setEditMode((m) => !m)}>
-                  {editMode ? <><Check size={15} className="mr-1.5" /> Terminer</> : <><Pencil size={15} className="mr-1.5" /> Modifier</>}
+              <div className="flex flex-wrap gap-2">
+                <button className="btn-secondary h-9" disabled={printing} onClick={() => void printSheet()}>
+                  {printing ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <Printer size={15} className="mr-1.5" />} Imprimer la fiche
                 </button>
-              )}
+                {COLUMNS.some(roleEditsColumn) && (
+                  <button className={editMode ? 'btn-primary h-9' : 'btn-secondary h-9'} aria-pressed={editMode} onClick={() => setEditMode((m) => !m)}>
+                    {editMode ? <><Check size={15} className="mr-1.5" /> Terminer</> : <><Pencil size={15} className="mr-1.5" /> Modifier</>}
+                  </button>
+                )}
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -226,7 +275,12 @@ export function StudentMarksTable() {
                   <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
                     <th className="px-4 py-2">Étudiant</th>
                     {COLUMNS.map((c) => (
-                      <th key={c.key} className="px-3 py-2" title={roleEditsColumn(c) ? undefined : 'Lecture seule pour votre rôle'}>{c.label}</th>
+                      <Fragment key={c.key}>
+                        <th className="px-3 py-2" title={roleEditsColumn(c) ? undefined : 'Lecture seule pour votre rôle'}>{c.label}</th>
+                        {AVERAGES.filter((a) => a.after === c.key).map((a) => (
+                          <th key={a.key} className="bg-surface-50 px-3 py-2 dark:bg-surface-800/40" title={a.title}>{a.label}</th>
+                        ))}
+                      </Fragment>
                     ))}
                   </tr>
                 </thead>
@@ -236,60 +290,12 @@ export function StudentMarksTable() {
                     return (
                       <tr key={r.id}>
                         <td className="px-4 py-2 font-medium">{r.name ?? `#${r.id}`}</td>
-                        {COLUMNS.map((c) => {
-                          const sid = String(r.id);
-                          const cell = marks.filter((g) => c.categories.includes(g.category));
-                          const legacy = c.single && cell.length > 1;
-                          if (legacy && !canEditColumn(c)) {
-                            return (
-                              <td key={c.key} className="px-3 py-2 tabular-nums text-surface-500" title={`Moyenne de ${cell.length} notes CC saisies avant la règle « une seule note CC »`}>{average(cell)}</td>
-                            );
-                          }
-                          if (!canEditColumn(c)) {
-                            return (
-                              <td key={c.key} className="px-3 py-2 tabular-nums text-surface-500">
-                                {cell.length === 0 ? <span className="text-surface-300">—</span> : (
-                                  <span className="flex flex-wrap gap-x-2">
-                                    {cell.map((g) => <span key={g.id} title={`${g.date}${g.coefficient !== 1 ? ` · coef. ${g.coefficient}` : ''}`}>{g.value}</span>)}
-                                  </span>
-                                )}
-                              </td>
-                            );
-                          }
-                          const boxes = c.single ? 1 : cell.length + (extra[cellKey(sid, c.key)] ?? 0);
-                          const shown = (i: number) => drafts[inputKey(sid, c.key, i)] ?? (legacy ? String(Number(average(cell))) : cell[i] ? String(cell[i].value) : '');
-                          return (
-                            <td key={c.key} className="px-2 py-1">
-                              <div className="flex flex-wrap items-center gap-1">
-                                {Array.from({ length: Math.max(boxes, 1) }, (_, i) => (
-                                  <input
-                                    key={i}
-                                    className="field h-8 w-14 px-1 text-center tabular-nums"
-                                    inputMode="decimal"
-                                    value={shown(i)}
-                                    disabled={saving === inputKey(sid, c.key, i)}
-                                    aria-label={`${r.name ?? sid} — ${c.label}${boxes > 1 ? ` ${i + 1}` : ''}`}
-                                    title={cell[i] ? `${cell[i].date}${cell[i].coefficient !== 1 ? ` · coef. ${cell[i].coefficient}` : ''}` : undefined}
-                                    onChange={(e) => setDrafts((d) => ({ ...d, [inputKey(sid, c.key, i)]: decimal(e.target.value) }))}
-                                    onBlur={() => void commit(sid, c, i)}
-                                    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                                  />
-                                ))}
-                                {!c.single && cell.length > 0 && (extra[cellKey(sid, c.key)] ?? 0) === 0 && (
-                                  <button
-                                    type="button"
-                                    className="grid h-6 w-6 place-items-center rounded-md text-surface-400 hover:bg-surface-100 hover:text-surface-700 dark:hover:bg-surface-800"
-                                    title={`Ajouter une note ${c.label}`}
-                                    aria-label={`Ajouter une note ${c.label} à ${r.name ?? sid}`}
-                                    onClick={() => setExtra((x) => ({ ...x, [cellKey(sid, c.key)]: 1 }))}
-                                  >
-                                    +
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          );
-                        })}
+                        {COLUMNS.map((c) => (
+                          <Fragment key={c.key}>
+                            {markCell(r, c, marks)}
+                            {AVERAGES.filter((a) => a.after === c.key).map((a) => averageCell(String(r.id), a))}
+                          </Fragment>
+                        ))}
                       </tr>
                     );
                   })}
@@ -305,4 +311,59 @@ export function StudentMarksTable() {
       )}
     </div>
   );
+
+  function markCell(r: RosterStudent, c: Column, marks: Grade[]) {
+    const sid = String(r.id);
+    const cell = marks.filter((g) => c.categories.includes(g.category));
+    const legacy = c.single && cell.length > 1;
+    if (legacy && !canEditColumn(c)) {
+      return (
+        <td key={c.key} className="px-3 py-2 tabular-nums text-surface-500" title={`Moyenne de ${cell.length} notes CC saisies avant la règle « une seule note CC »`}>{average(cell)}</td>
+      );
+    }
+    if (!canEditColumn(c)) {
+      return (
+        <td key={c.key} className="px-3 py-2 tabular-nums text-surface-500">
+          {cell.length === 0 ? <span className="text-surface-300">—</span> : (
+            <span className="flex flex-wrap gap-x-2">
+              {cell.map((g) => <span key={g.id} title={`${g.date}${g.coefficient !== 1 ? ` · coef. ${g.coefficient}` : ''}`}>{g.value}</span>)}
+            </span>
+          )}
+        </td>
+      );
+    }
+    const boxes = c.single ? 1 : cell.length + (extra[cellKey(sid, c.key)] ?? 0);
+    const shown = (i: number) => drafts[inputKey(sid, c.key, i)] ?? (legacy ? String(Number(average(cell))) : cell[i] ? String(cell[i].value) : '');
+    return (
+      <td key={c.key} className="px-2 py-1">
+        <div className="flex flex-wrap items-center gap-1">
+          {Array.from({ length: Math.max(boxes, 1) }, (_, i) => (
+            <input
+              key={i}
+              className="field h-8 w-14 px-1 text-center tabular-nums"
+              inputMode="decimal"
+              value={shown(i)}
+              disabled={saving === inputKey(sid, c.key, i)}
+              aria-label={`${r.name ?? sid} — ${c.label}${boxes > 1 ? ` ${i + 1}` : ''}`}
+              title={cell[i] ? `${cell[i].date}${cell[i].coefficient !== 1 ? ` · coef. ${cell[i].coefficient}` : ''}` : undefined}
+              onChange={(e) => setDrafts((d) => ({ ...d, [inputKey(sid, c.key, i)]: decimal(e.target.value) }))}
+              onBlur={() => void commit(sid, c, i)}
+              onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+            />
+          ))}
+          {!c.single && cell.length > 0 && (extra[cellKey(sid, c.key)] ?? 0) === 0 && (
+            <button
+              type="button"
+              className="grid h-6 w-6 place-items-center rounded-md text-surface-400 hover:bg-surface-100 hover:text-surface-700 dark:hover:bg-surface-800"
+              title={`Ajouter une note ${c.label}`}
+              aria-label={`Ajouter une note ${c.label} à ${r.name ?? sid}`}
+              onClick={() => setExtra((x) => ({ ...x, [cellKey(sid, c.key)]: 1 }))}
+            >
+              +
+            </button>
+          )}
+        </div>
+      </td>
+    );
+  }
 }

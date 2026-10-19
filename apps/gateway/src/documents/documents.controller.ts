@@ -757,6 +757,7 @@ export class DocumentsController {
     @Query('semester') semester: string | undefined,
     @Query('moduleId') moduleId: string | undefined,
     @Query('courseId') courseId: string | undefined,
+    @Query('academicYearId') academicYearId: string | undefined,
     @Res() res: any,
   ) {
     const ctx = this.context.get();
@@ -1100,8 +1101,11 @@ export class DocumentsController {
         this.scope.assertClass(pdfScope, classId);
         const meta = await this.classMeta(classId);
         // The complete sheet (feedback #511): CC, DS, exam, moyenne principale, retake, moyenne
-        // finale — for one subject when ?courseId= is given, else every mark of the class.
-        const { sheet } = await this.call('grades', 'getSubjectSheet', { classId, ...(courseId ? { courseId } : {}) });
+        // finale — for one subject when ?courseId= is given, else every mark of the class. With
+        // ?academicYearId= it is the same year-scoped sheet the Saisie des notes table shows (#526).
+        const { sheet } = await this.call('grades', 'getSubjectSheet', {
+          classId, ...(courseId ? { courseId } : {}), ...(academicYearId ? { academicYearId } : {}),
+        });
         buffer = await this.pdf.classGradeSheet(
           header,
           { className: meta.className, courseName: (sheet as any)?.courseName ?? meta.courseName, teacherName: meta.teacherName, weights: (sheet as any)?.weights ?? null },
