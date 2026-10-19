@@ -15,6 +15,7 @@ import {
 import { useStaffWrite } from '../hooks/useStaffWrite';
 import { useAuth } from '../auth';
 import { useI18n } from '../i18n';
+import { useBranding } from '../branding';
 
 const fmt = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n.toFixed(2));
 const when = (iso: string) => iso.replace('T', ' ').slice(0, 16);
@@ -210,9 +211,35 @@ export function TranscriptsPage() {
   );
 }
 
-/** Clean, printable transcript layout. */
+/** Σ(value·coefficient) / Σcoefficient — the same rule the transcript uses for a class average. */
+function weightedMean(marks: Array<{ value: number; coefficient: number }>): number | null {
+  const w = marks.reduce((sum, m) => sum + m.coefficient, 0);
+  return marks.length && w > 0 ? marks.reduce((sum, m) => sum + m.value * m.coefficient, 0) / w : null;
+}
+
+/** A class's marks grouped by subject, in first-seen order. Older snapshots carry no subject. */
+function bySubject(grades: Transcript['data']['classes'][number]['grades']) {
+  const groups = new Map<string, typeof grades>();
+  for (const g of grades) {
+    const key = g.courseName ?? '';
+    groups.set(key, [...(groups.get(key) ?? []), g]);
+  }
+  return [...groups.entries()].map(([subject, marks]) => ({ subject, marks, average: weightedMean(marks) }));
+}
+
+/**
+ * The transcript as a document (feedback #538): the school's letterhead, the student, one table
+ * per class with a row per SUBJECT (its marks and its average), the general average and a place
+ * for the stamp. "Print" prints this sheet alone — index.css hides the app behind it
+ * (`.print-sheet`), so the output is the document, not the dashboard with a dialog on top.
+ */
 function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClose: () => void }) {
   const d = transcript.data;
+  const { t, lang } = useI18n();
+  const { branding } = useBranding();
+  const issued = new Date(transcript.generatedAt).toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  // Snapshots generated before marks carried their subject cannot be split by subject.
+  const legacy = d.classes.some((c) => c.grades.some((g) => g.courseName === undefined));
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -224,86 +251,114 @@ function TranscriptView({ transcript, onClose }: { transcript: Transcript; onClo
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
+      className="print-overlay fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/60 p-4 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl space-y-5 rounded-xl bg-white p-8 text-surface-900 shadow-xl">
-        <div className="flex items-start justify-between">
-          <div>
-            <h2 className="text-xl font-bold">Academic Transcript</h2>
-            <p className="text-sm text-surface-500">Generated {when(transcript.generatedAt)}</p>
-          </div>
-          <div className="flex gap-1 print:hidden">
-            <button
-              className="inline-flex items-center rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700"
-              onClick={() => window.print()}
-            >
-              <Printer size={15} className="mr-1.5" /> Print / PDF
-            </button>
-            <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-400 hover:bg-surface-100" onClick={onClose} aria-label="Close">
-              <X size={18} />
-            </button>
-          </div>
+      <div className="print-sheet w-full max-w-3xl rounded-xl bg-white p-10 text-surface-900 shadow-xl">
+        <div className="mb-6 flex justify-end gap-1 print:hidden">
+          <button
+            className="inline-flex items-center rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700"
+            onClick={() => window.print()}
+          >
+            <Printer size={15} className="mr-1.5" /> {t('Print')}
+          </button>
+          <button className="grid h-8 w-8 place-items-center rounded-lg text-surface-400 hover:bg-surface-100" onClick={onClose} aria-label={t('Close')}>
+            <X size={18} />
+          </button>
         </div>
 
-        <div className="rounded-lg bg-surface-50 p-4">
-          <p className="text-lg font-semibold">{d.student.name ?? `Student #${d.student.id}`}</p>
-          {d.student.email && <p className="text-sm text-surface-500">{d.student.email}</p>}
-          <div className="mt-2 flex gap-6 text-sm">
-            <span>
-              Overall average: <span className="font-bold">{fmt(d.overallAverage)}</span>
-            </span>
-            {d.totalCredits !== undefined && (
-              <span>
-                Total credits: <span className="font-bold">{d.totalCredits}</span>
-              </span>
-            )}
+        {/* Letterhead */}
+        <header className="flex items-center justify-between gap-6 border-b-2 border-surface-800 pb-4">
+          <div className="flex items-center gap-4">
+            {branding?.logoUrl && <img src={branding.logoUrl} alt="" className="h-14 w-auto object-contain" />}
+            <p className="text-lg font-bold uppercase tracking-wide" data-no-translate>{branding?.name ?? ''}</p>
           </div>
-        </div>
+          <p className="text-right text-xs text-surface-500">{t('Issued on')} {issued}</p>
+        </header>
+
+        <h2 className="mt-6 text-center text-2xl font-bold uppercase tracking-widest">{t('Academic Transcript')}</h2>
+
+        {/* Student */}
+        <section className="mt-6 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
+          <span className="text-surface-500">{t('Student')}</span>
+          <span className="font-semibold" data-no-translate>{d.student.name ?? `#${d.student.id}`}</span>
+          <span className="text-surface-500">{t('Student code')}</span>
+          <span className="tabular-nums" data-no-translate>{d.student.id}</span>
+          {d.student.email && (
+            <>
+              <span className="text-surface-500">{t('Email')}</span>
+              <span data-no-translate>{d.student.email}</span>
+            </>
+          )}
+        </section>
+
+        {legacy && (
+          <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 print:hidden">
+            {t('This transcript was generated before marks recorded their subject. Generate it again to list the marks subject by subject.')}
+          </p>
+        )}
 
         {d.classes.length === 0 ? (
-          <p className="py-6 text-center text-sm text-surface-500">No graded classes for this student.</p>
+          <p className="py-10 text-center text-sm text-surface-500">{t('No graded classes for this student.')}</p>
         ) : (
-          <div className="space-y-4">
-            {d.classes.map((c) => (
-              <div key={c.classId} className="rounded-lg border border-surface-200 p-4">
-                <div className="mb-2 flex items-baseline justify-between">
-                  <div>
-                    <p className="font-semibold">{c.className ?? c.courseName ?? 'Class'}</p>
-                    {c.teacherName && <p className="text-xs text-surface-500">{c.teacherName}</p>}
-                  </div>
-                  <p className="text-sm">
-                    Average: <span className="font-bold">{fmt(c.average)}</span>
-                  </p>
-                </div>
-                {c.grades.length > 0 && (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="text-left text-surface-500">
-                          <th className="py-1 font-medium">Type</th>
-                          <th className="py-1 font-medium">Value</th>
-                          <th className="py-1 font-medium">Coefficient</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {c.grades.map((g, i) => (
-                          <tr key={i} className="border-t border-surface-100">
-                            <td className="py-1 text-surface-500">{g.type ?? '—'}</td>
-                            <td className="py-1 font-medium">{g.value}</td>
-                            <td className="py-1 text-surface-500">{g.coefficient}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+          d.classes.map((c) => (
+            <section key={c.classId} className="mt-6 break-inside-avoid">
+              <div className="mb-2 flex items-baseline justify-between gap-4">
+                <p className="font-semibold" data-no-translate>{c.className ?? c.courseName ?? '—'}</p>
+                {c.teacherName && <p className="text-xs text-surface-500" data-no-translate>{c.teacherName}</p>}
               </div>
-            ))}
-          </div>
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="bg-surface-100 text-left text-xs uppercase tracking-wide text-surface-600">
+                    <th className="border border-surface-300 px-3 py-2 font-semibold">{t('Course')}</th>
+                    <th className="border border-surface-300 px-3 py-2 font-semibold">{t('Marks')}</th>
+                    <th className="w-28 border border-surface-300 px-3 py-2 text-right font-semibold">{t('Average')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bySubject(c.grades).map(({ subject, marks, average }) => (
+                    <tr key={subject || '-'} className="break-inside-avoid align-top">
+                      <td className="border border-surface-300 px-3 py-2 font-medium" data-no-translate>{subject || c.courseName || '—'}</td>
+                      <td className="border border-surface-300 px-3 py-2 text-surface-700">
+                        {marks.map((g, i) => (
+                          <span key={i} className="mr-3 inline-block whitespace-nowrap">
+                            <span className="text-surface-500">{g.type ?? '—'}</span>{' '}
+                            <span className="font-semibold tabular-nums">{fmt(g.value)}</span>
+                            {g.coefficient !== 1 && <span className="text-xs text-surface-500"> ×{g.coefficient}</span>}
+                          </span>
+                        ))}
+                      </td>
+                      <td className="border border-surface-300 px-3 py-2 text-right font-semibold tabular-nums">{fmt(average)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-surface-50">
+                    <td colSpan={2} className="border border-surface-300 px-3 py-2 text-right font-semibold">{t('Class average')}</td>
+                    <td className="border border-surface-300 px-3 py-2 text-right font-bold tabular-nums">{fmt(c.average)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </section>
+          ))
         )}
+
+        {/* Result */}
+        <section className="mt-8 flex flex-wrap justify-end gap-8 border-t-2 border-surface-800 pt-4 text-sm break-inside-avoid">
+          {d.totalCredits !== undefined && (
+            <p>{t('Total credits')} : <span className="font-bold tabular-nums">{d.totalCredits}</span></p>
+          )}
+          <p className="text-base">{t('Overall average')} : <span className="font-bold tabular-nums">{fmt(d.overallAverage)}</span> / 20</p>
+        </section>
+
+        <section className="mt-14 flex justify-end break-inside-avoid">
+          <div className="w-64 text-center text-xs text-surface-500">
+            <div className="h-20 border-b border-surface-300" />
+            <p className="mt-1">{t('Stamp and signature')}</p>
+          </div>
+        </section>
       </div>
     </div>,
     modalHost(),

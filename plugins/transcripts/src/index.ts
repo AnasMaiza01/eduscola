@@ -156,7 +156,7 @@ const transcripts: PluginModule = {
           className: info?.className ?? gs[0].class_name,
           courseName: info?.courseName ?? gs[0].course_name,
           teacherName: info?.teacherName ?? gs[0].teacher_name,
-          grades: withDetails ? gs.map((g) => ({ value: g.value, coefficient: g.coefficient, type: g.type })) : [],
+          grades: withDetails ? gs.map((g) => ({ value: g.value, coefficient: g.coefficient, type: g.type, courseName: g.course_name ?? null })) : [],
           average: round2(weighted(gs)),
         };
       });

@@ -408,6 +408,12 @@ export const FR: Record<string, string> = {
   'All students (admin)': 'Tous les étudiants (admin)',
   'Academic Transcript': 'Relevé de notes académique',
   'Total credits': 'Total des crédits',
+  'Issued on': 'Délivré le',
+  'Student code': 'Matricule',
+  'Class average': 'Moyenne de la classe',
+  'Stamp and signature': 'Cachet et signature',
+  'No graded classes for this student.': "Aucune classe notée pour cet étudiant.",
+  'This transcript was generated before marks recorded their subject. Generate it again to list the marks subject by subject.': 'Ce relevé a été généré avant que les notes n\u2019enregistrent leur matière. Générez-le à nouveau pour afficher les notes matière par matière.',
 // Expenses
   'Expenses': 'Dépenses',
   'Add Expense': 'Ajouter une dépense',

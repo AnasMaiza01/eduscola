@@ -175,3 +175,30 @@ body {
 .dark .bg-grid {
   background-image: radial-gradient(rgb(51 65 85 / 0.6) 1px, transparent 1px);
 }
+
+/*
+ * A document sheet opened in a dialog prints ALONE (feedback #538). The dialog lives in the modal
+ * host, a sibling of #root under <body>, so printing hides the whole app and lays the dialog out
+ * in normal flow: no dashboard behind it, no dimmed backdrop, and a long sheet runs onto
+ * further pages instead of being clipped to the viewport. Opt in with `.print-overlay` on the
+ * backdrop and `.print-sheet` on the paper.
+ */
+@media print {
+  body:has(.print-sheet) { overflow: visible !important; background: #fff !important; }
+  body:has(.print-sheet) > #root { display: none !important; }
+  body:has(.print-sheet) .print-overlay {
+    position: static !important;
+    display: block !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: none !important;
+    backdrop-filter: none !important;
+  }
+  body:has(.print-sheet) .print-sheet {
+    max-width: none !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  .print-sheet { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

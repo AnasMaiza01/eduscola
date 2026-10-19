@@ -25,6 +25,9 @@ export interface TranscriptGrade {
   value: number;
   coefficient: number;
   type: string | null;
+  /** The subject the mark belongs to. A class teaches many subjects, so without it the printed
+   *  sheet mixed every subject's marks together (feedback #538). Absent on older snapshots. */
+  courseName?: string | null;
 }
 
 /** One class block inside a transcript. */

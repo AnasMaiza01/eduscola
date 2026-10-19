@@ -2069,6 +2069,8 @@ export interface TranscriptGrade {
   value: number;
   coefficient: number;
   type: string | null;
+  /** The mark's subject; absent on transcripts generated before feedback #538. */
+  courseName?: string | null;
 }
 export interface TranscriptClassEntry {
   classId: string;

@@ -136,6 +136,8 @@ async function main(): Promise<void> {
   check('overall average = mean of class averages (13)', d.overallAverage === 13);
   check('total credits summed over classes (3+4=7)', d.totalCredits === 7);
   check('per-grade details included by default (class A has 2 grades)', Array.isArray(a?.grades) && a.grades.length === 2);
+  // Feedback #538: a class teaches many subjects, so each mark carries its own for the printed sheet.
+  check('each per-grade line carries its subject (courseName)', a?.grades?.every((g: any) => g.courseName === 'Algorithms') && b?.grades?.every((g: any) => g.courseName === 'Databases'));
 
   // ==========================================================================
   banner('2. Generate with class filter');
