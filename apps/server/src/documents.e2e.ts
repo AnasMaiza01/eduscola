@@ -374,6 +374,20 @@ async function main(): Promise<void> {
       const failed = await fetchPdf();
       check('without Chromium a template-backed kind is a 400, never a silent built-in', failed.status === 400);
     }
+    // Feedback #534: the Évaluations "Attestation de réussite" never looked for a template.
+    const successType = (await send('POST', '/documents/types', acme, { name: 'Attestation de réussite (modèle)', pdfKind: 'success-attestation' })).body.type;
+    await send('POST', `/documents/types/${successType.id}/template`, acme, {
+      originalName: 'Document_Inscription.docx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      dataBase64: readFileSync(tokenizedDocx).toString('base64'),
+    });
+    const successRes = await fetch(`${B}/documents/pdf/success-attestation?studentId=${ada.id}`, { headers: { Authorization: `Bearer ${acme}` } });
+    await successRes.arrayBuffer();
+    check(
+      chromiumAvailable ? "success-attestation honours its linked template (X-Document-Source 'template')" : 'success-attestation with a template and no Chromium is a 400, never a silent built-in',
+      chromiumAvailable ? successRes.status === 200 && successRes.headers.get('x-document-source') === 'template' : successRes.status === 400,
+    );
+    await send('DELETE', `/documents/types/${successType.id}`, acme);
     await send('DELETE', `/documents/types/${iteamType.id}`, acme);
   }
 

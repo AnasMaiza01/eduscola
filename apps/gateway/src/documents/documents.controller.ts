@@ -78,6 +78,7 @@ const IDENTITY_AUTO_TOKENS = [
 const PAYMENT_AUTO_TOKENS = [...IDENTITY_AUTO_TOKENS, 'receiptNumber', 'invoiceNumber', 'paymentDate', 'remainingTuition', 'remainingRegistration', 'status'];
 const KIND_AUTO_TOKENS: Record<string, string[]> = {
   'enrollment-certificate': IDENTITY_AUTO_TOKENS,
+  'success-attestation': [...IDENTITY_AUTO_TOKENS, 'overallAverage'],
   'attendance-report': [...IDENTITY_AUTO_TOKENS, 'sessionCount', 'presentCount', 'attendanceRate'],
   'payment-certificate': PAYMENT_AUTO_TOKENS,
   'payment-receipt': PAYMENT_AUTO_TOKENS,
@@ -813,7 +814,16 @@ export class DocumentsController {
         // Latest transcript (if any) provides the overall average.
         const { transcripts } = await this.call('transcripts', 'list', { studentId: s.id });
         const latest = ((transcripts as any[]) ?? [])[0];
-        buffer = await this.pdf.successAttestation(header, s, latest?.data?.overallAverage ?? null);
+        const overallAverage = latest?.data?.overallAverage ?? null;
+        // Same rule as the other attestations: a template the school linked to this kind wins
+        // over the built-in layout (feedback #534 — this was the one identity document that
+        // never looked for one).
+        buffer =
+          (await this.tryTemplateOverride('success-attestation', {
+            ...(await this.identityTokens(await this.fullStudent(String(s.id), async () => s), header)),
+            overallAverage: overallAverage == null ? '' : Number(overallAverage).toFixed(2),
+          }, header.logoDataUri, outcome)) ??
+          (await this.pdf.successAttestation(header, s, overallAverage));
         filename = `attestation-reussite-${s.id}.pdf`;
         break;
       }
