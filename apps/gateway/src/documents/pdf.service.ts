@@ -567,15 +567,24 @@ export class PdfService {
     const rowHeight = opts.rowHeight ?? 18;
     const bottom = doc.page.height - doc.page.margins.bottom - 40; // leave room for the footer
 
+    // A row is as tall as its tallest cell: a label or a name that wraps gets the room it needs
+    // instead of running over the next row (feedback #547 — the portrait grade sheet wraps both).
+    // A one-line row keeps the fixed height, so tables that never wrap look as they always did.
+    const heightOf = (cells: string[]) => {
+      const tallest = Math.max(...columns.map((c, i) => doc.heightOfString(cells[i] ?? '', { width: c.width * total - 6 })));
+      return tallest > doc.currentLineHeight(true) * 1.5 ? Math.max(rowHeight, tallest + 8) : rowHeight;
+    };
+
     const drawHeader = () => {
       doc.font('Helvetica-Bold').fontSize(9.5);
       let x = left;
       const y = doc.y;
+      const height = heightOf(columns.map((c) => c.label));
       columns.forEach((c) => {
         doc.text(c.label, x + 3, y + 4, { width: c.width * total - 6, align: c.align ?? 'left' });
         x += c.width * total;
       });
-      const lineY = y + rowHeight - 2;
+      const lineY = y + height - 2;
       doc.moveTo(left, lineY).lineTo(left + total, lineY).lineWidth(1).strokeColor('#333333').stroke();
       doc.y = lineY + 3;
       doc.font('Helvetica').fontSize(9.5);
@@ -583,17 +592,18 @@ export class PdfService {
 
     drawHeader();
     for (const row of rows) {
-      if (doc.y + rowHeight > bottom) {
+      const height = heightOf(row);
+      if (doc.y + height > bottom) {
         doc.addPage();
         drawHeader();
       }
       const y = doc.y;
       let x = left;
       columns.forEach((c, i) => {
-        doc.text(row[i] ?? '', x + 3, y + 4, { width: c.width * total - 6, align: c.align ?? 'left', ellipsis: true, lineBreak: false });
+        doc.text(row[i] ?? '', x + 3, y + 4, { width: c.width * total - 6, align: c.align ?? 'left' });
         x += c.width * total;
       });
-      const lineY = y + rowHeight - 2;
+      const lineY = y + height - 2;
       doc.moveTo(left, lineY).lineTo(left + total, lineY).lineWidth(0.4).strokeColor('#cccccc').stroke();
       doc.y = lineY + 3;
     }
@@ -1339,10 +1349,9 @@ export class PdfService {
       final: number | null;
     }>,
   ): Promise<Buffer> {
-    // Landscape: the complete sheet carries six mark columns (feedback #511). Date top right, no
-    // school name beside the logo, a plain title (feedback #545).
+    // Portrait (feedback #547 — it was landscape for the six mark columns, #511). Date top right,
+    // no school name beside the logo, a plain title (feedback #545).
     const { doc, done } = this.start(header, 'Fiche De Notes', {
-      landscape: true,
       topRightDate: `Date : ${new Date().toISOString().slice(0, 10)}`,
       nameOnlyWithoutLogo: true,
     });
@@ -1356,14 +1365,14 @@ export class PdfService {
     this.table(
       doc,
       [
-        { label: 'N°', width: 0.04, align: 'right' },
-        { label: 'Étudiant(e)', width: 0.22 },
-        { label: 'Note CC', width: 0.1233, align: 'right' },
-        { label: 'Note DS', width: 0.1233, align: 'right' },
-        { label: 'Note examens', width: 0.1233, align: 'right' },
-        { label: 'Moy. principale', width: 0.1233, align: 'right' },
-        { label: 'Note rattrapage', width: 0.1233, align: 'right' },
-        { label: 'Moy. finale', width: 0.1234, align: 'right' },
+        { label: 'N°', width: 0.05, align: 'right' },
+        { label: 'Étudiant(e)', width: 0.29 },
+        { label: 'Note CC', width: 0.1, align: 'right' },
+        { label: 'Note DS', width: 0.1, align: 'right' },
+        { label: 'Note examens', width: 0.11, align: 'right' },
+        { label: 'Moy. principale', width: 0.11, align: 'right' },
+        { label: 'Note rattrapage', width: 0.12, align: 'right' },
+        { label: 'Moy. finale', width: 0.12, align: 'right' },
       ],
       (rows ?? []).map((r, i) => [
         String(i + 1),
