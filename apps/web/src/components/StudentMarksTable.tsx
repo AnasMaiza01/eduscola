@@ -33,6 +33,9 @@ import { EntityPicker } from './EntityPicker';
  * use — and are re-read after every saved mark. "Imprimer la fiche" opens that same sheet as the
  * landscape class-grade-sheet PDF, for the selected academic year.
  *
+ * Students are listed alphabetically, and in "Modifier" the ↑ / ↓ keys move to the same box of
+ * the student above / below, like a spreadsheet — leaving the box saves it (feedback #544).
+ *
  * Subjects come from the class (the filière's plan for its year plus the subjects it has a teacher
  * for). A teacher is offered only the subjects they teach in that class.
  */
@@ -167,6 +170,21 @@ export function StudentMarksTable() {
     return map;
   }, [grades, courseId]);
 
+  // Alphabetical, whatever the case the name was typed in ("MARIEM Amairi" beside "Eya Jouini").
+  const students = useMemo(
+    () => [...roster].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'fr', { sensitivity: 'base' })),
+    [roster],
+  );
+  /** ↑ / ↓ from a box: focus the same column (same box, else its first) one student up or down. */
+  function moveVertically(e: React.KeyboardEvent<HTMLInputElement>, row: number, col: string, box: number) {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    const table = e.currentTarget.closest('table');
+    const target = row + (e.key === 'ArrowDown' ? 1 : -1);
+    const pick = (b: number) => table?.querySelector<HTMLInputElement>(`input[data-row="${target}"][data-col="${col}"][data-box="${b}"]`);
+    const next = pick(box) ?? pick(0);
+    if (next) { next.focus(); next.select(); }
+  }
   const cellKey = (sid: string, col: string) => `${sid}:${col}`;
   const inputKey = (sid: string, col: string, i: number) => `${sid}:${col}:${i}`;
   const cellMarks = (sid: string, col: Column) => (bySubject.get(sid) ?? []).filter((g) => col.categories.includes(g.category));
@@ -341,14 +359,14 @@ export function StudentMarksTable() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
-                  {roster.map((r) => {
+                  {students.map((r, row) => {
                     const marks = bySubject.get(String(r.id)) ?? [];
                     return (
                       <tr key={r.id}>
                         <td className="px-4 py-2 font-medium">{r.name ?? `#${r.id}`}</td>
                         {COLUMNS.map((c) => (
                           <Fragment key={c.key}>
-                            {markCell(r, c, marks)}
+                            {markCell(r, c, marks, row)}
                             {AVERAGES.filter((a) => a.after === c.key).map((a) => averageCell(String(r.id), a))}
                           </Fragment>
                         ))}
@@ -383,7 +401,7 @@ export function StudentMarksTable() {
     </div>
   );
 
-  function markCell(r: RosterStudent, c: Column, marks: Grade[]) {
+  function markCell(r: RosterStudent, c: Column, marks: Grade[], row: number) {
     const sid = String(r.id);
     const cell = marks.filter((g) => c.categories.includes(g.category));
     const legacy = c.single && cell.length > 1;
@@ -419,7 +437,10 @@ export function StudentMarksTable() {
               title={cell[i] ? `${cell[i].date}${cell[i].coefficient !== 1 ? ` · coef. ${cell[i].coefficient}` : ''}` : undefined}
               onChange={(e) => setDrafts((d) => ({ ...d, [inputKey(sid, c.key, i)]: decimal(e.target.value) }))}
               onBlur={() => void commit(sid, c, i)}
-              onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+              data-row={row}
+              data-col={c.key}
+              data-box={i}
+              onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); else moveVertically(e, row, c.key, i); }}
             />
           ))}
           {!c.single && cell.length > 0 && (extra[cellKey(sid, c.key)] ?? 0) === 0 && (
