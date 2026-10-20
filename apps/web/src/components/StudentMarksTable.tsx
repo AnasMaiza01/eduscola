@@ -33,8 +33,11 @@ import { EntityPicker } from './EntityPicker';
  * use — and are re-read after every saved mark. "Imprimer la fiche" opens that same sheet as the
  * landscape class-grade-sheet PDF, for the selected academic year.
  *
- * Students are listed alphabetically, and in "Modifier" the ↑ / ↓ keys move to the same box of
- * the student above / below, like a spreadsheet — leaving the box saves it (feedback #544).
+ * Students are listed alphabetically, and in "Modifier" the arrow keys move between boxes like a
+ * spreadsheet: ↑ / ↓ to the same box of the student above / below (feedback #544), ← / → to the
+ * previous / next box of the same student, once the caret is at that edge of the value (or the
+ * value is selected, as it is on arriving) so the arrows still move the caret while typing
+ * (feedback #546). Leaving a box saves it.
  *
  * Subjects come from the class (the filière's plan for its year plus the subjects it has a teacher
  * for). A teacher is offered only the subjects they teach in that class.
@@ -175,14 +178,29 @@ export function StudentMarksTable() {
     () => [...roster].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'fr', { sensitivity: 'base' })),
     [roster],
   );
-  /** ↑ / ↓ from a box: focus the same column (same box, else its first) one student up or down. */
-  function moveVertically(e: React.KeyboardEvent<HTMLInputElement>, row: number, col: string, box: number) {
-    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+  /**
+   * Arrow keys from a box. ↑ / ↓: the same column (same box, else its first) one student up or
+   * down. ← / →: the previous / next box of the row in reading order, read-only columns skipped.
+   */
+  function moveWithArrows(e: React.KeyboardEvent<HTMLInputElement>, row: number, col: string, box: number) {
+    const el = e.currentTarget;
+    const table = el.closest('table');
+    let next: HTMLInputElement | null | undefined = null;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      const target = row + (e.key === 'ArrowDown' ? 1 : -1);
+      const pick = (b: number) => table?.querySelector<HTMLInputElement>(`input[data-row="${target}"][data-col="${col}"][data-box="${b}"]`);
+      next = pick(box) ?? pick(0);
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const len = el.value.length;
+      const start = el.selectionStart ?? 0;
+      const end = el.selectionEnd ?? len;
+      const allSelected = start === 0 && end === len;
+      const atEdge = e.key === 'ArrowLeft' ? start === 0 && end === 0 : start === len && end === len;
+      if (!allSelected && !atEdge) return; // let the caret move inside the value
+      const inRow = Array.from(table?.querySelectorAll<HTMLInputElement>(`input[data-row="${row}"]`) ?? []);
+      next = inRow[inRow.indexOf(el) + (e.key === 'ArrowRight' ? 1 : -1)];
+    } else return;
     e.preventDefault();
-    const table = e.currentTarget.closest('table');
-    const target = row + (e.key === 'ArrowDown' ? 1 : -1);
-    const pick = (b: number) => table?.querySelector<HTMLInputElement>(`input[data-row="${target}"][data-col="${col}"][data-box="${b}"]`);
-    const next = pick(box) ?? pick(0);
     if (next) { next.focus(); next.select(); }
   }
   const cellKey = (sid: string, col: string) => `${sid}:${col}`;
@@ -440,7 +458,7 @@ export function StudentMarksTable() {
               data-row={row}
               data-col={c.key}
               data-box={i}
-              onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); else moveVertically(e, row, c.key, i); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); else moveWithArrows(e, row, c.key, i); }}
             />
           ))}
           {!c.single && cell.length > 0 && (extra[cellKey(sid, c.key)] ?? 0) === 0 && (
