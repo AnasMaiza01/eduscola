@@ -27,15 +27,23 @@ import { formatGradeFormula, GRADE_FORMULA_RE, parseGradeFormula } from './grade
  * filière's ("=50%Note1 + 50%Note2").
  */
 
-export type ModuleRegime = 'MX' | 'CC';
+/**
+ * A third régime, Projet (stored 'P', as the school's data already marks its projets semestriels /
+ * annuels, PFA, PFE and stages), is ONE mark that counts 100 %: no DS, exam or retake, no formula.
+ */
+export type ModuleRegime = 'MX' | 'CC' | 'P';
 
-/** 'MX' | 'Mx' | 'mixte' → 'MX'; 'CC' | 'contrôle continu' → 'CC'; anything else (legacy 'P', blank) → null. */
+/** 'MX' | 'Mx' | 'mixte' → 'MX'; 'CC' | 'contrôle continu' → 'CC'; 'P' | 'projet' → 'P'; anything else (blank, 'MX/CC/P') → null. */
 export function normalizeModuleRegime(raw: string | null | undefined): ModuleRegime | null {
   const v = (raw ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   if (v === 'mx' || v === 'mixte' || v === 'mixed') return 'MX';
   if (v === 'cc' || v === 'controle continu') return 'CC';
+  if (v === 'p' || v === 'projet' || v === 'project') return 'P';
   return null;
 }
+
+/** A Projet subject: its one mark (category 'project', or a CC mark entered before) is the average. */
+export const PROJECT_REGIME_WEIGHTS = { cc: 100, tp: 0, ds: 0, exam: 0 } as const;
 
 /**
  * A Contrôle Continu subject has two marks, CC and DS (feedback #549), and its rule is written

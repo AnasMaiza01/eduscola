@@ -17,7 +17,9 @@ import { describeFormula, formatFormula, parseFormula } from '../utils/gradeForm
  * Régime and formula (feedback #543): a subject is Mixte (CC + exam) or Contrôle continu (CC
  * only), and takes its filière's formula for that régime unless "Formule" gives it its own —
  * CC / DS / Examen weights for a Mixte subject (the subject sheet computes with them), a written
- * rule for a CC one. A legacy régime the school typed ('P') stays selectable so saving keeps it.
+ * rule for a CC one. A Projet subject (projet semestriel / annuel, PFA, PFE, stage) has no
+ * formula: its one mark counts 100 %. A legacy régime the school typed stays selectable so saving
+ * keeps it.
  */
 export function ModuleModal({
   module,
@@ -55,6 +57,7 @@ export function ModuleModal({
   const [regime, setRegime] = useState(normalizeModuleRegime(module?.regime) ?? module?.regime ?? '');
   const legacyRegime = module?.regime && !normalizeModuleRegime(module.regime) ? module.regime : null;
   const isCcRegime = regime === 'CC';
+  const isProjectRegime = regime === 'P';
   // null = the filière's formula; otherwise the subject's own (weights for Mixte, text for CC).
   const [ownFormula, setOwnFormula] = useState<string | null>(module?.gradeFormula ?? null);
   const [weights, setWeights] = useState(() => parseFormula(module?.gradeFormula));
@@ -98,7 +101,7 @@ export function ModuleModal({
   }
   function changeRegime(next: string) {
     // A Mixte formula is weights, a CC one is text: switching between them starts over from the filière's.
-    if ((next === 'CC') !== isCcRegime) setOwnFormula(null);
+    if ((next === 'CC') !== isCcRegime || next === 'P') setOwnFormula(null);
     setRegime(next);
   }
   const setWeight = (k: 'cc' | 'tp' | 'ds' | 'exam', v: string) => {
@@ -110,7 +113,7 @@ export function ModuleModal({
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (ownFormula !== null && !isCcRegime && weightTotal !== 100) {
+    if (ownFormula !== null && !isCcRegime && !isProjectRegime && weightTotal !== 100) {
       setError(t('The formula weights must total 100 %.'));
       return;
     }
@@ -139,7 +142,7 @@ export function ModuleModal({
         heuresTd: heuresTd === '' ? null : Number(heuresTd),
         heuresTp: heuresTp === '' ? null : Number(heuresTp),
         regime: regime || null,
-        gradeFormula: ownFormula?.trim() || null,
+        gradeFormula: isProjectRegime ? null : ownFormula?.trim() || null,
         prerequisites: prereq.length > 0 ? prereq : null,
         academicYearIds: validity === 'years' ? yearIds : null,
       };
@@ -235,9 +238,15 @@ export function ModuleModal({
             <option value="">—</option>
             <option value="MX">{t('Mixte')}</option>
             <option value="CC">{t('Contrôle continu')}</option>
+            <option value="P">{t('Projet')}</option>
             {legacyRegime && <option value={legacyRegime}>{legacyRegime}</option>}
           </select>
         </div>
+        {isProjectRegime ? (
+          <div className="sm:col-span-2 rounded-lg border border-surface-200 p-3 text-sm text-surface-600 dark:border-surface-800 dark:text-surface-300">
+            <span className="font-medium text-surface-700 dark:text-surface-300">{t('Formula')}</span> : {t('the project mark counts 100 %.')}
+          </div>
+        ) : (
         <div className="sm:col-span-2 rounded-lg border border-surface-200 p-3 dark:border-surface-800">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-medium text-surface-700 dark:text-surface-300">{t('Formula')}</span>
@@ -278,6 +287,7 @@ export function ModuleModal({
             </div>
           )}
         </div>
+        )}
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours — CM (cours) <span className="text-surface-400">(optional)</span></label>
           <input className="field" type="number" min={0} step="0.5" value={heuresCours} onChange={(e) => setHeuresCours(e.target.value)} />

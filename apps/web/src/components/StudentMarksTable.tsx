@@ -45,6 +45,8 @@ import { EntityPicker } from './EntityPicker';
  * A Contrôle Continu subject (feedback #549) has two marks, CC and DS: no Examen, Rattrapage or
  * Moyenne SP column, one "Moyenne" — weighted by the subject's CC rule as the server reads it
  * (`regime` + `weights` on the subject sheet), shown above the table as "Calcul de la moyenne".
+ * A Projet subject (projet semestriel / annuel, PFA, PFE, stage) has ONE mark, the project mark,
+ * which is the average: no other column, no formula.
  *
  * Subjects come from the class (the filière's plan for its year plus the subjects it has a teacher
  * for). A teacher is offered only the subjects they teach in that class.
@@ -67,6 +69,8 @@ const CC_REGIME_COLUMNS = COLUMNS.filter((c) => c.key === 'cc' || c.key === 'ds'
 const CC_REGIME_AVERAGES: typeof AVERAGES = [
   { after: 'ds', key: 'final', label: 'Moyenne', title: 'Moyenne du contrôle continu (notes CC et DS, selon la formule de la matière)' },
 ];
+/** A Projet subject: the one mark, stored as 'project' (the CC slot the server averages it in). */
+const PROJECT_REGIME_COLUMNS = [{ ...COLUMNS[0], label: 'Note de projet', category: 'project' as GradeCategory }];
 type Column = (typeof COLUMNS)[number];
 const decimal = (v: string) => v.replace(/,/g, '.').replace(/[^0-9.]/g, '');
 const average = (marks: Grade[]) => {
@@ -283,10 +287,13 @@ export function StudentMarksTable() {
   }, [classId, courseId, academicYearId, grades]);
   useEffect(() => { setSheetMeta(null); }, [classId, courseId]);
   const ccRegime = sheetMeta?.regime === 'CC';
-  const columns = ccRegime ? CC_REGIME_COLUMNS : COLUMNS;
-  const averageColumns = ccRegime ? CC_REGIME_AVERAGES : AVERAGES;
+  const projectRegime = sheetMeta?.regime === 'P';
+  const columns = projectRegime ? PROJECT_REGIME_COLUMNS : ccRegime ? CC_REGIME_COLUMNS : COLUMNS;
+  const averageColumns = projectRegime ? [] : ccRegime ? CC_REGIME_AVERAGES : AVERAGES;
   const w = sheetMeta?.weights;
-  const calculation = w
+  const calculation = projectRegime
+    ? 'note de projet 100 %'
+    : w
     ? [`CC ${w.cc} %`, w.tp ? `TP ${w.tp} %` : null, w.ds ? `DS ${w.ds} %` : null, w.exam ? `Examen ${w.exam} %` : null].filter(Boolean).join(' · ')
     : null;
 
@@ -359,14 +366,14 @@ export function StudentMarksTable() {
               <p className="text-xs text-surface-500">
                 {klass?.name} · {roster.length} étudiant{roster.length > 1 ? 's' : ''}
                 {assignment?.teacherName ? ` · ${assignment.teacherName}` : ''}
-                {mayWrite ? (isTeacher ? ' · vous saisissez la note CC ; les autres colonnes sont en lecture seule' : user?.role === 'Admin' ? ' · saisie de tous les types de notes' : '') : ' · lecture seule'}
+                {mayWrite ? (isTeacher ? (projectRegime ? ' · vous saisissez la note de projet' : ' · vous saisissez la note CC ; les autres colonnes sont en lecture seule') : user?.role === 'Admin' ? ' · saisie de tous les types de notes' : '') : ' · lecture seule'}
               </p>
               {calculation && (
                 <p className="mt-0.5 text-xs text-surface-500">
-                  {ccRegime ? 'Régime contrôle continu · ' : ''}Calcul de la moyenne : <span className="text-surface-700 dark:text-surface-300">{calculation}</span>
+                  {projectRegime ? 'Régime projet · ' : ccRegime ? 'Régime contrôle continu · ' : ''}Calcul de la moyenne : <span className="text-surface-700 dark:text-surface-300">{calculation}</span>
                 </p>
               )}
-              {editingFormula ? (
+              {projectRegime ? null : editingFormula ? (
                 <span className="mt-1 flex flex-wrap items-center gap-1 text-xs">
                   <span className="text-surface-500">Formule CC :</span>
                   <input className="field h-8 w-56 font-mono text-xs" value={formulaDraft} maxLength={500} autoFocus placeholder="=50 %Note1 + 50 %Note2" onChange={(e) => setFormulaDraft(e.target.value)} />

@@ -25,6 +25,7 @@ import {
   normalizeModuleRegime,
   parseCcRegimeFormula,
   CC_DEFAULT_WEIGHTS,
+  PROJECT_REGIME_WEIGHTS,
   StatsScopeSchema,
   withStatsTimeout,
 } from '@eduscola/contracts';
@@ -250,14 +251,14 @@ async function weightsForClass(ctx: PluginExecutionContext, classId: string, for
   return { ...w, formula: programFormula };
 }
 
-type SubjectWeights = GradeFormulaWeights & { formula: string; regime: 'MX' | 'CC' | null };
+type SubjectWeights = GradeFormulaWeights & { formula: string; regime: 'MX' | 'CC' | 'P' | null };
 
 /**
  * The weights for ONE subject of a class (feedback #543): the subject's module decides first,
  * and otherwise the class weights stand (class override, else the filière formula).
  * A Contrôle Continu subject is CC + DS, no exam (feedback #549), weighted by its written rule —
  * the subject's own, else its filière's CC rule — read as "CC %, then DS %".
- * A Mixte subject with its own formula uses it.
+ * A Mixte subject with its own formula uses it. A Projet subject is its one mark, 100 %.
  */
 async function weightsForSubject(ctx: PluginExecutionContext, courseId: string, classWeights: GradeFormulaWeights & { formula: string }): Promise<SubjectWeights> {
   const fallback: SubjectWeights = { ...classWeights, regime: null };
@@ -268,6 +269,7 @@ async function weightsForSubject(ctx: PluginExecutionContext, courseId: string, 
   const mod = mr.ok ? (mr.payload as { module?: { regime?: string | null; gradeFormula?: string | null; programId?: string } | null }).module : null;
   if (!mod) return fallback;
   const regime = normalizeModuleRegime(mod.regime);
+  if (regime === 'P') return { ...PROJECT_REGIME_WEIGHTS, formula: 'Projet 100 %', regime };
   if (regime === 'CC') {
     let rule = mod.gradeFormula ?? null;
     if (!rule && mod.programId) {

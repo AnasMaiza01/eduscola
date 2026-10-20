@@ -852,6 +852,8 @@ export const FR: Record<string, string> = {
   // Module régime + formula (feedback #543).
   'Mixte': 'Mixte',
   'Contrôle continu': 'Contrôle continu',
+  'Projet': 'Projet',
+  'the project mark counts 100 %.': 'la note de projet compte pour 100 %.',
   'Formula': 'Formule',
   "The filière's formula": 'Formule de la filière',
   'not set': 'non renseignée',

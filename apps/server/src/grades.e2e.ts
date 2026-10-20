@@ -11,12 +11,14 @@ import {
   EventBus,
   Database,
 } from '@eduscola/core';
-import { computeGradeAverages, eventSubscriptionSubject, EventEnvelope, parseCcRegimeFormula } from '@eduscola/contracts';
+import { computeGradeAverages, eventSubscriptionSubject, EventEnvelope, normalizeModuleRegime, parseCcRegimeFormula } from '@eduscola/contracts';
 import students from '@eduscola/plugin-students';
 import teachers from '@eduscola/plugin-teachers';
 import coursesPlugin from '@eduscola/plugin-courses';
 import classesPlugin from '@eduscola/plugin-classes';
 import gradesPlugin from '@eduscola/plugin-grades';
+import programsPlugin from '@eduscola/plugin-programs';
+import modulesPlugin from '@eduscola/plugin-modules';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
 
@@ -69,7 +71,7 @@ async function main(): Promise<void> {
   ] as const) {
     if (!(await repo.getTenant(id))) await provisioning.provisionTenant(id, name);
   }
-  const plugins = [students, teachers, coursesPlugin, classesPlugin, gradesPlugin];
+  const plugins = [students, teachers, coursesPlugin, classesPlugin, gradesPlugin, programsPlugin, modulesPlugin];
   for (const p of plugins) await runtime.register(p);
   // Subscription: these suites exercise Professional/Enterprise features — upgrade the tenants.
   for (const t of ['acme', 'globex']) await repo.updateSubscription(t, 'enterprise');
@@ -324,6 +326,36 @@ async function main(): Promise<void> {
   check('subject sheet honours academicYearId (no marks in an unrelated year)', (otherYear?.students ?? []).every((r: any) => r.principale === null && r.final === null));
   const pdfRes = await fetch(`${B}/documents/pdf/class-grade-sheet?classId=${mathClass.id}&courseId=${analysis.id}&academicYearId=999999999`, { headers: { Authorization: `Bearer ${acme}` } });
   check('class-grade-sheet PDF accepts academicYearId → 200 application/pdf', pdfRes.status === 200 && (pdfRes.headers.get('content-type') ?? '').includes('application/pdf'));
+
+  // ==========================================================================
+  banner('8b. Projet subject — one mark that counts 100 % (projet semestriel / annuel)');
+  {
+    check("régime 'P' / 'projet' → 'P'; 'MX/CC/P' stays unrecognised", normalizeModuleRegime('P') === 'P' && normalizeModuleRegime('Projet') === 'P' && normalizeModuleRegime('MX/CC/P') === null);
+    const tag = Date.now().toString(36);
+    const program = (await send('POST', '/programs', acme, { name: 'Projet E2E', code: `PRJ-${tag}`, gradeFormula: 'CC_10_DS_30_EX_60' })).body.program;
+    const mod = (await send('POST', '/modules', acme, { programId: String(program.id), name: 'Projet semestriel', code: `PRJ-M-${tag}`, semester: 1, regime: 'P' })).body.module;
+    const projCourse = (await send('POST', '/courses', acme, { name: 'Projet semestriel', code: `PRJ-C-${tag}`, credits: 4, moduleId: String(mod.id) })).body.course;
+    const projClass = (await send('POST', '/classes', acme, {
+      courseId: projCourse.id, teacherId: mathTeacher.id, name: 'Projet E2E', startDate: '2026-09-01', endDate: '2026-12-15', room: 'A-301', capacity: 40,
+    })).body.class;
+    await send('POST', `/classes/${projClass.id}/students`, acme, { studentId: stu[3].id });
+    await send('POST', `/classes/${projClass.id}/students`, acme, { studentId: stu[4].id });
+    // stu[3]: project 15, plus a stray DS 4 and retake 2 that a Projet subject must ignore.
+    await send('POST', '/grades', acme, { classId: projClass.id, studentId: stu[3].id, value: 15, category: 'project' });
+    await send('POST', '/grades', acme, { classId: projClass.id, studentId: stu[3].id, value: 4, category: 'ds' });
+    await send('POST', '/grades', acme, { classId: projClass.id, studentId: stu[3].id, value: 2, category: 'rattrapage' });
+    const ps = (await send('GET', `/grades/subject-sheet?classId=${projClass.id}&courseId=${projCourse.id}`, acme)).body.sheet;
+    const row3 = (ps?.students ?? []).find((r: any) => String(r.studentId) === String(stu[3].id));
+    const row4 = (ps?.students ?? []).find((r: any) => String(r.studentId) === String(stu[4].id));
+    check("subject sheet: regime 'P', weights 100 % on the one mark (the filière's Mixte formula is not used)", ps?.regime === 'P' && ps?.weights?.cc === 100 && ps?.weights?.ds === 0 && ps?.weights?.exam === 0);
+    check('project 15 → Moyenne 15 (DS and retake ignored)', row3?.final === 15 && row3?.principale === 15);
+    check('no project mark → null (ungraded, not 0)', row4 && row4.final === null);
+    const projPdf = await fetch(`${B}/documents/pdf/class-grade-sheet?classId=${projClass.id}&courseId=${projCourse.id}`, { headers: { Authorization: `Bearer ${acme}` } });
+    check('Projet class-grade-sheet PDF → 200 application/pdf', projPdf.status === 200 && (projPdf.headers.get('content-type') ?? '').includes('application/pdf'));
+    check('a Projet subject refuses a formula → 400', (await send('PATCH', `/modules/${mod.id}`, acme, { gradeFormula: 'CC_40_EX_60' })).status === 400);
+    await send('DELETE', `/modules/${mod.id}`, acme);
+    await send('DELETE', `/programs/${program.id}`, acme);
+  }
 
   // ==========================================================================
   banner('9. Publication — student-facing visibility gate');

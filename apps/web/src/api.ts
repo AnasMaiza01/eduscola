@@ -2465,8 +2465,8 @@ export interface SubjectSheet {
   courseName: string | null;
   formula: string;
   weights: { cc: number; tp: number; ds: number; exam: number };
-  /** 'CC' = Contrôle Continu: CC and DS only, no exam / retake (feedback #549). */
-  regime?: 'MX' | 'CC' | null;
+  /** 'CC' = Contrôle Continu: CC and DS only, no exam / retake (feedback #549). 'P' = Projet: one mark at 100 %. */
+  regime?: 'MX' | 'CC' | 'P' | null;
   students: SubjectSheetRow[];
   classAverage: number | null;
 }

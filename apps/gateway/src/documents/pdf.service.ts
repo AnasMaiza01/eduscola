@@ -1337,8 +1337,11 @@ export class PdfService {
       courseName?: string | null;
       teacherName?: string | null;
       weights?: { cc: number; tp: number; ds: number; exam: number } | null;
-      /** 'CC' = Contrôle Continu: CC and DS only — no exam, retake or principal average (feedback #549). */
-      regime?: 'MX' | 'CC' | null;
+      /**
+       * 'CC' = Contrôle Continu: CC and DS only — no exam, retake or principal average (feedback #549).
+       * 'P' = Projet: one mark, which is the average.
+       */
+      regime?: 'MX' | 'CC' | 'P' | null;
     },
     rows: Array<{
       studentName: string | null;
@@ -1359,12 +1362,24 @@ export class PdfService {
     });
     this.classBlock(doc, meta, { withDate: false });
     const w = meta.weights;
-    if (w) {
+    if (meta.regime === 'P') {
+      doc.fontSize(10).text('Régime : projet · Formule de calcul : note de projet 100 %');
+    } else if (w) {
       const parts = [`CC ${w.cc} %`, w.tp ? `TP ${w.tp} %` : null, w.ds ? `DS ${w.ds} %` : null, w.exam ? `Examen ${w.exam} %` : null].filter(Boolean);
       doc.fontSize(10).text(`${meta.regime === 'CC' ? 'Régime : contrôle continu · ' : ''}Formule de calcul : ${parts.join(' · ')}`);
     }
     doc.moveDown(0.4);
-    if (meta.regime === 'CC') {
+    if (meta.regime === 'P') {
+      this.table(
+        doc,
+        [
+          { label: 'N°', width: 0.05, align: 'right' },
+          { label: 'Étudiant(e)', width: 0.75 },
+          { label: 'Note de projet', width: 0.2, align: 'right' },
+        ],
+        (rows ?? []).map((r, i) => [String(i + 1), r.studentName ?? `#${r.studentId}`, PdfService.fmt(r.final)]),
+      );
+    } else if (meta.regime === 'CC') {
       this.table(
         doc,
         [

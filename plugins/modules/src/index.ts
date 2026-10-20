@@ -179,8 +179,12 @@ async function toResponses(ctx: PluginExecutionContext, rows: ModuleRow[]): Prom
 /**
  * A Mixte subject's formula is what its subject sheet computes with, so it must be a CC_x_EX_y
  * split totalling 100; a Contrôle Continu subject's is a written rule, free text (feedback #543).
+ * A Projet subject has none: its one mark counts 100 %.
  */
 function assertFormulaFitsRegime(regime: string | null, formula: string | null): void {
+  if (formula && normalizeModuleRegime(regime) === 'P') {
+    throw new Error('a projet subject has no formula: its one mark counts 100 %');
+  }
   if (formula && normalizeModuleRegime(regime) !== 'CC' && !isGradeFormula(formula)) {
     throw new Error('the formula of a mixte subject must be like CC_30_EX_70 (weights totalling 100)');
   }
