@@ -138,6 +138,17 @@ async function main(): Promise<void> {
   check('update patches name + semester + coefficient + regime', upd.ok && upd.body.module.name === 'Semester 1 Foundations' && upd.body.module.semester === 2 && upd.body.module.coefficient === 4 && upd.body.module.regime === 'special');
   const cleared = await send('PATCH', `/modules/${mid}`, acme, { coefficient: null });
   check('update can clear coefficient (null)', cleared.ok && cleared.body.module.coefficient === null);
+  // Feedback #543: a subject's own formula — a CC_x_EX_y split for Mixte, free text for Contrôle Continu.
+  check('a new module carries no formula of its own (null = the filière\'s)', mod.gradeFormula === null);
+  const mixte = await send('PATCH', `/modules/${mid}`, acme, { regime: 'MX', gradeFormula: 'CC_30_EX_70' });
+  check('Mixte + CC_30_EX_70 → stored', mixte.ok && mixte.body.module.regime === 'MX' && mixte.body.module.gradeFormula === 'CC_30_EX_70');
+  check('Mixte formula whose weights do not total 100 → 400', (await send('PATCH', `/modules/${mid}`, acme, { gradeFormula: 'CC_30_EX_60' })).status === 400);
+  check('Mixte formula in free text → 400', (await send('PATCH', `/modules/${mid}`, acme, { gradeFormula: '=50%Note1 + 50%Note2' })).status === 400);
+  const ccRule = await send('PATCH', `/modules/${mid}`, acme, { regime: 'CC', gradeFormula: '=50%Note1 + 50%Note2' });
+  check('Contrôle Continu + a written rule → stored', ccRule.ok && ccRule.body.module.regime === 'CC' && ccRule.body.module.gradeFormula === '=50%Note1 + 50%Note2');
+  check('back to Mixte while the stored formula is free text → 400', (await send('PATCH', `/modules/${mid}`, acme, { regime: 'MX' })).status === 400);
+  const inherit = await send('PATCH', `/modules/${mid}`, acme, { gradeFormula: null });
+  check('gradeFormula: null → back to the filière\'s', inherit.ok && inherit.body.module.gradeFormula === null);
   check('delete → 2xx', (await send('DELETE', `/modules/${mid}`, acme)).ok);
   check('getById after delete → 404', (await send('GET', `/modules/${mid}`, acme)).status === 404);
 

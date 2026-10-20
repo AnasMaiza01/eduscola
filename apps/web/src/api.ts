@@ -2696,6 +2696,8 @@ export interface Module {
   heuresTd: number | null;
   heuresTp: number | null;
   regime: string | null;
+  /** The subject's own formula; null = its filière's (feedback #543). */
+  gradeFormula: string | null;
   prerequisites: string[];
   courseCount: number;
   academicYearId: string | null;
@@ -2719,6 +2721,7 @@ export interface ModuleInput {
   heuresTd?: number | null;
   heuresTp?: number | null;
   regime?: string | null;
+  gradeFormula?: string | null;
   prerequisites?: string[] | null;
   academicYearId?: string | null;
   /** Several years; wins over academicYearId. [] or null = permanent. */

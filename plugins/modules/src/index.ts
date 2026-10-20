@@ -13,6 +13,8 @@ import {
   CurriculumUnit,
   CurriculumSemester,
   CurriculumResponse,
+  isGradeFormula,
+  normalizeModuleRegime,
 } from '@eduscola/contracts';
 
 /**
@@ -42,6 +44,7 @@ interface ModuleRow {
   heures_td: number | null;
   heures_tp: number | null;
   regime: string | null;
+  grade_formula: string | null;
   prerequisites: string | null; // comma-separated prerequisite module ids
   academic_year_id: string | null;
   academic_year_ids: string[] | null;
@@ -50,7 +53,7 @@ interface ModuleRow {
 }
 
 const COLUMNS =
-  'id, program_id, name, code, study_year::int AS study_year, semester::int AS semester, credits::float8 AS credits, unit, description, coefficient::float8 AS coefficient, heures_cours::float8 AS heures_cours, heures_td::float8 AS heures_td, heures_tp::float8 AS heures_tp, regime, prerequisites, academic_year_id::text AS academic_year_id, academic_year_ids, created_at, updated_at';
+  'id, program_id, name, code, study_year::int AS study_year, semester::int AS semester, credits::float8 AS credits, unit, description, coefficient::float8 AS coefficient, heures_cours::float8 AS heures_cours, heures_td::float8 AS heures_td, heures_tp::float8 AS heures_tp, regime, grade_formula, prerequisites, academic_year_id::text AS academic_year_id, academic_year_ids, created_at, updated_at';
 
 /** '1,2,3' → ['1','2','3']; empty/null → []. */
 function parsePrerequisites(value: string | null): string[] {
@@ -129,6 +132,7 @@ async function toResponse(ctx: PluginExecutionContext, row: ModuleRow): Promise<
     heuresTd: row.heures_td,
     heuresTp: row.heures_tp,
     regime: row.regime,
+    gradeFormula: row.grade_formula,
     prerequisites: parsePrerequisites(row.prerequisites),
     academicYearId: row.academic_year_id ?? null,
     academicYearIds: yearsOf(row),
@@ -161,6 +165,7 @@ async function toResponses(ctx: PluginExecutionContext, rows: ModuleRow[]): Prom
       heuresTd: row.heures_td,
       heuresTp: row.heures_tp,
       regime: row.regime,
+      gradeFormula: row.grade_formula,
       prerequisites: parsePrerequisites(row.prerequisites),
       academicYearId: row.academic_year_id ?? null,
       academicYearIds: yearsOf(row),
@@ -169,6 +174,16 @@ async function toResponses(ctx: PluginExecutionContext, rows: ModuleRow[]): Prom
       updatedAt: row.updated_at,
     })),
   );
+}
+
+/**
+ * A Mixte subject's formula is what its subject sheet computes with, so it must be a CC_x_EX_y
+ * split totalling 100; a Contrôle Continu subject's is a written rule, free text (feedback #543).
+ */
+function assertFormulaFitsRegime(regime: string | null, formula: string | null): void {
+  if (formula && normalizeModuleRegime(regime) !== 'CC' && !isGradeFormula(formula)) {
+    throw new Error('the formula of a mixte subject must be like CC_30_EX_70 (weights totalling 100)');
+  }
 }
 
 /** Validate over the bus that a program exists; throws 'program not found' (→ 404). */
@@ -323,6 +338,12 @@ const modules: PluginModule = {
            WHERE academic_year_id IS NOT NULL AND academic_year_ids IS NULL;`,
         down: `ALTER TABLE modules__module DROP COLUMN IF EXISTS academic_year_ids;`,
       },
+      {
+        // The subject's own formula (feedback #543); NULL = its filière's.
+        id: '0008_module_grade_formula',
+        up: `ALTER TABLE modules__module ADD COLUMN IF NOT EXISTS grade_formula TEXT;`,
+        down: `ALTER TABLE modules__module DROP COLUMN IF EXISTS grade_formula;`,
+      },
     ],
   },
 
@@ -344,6 +365,7 @@ const modules: PluginModule = {
       const parsed = CreateModuleSchema.safeParse(payload);
       if (!parsed.success) throw new Error('programId, name, code and semester (1 or 2) are required');
       const m = parsed.data;
+      assertFormulaFitsRegime(m.regime ?? null, m.gradeFormula ?? null);
       // Validate the referenced program exists (over the bus) BEFORE opening the tx.
       await assertProgramExists(ctx, m.programId);
       // null = permanent (every year); omitted = the active year; string = that year.
@@ -357,8 +379,8 @@ const modules: PluginModule = {
       const id = await ctx.tx(async (t) => {
         if (await codeTaken(t, m.code.trim())) throw new Error(`a module with code "${m.code}" already exists`);
         const rows = await t.query<{ id: string }>(
-          `INSERT INTO modules__module (program_id, name, code, semester, credits, unit, description, coefficient, heures_cours, heures_td, heures_tp, regime, prerequisites, academic_year_id, study_year, academic_year_ids)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+          `INSERT INTO modules__module (program_id, name, code, semester, credits, unit, description, coefficient, heures_cours, heures_td, heures_tp, regime, prerequisites, academic_year_id, study_year, academic_year_ids, grade_formula)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
           [
             m.programId,
             m.name.trim(),
@@ -376,6 +398,7 @@ const modules: PluginModule = {
             yearIds?.[0] ?? null,
             m.studyYear ?? 1,
             yearIds,
+            m.gradeFormula ?? null,
           ],
         );
         t.emit('modules.module.created', 1, { id: rows[0].id, code: m.code, programId: m.programId });
@@ -536,6 +559,13 @@ const modules: PluginModule = {
       const m = parsed.data;
       // If the program is being reassigned, validate the new one exists (over the bus).
       if (m.programId !== undefined) await assertProgramExists(ctx, m.programId);
+      if (m.regime !== undefined || m.gradeFormula !== undefined) {
+        const current = m.regime === undefined || m.gradeFormula === undefined ? await fetchRow(ctx, id) : null;
+        assertFormulaFitsRegime(
+          m.regime !== undefined ? m.regime : current?.regime ?? null,
+          m.gradeFormula !== undefined ? m.gradeFormula : current?.grade_formula ?? null,
+        );
+      }
       const yearIds = requestedYears(m);
       await ctx.tx(async (t) => {
         if (m.code !== undefined && (await codeTaken(t, m.code.trim(), id))) {
@@ -559,6 +589,7 @@ const modules: PluginModule = {
                   study_year  = COALESCE($23, study_year),
                   academic_year_id = CASE WHEN $24::boolean THEN $25 ELSE academic_year_id END,
                   academic_year_ids = CASE WHEN $24::boolean THEN $26::text[] ELSE academic_year_ids END,
+                  grade_formula = CASE WHEN $27::boolean THEN $28 ELSE grade_formula END,
                   updated_at  = now()
             WHERE id = $1 AND deleted_at IS NULL
           RETURNING id`,
@@ -589,6 +620,8 @@ const modules: PluginModule = {
             yearIds !== undefined,
             yearIds?.[0] ?? null,
             yearIds ?? null,
+            m.gradeFormula !== undefined,
+            m.gradeFormula ?? null,
           ],
         );
         if (!rows[0]) throw new Error('module not found');

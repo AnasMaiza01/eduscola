@@ -133,6 +133,8 @@ export class ModulesController {
       heuresTd?: number;
       heuresTp?: number;
       regime?: string;
+      /** The subject's own formula; omitted: the filière's (feedback #543). */
+      gradeFormula?: string;
       prerequisites?: string[];
       /** string: that year; omitted: active year; null: permanent (every year). */
       academicYearId?: string | null;

@@ -875,6 +875,8 @@ model ModulesModule {
   heures_projet            Decimal?  @db.Decimal
   heures_travail_personnel Decimal?  @db.Decimal
   regime                   String?
+  /// The subject's own formula (modules 0008, feedback #543); NULL = its filière's.
+  grade_formula            String?
   prerequisites            String?
   module_group_id          String?
   code_raw                 String?

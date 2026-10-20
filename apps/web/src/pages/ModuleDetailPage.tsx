@@ -12,6 +12,7 @@ import { semesterLabel } from '../utils/studyYear';
 import { useSubscription } from '../subscription';
 import { ModuleModal } from '../components/ModuleModal';
 import { apiListPrograms, Program } from '../api';
+import { moduleRegimeLabel } from '../utils/moduleRegime';
 
 /**
  * One Module (Unité d'Enseignement) with its courses nested below it.
@@ -171,7 +172,7 @@ export function ModuleDetailPage() {
         {stat(<Layers size={13} />, t('Coefficient'), module.coefficient ?? '—')}
         {stat(<Clock size={13} />, t('Total hours'), totalHours > 0 ? `${totalHours}h` : '—')}
         {stat(<ListOrdered size={13} />, t('Credits'), module.credits)}
-        {stat(<CalendarDays size={13} />, t('Regime'), module.regime ? module.regime[0].toUpperCase() + module.regime.slice(1) : '—')}
+        {stat(<CalendarDays size={13} />, t('Regime'), moduleRegimeLabel(module.regime) ?? '—')}
       </div>
 
       {(module.heuresCours != null || module.heuresTd != null || module.heuresTp != null) && (

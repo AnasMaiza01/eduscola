@@ -849,6 +849,13 @@ export const FR: Record<string, string> = {
   'Thanks — your report was sent to the team.': 'Merci — votre rapport a été envoyé à l\'équipe.',
   'This permanently removes': 'Ceci supprime définitivement',
   'Total': 'Total',
+  // Module régime + formula (feedback #543).
+  'Mixte': 'Mixte',
+  'Contrôle continu': 'Contrôle continu',
+  'Formula': 'Formule',
+  "The filière's formula": 'Formule de la filière',
+  'not set': 'non renseignée',
+  'The formula weights must total 100 %.': 'Les poids de la formule doivent totaliser 100 %.',
   'Transaction recorded': 'Transaction enregistrée',
   'Two-factor authentication disabled': 'Authentification à deux facteurs désactivée',
   'Two-factor authentication enabled': 'Authentification à deux facteurs activée',

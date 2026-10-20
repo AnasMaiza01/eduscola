@@ -5,12 +5,19 @@ import { Modal } from './ui/Modal';
 import { useI18n } from '../i18n';
 import { useAcademicYear } from '../academic-year';
 import { studyYearLabel } from '../utils/studyYear';
+import { normalizeModuleRegime } from '../utils/moduleRegime';
+import { describeFormula, formatFormula, parseFormula } from '../utils/gradeFormula';
 
 /**
  * Create/edit modal for a Module (Unité d'Enseignement), shared by the list
  * page and the detail page. A module belongs to exactly one program (strict
  * hierarchy), so the program is mandatory and defaults to the passed program
  * when arriving from a program detail page.
+ *
+ * Régime and formula (feedback #543): a subject is Mixte (CC + exam) or Contrôle continu (CC
+ * only), and takes its filière's formula for that régime unless "Formule" gives it its own —
+ * CC / DS / Examen weights for a Mixte subject (the subject sheet computes with them), a written
+ * rule for a CC one. A legacy régime the school typed ('P') stays selectable so saving keeps it.
  */
 export function ModuleModal({
   module,
@@ -36,7 +43,7 @@ export function ModuleModal({
   const [programId, setProgramId] = useState(module?.programId ?? defaultProgramId ?? programs[0]?.id ?? '');
   const [name, setName] = useState(module?.name ?? '');
   const [code, setCode] = useState(module?.code ?? '');
-  const { lang } = useI18n();
+  const { lang, t } = useI18n();
   const [studyYear, setStudyYear] = useState(String(module?.studyYear ?? defaultStudyYear ?? 1));
   const [semester, setSemester] = useState(String(module?.semester ?? defaultSemester ?? 1));
   const [unit, setUnit] = useState(module?.unit ?? defaultUnit ?? '');
@@ -45,7 +52,12 @@ export function ModuleModal({
   const [heuresCours, setHeuresCours] = useState(module?.heuresCours != null ? String(module.heuresCours) : '');
   const [heuresTd, setHeuresTd] = useState(module?.heuresTd != null ? String(module.heuresTd) : '');
   const [heuresTp, setHeuresTp] = useState(module?.heuresTp != null ? String(module.heuresTp) : '');
-  const [regime, setRegime] = useState(module?.regime ?? '');
+  const [regime, setRegime] = useState(normalizeModuleRegime(module?.regime) ?? module?.regime ?? '');
+  const legacyRegime = module?.regime && !normalizeModuleRegime(module.regime) ? module.regime : null;
+  const isCcRegime = regime === 'CC';
+  // null = the filière's formula; otherwise the subject's own (weights for Mixte, text for CC).
+  const [ownFormula, setOwnFormula] = useState<string | null>(module?.gradeFormula ?? null);
+  const [weights, setWeights] = useState(() => parseFormula(module?.gradeFormula));
   const [prerequisites, setPrerequisites] = useState((module?.prerequisites ?? []).join(', '));
   const [description, setDescription] = useState(module?.description ?? '');
   const [saving, setSaving] = useState(false);
@@ -70,11 +82,38 @@ export function ModuleModal({
   // A module sits in an année d'études and one of its TWO semesters (feedback
   // #381: "there is no semester 5 or 6"). The year range follows the picked
   // programme's duration; a programme with no duration gets a free number.
-  const yearMax = programs.find((p) => p.id === programId)?.durationYears || undefined;
+  const program = programs.find((p) => p.id === programId);
+  const yearMax = program?.durationYears || undefined;
+  const inheritedFormula = isCcRegime ? program?.ccGradeFormula ?? null : program?.gradeFormula ?? null;
+  const weightTotal = weights.cc + weights.tp + weights.ds + weights.exam;
+  // TP only shows when the formula already carries it (CC_x_TP_y_EX_z is rare).
+  const weightKeys = weights.tp ? (['cc', 'tp', 'ds', 'exam'] as const) : (['cc', 'ds', 'exam'] as const);
+  function startOwnFormula() {
+    if (isCcRegime) setOwnFormula(program?.ccGradeFormula ?? '');
+    else {
+      const w = parseFormula(program?.gradeFormula);
+      setWeights(w);
+      setOwnFormula(formatFormula(w));
+    }
+  }
+  function changeRegime(next: string) {
+    // A Mixte formula is weights, a CC one is text: switching between them starts over from the filière's.
+    if ((next === 'CC') !== isCcRegime) setOwnFormula(null);
+    setRegime(next);
+  }
+  const setWeight = (k: 'cc' | 'tp' | 'ds' | 'exam', v: string) => {
+    const w = { ...weights, [k]: Math.max(0, Math.min(99, Math.round(Number(v) || 0))) };
+    setWeights(w);
+    setOwnFormula(formatFormula(w));
+  };
   const yearOptions = yearMax ? Array.from({ length: yearMax }, (_, i) => i + 1) : null;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (ownFormula !== null && !isCcRegime && weightTotal !== 100) {
+      setError(t('The formula weights must total 100 %.'));
+      return;
+    }
     if (validity === 'years' && yearIds.length === 0) {
       setError('Select at least one academic year, or choose "Every academic year".');
       return;
@@ -100,6 +139,7 @@ export function ModuleModal({
         heuresTd: heuresTd === '' ? null : Number(heuresTd),
         heuresTp: heuresTp === '' ? null : Number(heuresTp),
         regime: regime || null,
+        gradeFormula: ownFormula?.trim() || null,
         prerequisites: prereq.length > 0 ? prereq : null,
         academicYearIds: validity === 'years' ? yearIds : null,
       };
@@ -191,11 +231,48 @@ export function ModuleModal({
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Regime <span className="text-surface-400">(optional)</span></label>
-          <select className="field" value={regime} onChange={(e) => setRegime(e.target.value)}>
+          <select className="field" value={regime} onChange={(e) => changeRegime(e.target.value)}>
             <option value="">—</option>
-            <option value="normal">Normal</option>
-            <option value="special">Special</option>
+            <option value="MX">{t('Mixte')}</option>
+            <option value="CC">{t('Contrôle continu')}</option>
+            {legacyRegime && <option value={legacyRegime}>{legacyRegime}</option>}
           </select>
+        </div>
+        <div className="sm:col-span-2 rounded-lg border border-surface-200 p-3 dark:border-surface-800">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-medium text-surface-700 dark:text-surface-300">{t('Formula')}</span>
+            {ownFormula === null ? (
+              <button type="button" className="btn-secondary h-8 px-3 text-xs" onClick={startOwnFormula}>{t('Formula')}…</button>
+            ) : (
+              <button type="button" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => setOwnFormula(null)}>
+                {t("Use the filière's formula")}
+              </button>
+            )}
+          </div>
+          {ownFormula === null ? (
+            <p className="mt-1 text-xs text-surface-500">
+              {t("The filière's formula")} :{' '}
+              {inheritedFormula ? (
+                <span className="font-mono text-surface-700 dark:text-surface-300">{isCcRegime ? inheritedFormula : describeFormula(parseFormula(inheritedFormula))}</span>
+              ) : (
+                <span className="text-surface-400">{t('not set')}</span>
+              )}
+            </p>
+          ) : isCcRegime ? (
+            <input className="field mt-2 font-mono text-sm" value={ownFormula} maxLength={500} placeholder="=50%Note1 + 50%Note2" onChange={(e) => setOwnFormula(e.target.value)} />
+          ) : (
+            <div className="mt-2 flex flex-wrap items-end gap-3">
+              {weightKeys.map((k) => (
+                <label key={k} className="w-24 text-xs text-surface-500">
+                  <span className="mb-1 block">{k === 'exam' ? t('Exam') : k.toUpperCase()} (%)</span>
+                  <input className="field h-9" type="number" min={0} max={99} step={1} value={weights[k]} onChange={(e) => setWeight(k, e.target.value)} />
+                </label>
+              ))}
+              <span className={`pb-2 text-xs ${weightTotal === 100 ? 'text-surface-500' : 'font-medium text-red-600'}`}>
+                {t('Total')} : {weightTotal} %
+              </span>
+            </div>
+          )}
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">Hours — CM (cours) <span className="text-surface-400">(optional)</span></label>

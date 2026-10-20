@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { blankToUndefined } from './zod-optional-id';
+import { formatGradeFormula, GRADE_FORMULA_RE, parseGradeFormula } from './grade';
 
 /**
  * Module (Unité d'Enseignement) contracts — a group of courses inside a program
@@ -17,7 +18,31 @@ import { blankToUndefined } from './zod-optional-id';
  * cumulatively across the programme (S1…S6) — feedback #381: "there is no
  * semester 5 or 6, always 2 semesters for every filière" — so the pair is
  * now the position, and the migration split the old number into it.
+ *
+ * A subject runs under a RÉGIME (feedback #543): Mixte (CC + exam, stored 'MX') or Contrôle
+ * Continu (CC only, stored 'CC') — the codes the school's data already carries. `gradeFormula`
+ * is the subject's own formula; null = it takes its filière's (the filière's `gradeFormula` for a
+ * Mixte subject, its free-form `ccGradeFormula` for a CC one). A Mixte subject's formula is the
+ * CC_x_EX_y shape the subject sheet computes with; a CC subject's is free text, like the
+ * filière's ("=50%Note1 + 50%Note2").
  */
+
+export type ModuleRegime = 'MX' | 'CC';
+
+/** 'MX' | 'Mx' | 'mixte' → 'MX'; 'CC' | 'contrôle continu' → 'CC'; anything else (legacy 'P', blank) → null. */
+export function normalizeModuleRegime(raw: string | null | undefined): ModuleRegime | null {
+  const v = (raw ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (v === 'mx' || v === 'mixte' || v === 'mixed') return 'MX';
+  if (v === 'cc' || v === 'controle continu') return 'CC';
+  return null;
+}
+
+/** True for a well-formed CC_x[_TP_y][_DS_z]_EX_w formula whose weights total 100. */
+export function isGradeFormula(f: string): boolean {
+  return GRADE_FORMULA_RE.test(f) && formatGradeFormula(parseGradeFormula(f)) === f;
+}
+
+const moduleFormulaSchema = z.string().trim().min(1).max(500);
 
 export const CreateModuleSchema = blankToUndefined(
   z.object({
@@ -36,7 +61,9 @@ export const CreateModuleSchema = blankToUndefined(
   heuresCours: z.number().nonnegative().optional(),
   heuresTd: z.number().nonnegative().optional(),
   heuresTp: z.number().nonnegative().optional(),
-  regime: z.string().min(1).optional(), // 'normal' | 'special' | …
+  regime: z.string().min(1).optional(), // 'MX' (mixte) | 'CC' (contrôle continu) | legacy free text
+  /** The subject's own formula; omitted = the filière's (feedback #543). */
+  gradeFormula: moduleFormulaSchema.optional(),
   prerequisites: z.array(z.string().min(1)).optional(), // prerequisite module ids
   /**
    * scheduling__academic_year id. Three states: a string pins the module to
@@ -71,6 +98,8 @@ export const UpdateModuleSchema = z
     heuresTd: z.number().nonnegative().nullable().optional(),
     heuresTp: z.number().nonnegative().nullable().optional(),
     regime: z.string().min(1).nullable().optional(),
+    /** The subject's own formula; null = back to the filière's (feedback #543). */
+    gradeFormula: moduleFormulaSchema.nullable().optional(),
     prerequisites: z.array(z.string().min(1)).nullable().optional(),
     /** A string re-pins the module to that year; null makes it permanent (every year). */
     academicYearId: z.string().min(1).nullable().optional(),
@@ -124,8 +153,10 @@ export interface ModuleResponse {
   heuresCours: number | null;
   heuresTd: number | null;
   heuresTp: number | null;
-  /** 'normal' | 'special' | custom (null when unset). */
+  /** 'MX' (mixte) | 'CC' (contrôle continu) | legacy free text (null when unset). */
   regime: string | null;
+  /** The subject's own formula (null = the filière's). */
+  gradeFormula: string | null;
   /** Ids of prerequisite modules (empty when none). */
   prerequisites: string[];
   courseCount: number;

@@ -21,6 +21,8 @@ import {
   PublishResultsSchema,
   parseGradeFormula,
   DEFAULT_GRADE_FORMULA,
+  isGradeFormula,
+  normalizeModuleRegime,
   StatsScopeSchema,
   withStatsTimeout,
 } from '@eduscola/contracts';
@@ -244,6 +246,23 @@ async function weightsForClass(ctx: PluginExecutionContext, classId: string, for
   const programFormula = formulasByClass.get(classId) ?? DEFAULT_GRADE_FORMULA;
   const w = parseGradeFormula(programFormula);
   return { ...w, formula: programFormula };
+}
+
+/**
+ * The weights for ONE subject of a class (feedback #543): the subject's module decides first —
+ * a Contrôle Continu subject is its CC note alone, a Mixte subject with its own formula uses it —
+ * and otherwise the class weights stand (class override, else the filière formula).
+ */
+async function weightsForSubject(ctx: PluginExecutionContext, courseId: string, classWeights: GradeFormulaWeights & { formula: string }): Promise<GradeFormulaWeights & { formula: string }> {
+  const cr = await ctx.request('courses', 'getById', 1, { id: courseId });
+  const moduleId = cr.ok ? (cr.payload as { course?: { module_id?: string | null } }).course?.module_id : null;
+  if (!moduleId) return classWeights;
+  const mr = await ctx.request('modules', 'getById', 1, { id: moduleId });
+  const mod = mr.ok ? (mr.payload as { module?: { regime?: string | null; gradeFormula?: string | null } | null }).module : null;
+  if (!mod) return classWeights;
+  if (normalizeModuleRegime(mod.regime) === 'CC') return { cc: 100, tp: 0, ds: 0, exam: 0, formula: mod.gradeFormula ?? 'Contrôle continu' };
+  if (mod.gradeFormula && isGradeFormula(mod.gradeFormula)) return { ...parseGradeFormula(mod.gradeFormula), formula: mod.gradeFormula };
+  return classWeights;
 }
 
 const grades: PluginModule = {
@@ -823,7 +842,8 @@ const grades: PluginModule = {
         courseName = cr.ok ? ((cr.payload as { course?: { name?: string } }).course?.name ?? null) : null;
       }
 
-      const weights = await weightsForClass(ctx, classId, await formulaByClassMap(ctx, [classId]));
+      const classWeights = await weightsForClass(ctx, classId, await formulaByClassMap(ctx, [classId]));
+      const weights = courseId ? await weightsForSubject(ctx, courseId, classWeights) : classWeights;
       const byStudent = new Map<string, CalcGrade[]>();
       for (const g of gradeRows) {
         const key = String(g.student_id);

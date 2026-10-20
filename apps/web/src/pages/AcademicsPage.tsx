@@ -20,6 +20,7 @@ import { CourseModal, CourseDeleteConfirm } from '../components/CourseModal';
 import { semesterLabel, semesterKey } from '../utils/studyYear';
 import { Overlay } from '../components/ui/Modal';
 import { EntityPicker } from '../components/EntityPicker';
+import { moduleRegimeLabel } from '../utils/moduleRegime';
 
 /**
  * Academics — the merged Filières / Modules / Courses surface.
@@ -1001,8 +1002,8 @@ function ModuleRow({
           </span>
           {m.coefficient != null && <span>{m.coefficient} {t('Coeff')}</span>}
           {m.regime && (
-            <span className="inline-flex rounded bg-surface-100 px-1.5 py-0.5 text-xs font-medium capitalize text-surface-600 dark:bg-surface-800 dark:text-surface-300">
-              {m.regime}
+            <span className="inline-flex rounded bg-surface-100 px-1.5 py-0.5 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300">
+              {moduleRegimeLabel(m.regime)}
             </span>
           )}
         </div>
