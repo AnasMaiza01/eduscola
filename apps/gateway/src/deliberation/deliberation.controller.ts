@@ -50,14 +50,23 @@ export class DeliberationController {
     throw new BadRequestException(msg);
   }
 
+  // studyYear / semester pick the semester the PV is broken down by UE → module; omitted = the
+  // latest one with marks. A non-integer is dropped rather than forwarded (the schema would reject it).
+  private pick(body: { studyYear?: unknown; semester?: unknown } | undefined) {
+    const n = (v: unknown) => (Number.isInteger(Number(v)) && Number(v) > 0 && v !== null && v !== '' ? Number(v) : undefined);
+    const studyYear = n(body?.studyYear);
+    const semester = n(body?.semester);
+    return studyYear !== undefined && semester !== undefined ? { studyYear, semester } : {};
+  }
+
   @Post('compute')
-  compute(@Body() body: { classId?: string }) {
-    return this.call('compute', { classId: body?.classId }); // { deliberation: data }
+  compute(@Body() body: { classId?: string; studyYear?: number; semester?: number }) {
+    return this.call('compute', { classId: body?.classId, ...this.pick(body) }); // { deliberation: data }
   }
 
   @Post('save')
-  save(@Body() body: { classId?: string }) {
-    return this.call('save', { classId: body?.classId }); // { deliberation }
+  save(@Body() body: { classId?: string; studyYear?: number; semester?: number }) {
+    return this.call('save', { classId: body?.classId, ...this.pick(body) }); // { deliberation }
   }
 
   @Get('module-debts')

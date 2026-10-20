@@ -67,9 +67,9 @@ export class PdfService {
   private start(
     header: PdfSchoolHeader,
     title: string,
-    opts: { landscape?: boolean; topRightDate?: string; nameOnlyWithoutLogo?: boolean } = {},
+    opts: { landscape?: boolean; topRightDate?: string; nameOnlyWithoutLogo?: boolean; margin?: number } = {},
   ): { doc: PDFKit.PDFDocument; done: Promise<Buffer> } {
-    const doc = new PDFDocument({ size: 'A4', margin: 56, ...(opts.landscape ? { layout: 'landscape' as const } : {}) });
+    const doc = new PDFDocument({ size: 'A4', margin: opts.margin ?? 56, ...(opts.landscape ? { layout: 'landscape' as const } : {}) });
     const chunks: Buffer[] = [];
     const done = new Promise<Buffer>((resolve, reject) => {
       doc.on('data', (c: Buffer) => chunks.push(c));
@@ -560,9 +560,11 @@ export class PdfService {
     doc: PDFKit.PDFDocument,
     columns: Array<{ label: string; width: number; align?: 'left' | 'right' | 'center' }>,
     rows: string[][],
-    opts: { rowHeight?: number; minRowsBeforeBreak?: number } = {},
+    opts: { rowHeight?: number; minRowsBeforeBreak?: number; fontSize?: number; pad?: number } = {},
   ): void {
     const left = doc.page.margins.left;
+    const fontSize = opts.fontSize ?? 9.5;
+    const pad = opts.pad ?? 3; // horizontal cell padding; a wide table (the semester PV) shrinks both
     const total = doc.page.width - left - doc.page.margins.right;
     const rowHeight = opts.rowHeight ?? 18;
     const bottom = doc.page.height - doc.page.margins.bottom - 40; // leave room for the footer
@@ -570,24 +572,25 @@ export class PdfService {
     // A row is as tall as its tallest cell: a label or a name that wraps gets the room it needs
     // instead of running over the next row (feedback #547 — the portrait grade sheet wraps both).
     // A one-line row keeps the fixed height, so tables that never wrap look as they always did.
+    doc.fontSize(fontSize); // heightOfString measures with the current font
     const heightOf = (cells: string[]) => {
-      const tallest = Math.max(...columns.map((c, i) => doc.heightOfString(cells[i] ?? '', { width: c.width * total - 6 })));
+      const tallest = Math.max(...columns.map((c, i) => doc.heightOfString(cells[i] ?? '', { width: c.width * total - pad * 2 })));
       return tallest > doc.currentLineHeight(true) * 1.5 ? Math.max(rowHeight, tallest + 8) : rowHeight;
     };
 
     const drawHeader = () => {
-      doc.font('Helvetica-Bold').fontSize(9.5);
+      doc.font('Helvetica-Bold').fontSize(fontSize);
       let x = left;
       const y = doc.y;
       const height = heightOf(columns.map((c) => c.label));
       columns.forEach((c) => {
-        doc.text(c.label, x + 3, y + 4, { width: c.width * total - 6, align: c.align ?? 'left' });
+        doc.text(c.label, x + pad, y + 4, { width: c.width * total - pad * 2, align: c.align ?? 'left' });
         x += c.width * total;
       });
       const lineY = y + height - 2;
       doc.moveTo(left, lineY).lineTo(left + total, lineY).lineWidth(1).strokeColor('#333333').stroke();
       doc.y = lineY + 3;
-      doc.font('Helvetica').fontSize(9.5);
+      doc.font('Helvetica').fontSize(fontSize);
     };
 
     drawHeader();
@@ -600,7 +603,7 @@ export class PdfService {
       const y = doc.y;
       let x = left;
       columns.forEach((c, i) => {
-        doc.text(row[i] ?? '', x + 3, y + 4, { width: c.width * total - 6, align: c.align ?? 'left' });
+        doc.text(row[i] ?? '', x + pad, y + 4, { width: c.width * total - pad * 2, align: c.align ?? 'left' });
         x += c.width * total;
       });
       const lineY = y + height - 2;
@@ -644,6 +647,11 @@ export class PdfService {
     });
     doc.fillColor('#000000');
     doc.y = y + 48;
+  }
+
+  /** A coefficient / ECTS count: whole numbers bare, decimals trimmed ("2.5"). */
+  private static fmtNum(n: number): string {
+    return String(Math.round(Number(n) * 100) / 100);
   }
 
   private static fmt(n: number | null | undefined): string {
@@ -1042,35 +1050,114 @@ export class PdfService {
     header: PdfSchoolHeader,
     meta: { className?: string | null; courseName?: string | null; teacherName?: string | null },
     data: {
-      results: Array<{ studentName: string | null; studentId: string; ccAverage: number | null; examAverage: number | null; finalAverage: number | null; decision: string | null; mention: string | null }>;
+      results: Array<{
+        studentName: string | null;
+        studentId: string;
+        ccAverage: number | null;
+        examAverage: number | null;
+        finalAverage: number | null;
+        decision: string | null;
+        mention: string | null;
+        moduleAverages?: Record<string, number | null>;
+        unitAverages?: Record<string, number | null>;
+        semesterAverage?: number | null;
+      }>;
       summary?: { total: number; admis: number; rattrapage: number; ajourne: number; ungraded: number; classAverage: number | null };
+      /** The semester the PV is broken down by UE → module (landscape layout); absent = the flat PV. */
+      semester?: {
+        studyYear: number;
+        semester: number;
+        credits: number;
+        units: Array<{
+          name: string;
+          coefficient: number;
+          credits: number;
+          modules: Array<{ moduleId: string; code: string; name: string; coefficient: number | null; credits: number }>;
+        }>;
+      };
     },
   ): Promise<Buffer> {
-    const { doc, done } = this.start(header, 'PROCÈS-VERBAL DE DÉLIBÉRATION');
+    const sem = data.semester && data.semester.units.some((u) => u.modules.length) ? data.semester : null;
+    const { doc, done } = this.start(header, 'PROCÈS-VERBAL DE DÉLIBÉRATION', sem ? { landscape: true, margin: 28 } : {});
     this.classBlock(doc, meta);
+    if (sem) {
+      const yearLabel = sem.studyYear === 1 ? '1ère année' : `${sem.studyYear}ème année`;
+      doc.fontSize(11).font('Helvetica-Bold').text(`${yearLabel} · Semestre ${sem.semester} · ${PdfService.fmtNum(sem.credits)} ECTS`);
+      doc.font('Helvetica');
+      doc.moveDown(0.5);
+    }
 
-    const rows = (data.results ?? []).map((r, i) => [
-      String(i + 1),
-      r.studentName ?? `#${r.studentId}`,
-      PdfService.fmt(r.ccAverage),
-      PdfService.fmt(r.examAverage),
-      PdfService.fmt(r.finalAverage),
-      r.decision ? PdfService.DECISION_LABEL[r.decision] ?? r.decision : '—',
-      r.mention ?? '—',
-    ]);
-    this.table(
-      doc,
-      [
-        { label: 'N°', width: 0.06, align: 'right' },
-        { label: 'Étudiant(e)', width: 0.34 },
-        { label: 'CC', width: 0.1, align: 'right' },
-        { label: 'Examen', width: 0.11, align: 'right' },
-        { label: 'Moyenne', width: 0.12, align: 'right' },
-        { label: 'Décision', width: 0.14 },
-        { label: 'Mention', width: 0.13 },
-      ],
-      rows,
-    );
+    // Columns are labelled M1…Mn / UE1…UEn and decoded by the legend below: a module's name does
+    // not fit a 30-pt column, and the legend is where its coefficient and ECTS live anyway.
+    const moduleLabels = new Map<string, string>();
+    let n = 0;
+    for (const u of sem?.units ?? []) for (const m of u.modules) moduleLabels.set(m.moduleId, `M${++n}`);
+
+    // Fixed columns take 0.415 of the width; every module and UE column shares the rest.
+    const gradeCols = sem ? sem.units.reduce((c, u) => c + u.modules.length + 1, 0) : 0;
+    const gradeW = sem ? 0.585 / Math.max(gradeCols, 1) : 0;
+
+    const columns: Array<{ label: string; width: number; align?: 'left' | 'right' | 'center' }> = sem
+      ? [
+          { label: 'N°', width: 0.03, align: 'right' },
+          { label: 'Étudiant(e)', width: 0.14 },
+          ...sem.units.flatMap((u, ui) => [
+            ...u.modules.map((m) => ({ label: moduleLabels.get(m.moduleId) ?? '', width: gradeW, align: 'right' as const })),
+            { label: `UE${ui + 1}`, width: gradeW, align: 'right' as const },
+          ]),
+          { label: 'Moy. S', width: 0.05, align: 'center' },
+          { label: 'Moy.', width: 0.05, align: 'center' },
+          { label: 'Décision', width: 0.075 },
+          { label: 'Mention', width: 0.07 },
+        ]
+      : [
+          { label: 'N°', width: 0.06, align: 'right' },
+          { label: 'Étudiant(e)', width: 0.34 },
+          { label: 'CC', width: 0.1, align: 'right' },
+          { label: 'Examen', width: 0.11, align: 'right' },
+          { label: 'Moyenne', width: 0.12, align: 'right' },
+          { label: 'Décision', width: 0.14 },
+          { label: 'Mention', width: 0.13 },
+        ];
+
+    // Every student on the roster appears, including ungraded ones.
+    const rows = (data.results ?? []).map((r, i) => {
+      const decision = r.decision ? PdfService.DECISION_LABEL[r.decision] ?? r.decision : '—';
+      if (!sem) {
+        return [String(i + 1), r.studentName ?? `#${r.studentId}`, PdfService.fmt(r.ccAverage), PdfService.fmt(r.examAverage), PdfService.fmt(r.finalAverage), decision, r.mention ?? '—'];
+      }
+      return [
+        String(i + 1),
+        r.studentName ?? `#${r.studentId}`,
+        ...sem.units.flatMap((u) => [
+          ...u.modules.map((m) => PdfService.fmt(r.moduleAverages?.[m.moduleId])),
+          PdfService.fmt(r.unitAverages?.[u.name]),
+        ]),
+        PdfService.fmt(r.semesterAverage),
+        PdfService.fmt(r.finalAverage),
+        decision,
+        r.mention ?? '—',
+      ];
+    });
+    this.table(doc, columns, rows, sem ? { fontSize: gradeCols > 18 ? 6.5 : 7.5, pad: 1.5, rowHeight: 15 } : {});
+    doc.x = doc.page.margins.left; // the table leaves the cursor in its last column
+
+    if (sem) {
+      doc.moveDown(0.8);
+      doc.fontSize(10).font('Helvetica-Bold').text('Légende');
+      doc.font('Helvetica').fontSize(9);
+      sem.units.forEach((u, ui) => {
+        doc.font('Helvetica-Bold').text(`UE${ui + 1} — ${u.name} · coef. ${PdfService.fmtNum(u.coefficient)} · ${PdfService.fmtNum(u.credits)} ECTS`);
+        doc.font('Helvetica');
+        for (const m of u.modules) {
+          const coef = m.coefficient === null ? '—' : PdfService.fmtNum(m.coefficient);
+          doc.text(`   ${moduleLabels.get(m.moduleId)} — ${m.name} (coef. ${coef} · ${PdfService.fmtNum(m.credits)} ECTS)`);
+        }
+      });
+      doc.moveDown(0.3);
+      doc.fillColor('#555555').text('Moy. S = moyenne du semestre ; Moy. = moyenne sur laquelle la décision est prise. Moyennes d\'UE et de semestre pondérées par les coefficients des modules notés.');
+      doc.fillColor('#000000');
+    }
 
     const s = data.summary;
     if (s) {

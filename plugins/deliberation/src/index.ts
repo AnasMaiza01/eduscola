@@ -6,6 +6,8 @@ import {
   DeliberationData,
   DeliberationResponse,
   DeliberationStudentResult,
+  DeliberationSemester,
+  CurriculumResponse,
   ModuleDebt,
   parseGradeFormula,
   computeGradeAverages,
@@ -26,6 +28,10 @@ import {
  * exam component when better. Decisions: ≥10 admis, ≥8 rattrapage, <8 ajourné;
  * mentions Passable/AB/B/TB. save() stores the whole result as a JSONB
  * snapshot (like transcripts) so the PV stays stable; validatePV flags it.
+ * The PV is also broken down by UE → module for one semester of the class's programme
+ * (semesterBreakdown): each module's final average is the grades plugin's own subject sheet, so
+ * it matches Saisie des notes; a UE / the semester is the coefficient-weighted mean of its
+ * graded modules. That breakdown is display only — the decision above is untouched.
  * moduleDebts() = per-student per-module averages < 10 (class → course →
  * module mapping over the bus). All bus calls happen BEFORE any tx.
  */
@@ -55,6 +61,123 @@ const wavg = (grades: Array<{ value: number; coefficient: number }>): number | n
   return grades.reduce((s, g) => s + g.value * g.coefficient, 0) / den;
 };
 const round2 = (n: number | null): number | null => (n === null ? null : Math.round(n * 100) / 100);
+
+/**
+ * The semester of the class's programme the PV is broken down by, with every student's module,
+ * UE and semester averages. Null when the class has no programme or the programme has no modules.
+ * `pick` omitted = the latest semester whose modules have a mark for this class.
+ */
+async function semesterBreakdown(
+  ctx: PluginExecutionContext,
+  classId: string,
+  programId: string | null,
+  studentIds: string[],
+  pick: { studyYear?: number; semester?: number },
+): Promise<{ semester: DeliberationSemester; perStudent: Map<string, Pick<DeliberationStudentResult, 'moduleAverages' | 'unitAverages' | 'semesterAverage'>> } | null> {
+  if (!programId) return null;
+  const curRes = await ctx.request('modules', 'getCurriculum', 1, { programId });
+  if (!curRes.ok) return null;
+  const semesters = (curRes.payload as unknown as CurriculumResponse).semesters ?? [];
+  if (!semesters.length) return null;
+  // The curriculum lists a UE's modules (and the UEs) alphabetically; the PV follows the
+  // programme's own order instead — module codes (U1.1.1, U1.1.2, …), UEs by their first module.
+  const byCode = (a: { code: string }, b: { code: string }) => a.code.localeCompare(b.code, undefined, { numeric: true });
+  for (const sem of semesters) {
+    for (const u of sem.units) u.modules = [...u.modules].sort(byCode);
+    sem.units = [...sem.units].sort((a, b) => (a.modules[0] && b.modules[0] ? byCode(a.modules[0], b.modules[0]) : 0));
+  }
+
+  // module id → its courses (one fiche per module on the iTeam programme; several are averaged).
+  const coursesOf = async (moduleId: string): Promise<string[]> => {
+    const res = await ctx.request('courses', 'list', 1, { moduleId });
+    return res.ok ? (((res.payload as { courses?: Array<{ id: string }> }).courses) ?? []).map((c) => String(c.id)) : [];
+  };
+
+  // Every module's final average per student, from the SAME subject sheet Saisie des notes shows.
+  const finalsByCourse = new Map<string, Map<string, number | null>>();
+  const finalsOf = async (courseId: string): Promise<Map<string, number | null>> => {
+    const hit = finalsByCourse.get(courseId);
+    if (hit) return hit;
+    const res = await ctx.request('grades', 'getSubjectSheet', 1, { classId, courseId });
+    const rows = res.ok ? (((res.payload as { sheet?: { students?: Array<{ studentId: string; final: number | null }> } }).sheet?.students) ?? []) : [];
+    const m = new Map(rows.map((r) => [String(r.studentId), r.final] as const));
+    finalsByCourse.set(courseId, m);
+    return m;
+  };
+  const moduleFinals = async (moduleId: string): Promise<Map<string, number | null>> => {
+    const perCourse = await Promise.all((await coursesOf(moduleId)).map(finalsOf));
+    const out = new Map<string, number | null>();
+    for (const sid of studentIds) {
+      const vals = perCourse.map((m) => m.get(sid) ?? null).filter((v): v is number => v !== null);
+      out.set(sid, vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null);
+    }
+    return out;
+  };
+
+  const requested = pick.studyYear !== undefined && pick.semester !== undefined;
+  let chosen = requested ? semesters.find((x) => x.studyYear === pick.studyYear && x.semester === pick.semester) : undefined;
+  if (requested && !chosen) throw new Error('semester not found for this class\'s programme');
+  const finalsBySemester = new Map<string, Map<string, Map<string, number | null>>>();
+  const loadSemester = async (sem: (typeof semesters)[number]) => {
+    const key = `${sem.studyYear}.${sem.semester}`;
+    const hit = finalsBySemester.get(key);
+    if (hit) return hit;
+    const byModule = new Map<string, Map<string, number | null>>();
+    for (const unit of sem.units) for (const mod of unit.modules) byModule.set(mod.id, await moduleFinals(mod.id));
+    finalsBySemester.set(key, byModule);
+    return byModule;
+  };
+  if (!chosen) {
+    // Latest semester with at least one mark; the first one when the class has none yet.
+    for (const sem of [...semesters].reverse()) {
+      const byModule = await loadSemester(sem);
+      if ([...byModule.values()].some((m) => [...m.values()].some((v) => v !== null))) { chosen = sem; break; }
+    }
+    chosen = chosen ?? semesters[0];
+  }
+  const byModule = await loadSemester(chosen);
+
+  // coefficient ?? 1: a module with no coefficient set still counts, once.
+  const weight = (c: number | null) => (c === null || c === undefined ? 1 : c);
+  const mean = (parts: Array<{ v: number | null; w: number }>): number | null => {
+    const got = parts.filter((p): p is { v: number; w: number } => p.v !== null && p.w > 0);
+    const den = got.reduce((a, p) => a + p.w, 0);
+    return den === 0 ? null : round2(got.reduce((a, p) => a + p.v * p.w, 0) / den);
+  };
+
+  const perStudent = new Map<string, Pick<DeliberationStudentResult, 'moduleAverages' | 'unitAverages' | 'semesterAverage'>>();
+  for (const sid of studentIds) {
+    const moduleAverages: Record<string, number | null> = {};
+    const unitAverages: Record<string, number | null> = {};
+    const all: Array<{ v: number | null; w: number }> = [];
+    for (const unit of chosen.units) {
+      const parts = unit.modules.map((mod) => {
+        const v = byModule.get(mod.id)?.get(sid) ?? null;
+        moduleAverages[mod.id] = round2(v);
+        return { v, w: weight(mod.coefficient) };
+      });
+      unitAverages[unit.name] = mean(parts);
+      all.push(...parts);
+    }
+    perStudent.set(sid, { moduleAverages, unitAverages, semesterAverage: mean(all) });
+  }
+
+  return {
+    perStudent,
+    semester: {
+      studyYear: chosen.studyYear,
+      semester: chosen.semester,
+      credits: chosen.credits,
+      available: semesters.map((x) => ({ studyYear: x.studyYear, semester: x.semester })),
+      units: chosen.units.map((u) => ({
+        name: u.name,
+        coefficient: u.modules.reduce((a, m) => a + weight(m.coefficient), 0),
+        credits: u.credits,
+        modules: u.modules.map((m) => ({ moduleId: m.id, code: m.code, name: m.name, coefficient: m.coefficient, credits: m.credits, regime: m.regime })),
+      })),
+    },
+  };
+}
 
 const deliberation: PluginModule = {
   manifest: {
@@ -109,9 +232,13 @@ const deliberation: PluginModule = {
 
   register(reg: PluginRegistration): void {
     /** The full deliberation computation — pure bus aggregation, no writes. */
-    const compute = async (ctx: PluginExecutionContext, classId: string): Promise<DeliberationData> => {
+    const compute = async (
+      ctx: PluginExecutionContext,
+      classId: string,
+      pick: { studyYear?: number; semester?: number } = {},
+    ): Promise<DeliberationData> => {
       const clsRes = await ctx.request('classes', 'getById', 1, { id: classId });
-      const cls = clsRes.ok ? (clsRes.payload as { class?: { name?: string } }).class : null;
+      const cls = clsRes.ok ? (clsRes.payload as { class?: { name?: string; program_id?: string | null } }).class : null;
       if (!cls) throw new Error('class not found');
 
       const rosterRes = await ctx.request('classes', 'getStudents', 1, { id: classId });
@@ -185,6 +312,9 @@ const deliberation: PluginModule = {
         };
       });
 
+      const breakdown = await semesterBreakdown(ctx, classId, cls.program_id ?? null, results.map((r) => r.studentId), pick);
+      if (breakdown) for (const r of results) Object.assign(r, breakdown.perStudent.get(r.studentId));
+
       const graded = results.filter((r) => r.finalAverage !== null);
       return {
         classId,
@@ -198,25 +328,28 @@ const deliberation: PluginModule = {
           ungraded: results.length - graded.length,
           classAverage: round2(graded.length ? graded.reduce((s, r) => s + (r.finalAverage as number), 0) / graded.length : null),
         },
+        ...(breakdown ? { semester: breakdown.semester } : {}),
       };
     };
 
     reg.onRequest('compute', 1, async (payload, ctx) => {
       const parsed = ComputeDeliberationSchema.safeParse(payload);
       if (!parsed.success) throw new Error('classId is required');
-      return { deliberation: await compute(ctx, parsed.data.classId) };
+      const { classId, ...pick } = parsed.data;
+      return { deliberation: await compute(ctx, classId, pick) };
     });
 
     reg.onRequest('save', 1, async (payload, ctx) => {
       const parsed = ComputeDeliberationSchema.safeParse(payload);
       if (!parsed.success) throw new Error('classId is required');
-      const data = await compute(ctx, parsed.data.classId); // bus work BEFORE the tx
+      const { classId: savedClassId, ...pick } = parsed.data;
+      const data = await compute(ctx, savedClassId, pick); // bus work BEFORE the tx
       const id = await ctx.tx(async (t) => {
         const rows = await t.query<{ id: string }>(
           `INSERT INTO deliberation__deliberation (class_id, data) VALUES ($1, $2::jsonb) RETURNING id`,
-          [parsed.data.classId, JSON.stringify(data)],
+          [savedClassId, JSON.stringify(data)],
         );
-        t.emit('deliberation.deliberation.saved', 1, { id: rows[0].id, classId: parsed.data.classId });
+        t.emit('deliberation.deliberation.saved', 1, { id: rows[0].id, classId: savedClassId });
         return rows[0].id;
       });
       ctx.logger.info('deliberation saved', { id });

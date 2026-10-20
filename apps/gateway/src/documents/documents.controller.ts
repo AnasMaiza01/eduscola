@@ -718,11 +718,19 @@ export class DocumentsController {
    * PV that disagrees with the screen the jury is looking at. `save`/`validatePV`
    * remain the way to freeze an official record.
    */
-  private async deliberationFor(classId: string | undefined, pdfScope: Awaited<ReturnType<ScopeService['resolve']>>) {
+  private async deliberationFor(
+    classId: string | undefined,
+    pdfScope: Awaited<ReturnType<ScopeService['resolve']>>,
+    pick: { studyYear?: string; semester?: string } = {},
+  ) {
     if (!classId) throw new BadRequestException('classId is required');
     this.scope.assertClass(pdfScope, classId);
     const meta = await this.classMeta(classId);
-    const { deliberation } = await this.call('deliberation', 'compute', { classId });
+    // The semester the PV is broken down by (?studyYear=&semester=); both or neither.
+    const studyYear = Number(pick.studyYear);
+    const sem = Number(pick.semester);
+    const semester = Number.isInteger(studyYear) && studyYear > 0 && Number.isInteger(sem) && sem > 0 ? { studyYear, semester: sem } : {};
+    const { deliberation } = await this.call('deliberation', 'compute', { classId, ...semester });
     return { data: deliberation as any, meta };
   }
 
@@ -759,6 +767,7 @@ export class DocumentsController {
     @Query('moduleId') moduleId: string | undefined,
     @Query('courseId') courseId: string | undefined,
     @Query('academicYearId') academicYearId: string | undefined,
+    @Query('studyYear') studyYear: string | undefined,
     @Res() res: any,
   ) {
     const ctx = this.context.get();
@@ -1237,10 +1246,10 @@ export class DocumentsController {
       case 'deliberation-pv':
       case 'deliberation-laureat':
       case 'deliberation-rattrapage': {
-        const { data, meta } = await this.deliberationFor(classId, pdfScope);
+        const { data, meta } = await this.deliberationFor(classId, pdfScope, { studyYear, semester });
         const results = (data.results ?? []) as any[];
         if (kind === 'deliberation-pv') {
-          buffer = await this.pdf.deliberationPv(header, meta, { results, summary: data.summary });
+          buffer = await this.pdf.deliberationPv(header, meta, { results, summary: data.summary, semester: data.semester });
           filename = `pv-deliberation-${classId}.pdf`;
         } else if (kind === 'deliberation-laureat') {
           buffer = await this.pdf.deliberationLaureat(header, meta, results.filter((r) => r.decision === 'admis'));

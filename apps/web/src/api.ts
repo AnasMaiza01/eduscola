@@ -6662,7 +6662,7 @@ export type FinancePdfKind = 'invoice' | 'student-invoice' | 'teacher-payslip' |
 export type AdditionalPdfKind = 'exam-convocation' | 'class-grade-sheet' | 'module-sheet' | 'course-sheet';
 export async function apiOpenDocumentPdf(
   kind: DocumentPdfKind | DeliberationPdfKind | FinancePdfKind | AdditionalPdfKind,
-  params: { studentId?: string; paymentId?: string; invoiceId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string; academicYearId?: string },
+  params: { studentId?: string; paymentId?: string; invoiceId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string; academicYearId?: string; studyYear?: string; semester?: string },
 ): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
   const res = await fetch(`${BASE}/documents/pdf/${kind}?${qs}`, { headers: authHeader() });
@@ -6682,7 +6682,7 @@ export async function apiOpenDocumentPdf(
  */
 export async function apiDownloadDocumentPdf(
   kind: DocumentPdfKind | DeliberationPdfKind | FinancePdfKind | AdditionalPdfKind,
-  params: { studentId?: string; paymentId?: string; invoiceId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string; academicYearId?: string },
+  params: { studentId?: string; paymentId?: string; invoiceId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string; academicYearId?: string; studyYear?: string; semester?: string },
   filename: string,
 ): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
@@ -6839,12 +6839,38 @@ export interface DeliberationStudentResult {
   finalAverage: number | null;
   decision: DeliberationDecision | null;
   mention: string | null;
+  /** Per module id / per UE name of the chosen semester; absent on older saved PVs. */
+  moduleAverages?: Record<string, number | null>;
+  unitAverages?: Record<string, number | null>;
+  semesterAverage?: number | null;
+}
+export interface DeliberationModuleColumn {
+  moduleId: string;
+  code: string;
+  name: string;
+  coefficient: number | null;
+  credits: number;
+  regime: string | null;
+}
+export interface DeliberationUnitColumn {
+  name: string;
+  coefficient: number;
+  credits: number;
+  modules: DeliberationModuleColumn[];
+}
+export interface DeliberationSemester {
+  studyYear: number;
+  semester: number;
+  credits: number;
+  units: DeliberationUnitColumn[];
+  available: Array<{ studyYear: number; semester: number }>;
 }
 export interface DeliberationData {
   classId: string;
   className: string | null;
   results: DeliberationStudentResult[];
   summary: { total: number; admis: number; rattrapage: number; ajourne: number; ungraded: number; classAverage: number | null };
+  semester?: DeliberationSemester;
 }
 /** PV workflow stage — mirrors packages/contracts/src/deliberation.ts. Sequential; 'draft' is also the reset target. */
 export const PV_STATUSES = ['draft', 'submitted', 'reviewed', 'validated', 'published'] as const;
@@ -6872,13 +6898,13 @@ async function deliberationError(res: Response, fallback: string): Promise<never
   throw new Error(body.message ?? fallback);
 }
 
-export async function apiComputeDeliberation(classId: string): Promise<DeliberationData> {
-  const res = await fetch(`${BASE}/deliberation/compute`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ classId }) });
+export async function apiComputeDeliberation(classId: string, semester?: { studyYear: number; semester: number }): Promise<DeliberationData> {
+  const res = await fetch(`${BASE}/deliberation/compute`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ classId, ...semester }) });
   if (!res.ok) return deliberationError(res, 'Failed to compute the deliberation');
   return (await res.json()).deliberation as DeliberationData;
 }
-export async function apiSaveDeliberation(classId: string): Promise<Deliberation> {
-  const res = await fetch(`${BASE}/deliberation/save`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ classId }) });
+export async function apiSaveDeliberation(classId: string, semester?: { studyYear: number; semester: number }): Promise<Deliberation> {
+  const res = await fetch(`${BASE}/deliberation/save`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ classId, ...semester }) });
   if (!res.ok) return deliberationError(res, 'Failed to save the deliberation');
   return (await res.json()).deliberation as Deliberation;
 }

@@ -12,12 +12,15 @@ import {
   Deliberation,
   DeliberationData,
   DeliberationPdfKind,
+  DeliberationSemester,
   ModuleDebt,
   PV_STATUSES,
   PvStatus,
 } from '../api';
 import { EmptyState } from '../components/ui/States';
 import { PageTabs } from '../components/ui/Tabs';
+import { useI18n } from '../i18n';
+import { semesterLabel } from '../utils/studyYear';
 
 const STATUS_LABEL: Record<PvStatus, string> = {
   draft: 'Draft',
@@ -72,7 +75,84 @@ export function DeliberationPage() {
   );
 }
 
+/** An average on /20 — red under 10, em dash when there is none. */
+function Avg({ v, bold }: { v: number | null | undefined; bold?: boolean }) {
+  if (v === null || v === undefined) return <span className="text-surface-300">—</span>;
+  return <span className={`${bold ? 'font-bold' : ''} ${v < 10 ? 'text-red-600' : ''}`}>{v.toFixed(2)}</span>;
+}
+
+/**
+ * The PV table broken down by UE → module for one semester, as on the programme page: a UE header
+ * (coefficient · ECTS) over its modules (coefficient · ECTS), then the UE average, the semester
+ * average and the jury's decision. Averages are coefficient-weighted over the graded modules.
+ */
+function SemesterTable({ data, sem }: { data: DeliberationData; sem: DeliberationSemester }) {
+  const units = sem.units.filter((u) => u.modules.length > 0);
+  const num = (n: number) => String(Math.round(n * 100) / 100);
+  const th = 'px-2 py-2 text-center align-bottom';
+  return (
+    <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
+      <table className="w-full text-sm">
+        <thead className="text-xs uppercase tracking-wide text-surface-400">
+          <tr className="border-b border-surface-100 dark:border-surface-800">
+            <th rowSpan={2} className="sticky left-0 z-10 bg-white px-4 py-3 text-left align-bottom dark:bg-surface-900">Student</th>
+            {units.map((u) => (
+              <th key={u.name} colSpan={u.modules.length + 1} className="border-l border-surface-100 px-2 py-2 text-center normal-case dark:border-surface-800">
+                <span className="block font-semibold text-surface-600 dark:text-surface-300">{u.name}</span>
+                <span className="block text-[11px] font-normal">coef. {num(u.coefficient)} · {num(u.credits)} ECTS</span>
+              </th>
+            ))}
+            <th rowSpan={2} className={`${th} border-l border-surface-100 dark:border-surface-800`}>Semester avg</th>
+            <th rowSpan={2} className={th}>Final</th>
+            <th rowSpan={2} className={`${th} text-left`}>Decision</th>
+            <th rowSpan={2} className={`${th} text-left`}>Mention</th>
+          </tr>
+          <tr className="border-b border-surface-200 dark:border-surface-800">
+            {units.flatMap((u) => [
+              ...u.modules.map((m, i) => (
+                <th key={m.moduleId} title={`${m.code} — ${m.name}`} className={`${th} max-w-[8rem] font-medium normal-case ${i === 0 ? 'border-l border-surface-100 dark:border-surface-800' : ''}`}>
+                  <span className="block truncate">{m.name}</span>
+                  <span className="block text-[11px] font-normal">coef. {m.coefficient === null ? '—' : num(m.coefficient)} · {num(m.credits)}</span>
+                </th>
+              )),
+              <th key={`${u.name}-avg`} className={`${th} bg-surface-50 dark:bg-surface-800/50`}>UE avg</th>,
+            ])}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
+          {data.results.map((r) => (
+            <tr key={r.studentId}>
+              <td className="sticky left-0 z-10 whitespace-nowrap bg-white px-4 py-2 font-medium dark:bg-surface-900">{r.studentName ?? r.studentId}</td>
+              {units.flatMap((u) => [
+                ...u.modules.map((m, i) => (
+                  <td key={m.moduleId} className={`px-2 py-2 text-center ${i === 0 ? 'border-l border-surface-100 dark:border-surface-800' : ''}`}>
+                    <Avg v={r.moduleAverages?.[m.moduleId]} />
+                  </td>
+                )),
+                <td key={`${u.name}-avg`} className="bg-surface-50 px-2 py-2 text-center font-semibold dark:bg-surface-800/50">
+                  <Avg v={r.unitAverages?.[u.name]} bold />
+                </td>,
+              ])}
+              <td className="border-l border-surface-100 px-2 py-2 text-center dark:border-surface-800"><Avg v={r.semesterAverage} bold /></td>
+              <td className="px-2 py-2 text-center">{r.finalAverage !== null ? <Avg v={r.finalAverage} bold /> : <span className="text-surface-300">—</span>}</td>
+              <td className="px-2 py-2">
+                {r.decision ? (
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${DECISION_CLS[r.decision]}`}>{DECISION_LABEL[r.decision]}</span>
+                ) : (
+                  <span className="text-xs text-surface-400">no grades</span>
+                )}
+              </td>
+              <td className="px-2 py-2 text-xs">{r.mention ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function JuryTab() {
+  const { lang } = useI18n();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [selected, setSelected] = useState('');
   const [data, setData] = useState<DeliberationData | null>(null);
@@ -95,7 +175,11 @@ function JuryTab() {
     setPrinting(kind);
     setError(null);
     try {
-      await apiOpenDocumentPdf(kind, { classId: selected });
+      // The PV follows the semester on screen; the other printables are not semester-shaped.
+      const semParams = kind === 'deliberation-pv' && data?.semester
+        ? { studyYear: String(data.semester.studyYear), semester: String(data.semester.semester) }
+        : {};
+      await apiOpenDocumentPdf(kind, { classId: selected, ...semParams });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -111,12 +195,12 @@ function JuryTab() {
     }
   }
 
-  async function compute() {
+  async function compute(sem?: { studyYear: number; semester: number }) {
     if (!selected) return;
     setBusy(true);
     setError(null);
     try {
-      setData(await apiComputeDeliberation(selected));
+      setData(await apiComputeDeliberation(selected, sem));
       await loadSaved(selected);
     } catch (e) {
       setError((e as Error).message);
@@ -130,7 +214,7 @@ function JuryTab() {
     setBusy(true);
     setError(null);
     try {
-      await apiSaveDeliberation(selected);
+      await apiSaveDeliberation(selected, data?.semester ? { studyYear: data.semester.studyYear, semester: data.semester.semester } : undefined);
       await loadSaved(selected);
     } catch (e) {
       setError((e as Error).message);
@@ -161,9 +245,25 @@ function JuryTab() {
           <option value="">Select a class…</option>
           {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
-        <button onClick={compute} disabled={!selected || busy} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
+        <button onClick={() => compute()} disabled={!selected || busy} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
           {busy ? <Loader2 size={14} className="animate-spin" /> : <Gavel size={14} />} Compute
         </button>
+        {data?.semester && (
+          <select
+            value={`${data.semester.studyYear}-${data.semester.semester}`}
+            onChange={(e) => {
+              const [studyYear, semester] = e.target.value.split('-').map(Number);
+              compute({ studyYear, semester });
+            }}
+            disabled={busy}
+            aria-label="Semester"
+            className="rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"
+          >
+            {data.semester.available.map((a) => (
+              <option key={`${a.studyYear}-${a.semester}`} value={`${a.studyYear}-${a.semester}`}>{semesterLabel(a.studyYear, a.semester, lang)}</option>
+            ))}
+          </select>
+        )}
         {data && (
           <button onClick={save} disabled={busy} className="flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-100 disabled:opacity-50 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300">
             <Save size={14} /> Save PV snapshot
@@ -227,6 +327,14 @@ function JuryTab() {
                 description="No student in this class has enough grades recorded for the jury to compute an average."
               />
             </div>
+          ) : data.semester && data.semester.units.some((u) => u.modules.length > 0) ? (
+            <>
+              <SemesterTable data={data} sem={data.semester} />
+              <p className="text-xs text-surface-400">
+                UE and semester averages are the graded modules' averages weighted by their coefficient (a module without a coefficient counts once).
+                The decision still comes from the Final column.
+              </p>
+            </>
           ) : (
           <div className="overflow-x-auto rounded-xl border border-surface-200 bg-white dark:border-surface-800 dark:bg-surface-900">
             <table className="w-full text-sm">
@@ -279,7 +387,7 @@ function JuryTab() {
               return (
                 <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <span>
-                    PV #{d.id} — {new Date(d.createdAt).toLocaleString()} · class average{' '}
+                    PV #{d.id}{d.data.semester ? ` — ${semesterLabel(d.data.semester.studyYear, d.data.semester.semester, lang)}` : ''} — {new Date(d.createdAt).toLocaleString()} · class average{' '}
                     {d.data.summary.classAverage !== null ? `${d.data.summary.classAverage}/20` : '—'}
                   </span>
                   <div className="flex items-center gap-2">
