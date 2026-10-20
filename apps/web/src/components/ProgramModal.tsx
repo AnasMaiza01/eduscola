@@ -4,6 +4,8 @@ import { apiCreateProgram, apiUpdateProgram, Program, ProgramInput } from '../ap
 import { useI18n } from '../i18n';
 import { Overlay } from './ui/Modal';
 
+const GRADE_FORMULAS = ['CC_40_EX_60', 'CC_50_EX_50', 'CC_30_EX_70', 'CC_20_EX_80'];
+
 /** Create/edit modal for a Program (Filière), shared by the list page and the detail page. */
 export function ProgramModal({
   program,
@@ -108,7 +110,8 @@ export function ProgramModal({
           <div className="sm:col-span-2">
             <label className="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">{t('Grade formula')}</label>
             <select className="field" value={gradeFormula} onChange={(e) => setGradeFormula(e.target.value)}>
-              {['CC_40_EX_60', 'CC_50_EX_50', 'CC_30_EX_70', 'CC_60_EX_40', 'CC_20_EX_80'].map((f) => (
+              {/* A filière already saved with another weighting keeps it listed, so opening the modal never silently changes it. */}
+              {Array.from(new Set([...GRADE_FORMULAS, gradeFormula])).map((f) => (
                 <option key={f} value={f}>{f.replace('CC_', 'CC ').replace('_EX_', '% / Exam ') + '%'}</option>
               ))}
             </select>
