@@ -168,7 +168,7 @@ export const StatisticsGradesSchema = z.object({
   studentCoverage: MetricSchema,
   /**
    * One CC note per (student, group, subject): Σ(value × coefficient) / Σ coefficient
-   * over its cc + project marks — the Gestion notes CC formula.
+   * over its cc + project marks — the Saisie des notes CC formula.
    */
   ccNotes: z.object({
     n: z.number().int().nonnegative(),

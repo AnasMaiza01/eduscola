@@ -351,8 +351,8 @@ const grades: PluginModule = {
      * academic year.
      *
      * A CC note is per (student, group, subject): Σ(value × coefficient) /
-     * Σ coefficient over its `cc` and `project` marks — exactly the Gestion
-     * notes CC calculation (CcGrades.tsx), so the two never disagree. Bins are
+     * Σ coefficient over its `cc` and `project` marks — exactly the CC column
+     * of Saisie des notes (StudentMarksTable.tsx), so the two never disagree. Bins are
      * [0,4) [4,8) [8,12) [12,16) [16,20]: lower bound inclusive, the last one
      * closed, so a 12.00 lands in 12–16 and nothing is counted twice.
      *

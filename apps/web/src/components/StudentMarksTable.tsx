@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Check, Loader2, Pencil, Printer } from 'lucide-react';
 import {
   apiAuthMe, apiBulkCreateGrades, apiDeleteGrade, apiGetClassStudents, apiGetSubjectSheet, apiGradesByClass, apiListClasses, apiListCourseTeachers,
-  apiListTeachers, apiOpenDocumentPdf, apiUpdateGrade, ClassItem, CourseTeacherAssignment, Grade, GradeCategory, RosterStudent, SubjectSheetRow,
+  apiListTeachers, apiOpenDocumentPdf, apiSetSubjectCcFormula, apiUpdateGrade, ClassItem, CourseTeacherAssignment, Grade, GradeCategory, RosterStudent, SubjectSheetRow,
 } from '../api';
 import { useAcademicYear } from '../academic-year';
 import { useAuth } from '../auth';
@@ -15,14 +15,17 @@ import { EntityPicker } from './EntityPicker';
  * "Saisie des notes", reset: pick a class, pick one of its subjects, and read the students' marks
  * in a table — one row per student, one column per kind of mark, every mark of that subject listed
  * in its cell. Marks are typed straight into the cells (feedback #482), and WHICH columns a person
- * may type in depends on who they are: a teacher enters CC and DS marks only; an admin enters every
- * kind, the exam included. The server enforces the same rule (the gateway refuses a teacher's exam
- * or retake mark); the form only follows it. The table opens in view mode; "Modifier" turns the
- * columns a person may type in into inputs (feedback #522).
+ * may type in depends on who they are: a teacher enters the CC note only and reads every other
+ * column; an admin enters every kind, the exam included (feedback #541). The gateway refuses a
+ * teacher's exam or retake mark; that DS stays read-only for a teacher is this table's rule. The
+ * table opens in view mode; "Modifier" turns the columns a person may type in into inputs
+ * (feedback #522).
  *
- * CC is ONE note per student and subject (feedback #520), and it is the very mark "Gestion notes CC"
- * reads and writes — the column is inherited from there, not a second copy. A student with several
- * legacy CC marks shows their weighted average; typing a new value collapses them into one mark.
+ * CC is ONE note per student and subject (feedback #520). The former "Gestion notes CC" tab is
+ * merged in here (feedback #541): the subject's teacher and CC formula sit above the table (the
+ * formula edited by the teacher the subject is assigned to) and the last row is the class average.
+ * A student with several legacy CC marks shows their weighted average; typing a new value
+ * collapses them into one mark.
  *
  * The sheet is complete (feedback #526): after the marks come the Moyenne SP (session principale),
  * the retake mark and the Moyenne finale. The two averages are NOT computed here: they come from
@@ -37,7 +40,7 @@ import { EntityPicker } from './EntityPicker';
 /** `category` is what a NEW mark typed in that column is stored as; `categories` is what the column displays. */
 const COLUMNS: Array<{ key: string; label: string; category: GradeCategory; categories: string[]; teacher: boolean; single?: boolean }> = [
   { key: 'cc', label: 'CC', category: 'cc', categories: ['cc', 'project'], teacher: true, single: true },
-  { key: 'ds', label: 'DS', category: 'ds', categories: ['ds'], teacher: true },
+  { key: 'ds', label: 'DS', category: 'ds', categories: ['ds'], teacher: false },
   { key: 'exam', label: 'Examen', category: 'exam', categories: ['exam'], teacher: false },
   { key: 'rattrapage', label: 'Rattrapage', category: 'rattrapage', categories: ['rattrapage'], teacher: false },
 ];
@@ -60,7 +63,7 @@ export function StudentMarksTable() {
   const isTeacher = user?.role === 'Teacher';
   const mayWrite = useSubscription().canWrite('grades');
   const [editMode, setEditMode] = useState(false);
-  // Who may type in which column: a teacher CC and DS; an admin everything; any other role nothing.
+  // Who may type in which column: a teacher CC only; an admin everything; any other role nothing.
   const roleEditsColumn = (col: Column) => mayWrite && (user?.role === 'Admin' || (isTeacher && col.teacher));
   const canEditColumn = (col: Column) => editMode && roleEditsColumn(col);
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -76,6 +79,9 @@ export function StudentMarksTable() {
   const [saving, setSaving] = useState<string | null>(null);
   const [averages, setAverages] = useState<Map<string, SubjectSheetRow> | null>(null);
   const [printing, setPrinting] = useState(false);
+  const [editingFormula, setEditingFormula] = useState(false);
+  const [formulaDraft, setFormulaDraft] = useState('');
+  const [savingFormula, setSavingFormula] = useState(false);
 
   // GET /classes is already scoped to a teacher's own classes (ScopeService).
   useEffect(() => {
@@ -127,7 +133,29 @@ export function StudentMarksTable() {
     return mine.size ? all.filter((s) => mine.has(s.id)) : all;
   }, [classSubjects, assignments, isTeacher, myTeacherId]);
   useEffect(() => { if (subjects.length === 1) setCourseId(subjects[0].id); }, [subjects]);
-  useEffect(() => { setDrafts({}); setExtra({}); setEditMode(false); }, [courseId]);
+  useEffect(() => { setDrafts({}); setExtra({}); setEditMode(false); setEditingFormula(false); }, [courseId]);
+
+  // The subject's affectation in this class: its teacher and CC formula (a teacher's own when several teach it).
+  const assignment = useMemo(() => {
+    const forSubject = assignments.filter((a) => String(a.courseId) === courseId);
+    return forSubject.find((a) => myTeacherId && String(a.teacherId) === String(myTeacherId)) ?? forSubject[0] ?? null;
+  }, [assignments, courseId, myTeacherId]);
+  // Only the teacher the subject is assigned to edits its CC formula (the route refuses everyone else).
+  const mayEditFormula = isTeacher && !!assignment && !!myTeacherId && String(assignment.teacherId) === String(myTeacherId);
+
+  async function saveFormula() {
+    setSavingFormula(true);
+    try {
+      const saved = await apiSetSubjectCcFormula(classId, courseId, formulaDraft.trim() || null);
+      setAssignments((list) => list.map((a) => (a === assignment ? { ...a, ccFormula: saved.ccFormula } : a)));
+      setEditingFormula(false);
+      toast('Formule enregistrée', 'success');
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setSavingFormula(false);
+    }
+  }
 
   const bySubject = useMemo(() => {
     const map = new Map<string, Grade[]>();
@@ -218,6 +246,16 @@ export function StudentMarksTable() {
     );
   };
 
+  /** Mean over the students who have one: the CC note (legacy marks averaged) or a computed average. */
+  const classAverage = (pick: (sid: string) => number | null | undefined) => {
+    const notes = roster.map((r) => pick(String(r.id))).filter((x): x is number => x != null && Number.isFinite(x));
+    return notes.length ? (notes.reduce((s, x) => s + x, 0) / notes.length).toFixed(2) : '—';
+  };
+  const ccOf = (sid: string) => {
+    const cc = cellMarks(sid, COLUMNS[0]);
+    return cc.length ? Number(average(cc)) : null;
+  };
+
   const subjectName = subjects.find((s) => s.id === courseId)?.name;
   return (
     <div className="space-y-4">
@@ -257,8 +295,24 @@ export function StudentMarksTable() {
               <p className="font-semibold">{subjectName}</p>
               <p className="text-xs text-surface-500">
                 {klass?.name} · {roster.length} étudiant{roster.length > 1 ? 's' : ''}
-                {mayWrite ? (isTeacher ? ' · vous saisissez les notes CC et DS ; les colonnes Examen et Rattrapage sont en lecture seule' : user?.role === 'Admin' ? ' · saisie de tous les types de notes' : '') : ' · lecture seule'}
+                {assignment?.teacherName ? ` · ${assignment.teacherName}` : ''}
+                {mayWrite ? (isTeacher ? ' · vous saisissez la note CC ; les autres colonnes sont en lecture seule' : user?.role === 'Admin' ? ' · saisie de tous les types de notes' : '') : ' · lecture seule'}
               </p>
+              {editingFormula ? (
+                <span className="mt-1 flex flex-wrap items-center gap-1 text-xs">
+                  <span className="text-surface-500">Formule CC :</span>
+                  <input className="field h-8 w-56 font-mono text-xs" value={formulaDraft} maxLength={500} autoFocus placeholder="=50 %Note1 + 50 %Note2" onChange={(e) => setFormulaDraft(e.target.value)} />
+                  <button className="btn-primary h-8 px-2" disabled={savingFormula} onClick={() => void saveFormula()}>{savingFormula ? '…' : 'OK'}</button>
+                  <button className="btn-secondary h-8 px-2" disabled={savingFormula} onClick={() => setEditingFormula(false)}>Annuler</button>
+                </span>
+              ) : (
+                <p className="mt-0.5 text-xs text-surface-500">
+                  Formule CC : {assignment?.ccFormula ? <span className="font-mono text-surface-700 dark:text-surface-300">{assignment.ccFormula}</span> : <span className="text-surface-400">non renseignée</span>}
+                  {mayEditFormula && (
+                    <button className="ml-1.5 font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => { setFormulaDraft(assignment?.ccFormula ?? ''); setEditingFormula(true); }}>Modifier</button>
+                  )}
+                </p>
+              )}
               </div>
               <div className="flex flex-wrap gap-2">
                 <button className="btn-secondary h-9" disabled={printing} onClick={() => void printSheet()}>
@@ -302,6 +356,21 @@ export function StudentMarksTable() {
                     );
                   })}
                 </tbody>
+                <tfoot>
+                  <tr className="border-t border-surface-200 bg-surface-50 text-xs dark:border-surface-800 dark:bg-surface-800/40">
+                    <td className="px-4 py-2 font-medium uppercase tracking-wide text-surface-500">Moyenne de la classe</td>
+                    {COLUMNS.map((c) => (
+                      <Fragment key={c.key}>
+                        <td className="px-3 py-2 font-bold tabular-nums text-brand-700 dark:text-brand-300">{c.key === 'cc' ? classAverage(ccOf) : ''}</td>
+                        {AVERAGES.filter((a) => a.after === c.key).map((a) => (
+                          <td key={a.key} className="px-3 py-2 font-bold tabular-nums text-brand-700 dark:text-brand-300">
+                            {averages === null ? '' : classAverage((sid) => averages.get(sid)?.[a.key])}
+                          </td>
+                        ))}
+                      </Fragment>
+                    ))}
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </div>

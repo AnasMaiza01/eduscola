@@ -19,8 +19,8 @@ import { useSubscription } from '../subscription';
  * the class it is taught to and the facts needed to run it — not the staff Académique browser,
  * which lays out every filière, module and course of the school.
  *
- * The source of truth is the (classe, matière, enseignant) affectation, the same one Gestion
- * notes CC and Saisie des notes read: a card is one assignment of THIS teacher. Everything is
+ * The source of truth is the (classe, matière, enseignant) affectation, the same one Saisie
+ * des notes reads: a card is one assignment of THIS teacher. Everything is
  * already scoped server-side (`GET /classes/course-teachers`, `GET /courses`); the page narrows
  * the assignments further to the signed-in teacher by their teacher record (matched by e-mail,
  * the way the grade screens find it), and fails closed — no teacher record, no subjects.

@@ -126,8 +126,8 @@ export const STATISTICS_TEXT = {
   studentCoverageDef: { en: 'Share of enrolled students with at least one continuous-assessment mark this year.', fr: "Part des étudiants inscrits ayant au moins une note de contrôle continu cette année." },
   ccDistribution: { en: 'CC note distribution', fr: 'Répartition des notes CC' },
   ccDistributionDef: {
-    en: 'One CC note per student and subject: the coefficient-weighted average of its CC marks, as in Gestion notes CC. Ranges include their lower bound; 16–20 includes 20.',
-    fr: "Une note CC par étudiant et par matière : la moyenne pondérée par les coefficients de ses notes CC, comme dans Gestion notes CC. Chaque tranche inclut sa borne basse ; 16–20 inclut 20.",
+    en: 'One CC note per student and subject: the coefficient-weighted average of its CC marks, as in Saisie des notes. Ranges include their lower bound; 16–20 includes 20.',
+    fr: "Une note CC par étudiant et par matière : la moyenne pondérée par les coefficients de ses notes CC, comme dans Saisie des notes. Chaque tranche inclut sa borne basse ; 16–20 inclut 20.",
   },
   ccMean: { en: 'Mean CC note', fr: 'Note CC moyenne' },
   ccNotes: { en: 'CC notes', fr: 'Notes CC' },

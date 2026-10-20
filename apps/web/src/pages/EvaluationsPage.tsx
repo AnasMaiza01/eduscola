@@ -8,7 +8,6 @@ import {
   Loader2,
   Award,
   Plus,
-  ListChecks,
 } from 'lucide-react';
 import {
   apiListClasses,
@@ -36,7 +35,6 @@ import { StudentMarksTable } from '../components/StudentMarksTable';
 import { DeliberationPage } from './DeliberationPage';
 import { TranscriptsPage } from './TranscriptsPage';
 import { PageTabs } from '../components/ui/Tabs';
-import { CcGrades } from '../components/CcGrades';
 import { StudentPicker } from '../components/StudentPicker';
 
 /**
@@ -52,28 +50,27 @@ import { StudentPicker } from '../components/StudentPicker';
  * plugin/DeliberationPage themselves, not duplicated here.
  *
  * A Teacher (permanent or vacataire) can also reach this page, but only its
- * "Saisie des notes" (reset to a class + subject table of the students' marks;
- * the former entry page is still GradesPage, used by Scolarité) and "Gestion
- * notes CC" tabs — "evaluate their own students in their own
- * classes", not administer the grading lifecycle.
+ * "Saisie des notes" tab (reset to a class + subject table of the students' marks,
+ * with the former "Gestion notes CC" tab merged in — feedback #541; the
+ * former entry page is still GradesPage, used by Scolarité) — "evaluate their
+ * own students in their own classes", not administer the grading lifecycle.
  * PV/Retakes/Publication/Documents stay Admin+Manager-only: PV and retakes
  * are the DeliberationController's Admin/Manager-only surface (a teacher
  * hitting it would just 403), and Documents reaches any student's transcript,
  * not only a teacher's own.
  */
 
-type Tab = 'entry' | 'cc' | 'pv' | 'retakes' | 'publication' | 'documents';
+type Tab = 'entry' | 'pv' | 'retakes' | 'publication' | 'documents';
 
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   { key: 'entry', label: 'Saisie des notes', icon: <ClipboardList size={16} /> },
-  { key: 'cc', label: 'Gestion notes CC', icon: <ListChecks size={16} /> },
   { key: 'pv', label: 'PV annuels', icon: <Gavel size={16} /> },
   { key: 'retakes', label: 'Rattrapages', icon: <RefreshCw size={16} /> },
   { key: 'publication', label: 'Publication', icon: <Megaphone size={16} /> },
   { key: 'documents', label: 'Relevés & attestations', icon: <FileText size={16} /> },
 ];
 
-const TEACHER_TABS: Tab[] = ['entry', 'cc'];
+const TEACHER_TABS: Tab[] = ['entry'];
 
 export function EvaluationsPage() {
   const { t } = useI18n();
@@ -98,7 +95,6 @@ export function EvaluationsPage() {
         tabs={tabs.map((tb) => ({ key: tb.key, label: t(tb.label), icon: tb.icon }))}
       >
         {tab === 'entry' && <StudentMarksTable />}
-        {tab === 'cc' && <CcGrades />}
         {!isTeacher && tab === 'pv' && <DeliberationPage />}
         {!isTeacher && tab === 'retakes' && <RetakesTab />}
         {!isTeacher && tab === 'publication' && <PublicationTab />}
