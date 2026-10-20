@@ -102,7 +102,7 @@ export function StudentMarksTable() {
 
   const klass = useMemo(() => classes.find((c) => String(c.id) === classId) ?? null, [classes, classId]);
   const classSubjects = useClassSubjects(klass);
-  const classOptions = useMemo(() => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.course_name ?? null })), [classes]);
+  const classOptions = useMemo(() => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.program_name ?? null })), [classes]);
 
   useEffect(() => {
     setCourseId('');

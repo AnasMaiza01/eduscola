@@ -215,7 +215,7 @@ export function SeanceFormModal({
     [teachers],
   );
   const classOptions = useMemo(
-    () => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.course_name ?? null })),
+    () => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.program_name ?? null })),
     [classes],
   );
   const roomOptions = useMemo(

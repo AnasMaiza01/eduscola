@@ -370,7 +370,7 @@ export function TimetablePage() {
   const placedByDate = useMemo(() => new Map(days.map((d) => [d.date, placeItems(itemsByDate.get(d.date) ?? [])])), [days, itemsByDate]);
   const tooDense = [...placedByDate.values()].some((list) => list.some((p) => p.lanes > MAX_LANES));
 
-  const classOptions = useMemo(() => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.program_name ?? c.course_name ?? null })), [classes]);
+  const classOptions = useMemo(() => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.program_name ?? null })), [classes]);
   const className = classes.find((c) => String(c.id) === classeId)?.name ?? null;
   const periodText = `${t('Period')} : ${t('From (date)')} ${longDate(periodStart)} ${t('To (date)')} ${longDate(periodEnd)}`;
   /** Typical-week days carry stand-in dates, so "today" and real dates must not be shown. */

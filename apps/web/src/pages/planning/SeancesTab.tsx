@@ -143,7 +143,7 @@ export function SeancesTab() {
   useEffect(() => {
     if (classeId && matiereId && classSubjects !== null && !classSubjects.some((o) => o.id === matiereId)) setMatiereId('');
   }, [classeId, matiereId, classSubjects]);
-  const classOptions = useMemo(() => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.course_name ?? null })), [classes]);
+  const classOptions = useMemo(() => classes.map((c) => ({ id: String(c.id), label: c.name, hint: c.program_name ?? null })), [classes]);
 
   // A new séance starts from what the filters already say (feedback #453:
   // "Classe déjà sélectionnée") — the class and subject being viewed. There is no
