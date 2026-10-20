@@ -11,7 +11,7 @@ import {
   EventBus,
   Database,
 } from '@eduscola/core';
-import { eventSubscriptionSubject, EventEnvelope } from '@eduscola/contracts';
+import { computeGradeAverages, eventSubscriptionSubject, EventEnvelope } from '@eduscola/contracts';
 import students from '@eduscola/plugin-students';
 import teachers from '@eduscola/plugin-teachers';
 import coursesPlugin from '@eduscola/plugin-courses';
@@ -128,6 +128,21 @@ async function main(): Promise<void> {
   }
 
   // ==========================================================================
+  banner('0. Averages — a missing mark counts as 0 (feedback #550)');
+  {
+    const w = { cc: 30, tp: 0, ds: 0, exam: 70 };
+    const lone = computeGradeAverages([{ value: 10, coefficient: 1, category: 'cc' }], w);
+    check('a lone CC of 10 under CC 30 % / Examen 70 % → Moyenne SP 3 (not 10)', lone.principale === 3 && lone.final === 3);
+    const both = computeGradeAverages([{ value: 10, coefficient: 1, category: 'cc' }, { value: 15, coefficient: 1, category: 'exam' }], w);
+    check('CC 10 + exam 15 → 13.5 (the formula, unchanged)', both.principale === 13.5);
+    const retake = computeGradeAverages([{ value: 10, coefficient: 1, category: 'cc' }, { value: 12, coefficient: 1, category: 'rattrapage' }], w);
+    check('no exam but a retake of 12 → SP 3, finale 11.4 (the retake fills the exam)', retake.principale === 3 && Math.abs((retake.final ?? 0) - 11.4) < 1e-9);
+    const none = computeGradeAverages([], w);
+    check('no mark at all → null (ungraded, not 0)', none.principale === null && none.final === null);
+    const dsOnly = computeGradeAverages([{ value: 12, coefficient: 1, category: 'ds' }], w);
+    check('a mark only in an unweighted component → null', dsOnly.principale === null);
+  }
+
   banner('1. CRUD + deep cross-module resolution (acme)');
   const created = await send('POST', '/grades', acme, {
     classId: klass.id,

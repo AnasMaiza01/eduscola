@@ -94,9 +94,11 @@ const markAverage = (marks: GradeMark[]): number | null => {
 
 /**
  * THE computation of a student's averages — shared by the grades plugin (averages, subject sheet)
- * and the deliberation plugin (PV), so the two can never disagree. Components with no marks are
- * left out and the weights of the PRESENT ones are renormalised (a single CC → that average
- * stands). A retake replaces the exam component when it is better, or when there is no exam.
+ * and the deliberation plugin (PV), so the two can never disagree. Every component the formula
+ * weighs counts: a missing mark counts as 0 (feedback #550 — a lone CC of 10 under CC 30 % /
+ * Examen 70 % is 3, not 10; the weights of the present marks used to be renormalised). An average
+ * is null only when the student has no mark at all in the weighted components. A retake replaces
+ * the exam component when it is better, or when there is no exam.
  */
 export function computeGradeAverages(marks: GradeMark[], weights: GradeFormulaWeights): GradeAverages {
   const cc = markAverage(marks.filter((g) => g.category === 'cc' || g.category === 'project'));
@@ -106,13 +108,15 @@ export function computeGradeAverages(marks: GradeMark[], weights: GradeFormulaWe
   const rattrapage = markAverage(marks.filter((g) => g.category === 'rattrapage'));
 
   const blend = (examComponent: number | null): number | null => {
-    const parts: Array<{ value: number; weight: number }> = [];
-    if (cc !== null && weights.cc > 0) parts.push({ value: cc, weight: weights.cc });
-    if (tp !== null && weights.tp > 0) parts.push({ value: tp, weight: weights.tp });
-    if (ds !== null && weights.ds > 0) parts.push({ value: ds, weight: weights.ds });
-    if (examComponent !== null && weights.exam > 0) parts.push({ value: examComponent, weight: weights.exam });
+    const parts = [
+      { value: cc, weight: weights.cc },
+      { value: tp, weight: weights.tp },
+      { value: ds, weight: weights.ds },
+      { value: examComponent, weight: weights.exam },
+    ].filter((p) => p.weight > 0);
+    if (!parts.some((p) => p.value !== null)) return null;
     const weightSum = parts.reduce((s, p) => s + p.weight, 0);
-    return weightSum > 0 ? parts.reduce((s, p) => s + p.value * p.weight, 0) / weightSum : null;
+    return parts.reduce((s, p) => s + (p.value ?? 0) * p.weight, 0) / weightSum;
   };
   const principale = blend(exam);
   const final = blend(rattrapage !== null ? Math.max(exam ?? 0, rattrapage) : exam);
