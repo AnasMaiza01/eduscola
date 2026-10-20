@@ -9,6 +9,8 @@ import { useAuth } from '../auth';
 import { useSubscription } from '../subscription';
 import { useToast } from '../toast';
 import { useClassSubjects } from '../hooks/useClassSubjects';
+import { useBranding } from '../branding';
+import { compareStudentNames, studentDisplayName } from '../utils/studentNames';
 import { EntityPicker } from './EntityPicker';
 
 /**
@@ -33,7 +35,8 @@ import { EntityPicker } from './EntityPicker';
  * use — and are re-read after every saved mark. "Imprimer la fiche" opens that same sheet as the
  * landscape class-grade-sheet PDF, for the selected academic year.
  *
- * Students are listed alphabetically, and in "Modifier" the arrow keys move between boxes like a
+ * Students are listed alphabetically — by last name and written "Nom Prénom", or by first name,
+ * as the school chose in Settings → Student names (feedback #551) — and in "Modifier" the arrow keys move between boxes like a
  * spreadsheet: ↑ / ↓ to the same box of the student above / below (feedback #544), ← / → to the
  * previous / next box of the same student, once the caret is at that edge of the value (or the
  * value is selected, as it is on arriving) so the arrows still move the caret while typing
@@ -184,10 +187,11 @@ export function StudentMarksTable() {
     return map;
   }, [grades, courseId]);
 
-  // Alphabetical, whatever the case the name was typed in ("MARIEM Amairi" beside "Eya Jouini").
+  // Alphabetical in the school's name order, whatever the case a name was typed in.
+  const nameOrder = useBranding().branding?.studentNameOrder ?? 'last';
   const students = useMemo(
-    () => [...roster].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'fr', { sensitivity: 'base' })),
-    [roster],
+    () => [...roster].sort((a, b) => compareStudentNames(a, b, nameOrder)),
+    [roster, nameOrder],
   );
   /**
    * Arrow keys from a box. ↑ / ↓: the same column (same box, else its first) one student up or
@@ -409,7 +413,7 @@ export function StudentMarksTable() {
                     const marks = bySubject.get(String(r.id)) ?? [];
                     return (
                       <tr key={r.id}>
-                        <td className="px-4 py-2 font-medium">{r.name ?? `#${r.id}`}</td>
+                        <td className="px-4 py-2 font-medium">{studentDisplayName(r, nameOrder) ?? `#${r.id}`}</td>
                         {columns.map((c) => (
                           <Fragment key={c.key}>
                             {markCell(r, c, marks, row)}

@@ -1396,12 +1396,12 @@ const classes: PluginModule = {
         [classId],
       );
       const res = await ctx.request('students', 'list', 1, {});
-      const list = (res.ok ? ((res.payload as { students?: Array<{ id: string; name: string; email: string }> }).students ?? []) : []);
+      const list = (res.ok ? ((res.payload as { students?: Array<{ id: string; name: string; email: string; first_name?: string | null; last_name?: string | null }> }).students ?? []) : []);
       const byId = new Map(list.map((s) => [String(s.id), s]));
       if (rows.length) {
         const students: EnrolledStudent[] = rows.map((r) => {
           const s = byId.get(String(r.student_id));
-          return { id: r.student_id, name: s?.name ?? null, email: s?.email ?? null, enrolled_at: r.enrolled_at };
+          return { id: r.student_id, name: s?.name ?? null, email: s?.email ?? null, enrolled_at: r.enrolled_at, first_name: s?.first_name ?? null, last_name: s?.last_name ?? null };
         });
         return { students };
       }
@@ -1419,7 +1419,7 @@ const classes: PluginModule = {
        * this roster.
        */
       if (!(await cohortMode(ctx))) return { students: [] };
-      const members = (list as Array<{ id: string; name?: string; email?: string; class_id?: string | null; created_at?: string }>)
+      const members = (list as Array<{ id: string; name?: string; email?: string; class_id?: string | null; created_at?: string; first_name?: string | null; last_name?: string | null }>)
         .filter((s) => String(s.class_id ?? '') === classId);
       return {
         students: members.map<EnrolledStudent>((s) => ({
@@ -1429,6 +1429,8 @@ const classes: PluginModule = {
           // A cohort records no enrolment date; the student's own creation date
           // is the closest true fact rather than inventing "today".
           enrolled_at: s.created_at ?? '',
+          first_name: s.first_name ?? null,
+          last_name: s.last_name ?? null,
         })),
       };
     });

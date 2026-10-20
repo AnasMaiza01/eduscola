@@ -16,7 +16,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { EventBus, RequestContextService } from '@eduscola/bus';
-import { isStoredStudentPhoto } from '@eduscola/contracts';
+import { compareStudentNames, EnrolledStudent, isStoredStudentPhoto, studentDisplayName, StudentNameOrder } from '@eduscola/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { FeatureGuard } from '../auth/feature.guard';
 import { Feature } from '../auth/feature.decorator';
@@ -1116,10 +1116,20 @@ export class DocumentsController {
         const { sheet } = await this.call('grades', 'getSubjectSheet', {
           classId, ...(courseId ? { courseId } : {}), ...(academicYearId ? { academicYearId } : {}),
         });
+        // The school's name order (feedback #551): the same order and spelling as Saisie des notes.
+        const nameOrder: StudentNameOrder = (tenant as { student_name_order?: string } | null)?.student_name_order === 'first' ? 'first' : 'last';
+        // Best-effort: without the roster's name parts the sheet still prints, ordered by the name as entered.
+        const rosterPayload = (await this.call('classes', 'getStudents', { id: classId }).catch(() => null)) as { students?: EnrolledStudent[] } | null;
+        const roster = new Map((rosterPayload?.students ?? []).map((s) => [String(s.id), s]));
+        const named = (r: any) => ({ ...(roster.get(String(r.studentId)) ?? {}), name: r.studentName ?? null });
+        const sheetRows = ((((sheet as any)?.students ?? []) as any[]))
+          .slice()
+          .sort((a, b) => compareStudentNames(named(a), named(b), nameOrder))
+          .map((r) => ({ ...r, studentName: studentDisplayName(named(r), nameOrder) }));
         buffer = await this.pdf.classGradeSheet(
           header,
           { className: meta.className, courseName: (sheet as any)?.courseName ?? meta.courseName, teacherName: meta.teacherName, weights: (sheet as any)?.weights ?? null, regime: (sheet as any)?.regime ?? null },
-          (((sheet as any)?.students ?? []) as any[]).map((r) => ({
+          sheetRows.map((r) => ({
             studentName: r.studentName ?? null,
             studentId: String(r.studentId),
             cc: r.cc ?? null,

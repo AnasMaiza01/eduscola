@@ -374,6 +374,7 @@ export class ControlPlaneRepo {
       secondaryColor?: string | null;
       loginBackground?: string | null;
       showLogoOnDocuments?: boolean;
+      studentNameOrder?: 'first' | 'last';
     },
   ): Promise<TenantRow> {
     const rows = await this.db.controlQuery<TenantRow>(
@@ -385,7 +386,8 @@ export class ControlPlaneRepo {
               primary_color           = CASE WHEN $6::boolean THEN COALESCE($7, '#4F46E5') ELSE primary_color END,
               secondary_color         = CASE WHEN $8::boolean THEN COALESCE($9, '#06B6D4') ELSE secondary_color END,
               login_background        = CASE WHEN $10::boolean THEN $11 ELSE login_background END,
-              show_logo_on_documents  = CASE WHEN $12::boolean THEN $13 ELSE show_logo_on_documents END
+              show_logo_on_documents  = CASE WHEN $12::boolean THEN $13 ELSE show_logo_on_documents END,
+              student_name_order      = CASE WHEN $14::boolean THEN $15 ELSE student_name_order END
         WHERE id = $1
       RETURNING *`,
       [
@@ -402,6 +404,8 @@ export class ControlPlaneRepo {
         patch.loginBackground ?? null,
         patch.showLogoOnDocuments !== undefined,
         patch.showLogoOnDocuments ?? true,
+        patch.studentNameOrder !== undefined,
+        patch.studentNameOrder ?? 'last',
       ],
     );
     if (!rows[0]) throw new Error('school not found');

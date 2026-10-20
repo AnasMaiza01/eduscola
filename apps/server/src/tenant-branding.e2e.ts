@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { PlatformModule, loadDotenv, MigrationRunner, ProvisioningService, ControlPlaneRepo } from '@eduscola/core';
 import * as jwt from 'jsonwebtoken';
 import { GatewayModule } from '../../gateway/src/gateway.module';
+import { compareStudentNames, studentDisplayName } from '@eduscola/contracts';
 
 /* eslint-disable no-console */
 /**
@@ -151,11 +152,39 @@ async function main(): Promise<void> {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token('acme', 'Teacher')}` },
       body: JSON.stringify({ primaryColor: '#000000' }),
     })).status === 403);
+
+    banner('11. Student name order (feedback #551)');
+    const fresh = await send('/branding', { headers: { Authorization: `Bearer ${token('globex')}` } });
+    check('default student name order is by last name', fresh.body.branding?.studentNameOrder === 'last');
+    const byFirst = await put('acme', { studentNameOrder: 'first' });
+    check('Admin sets it to first name', byFirst.status === 200 && byFirst.body.branding?.studentNameOrder === 'first');
+    check('the setting survives a re-read (not dropped across the bus)',
+      (await send('/branding', { headers: { Authorization: `Bearer ${token('acme')}` } })).body.branding?.studentNameOrder === 'first');
+    check('globex unaffected by acme\'s choice',
+      (await send('/branding', { headers: { Authorization: `Bearer ${token('globex')}` } })).body.branding?.studentNameOrder === 'last');
+    check('an unknown order → 400', (await put('acme', { studentNameOrder: 'middle' })).status === 400);
+    check('Teacher CANNOT change it', (await send('/branding', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token('acme', 'Teacher')}` },
+      body: JSON.stringify({ studentNameOrder: 'last' }),
+    })).status === 403);
+    const named = { first_name: 'Eya', last_name: 'Jouini', name: 'Eya Jouini' };
+    check('"Nom Prénom" when ordered by last name', studentDisplayName(named, 'last') === 'Jouini Eya' && studentDisplayName(named, 'first') === 'Eya Jouini');
+    const people = [
+      { first_name: 'Ahmed', last_name: 'Dachraoui' },
+      { first_name: 'Ahmed Rayen', last_name: 'Barkallah' },
+      { first_name: 'eya', last_name: 'Jouini' },
+    ];
+    const byLast = [...people].sort((x, y) => compareStudentNames(x, y, 'last')).map((p) => p.last_name);
+    const byFirstName = [...people].sort((x, y) => compareStudentNames(x, y, 'first')).map((p) => p.last_name);
+    check('ordered by last name: Barkallah, Dachraoui, Jouini', byLast.join(',') === 'Barkallah,Dachraoui,Jouini');
+    check('ordered by first name: Ahmed (Dachraoui), Ahmed Rayen, eya — case-insensitive', byFirstName.join(',') === 'Dachraoui,Barkallah,Jouini');
   } finally {
     // ALWAYS leave the shared dev database as we found it, so the demo tenants
     // are never left wearing test branding.
     await put('acme', { logoUrl: null, faviconUrl: null, loginBackground: null, primaryColor: null, secondaryColor: null });
     await put('globex', { logoUrl: null, faviconUrl: null, loginBackground: null, primaryColor: null, secondaryColor: null });
+    await put('acme', { studentNameOrder: 'last' });
   }
 
   banner('Per-tenant branding — E2E');

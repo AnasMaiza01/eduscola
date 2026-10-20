@@ -569,6 +569,7 @@ export class ControlPlaneRpc implements OnModuleInit {
           loginBackground:
             p.loginBackground !== undefined ? (p.loginBackground === null ? null : String(p.loginBackground)) : undefined,
           showLogoOnDocuments: p.showLogoOnDocuments !== undefined ? Boolean(p.showLogoOnDocuments) : undefined,
+          studentNameOrder: p.studentNameOrder === 'first' || p.studentNameOrder === 'last' ? p.studentNameOrder : undefined,
         }),
       })),
     );

@@ -132,4 +132,42 @@ export interface EnrolledStudent {
   name: string | null;
   email: string | null;
   enrolled_at: string;
+  /** The student's own name parts, for ordering by first or last name (feedback #551). */
+  first_name?: string | null;
+  last_name?: string | null;
+}
+
+/** How a school orders and writes student names in grade lists (feedback #551). */
+export type StudentNameOrder = 'first' | 'last';
+
+/**
+ * A student's name as the school writes it: 'last' → "Nom Prénom" when both parts are known,
+ * 'first' → the name as entered. Falls back to `name` whenever a part is missing.
+ */
+export function studentDisplayName(s: { name?: string | null; first_name?: string | null; last_name?: string | null }, order: StudentNameOrder): string | null {
+  const first = s.first_name?.trim();
+  const last = s.last_name?.trim();
+  if (order === 'last' && first && last) return `${last} ${first}`;
+  return s.name ?? ([first, last].filter(Boolean).join(' ') || null);
+}
+
+/** Alphabetical by last then first name ('last') or first then last ('first'), French collation, case/accent-insensitive. */
+export function compareStudentNames(
+  a: { name?: string | null; first_name?: string | null; last_name?: string | null },
+  b: { name?: string | null; first_name?: string | null; last_name?: string | null },
+  order: StudentNameOrder,
+): number {
+  const key = (s: typeof a) => {
+    const first = s.first_name?.trim() ?? '';
+    const last = s.last_name?.trim() ?? '';
+    if (!first && !last) return [s.name ?? ''];
+    return order === 'last' ? [last, first] : [first, last];
+  };
+  const ka = key(a);
+  const kb = key(b);
+  for (let i = 0; i < Math.max(ka.length, kb.length); i++) {
+    const c = (ka[i] ?? '').localeCompare(kb[i] ?? '', 'fr', { sensitivity: 'base' });
+    if (c) return c;
+  }
+  return 0;
 }

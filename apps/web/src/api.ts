@@ -1712,6 +1712,9 @@ export interface RosterStudent {
   name: string | null;
   email: string | null;
   enrolled_at: string;
+  /** Name parts, for ordering by first or last name (feedback #551). */
+  first_name?: string | null;
+  last_name?: string | null;
 }
 
 async function classError(res: Response, fallback: string): Promise<never> {
@@ -5398,6 +5401,8 @@ export interface Branding {
   dark: boolean;
   /** Whether generated documents (attestations, receipts, …) carry the logo. Default true. */
   showLogoOnDocuments: boolean;
+  /** Grade lists order + write names by last name ("Nom Prénom", default) or first name (feedback #551). */
+  studentNameOrder?: 'first' | 'last';
   /** The school's own stored colours, independent of the selected theme (see BrandingResponse). */
   customPrimaryColor?: string;
   customSecondaryColor?: string;
@@ -5465,6 +5470,7 @@ export async function apiUpdateBranding(patch: {
   secondaryColor?: string | null;
   loginBackground?: string | null;
   showLogoOnDocuments?: boolean;
+  studentNameOrder?: 'first' | 'last';
 }): Promise<Branding> {
   const res = await fetch(`${BASE}/branding`, {
     method: 'PUT',

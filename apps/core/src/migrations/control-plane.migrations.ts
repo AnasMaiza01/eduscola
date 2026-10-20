@@ -1169,4 +1169,13 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
        WHERE name = 'Manager' AND is_default = true AND permissions IS NOT NULL
          AND NOT (COALESCE(permissions->'view', '[]'::jsonb) ? 'statistics');`,
   },
+  {
+    /**
+     * How the school orders (and writes) student names in grade lists (feedback #551): 'last' =
+     * by last name, written "Nom Prénom" — the default, the usual order of a French class list;
+     * 'first' = by first name, written as entered. An Admin picks it in Settings.
+     */
+    id: '0049_student_name_order',
+    up: `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS student_name_order TEXT NOT NULL DEFAULT 'last';`,
+  },
 ];

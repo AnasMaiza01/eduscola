@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { StudentNameOrder } from './class';
 
 /**
  * Tenant branding contracts — the per-organization white-label assets an Admin
@@ -64,6 +65,8 @@ export interface BrandingResponse {
   dark: boolean;
   /** Whether generated documents (PDFKit layout + a school's own template) carry the logo. Default true. */
   showLogoOnDocuments: boolean;
+  /** How grade lists order and write student names (feedback #551): 'last' = "Nom Prénom" (default) | 'first'. */
+  studentNameOrder: StudentNameOrder;
   /**
    * The school's OWN stored colours, whichever theme is selected. `primaryColor`
    * above is the EFFECTIVE one (a real theme overrides it), so the Settings page
@@ -126,6 +129,7 @@ export const UpdateBrandingSchema = z
     loginBackground: imageDataUri(MAX_LOGIN_BACKGROUND_DATA_URI, 'login background').nullable().optional(),
     /** Whether generated documents carry the logo. Not nullable — a plain on/off toggle, not an asset to clear. */
     showLogoOnDocuments: z.boolean().optional(),
+    studentNameOrder: z.enum(['first', 'last']).optional(),
   })
   .refine(
     (v) =>
@@ -134,7 +138,8 @@ export const UpdateBrandingSchema = z
       v.primaryColor !== undefined ||
       v.secondaryColor !== undefined ||
       v.loginBackground !== undefined ||
-      v.showLogoOnDocuments !== undefined,
+      v.showLogoOnDocuments !== undefined ||
+      v.studentNameOrder !== undefined,
     { message: 'at least one branding field is required' },
   );
 export type UpdateBrandingDto = z.infer<typeof UpdateBrandingSchema>;

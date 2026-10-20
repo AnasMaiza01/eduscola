@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, ChangeEvent, FormEvent } from 'react';
-import { Image as ImageIcon, Upload, Trash2, Loader2, Check, GraduationCap, AlertCircle, KeyRound, Mail, Lock, Palette } from 'lucide-react';
+import { Image as ImageIcon, Upload, Trash2, Loader2, Check, GraduationCap, AlertCircle, KeyRound, Mail, Lock, Palette, ArrowDownAZ } from 'lucide-react';
 import { apiUpdateBranding, DEFAULT_PRIMARY_COLOR, DEFAULT_SECONDARY_COLOR, apiAdminResetPassword, apiResendVerification, apiListThemes, apiSetTheme, ThemeListEntry } from '../api';
 import { useBranding } from '../branding';
 import { extractLogoPalette, LogoPalette } from '../logoTheme';
@@ -384,10 +384,56 @@ export function SettingsPage() {
         )}
       </div>
 
+      <StudentNameOrderCard />
       <MfaCard />
       <AdminPasswordReset />
       <AdminResendVerification />
     </div>
+  );
+}
+
+/**
+ * Student names (feedback #551): how grade lists order and write names — by last name, written
+ * "Nom Prénom" (the default), or by first name, as entered. Saved at once for the whole school.
+ */
+function StudentNameOrderCard() {
+  const { branding, setBranding } = useBranding();
+  const toast = useToast();
+  const [saving, setSaving] = useState(false);
+  const order = branding?.studentNameOrder ?? 'last';
+  async function choose(next: 'first' | 'last') {
+    if (next === order) return;
+    setSaving(true);
+    try {
+      setBranding(await apiUpdateBranding({ studentNameOrder: next }));
+      toast('Student name order saved');
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <section className="card space-y-3">
+      <div>
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><ArrowDownAZ size={18} /> Student names</h2>
+        <p className="text-sm text-surface-500">How student lists such as Saisie des notes and the printed grade sheet are ordered.</p>
+      </div>
+      <div className="flex flex-col gap-2" role="radiogroup" aria-label="Student name order">
+        {([
+          { value: 'last', label: 'By last name', hint: 'Written “Nom Prénom” — e.g. Jouini Eya' },
+          { value: 'first', label: 'By first name', hint: 'Written as entered — e.g. Eya Jouini' },
+        ] as const).map((o) => (
+          <label key={o.value} className="flex cursor-pointer items-start gap-2.5 text-sm">
+            <input type="radio" name="student-name-order" className="mt-0.5 accent-brand-600" checked={order === o.value} disabled={saving} onChange={() => void choose(o.value)} />
+            <span>
+              <span className="font-medium">{o.label}</span>
+              <span className="block text-surface-500">{o.hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </section>
   );
 }
 
