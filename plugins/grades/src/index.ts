@@ -23,6 +23,8 @@ import {
   DEFAULT_GRADE_FORMULA,
   isGradeFormula,
   normalizeModuleRegime,
+  parseCcRegimeFormula,
+  CC_DEFAULT_WEIGHTS,
   StatsScopeSchema,
   withStatsTimeout,
 } from '@eduscola/contracts';
@@ -248,21 +250,35 @@ async function weightsForClass(ctx: PluginExecutionContext, classId: string, for
   return { ...w, formula: programFormula };
 }
 
+type SubjectWeights = GradeFormulaWeights & { formula: string; regime: 'MX' | 'CC' | null };
+
 /**
- * The weights for ONE subject of a class (feedback #543): the subject's module decides first —
- * a Contrôle Continu subject is its CC note alone, a Mixte subject with its own formula uses it —
+ * The weights for ONE subject of a class (feedback #543): the subject's module decides first,
  * and otherwise the class weights stand (class override, else the filière formula).
+ * A Contrôle Continu subject is CC + DS, no exam (feedback #549), weighted by its written rule —
+ * the subject's own, else its filière's CC rule — read as "CC %, then DS %".
+ * A Mixte subject with its own formula uses it.
  */
-async function weightsForSubject(ctx: PluginExecutionContext, courseId: string, classWeights: GradeFormulaWeights & { formula: string }): Promise<GradeFormulaWeights & { formula: string }> {
+async function weightsForSubject(ctx: PluginExecutionContext, courseId: string, classWeights: GradeFormulaWeights & { formula: string }): Promise<SubjectWeights> {
+  const fallback: SubjectWeights = { ...classWeights, regime: null };
   const cr = await ctx.request('courses', 'getById', 1, { id: courseId });
   const moduleId = cr.ok ? (cr.payload as { course?: { module_id?: string | null } }).course?.module_id : null;
-  if (!moduleId) return classWeights;
+  if (!moduleId) return fallback;
   const mr = await ctx.request('modules', 'getById', 1, { id: moduleId });
-  const mod = mr.ok ? (mr.payload as { module?: { regime?: string | null; gradeFormula?: string | null } | null }).module : null;
-  if (!mod) return classWeights;
-  if (normalizeModuleRegime(mod.regime) === 'CC') return { cc: 100, tp: 0, ds: 0, exam: 0, formula: mod.gradeFormula ?? 'Contrôle continu' };
-  if (mod.gradeFormula && isGradeFormula(mod.gradeFormula)) return { ...parseGradeFormula(mod.gradeFormula), formula: mod.gradeFormula };
-  return classWeights;
+  const mod = mr.ok ? (mr.payload as { module?: { regime?: string | null; gradeFormula?: string | null; programId?: string } | null }).module : null;
+  if (!mod) return fallback;
+  const regime = normalizeModuleRegime(mod.regime);
+  if (regime === 'CC') {
+    let rule = mod.gradeFormula ?? null;
+    if (!rule && mod.programId) {
+      const pr = await ctx.request('programs', 'getById', 1, { id: mod.programId });
+      rule = pr.ok ? (pr.payload as { program?: { ccGradeFormula?: string | null } }).program?.ccGradeFormula ?? null : null;
+    }
+    const w = parseCcRegimeFormula(rule) ?? CC_DEFAULT_WEIGHTS;
+    return { cc: w.cc, tp: 0, ds: w.ds, exam: 0, formula: rule ?? `CC ${w.cc} % · DS ${w.ds} %`, regime };
+  }
+  if (mod.gradeFormula && isGradeFormula(mod.gradeFormula)) return { ...parseGradeFormula(mod.gradeFormula), formula: mod.gradeFormula, regime };
+  return { ...classWeights, regime };
 }
 
 const grades: PluginModule = {
@@ -843,7 +859,7 @@ const grades: PluginModule = {
       }
 
       const classWeights = await weightsForClass(ctx, classId, await formulaByClassMap(ctx, [classId]));
-      const weights = courseId ? await weightsForSubject(ctx, courseId, classWeights) : classWeights;
+      const weights: SubjectWeights = courseId ? await weightsForSubject(ctx, courseId, classWeights) : { ...classWeights, regime: null };
       const byStudent = new Map<string, CalcGrade[]>();
       for (const g of gradeRows) {
         const key = String(g.student_id);
@@ -871,6 +887,7 @@ const grades: PluginModule = {
         courseName,
         formula: weights.formula,
         weights: { cc: weights.cc, tp: weights.tp, ds: weights.ds, exam: weights.exam },
+        regime: weights.regime,
         students,
         classAverage: finals.length ? round2(finals.reduce((s, x) => s + x, 0) / finals.length) : null,
       };

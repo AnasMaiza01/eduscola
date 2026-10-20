@@ -856,6 +856,7 @@ export const FR: Record<string, string> = {
   "The filière's formula": 'Formule de la filière',
   'not set': 'non renseignée',
   'The formula weights must total 100 %.': 'Les poids de la formule doivent totaliser 100 %.',
+  'The two percentages are read in order: the CC mark, then the DS mark.': 'Les deux pourcentages sont lus dans l’ordre : la note CC, puis la note DS.',
   'Transaction recorded': 'Transaction enregistrée',
   'Two-factor authentication disabled': 'Authentification à deux facteurs désactivée',
   'Two-factor authentication enabled': 'Authentification à deux facteurs activée',

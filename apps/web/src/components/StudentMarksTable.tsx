@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Check, Loader2, Pencil, Printer } from 'lucide-react';
 import {
   apiAuthMe, apiBulkCreateGrades, apiDeleteGrade, apiGetClassStudents, apiGetSubjectSheet, apiGradesByClass, apiListClasses, apiListCourseTeachers,
-  apiListTeachers, apiOpenDocumentPdf, apiSetSubjectCcFormula, apiUpdateGrade, ClassItem, CourseTeacherAssignment, Grade, GradeCategory, RosterStudent, SubjectSheetRow,
+  apiListTeachers, apiOpenDocumentPdf, apiSetSubjectCcFormula, apiUpdateGrade, ClassItem, CourseTeacherAssignment, Grade, GradeCategory, RosterStudent, SubjectSheet, SubjectSheetRow,
 } from '../api';
 import { useAcademicYear } from '../academic-year';
 import { useAuth } from '../auth';
@@ -39,6 +39,10 @@ import { EntityPicker } from './EntityPicker';
  * value is selected, as it is on arriving) so the arrows still move the caret while typing
  * (feedback #546). Leaving a box saves it.
  *
+ * A Contrôle Continu subject (feedback #549) has two marks, CC and DS: no Examen, Rattrapage or
+ * Moyenne SP column, one "Moyenne" — weighted by the subject's CC rule as the server reads it
+ * (`regime` + `weights` on the subject sheet), shown above the table as "Calcul de la moyenne".
+ *
  * Subjects come from the class (the filière's plan for its year plus the subjects it has a teacher
  * for). A teacher is offered only the subjects they teach in that class.
  */
@@ -54,6 +58,11 @@ const COLUMNS: Array<{ key: string; label: string; category: GradeCategory; cate
 const AVERAGES: Array<{ after: string; key: 'principale' | 'final'; label: string; title: string }> = [
   { after: 'exam', key: 'principale', label: 'Moyenne SP', title: 'Moyenne de la session principale (formule de la filière, avant rattrapage)' },
   { after: 'rattrapage', key: 'final', label: 'Moyenne finale', title: 'Moyenne après rattrapage (la note de rattrapage remplace l\'examen si elle est meilleure)' },
+];
+/** A Contrôle Continu subject (feedback #549): CC and DS only — no exam, no retake — and one average. */
+const CC_REGIME_COLUMNS = COLUMNS.filter((c) => c.key === 'cc' || c.key === 'ds');
+const CC_REGIME_AVERAGES: typeof AVERAGES = [
+  { after: 'ds', key: 'final', label: 'Moyenne', title: 'Moyenne du contrôle continu (notes CC et DS, selon la formule de la matière)' },
 ];
 type Column = (typeof COLUMNS)[number];
 const decimal = (v: string) => v.replace(/,/g, '.').replace(/[^0-9.]/g, '');
@@ -84,6 +93,8 @@ export function StudentMarksTable() {
   const [extra, setExtra] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [averages, setAverages] = useState<Map<string, SubjectSheetRow> | null>(null);
+  // The subject's régime + the weights its averages use, from the same subject sheet.
+  const [sheetMeta, setSheetMeta] = useState<Pick<SubjectSheet, 'regime' | 'weights'> | null>(null);
   const [printing, setPrinting] = useState(false);
   const [editingFormula, setEditingFormula] = useState(false);
   const [formulaDraft, setFormulaDraft] = useState('');
@@ -258,10 +269,22 @@ export function StudentMarksTable() {
     if (!classId || !courseId) return;
     let live = true;
     apiGetSubjectSheet(classId, courseId, academicYearId)
-      .then((sheet) => { if (live) setAverages(new Map(sheet.students.map((r) => [String(r.studentId), r]))); })
+      .then((sheet) => {
+        if (!live) return;
+        setAverages(new Map(sheet.students.map((r) => [String(r.studentId), r])));
+        setSheetMeta({ regime: sheet.regime ?? null, weights: sheet.weights });
+      })
       .catch(() => { if (live) setAverages(new Map()); });
     return () => { live = false; };
   }, [classId, courseId, academicYearId, grades]);
+  useEffect(() => { setSheetMeta(null); }, [classId, courseId]);
+  const ccRegime = sheetMeta?.regime === 'CC';
+  const columns = ccRegime ? CC_REGIME_COLUMNS : COLUMNS;
+  const averageColumns = ccRegime ? CC_REGIME_AVERAGES : AVERAGES;
+  const w = sheetMeta?.weights;
+  const calculation = w
+    ? [`CC ${w.cc} %`, w.tp ? `TP ${w.tp} %` : null, w.ds ? `DS ${w.ds} %` : null, w.exam ? `Examen ${w.exam} %` : null].filter(Boolean).join(' · ')
+    : null;
 
   async function printSheet() {
     setPrinting(true);
@@ -334,6 +357,11 @@ export function StudentMarksTable() {
                 {assignment?.teacherName ? ` · ${assignment.teacherName}` : ''}
                 {mayWrite ? (isTeacher ? ' · vous saisissez la note CC ; les autres colonnes sont en lecture seule' : user?.role === 'Admin' ? ' · saisie de tous les types de notes' : '') : ' · lecture seule'}
               </p>
+              {calculation && (
+                <p className="mt-0.5 text-xs text-surface-500">
+                  {ccRegime ? 'Régime contrôle continu · ' : ''}Calcul de la moyenne : <span className="text-surface-700 dark:text-surface-300">{calculation}</span>
+                </p>
+              )}
               {editingFormula ? (
                 <span className="mt-1 flex flex-wrap items-center gap-1 text-xs">
                   <span className="text-surface-500">Formule CC :</span>
@@ -354,7 +382,7 @@ export function StudentMarksTable() {
                 <button className="btn-secondary h-9" disabled={printing} onClick={() => void printSheet()}>
                   {printing ? <Loader2 size={15} className="mr-1.5 animate-spin" /> : <Printer size={15} className="mr-1.5" />} Imprimer la fiche
                 </button>
-                {COLUMNS.some(roleEditsColumn) && (
+                {columns.some(roleEditsColumn) && (
                   <button className={editMode ? 'btn-primary h-9' : 'btn-secondary h-9'} aria-pressed={editMode} onClick={() => setEditMode((m) => !m)}>
                     {editMode ? <><Check size={15} className="mr-1.5" /> Terminer</> : <><Pencil size={15} className="mr-1.5" /> Modifier</>}
                   </button>
@@ -366,10 +394,10 @@ export function StudentMarksTable() {
                 <thead>
                   <tr className="border-b border-surface-200 text-left text-xs uppercase tracking-wide text-surface-400 dark:border-surface-800">
                     <th className="px-4 py-2">Étudiant</th>
-                    {COLUMNS.map((c) => (
+                    {columns.map((c) => (
                       <Fragment key={c.key}>
                         <th className="px-3 py-2" title={roleEditsColumn(c) ? undefined : 'Lecture seule pour votre rôle'}>{c.label}</th>
-                        {AVERAGES.filter((a) => a.after === c.key).map((a) => (
+                        {averageColumns.filter((a) => a.after === c.key).map((a) => (
                           <th key={a.key} className="bg-surface-50 px-3 py-2 dark:bg-surface-800/40" title={a.title}>{a.label}</th>
                         ))}
                       </Fragment>
@@ -382,10 +410,10 @@ export function StudentMarksTable() {
                     return (
                       <tr key={r.id}>
                         <td className="px-4 py-2 font-medium">{r.name ?? `#${r.id}`}</td>
-                        {COLUMNS.map((c) => (
+                        {columns.map((c) => (
                           <Fragment key={c.key}>
                             {markCell(r, c, marks, row)}
-                            {AVERAGES.filter((a) => a.after === c.key).map((a) => averageCell(String(r.id), a))}
+                            {averageColumns.filter((a) => a.after === c.key).map((a) => averageCell(String(r.id), a))}
                           </Fragment>
                         ))}
                       </tr>
@@ -395,10 +423,10 @@ export function StudentMarksTable() {
                 <tfoot>
                   <tr className="border-t border-surface-200 bg-surface-50 text-xs dark:border-surface-800 dark:bg-surface-800/40">
                     <td className="px-4 py-2 font-medium uppercase tracking-wide text-surface-500">Moyenne de la classe</td>
-                    {COLUMNS.map((c) => (
+                    {columns.map((c) => (
                       <Fragment key={c.key}>
                         <td className="px-3 py-2 font-bold tabular-nums text-brand-700 dark:text-brand-300">{c.key === 'cc' ? classAverage(ccOf) : ''}</td>
-                        {AVERAGES.filter((a) => a.after === c.key).map((a) => (
+                        {averageColumns.filter((a) => a.after === c.key).map((a) => (
                           <td key={a.key} className="px-3 py-2 font-bold tabular-nums text-brand-700 dark:text-brand-300">
                             {averages === null ? '' : classAverage((sid) => averages.get(sid)?.[a.key])}
                           </td>

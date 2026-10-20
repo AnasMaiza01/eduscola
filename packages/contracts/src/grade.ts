@@ -343,6 +343,11 @@ export interface SubjectSheetResponse {
   courseName: string | null;
   formula: string;
   weights: { cc: number; tp: number; ds: number; exam: number };
+  /**
+   * The subject's régime: 'CC' (Contrôle Continu — CC and DS marks only, no exam, no retake;
+   * feedback #549), 'MX' (Mixte), or null when the subject has no module / régime.
+   */
+  regime: 'MX' | 'CC' | null;
   students: SubjectSheetRow[];
   /** Mean of the non-null Moyenne finale of the students. */
   classAverage: number | null;

@@ -1337,6 +1337,8 @@ export class PdfService {
       courseName?: string | null;
       teacherName?: string | null;
       weights?: { cc: number; tp: number; ds: number; exam: number } | null;
+      /** 'CC' = Contrôle Continu: CC and DS only — no exam, retake or principal average (feedback #549). */
+      regime?: 'MX' | 'CC' | null;
     },
     rows: Array<{
       studentName: string | null;
@@ -1358,33 +1360,47 @@ export class PdfService {
     this.classBlock(doc, meta, { withDate: false });
     const w = meta.weights;
     if (w) {
-      const parts = [`CC ${w.cc} %`, w.tp ? `TP ${w.tp} %` : null, w.ds ? `DS ${w.ds} %` : null, `Examen ${w.exam} %`].filter(Boolean);
-      doc.fontSize(10).text(`Formule de calcul : ${parts.join(' · ')}`);
+      const parts = [`CC ${w.cc} %`, w.tp ? `TP ${w.tp} %` : null, w.ds ? `DS ${w.ds} %` : null, w.exam ? `Examen ${w.exam} %` : null].filter(Boolean);
+      doc.fontSize(10).text(`${meta.regime === 'CC' ? 'Régime : contrôle continu · ' : ''}Formule de calcul : ${parts.join(' · ')}`);
     }
     doc.moveDown(0.4);
-    this.table(
-      doc,
-      [
-        { label: 'N°', width: 0.05, align: 'right' },
-        { label: 'Étudiant(e)', width: 0.29 },
-        { label: 'Note CC', width: 0.1, align: 'right' },
-        { label: 'Note DS', width: 0.1, align: 'right' },
-        { label: 'Note examens', width: 0.11, align: 'right' },
-        { label: 'Moy. principale', width: 0.11, align: 'right' },
-        { label: 'Note rattrapage', width: 0.12, align: 'right' },
-        { label: 'Moy. finale', width: 0.12, align: 'right' },
-      ],
-      (rows ?? []).map((r, i) => [
-        String(i + 1),
-        r.studentName ?? `#${r.studentId}`,
-        PdfService.fmt(r.cc),
-        PdfService.fmt(r.ds),
-        PdfService.fmt(r.exam),
-        PdfService.fmt(r.principale),
-        PdfService.fmt(r.rattrapage),
-        PdfService.fmt(r.final),
-      ]),
-    );
+    if (meta.regime === 'CC') {
+      this.table(
+        doc,
+        [
+          { label: 'N°', width: 0.05, align: 'right' },
+          { label: 'Étudiant(e)', width: 0.5 },
+          { label: 'Note CC', width: 0.15, align: 'right' },
+          { label: 'Note DS', width: 0.15, align: 'right' },
+          { label: 'Moyenne', width: 0.15, align: 'right' },
+        ],
+        (rows ?? []).map((r, i) => [String(i + 1), r.studentName ?? `#${r.studentId}`, PdfService.fmt(r.cc), PdfService.fmt(r.ds), PdfService.fmt(r.final)]),
+      );
+    } else {
+      this.table(
+        doc,
+        [
+          { label: 'N°', width: 0.05, align: 'right' },
+          { label: 'Étudiant(e)', width: 0.29 },
+          { label: 'Note CC', width: 0.1, align: 'right' },
+          { label: 'Note DS', width: 0.1, align: 'right' },
+          { label: 'Note examens', width: 0.11, align: 'right' },
+          { label: 'Moy. principale', width: 0.11, align: 'right' },
+          { label: 'Note rattrapage', width: 0.12, align: 'right' },
+          { label: 'Moy. finale', width: 0.12, align: 'right' },
+        ],
+        (rows ?? []).map((r, i) => [
+          String(i + 1),
+          r.studentName ?? `#${r.studentId}`,
+          PdfService.fmt(r.cc),
+          PdfService.fmt(r.ds),
+          PdfService.fmt(r.exam),
+          PdfService.fmt(r.principale),
+          PdfService.fmt(r.rattrapage),
+          PdfService.fmt(r.final),
+        ]),
+      );
+    }
     doc.moveDown(1);
     // The table leaves the cursor at its last column; anchor the signature line to the left margin.
     doc.fontSize(10).font('Helvetica').text('Cachet et signature de l’enseignant(e) :', doc.page.margins.left, doc.y, { continued: false });

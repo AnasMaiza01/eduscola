@@ -259,7 +259,11 @@ export function ModuleModal({
               )}
             </p>
           ) : isCcRegime ? (
-            <input className="field mt-2 font-mono text-sm" value={ownFormula} maxLength={500} placeholder="=50%Note1 + 50%Note2" onChange={(e) => setOwnFormula(e.target.value)} />
+            <>
+              <input className="field mt-2 font-mono text-sm" value={ownFormula} maxLength={500} placeholder="=50%Note1 + 50%Note2" onChange={(e) => setOwnFormula(e.target.value)} />
+              {/* The grade sheet reads the two percentages as CC then DS (feedback #549). */}
+              <p className="mt-1 text-xs text-surface-400">{t('The two percentages are read in order: the CC mark, then the DS mark.')}</p>
+            </>
           ) : (
             <div className="mt-2 flex flex-wrap items-end gap-3">
               {weightKeys.map((k) => (

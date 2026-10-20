@@ -37,6 +37,21 @@ export function normalizeModuleRegime(raw: string | null | undefined): ModuleReg
   return null;
 }
 
+/**
+ * A Contrôle Continu subject has two marks, CC and DS (feedback #549), and its rule is written
+ * text: "=50%Note1 + 50%Note2", "=20%Note CC+80%Notes Evaluations ecrits". The two percentages,
+ * in order, are the CC and DS weights. Anything else (one percentage, three, not totalling 100)
+ * is not readable → null, and the caller falls back to CC_DEFAULT_WEIGHTS.
+ */
+export function parseCcRegimeFormula(rule: string | null | undefined): { cc: number; ds: number } | null {
+  const pcts = [...(rule ?? '').matchAll(/(\d+(?:[.,]\d+)?)\s*%/g)].map((m) => Number(m[1].replace(',', '.')));
+  if (pcts.length !== 2 || Math.abs(pcts[0] + pcts[1] - 100) > 1e-9) return null;
+  return { cc: pcts[0], ds: pcts[1] };
+}
+
+/** CC 50 % · DS 50 % — a Contrôle Continu subject whose rule cannot be read. */
+export const CC_DEFAULT_WEIGHTS = { cc: 50, ds: 50 } as const;
+
 /** True for a well-formed CC_x[_TP_y][_DS_z]_EX_w formula whose weights total 100. */
 export function isGradeFormula(f: string): boolean {
   return GRADE_FORMULA_RE.test(f) && formatGradeFormula(parseGradeFormula(f)) === f;

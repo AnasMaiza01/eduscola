@@ -1118,7 +1118,7 @@ export class DocumentsController {
         });
         buffer = await this.pdf.classGradeSheet(
           header,
-          { className: meta.className, courseName: (sheet as any)?.courseName ?? meta.courseName, teacherName: meta.teacherName, weights: (sheet as any)?.weights ?? null },
+          { className: meta.className, courseName: (sheet as any)?.courseName ?? meta.courseName, teacherName: meta.teacherName, weights: (sheet as any)?.weights ?? null, regime: (sheet as any)?.regime ?? null },
           (((sheet as any)?.students ?? []) as any[]).map((r) => ({
             studentName: r.studentName ?? null,
             studentId: String(r.studentId),

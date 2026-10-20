@@ -11,7 +11,7 @@ import {
   EventBus,
   Database,
 } from '@eduscola/core';
-import { computeGradeAverages, eventSubscriptionSubject, EventEnvelope } from '@eduscola/contracts';
+import { computeGradeAverages, eventSubscriptionSubject, EventEnvelope, parseCcRegimeFormula } from '@eduscola/contracts';
 import students from '@eduscola/plugin-students';
 import teachers from '@eduscola/plugin-teachers';
 import coursesPlugin from '@eduscola/plugin-courses';
@@ -141,6 +141,20 @@ async function main(): Promise<void> {
     check('no mark at all → null (ungraded, not 0)', none.principale === null && none.final === null);
     const dsOnly = computeGradeAverages([{ value: 12, coefficient: 1, category: 'ds' }], w);
     check('a mark only in an unweighted component → null', dsOnly.principale === null);
+  }
+
+  banner('0b. Contrôle Continu subject — CC + DS, weighted by its written rule (feedback #549)');
+  {
+    const ing = parseCcRegimeFormula('=50%Note1 + 50%Note2');
+    const lmd = parseCcRegimeFormula('=20%Note CC+80%Notes Evaluations ecrits');
+    check('"=50%Note1 + 50%Note2" → CC 50 / DS 50', ing?.cc === 50 && ing?.ds === 50);
+    check('"=20%Note CC+80%Notes Evaluations ecrits" → CC 20 / DS 80', lmd?.cc === 20 && lmd?.ds === 80);
+    check('an unreadable rule → null (caller falls back to 50/50)', parseCcRegimeFormula('moyenne des notes') === null && parseCcRegimeFormula('=50%A + 30%B') === null);
+    const w = { cc: 20, tp: 0, ds: 80, exam: 0 };
+    const both = computeGradeAverages([{ value: 14, coefficient: 1, category: 'cc' }, { value: 10, coefficient: 1, category: 'ds' }], w);
+    check('CC 14 + DS 10 under CC 20 / DS 80 → 10.8', Math.abs((both.final ?? 0) - 10.8) < 1e-9 && both.final === both.principale);
+    const ccOnly = computeGradeAverages([{ value: 14, coefficient: 1, category: 'cc' }], w);
+    check('CC 14 alone (DS missing = 0) → 2.8', Math.abs((ccOnly.final ?? 0) - 2.8) < 1e-9);
   }
 
   banner('1. CRUD + deep cross-module resolution (acme)');
