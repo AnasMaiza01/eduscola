@@ -421,8 +421,8 @@ function StudentNameOrderCard() {
       </div>
       <div className="flex flex-col gap-2" role="radiogroup" aria-label="Student name order">
         {([
-          { value: 'last', label: 'By last name', hint: 'Written “Nom Prénom” — e.g. Jouini Eya' },
-          { value: 'first', label: 'By first name', hint: 'Written as entered — e.g. Eya Jouini' },
+          { value: 'last', label: 'By last name', hint: 'Written “Nom Prénom”' },
+          { value: 'first', label: 'By first name', hint: 'Written as entered' },
         ] as const).map((o) => (
           <label key={o.value} className="flex cursor-pointer items-start gap-2.5 text-sm">
             <input type="radio" name="student-name-order" className="mt-0.5 accent-brand-600" checked={order === o.value} disabled={saving} onChange={() => void choose(o.value)} />
