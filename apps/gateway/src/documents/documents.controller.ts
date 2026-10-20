@@ -1116,6 +1116,16 @@ export class DocumentsController {
         const { sheet } = await this.call('grades', 'getSubjectSheet', {
           classId, ...(courseId ? { courseId } : {}), ...(academicYearId ? { academicYearId } : {}),
         });
+        // For one subject, the teacher is the one assigned to THAT subject in this class — the
+        // Saisie des notes header's — not the class's own legacy teacher_id (feedback #552).
+        // No assignment → no name (an em dash), never another subject's teacher.
+        let teacherName = meta.teacherName;
+        if (courseId) {
+          const { assignments } = (await this.call('classes', 'listCourseTeachers', { classId }).catch(() => ({ assignments: [] }))) as {
+            assignments?: Array<{ courseId?: string | number; teacherName?: string | null }>;
+          };
+          teacherName = (assignments ?? []).find((a) => String(a.courseId) === String(courseId))?.teacherName ?? null;
+        }
         // The school's name order (feedback #551): the same order and spelling as Saisie des notes.
         const nameOrder: StudentNameOrder = (tenant as { student_name_order?: string } | null)?.student_name_order === 'first' ? 'first' : 'last';
         // Best-effort: without the roster's name parts the sheet still prints, ordered by the name as entered.
@@ -1128,7 +1138,7 @@ export class DocumentsController {
           .map((r) => ({ ...r, studentName: studentDisplayName(named(r), nameOrder) }));
         buffer = await this.pdf.classGradeSheet(
           header,
-          { className: meta.className, courseName: (sheet as any)?.courseName ?? meta.courseName, teacherName: meta.teacherName, weights: (sheet as any)?.weights ?? null, regime: (sheet as any)?.regime ?? null },
+          { className: meta.className, courseName: (sheet as any)?.courseName ?? meta.courseName, teacherName, weights: (sheet as any)?.weights ?? null, regime: (sheet as any)?.regime ?? null },
           sheetRows.map((r) => ({
             studentName: r.studentName ?? null,
             studentId: String(r.studentId),
