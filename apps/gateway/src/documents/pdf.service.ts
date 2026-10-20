@@ -59,7 +59,16 @@ export class PdfService {
     }
   }
 
-  private start(header: PdfSchoolHeader, title: string, opts: { landscape?: boolean } = {}): { doc: PDFKit.PDFDocument; done: Promise<Buffer> } {
+  /**
+   * `topRightDate` prints the date in the top-right corner, level with the logo; `nameOnlyWithoutLogo`
+   * drops the school name when the logo is printed, since the logo already names the school
+   * (both for the grade sheet, feedback #545).
+   */
+  private start(
+    header: PdfSchoolHeader,
+    title: string,
+    opts: { landscape?: boolean; topRightDate?: string; nameOnlyWithoutLogo?: boolean } = {},
+  ): { doc: PDFKit.PDFDocument; done: Promise<Buffer> } {
     const doc = new PDFDocument({ size: 'A4', margin: 56, ...(opts.landscape ? { layout: 'landscape' as const } : {}) });
     const chunks: Buffer[] = [];
     const done = new Promise<Buffer>((resolve, reject) => {
@@ -69,9 +78,16 @@ export class PdfService {
     });
 
     const resumeY = this.drawLogo(doc, header.logoDataUri);
+    if (opts.topRightDate) {
+      const left = doc.page.margins.left;
+      doc.fontSize(10).font('Helvetica').text(opts.topRightDate, left, doc.page.margins.top, { width: doc.page.width - left - doc.page.margins.right, align: 'right' });
+      doc.moveDown(0.6);
+    }
     if (resumeY !== null) doc.y = resumeY;
-    doc.fontSize(18).font('Helvetica-Bold').text(header.schoolName, { align: 'center' });
-    doc.moveDown(1.2);
+    if (!(opts.nameOnlyWithoutLogo && resumeY !== null)) {
+      doc.fontSize(18).font('Helvetica-Bold').text(header.schoolName, { align: 'center' });
+      doc.moveDown(1.2);
+    }
     doc.fillColor('#000000').fontSize(15).font('Helvetica-Bold').text(title, { align: 'center', underline: true });
     doc.moveDown(1.2);
     doc.font('Helvetica').fontSize(11);
@@ -588,12 +604,13 @@ export class PdfService {
   private classBlock(
     doc: PDFKit.PDFDocument,
     meta: { className?: string | null; courseName?: string | null; teacherName?: string | null; date?: string | null },
+    opts: { withDate?: boolean } = {},
   ): void {
     doc.fontSize(11).font('Helvetica');
     doc.text(`Classe / Groupe : ${meta.className ?? '—'}`);
     doc.text(`Matière / Module : ${meta.courseName ?? '—'}`);
     doc.text(`Enseignant(e) : ${meta.teacherName ?? '—'}`);
-    doc.text(`Date : ${meta.date ?? new Date().toISOString().slice(0, 10)}`);
+    if (opts.withDate !== false) doc.text(`Date : ${meta.date ?? new Date().toISOString().slice(0, 10)}`);
     doc.moveDown(0.8);
   }
 
@@ -1322,13 +1339,18 @@ export class PdfService {
       final: number | null;
     }>,
   ): Promise<Buffer> {
-    // Landscape: the complete sheet carries six mark columns (feedback #511).
-    const { doc, done } = this.start(header, "FICHE DE NOTES PAR MATIÈRE / GRADE SHEET", { landscape: true });
-    this.classBlock(doc, meta);
+    // Landscape: the complete sheet carries six mark columns (feedback #511). Date top right, no
+    // school name beside the logo, a plain title (feedback #545).
+    const { doc, done } = this.start(header, 'Fiche De Notes', {
+      landscape: true,
+      topRightDate: `Date : ${new Date().toISOString().slice(0, 10)}`,
+      nameOnlyWithoutLogo: true,
+    });
+    this.classBlock(doc, meta, { withDate: false });
     const w = meta.weights;
     if (w) {
       const parts = [`CC ${w.cc} %`, w.tp ? `TP ${w.tp} %` : null, w.ds ? `DS ${w.ds} %` : null, `Examen ${w.exam} %`].filter(Boolean);
-      doc.fontSize(10).text(`Formule de calcul : ${parts.join(' · ')} — rattrapage : remplace la note d'examen s'il est meilleur`);
+      doc.fontSize(10).text(`Formule de calcul : ${parts.join(' · ')}`);
     }
     doc.moveDown(0.4);
     this.table(
