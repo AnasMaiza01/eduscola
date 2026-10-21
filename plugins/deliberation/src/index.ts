@@ -77,7 +77,34 @@ async function semesterBreakdown(
   if (!programId) return null;
   const curRes = await ctx.request('modules', 'getCurriculum', 1, { programId });
   if (!curRes.ok) return null;
-  const semesters = (curRes.payload as unknown as CurriculumResponse).semesters ?? [];
+  // module id → its courses (one fiche per module on the iTeam programme; several are averaged).
+  const coursesByModule = new Map<string, string[]>();
+  const coursesOf = async (moduleId: string): Promise<string[]> => {
+    const hit = coursesByModule.get(moduleId);
+    if (hit) return hit;
+    const res = await ctx.request('courses', 'list', 1, { moduleId });
+    const ids = res.ok ? (((res.payload as { courses?: Array<{ id: string }> }).courses) ?? []).map((c) => String(c.id)) : [];
+    coursesByModule.set(moduleId, ids);
+    return ids;
+  };
+
+  // A unit-less module with no course is a UE header the iTeam import stored as a module (U1.1
+  // "Sciences Fondamentales I", coefficient = the UE's): it can never hold a mark, so it is not a
+  // PV column — it only showed as an "Uncategorized" block of dashes (feedback #556).
+  const curriculum = (curRes.payload as unknown as CurriculumResponse).semesters ?? [];
+  const semesters: typeof curriculum = [];
+  for (const sem of curriculum) {
+    const units: typeof sem.units = [];
+    for (const u of sem.units) {
+      if (u.name === 'Uncategorized') {
+        const has = await Promise.all(u.modules.map(async (m) => (await coursesOf(m.id)).length > 0));
+        u.modules = u.modules.filter((_m, i) => has[i]);
+        u.credits = u.modules.reduce((a, m) => a + m.credits, 0);
+      }
+      if (u.modules.length) units.push(u);
+    }
+    if (units.length) semesters.push({ ...sem, units, credits: units.reduce((a, u) => a + u.credits, 0) });
+  }
   if (!semesters.length) return null;
   // The curriculum lists a UE's modules (and the UEs) alphabetically; the PV follows the
   // programme's own order instead — module codes (U1.1.1, U1.1.2, …), UEs by their first module.
@@ -86,12 +113,6 @@ async function semesterBreakdown(
     for (const u of sem.units) u.modules = [...u.modules].sort(byCode);
     sem.units = [...sem.units].sort((a, b) => (a.modules[0] && b.modules[0] ? byCode(a.modules[0], b.modules[0]) : 0));
   }
-
-  // module id → its courses (one fiche per module on the iTeam programme; several are averaged).
-  const coursesOf = async (moduleId: string): Promise<string[]> => {
-    const res = await ctx.request('courses', 'list', 1, { moduleId });
-    return res.ok ? (((res.payload as { courses?: Array<{ id: string }> }).courses) ?? []).map((c) => String(c.id)) : [];
-  };
 
   // Every module's final average per student, from the SAME subject sheet Saisie des notes shows.
   const finalsByCourse = new Map<string, Map<string, number | null>>();

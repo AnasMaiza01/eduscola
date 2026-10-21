@@ -412,6 +412,10 @@ async function main(): Promise<void> {
   const course2 = (await send('POST', '/courses', acme, { name: 'Algèbre', code: 'AL1', credits: 2, teacherId: teacher.id, programId: program.id, moduleId: mod2.id })).body.course;
   // A semester-2 module: must NOT show in the semester-1 breakdown.
   await send('POST', '/modules', acme, { programId: program.id, name: 'Probabilités', code: 'UE3', semester: 2, unit: 'UE S2', coefficient: 1, credits: 3 });
+  // UE headers the iTeam import stored as unit-less, course-less modules (feedback #556): one in a
+  // semester with real UEs, one alone in a year-2 semester. Neither may reach the PV.
+  await send('POST', '/modules', acme, { programId: program.id, name: 'UE Sciences', code: 'U1.1', semester: 1, coefficient: 3, credits: 6 });
+  await send('POST', '/modules', acme, { programId: program.id, name: 'UE Fantôme', code: 'U3.1', studyYear: 2, semester: 1, coefficient: 7, credits: 7 });
   // Ada: algèbre cc 8 / exam 12 under the programme's 50/50 ⇒ 10.
   await send('POST', '/grades', acme, { classId: cls.id, studentId: ada.id, courseId: course2.id, value: 8, category: 'cc' });
   await send('POST', '/grades', acme, { classId: cls.id, studentId: ada.id, courseId: course2.id, value: 12, category: 'exam' });
@@ -423,6 +427,7 @@ async function main(): Promise<void> {
   const unit = sem?.units?.find((u: any) => u.name === 'UE Sciences');
   check('UE carries its modules with their coefficient / ECTS', !!unit && unit.modules.length === 2 && unit.coefficient === 3 && unit.credits === 6);
   check('the semester-2 module is not in the semester-1 breakdown', !sem.units.some((u: any) => u.name === 'UE S2'));
+  check('a unit-less module with no course is not a PV column (no "Uncategorized" block)', !sem.units.some((u: any) => u.name === 'Uncategorized') && sem.credits === 6);
   const adaBd = bd.results.find((r: any) => String(r.studentId) === String(ada.id));
   const alanBd = bd.results.find((r: any) => String(r.studentId) === String(alan.id));
   check('Ada: Algèbre module average = (8 + 12) / 2 = 10', adaBd.moduleAverages[mod2.id] === 10);
