@@ -85,7 +85,9 @@ function pdfText(buf: Buffer): string {
     if (buf[s] === 0x0a) s++;
     const end = buf.indexOf('endstream', s);
     if (end === -1) break;
-    idx = end + 1;
+    // Past the whole keyword: `end + 1` re-found the "stream" inside "endstream" and swallowed the
+    // next real stream (every second page of a multi-page PDF went unread).
+    idx = end + 'endstream'.length;
     let text: string;
     try {
       text = zlib.inflateSync(buf.subarray(s, end)).toString('latin1');
@@ -402,7 +404,7 @@ async function main(): Promise<void> {
   );
 
   // ==========================================================================
-  banner('8. PV broken down by UE → module for one semester');
+  banner('8. PV broken down by semester → UE → module for one study year (feedback #557)');
   // The class joins the programme, whose semester 1 gets one UE of two modules: the existing
   // "Analyse" (coef 2) and a new "Algèbre" (coef 1). Algèbre is graded here with KNOWN values;
   // Analyse's final is read back from the response, because earlier sections keep adding marks.
@@ -410,45 +412,55 @@ async function main(): Promise<void> {
   await send('PATCH', `/modules/${mod.id}`, acme, { unit: 'UE Sciences', coefficient: 2, credits: 4 });
   const mod2 = (await send('POST', '/modules', acme, { programId: program.id, name: 'Algèbre', code: 'UE2', semester: 1, unit: 'UE Sciences', coefficient: 1, credits: 2 })).body.module;
   const course2 = (await send('POST', '/courses', acme, { name: 'Algèbre', code: 'AL1', credits: 2, teacherId: teacher.id, programId: program.id, moduleId: mod2.id })).body.course;
-  // A semester-2 module: must NOT show in the semester-1 breakdown.
-  await send('POST', '/modules', acme, { programId: program.id, name: 'Probabilités', code: 'UE3', semester: 2, unit: 'UE S2', coefficient: 1, credits: 3 });
+  // A semester-2 module of the same year: the PV shows it beside semester 1.
+  const mod3 = (await send('POST', '/modules', acme, { programId: program.id, name: 'Probabilités', code: 'UE3', semester: 2, unit: 'UE S2', coefficient: 1, credits: 3 })).body.module;
+  const course3 = (await send('POST', '/courses', acme, { name: 'Probabilités', code: 'PR1', credits: 3, teacherId: teacher.id, programId: program.id, moduleId: mod3.id })).body.course;
   // UE headers the iTeam import stored as unit-less, course-less modules (feedback #556): one in a
   // semester with real UEs, one alone in a year-2 semester. Neither may reach the PV.
   await send('POST', '/modules', acme, { programId: program.id, name: 'UE Sciences', code: 'U1.1', semester: 1, coefficient: 3, credits: 6 });
   await send('POST', '/modules', acme, { programId: program.id, name: 'UE Fantôme', code: 'U3.1', studyYear: 2, semester: 1, coefficient: 7, credits: 7 });
-  // Ada: algèbre cc 8 / exam 12 under the programme's 50/50 ⇒ 10.
+  // Ada: algèbre cc 8 / exam 12 under the programme's 50/50 ⇒ 10; probabilités 14 / 14 ⇒ 14.
   await send('POST', '/grades', acme, { classId: cls.id, studentId: ada.id, courseId: course2.id, value: 8, category: 'cc' });
   await send('POST', '/grades', acme, { classId: cls.id, studentId: ada.id, courseId: course2.id, value: 12, category: 'exam' });
+  await send('POST', '/grades', acme, { classId: cls.id, studentId: ada.id, courseId: course3.id, value: 14, category: 'cc' });
+  await send('POST', '/grades', acme, { classId: cls.id, studentId: ada.id, courseId: course3.id, value: 14, category: 'exam' });
 
   const bd = (await send('POST', '/deliberation/compute', acme, { classId: cls.id })).body.deliberation;
-  const sem = bd.semester;
-  check('breakdown defaults to the latest semester with marks (year 1, semester 1)', !!sem && sem.studyYear === 1 && sem.semester === 1);
-  check('the programme\'s semesters are listed for the selector', Array.isArray(sem?.available) && sem.available.length === 2);
-  const unit = sem?.units?.find((u: any) => u.name === 'UE Sciences');
+  const yr = bd.year;
+  check('breakdown defaults to the latest study year with marks (year 1)', !!yr && yr.studyYear === 1);
+  check('the PV covers BOTH semesters of the year, in order', yr?.semesters?.length === 2 && yr.semesters[0].semester === 1 && yr.semesters[1].semester === 2);
+  check('the year-2 header-only semester is not offered (available = [1])', JSON.stringify(yr?.available) === '[1]');
+  const s1 = yr?.semesters?.[0];
+  const unit = s1?.units?.find((u: any) => u.name === 'UE Sciences');
   check('UE carries its modules with their coefficient / ECTS', !!unit && unit.modules.length === 2 && unit.coefficient === 3 && unit.credits === 6);
-  check('the semester-2 module is not in the semester-1 breakdown', !sem.units.some((u: any) => u.name === 'UE S2'));
-  check('a unit-less module with no course is not a PV column (no "Uncategorized" block)', !sem.units.some((u: any) => u.name === 'Uncategorized') && sem.credits === 6);
+  check('the semester-2 module is in semester 2, not semester 1', !s1.units.some((u: any) => u.name === 'UE S2') && yr.semesters[1].units[0]?.name === 'UE S2');
+  check('a unit-less module with no course is not a PV column (no "Uncategorized" block)', !s1.units.some((u: any) => u.name === 'Uncategorized') && s1.credits === 6 && yr.credits === 9);
   const adaBd = bd.results.find((r: any) => String(r.studentId) === String(ada.id));
   const alanBd = bd.results.find((r: any) => String(r.studentId) === String(alan.id));
   check('Ada: Algèbre module average = (8 + 12) / 2 = 10', adaBd.moduleAverages[mod2.id] === 10);
+  check('Ada: Probabilités (semester 2) module average = 14', adaBd.moduleAverages[mod3.id] === 14);
   const analyse = adaBd.moduleAverages[mod.id];
-  check('Ada: UE average = Analyse × 2 + Algèbre × 1, over 3', analyse !== null && adaBd.unitAverages['UE Sciences'] === Math.round(((analyse * 2 + 10) / 3) * 100) / 100);
-  check('Ada: semester average equals her only UE', adaBd.semesterAverage === adaBd.unitAverages['UE Sciences']);
+  const adaS1 = adaBd.semesters.find((x: any) => x.semester === 1);
+  const adaS2 = adaBd.semesters.find((x: any) => x.semester === 2);
+  check('Ada: UE average = Analyse × 2 + Algèbre × 1, over 3', analyse !== null && adaS1.unitAverages['UE Sciences'] === Math.round(((analyse * 2 + 10) / 3) * 100) / 100);
+  check('Ada: semester 1 average equals her only UE', adaS1.average === adaS1.unitAverages['UE Sciences']);
+  check('Ada: semester 2 average = 14', adaS2.average === 14 && adaS2.unitAverages['UE S2'] === 14);
+  const adaYear = Math.round(((analyse * 2 + 10 + 14) / 4) * 100) / 100;
+  check('Ada: year average = every graded module weighted by coefficient', adaBd.yearAverage === adaYear);
+  check('Ada: the year average IS the final average, and the decision / mention follow it',
+    adaBd.finalAverage === adaYear && adaBd.decision === (adaYear >= 10 ? 'admis' : adaYear >= 8 ? 'rattrapage' : 'ajourne'));
   check('Alan: ungraded Algèbre is null, not 0', alanBd.moduleAverages[mod2.id] === null);
   check('modules follow the programme order (by code): UE1 Maths before UE2 Algèbre', unit.modules[0].moduleId === String(mod.id) && unit.modules[1].moduleId === String(mod2.id));
-  check('the decision still comes from finalAverage', adaBd.finalAverage === computed.results.find((r: any) => String(r.studentId) === String(ada.id)).finalAverage || adaBd.decision !== null);
-  check('asking for the other semester returns that semester',
-    (await send('POST', '/deliberation/compute', acme, { classId: cls.id, studyYear: 1, semester: 2 })).body.deliberation.semester?.units?.[0]?.name === 'UE S2');
-  check('a semester the programme lacks → 404', (await send('POST', '/deliberation/compute', acme, { classId: cls.id, studyYear: 5, semester: 1 })).status === 404);
-  const savedSem = (await send('POST', '/deliberation/save', acme, { classId: cls.id, studyYear: 1, semester: 1 })).body.deliberation;
-  check('the saved PV snapshot keeps the breakdown', savedSem.data.semester?.semester === 1 && savedSem.data.results[0].moduleAverages !== undefined);
+  check('a study year the programme lacks → 404', (await send('POST', '/deliberation/compute', acme, { classId: cls.id, studyYear: 5 })).status === 404);
+  const savedYear = (await send('POST', '/deliberation/save', acme, { classId: cls.id, studyYear: 1 })).body.deliberation;
+  check('the saved PV snapshot keeps the year breakdown', savedYear.data.year?.studyYear === 1 && savedYear.data.year.semesters.length === 2 && savedYear.data.results[0].moduleAverages !== undefined);
 
-  const pvSem = await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}&studyYear=1&semester=1`, acme);
-  const pvSemText = pdfText(pvSem.buf);
-  check('semester PV → 200 PDF', pvSem.status === 200 && pvSem.type.includes('application/pdf'));
-  check('semester PV names the semester and its ECTS', pvSemText.includes('Semestre 1'));
-  check('semester PV legend lists the UE and its modules', pvSemText.includes('Sciences') && pvSemText.includes('Maths') && pvSemText.includes('Alg') && pvSemText.includes('coef. 3'));
-  check('semester PV prints Ada\'s Algèbre average', pvSemText.includes('10.00'));
+  const pvYear = await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}&studyYear=1`, acme);
+  const pvYearText = pdfText(pvYear.buf);
+  check('year PV → 200 PDF', pvYear.status === 200 && pvYear.type.includes('application/pdf'));
+  check('year PV has a table per semester', pvYearText.includes('Semestre 1') && pvYearText.includes('Semestre 2'));
+  check('year PV legend lists the UEs and their modules', pvYearText.includes('Sciences') && pvYearText.includes('Maths') && pvYearText.includes('Alg') && pvYearText.includes('Probabilit') && pvYearText.includes('coef. 3'));
+  check('year PV prints Ada\'s Algèbre, Probabilités and year averages', pvYearText.includes('10.00') && pvYearText.includes('14.00') && pvYearText.includes(adaYear.toFixed(2)));
 
   // ==========================================================================
   banner('Deliberation plugin — E2E');

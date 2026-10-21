@@ -15,10 +15,10 @@ import { z } from 'zod';
  * module; both omitted = the latest semester that has marks. They only shape the DISPLAY: the
  * decision keeps coming from `finalAverage`.
  */
+/** `studyYear` = which year of the class's programme the PV covers (both of its semesters). */
 export const ComputeDeliberationSchema = z.object({
   classId: z.string().min(1),
   studyYear: z.number().int().min(1).optional(),
-  semester: z.number().int().min(1).max(2).optional(),
 });
 export type ComputeDeliberationDto = z.infer<typeof ComputeDeliberationSchema>;
 
@@ -46,12 +46,21 @@ export interface DeliberationStudentResult {
   finalAverage: number | null;
   decision: DeliberationDecision | null; // null when the student has no grades at all
   mention: DeliberationMention;
-  /** Final average of each module of the chosen semester, by module id (null = no mark). Absent on older snapshots. */
+  /** Final average of each module of the study year, by module id (null = no mark). Absent on older snapshots. */
   moduleAverages?: Record<string, number | null>;
-  /** Average of each UE of the chosen semester, by UE name — its modules' averages weighted by coefficient. */
+  /** Per semester of the study year: each UE's average (by UE name) and the semester's, weighted by coefficient. */
+  semesters?: DeliberationStudentSemester[];
+  /** The year's average over every graded module, weighted by coefficient — the PV's "Moyenne"; when set it is also `finalAverage`. */
+  yearAverage?: number | null;
+  /** Older (single-semester) snapshots only. */
   unitAverages?: Record<string, number | null>;
-  /** The semester's average over every graded module, weighted by coefficient. */
   semesterAverage?: number | null;
+}
+
+export interface DeliberationStudentSemester {
+  semester: number;
+  unitAverages: Record<string, number | null>;
+  average: number | null;
 }
 
 /** A module column of the PV — the curriculum's own coefficient / ECTS, as on the programme page. */
@@ -75,14 +84,20 @@ export interface DeliberationUnitColumn {
   modules: DeliberationModuleColumn[];
 }
 
-/** The semester the PV is broken down by, plus every semester the programme offers. */
+/** One semester of the year the PV covers. */
 export interface DeliberationSemester {
-  studyYear: number;
   semester: number;
   /** Sum of the semester's ECTS (30 on the iTeam programme). */
   credits: number;
   units: DeliberationUnitColumn[];
-  available: Array<{ studyYear: number; semester: number }>;
+}
+
+/** The study year the PV is broken down by (every semester of it), plus every year the programme offers. */
+export interface DeliberationYear {
+  studyYear: number;
+  credits: number;
+  semesters: DeliberationSemester[];
+  available: number[];
 }
 
 export interface DeliberationData {
@@ -98,7 +113,9 @@ export interface DeliberationData {
     classAverage: number | null;
   };
   /** Absent when the class has no programme or the programme has no modules, and on older snapshots. */
-  semester?: DeliberationSemester;
+  year?: DeliberationYear;
+  /** Older (single-semester) snapshots only. */
+  semester?: { studyYear: number; semester: number };
 }
 
 export interface DeliberationResponse {

@@ -721,16 +721,15 @@ export class DocumentsController {
   private async deliberationFor(
     classId: string | undefined,
     pdfScope: Awaited<ReturnType<ScopeService['resolve']>>,
-    pick: { studyYear?: string; semester?: string } = {},
+    pick: { studyYear?: string } = {},
   ) {
     if (!classId) throw new BadRequestException('classId is required');
     this.scope.assertClass(pdfScope, classId);
     const meta = await this.classMeta(classId);
-    // The semester the PV is broken down by (?studyYear=&semester=); both or neither.
+    // The study year the PV is broken down by (?studyYear=, both of its semesters).
     const studyYear = Number(pick.studyYear);
-    const sem = Number(pick.semester);
-    const semester = Number.isInteger(studyYear) && studyYear > 0 && Number.isInteger(sem) && sem > 0 ? { studyYear, semester: sem } : {};
-    const { deliberation } = await this.call('deliberation', 'compute', { classId, ...semester });
+    const year = Number.isInteger(studyYear) && studyYear > 0 ? { studyYear } : {};
+    const { deliberation } = await this.call('deliberation', 'compute', { classId, ...year });
     return { data: deliberation as any, meta };
   }
 
@@ -1246,10 +1245,10 @@ export class DocumentsController {
       case 'deliberation-pv':
       case 'deliberation-laureat':
       case 'deliberation-rattrapage': {
-        const { data, meta } = await this.deliberationFor(classId, pdfScope, { studyYear, semester });
+        const { data, meta } = await this.deliberationFor(classId, pdfScope, { studyYear });
         const results = (data.results ?? []) as any[];
         if (kind === 'deliberation-pv') {
-          buffer = await this.pdf.deliberationPv(header, meta, { results, summary: data.summary, semester: data.semester });
+          buffer = await this.pdf.deliberationPv(header, meta, { results, summary: data.summary, year: data.year });
           filename = `pv-deliberation-${classId}.pdf`;
         } else if (kind === 'deliberation-laureat') {
           buffer = await this.pdf.deliberationLaureat(header, meta, results.filter((r) => r.decision === 'admis'));
