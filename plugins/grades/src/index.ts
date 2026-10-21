@@ -59,7 +59,7 @@ interface GradeRow {
   coefficient: number;
   date: string;
   teacher_id: string | null;
-  category: 'cc' | 'tp' | 'exam' | 'rattrapage' | 'project';
+  category: 'cc' | 'tp' | 'exam' | 'rattrapage' | 'project' | 'final';
   academic_year_id: string | null;
   course_id: string | null;
   semester: string | null;

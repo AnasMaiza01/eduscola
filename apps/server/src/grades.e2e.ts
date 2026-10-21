@@ -358,6 +358,31 @@ async function main(): Promise<void> {
   }
 
   // ==========================================================================
+  banner('8c. PV mark — a jury PV\'s subject average carried over as-is (iTeam PV import)');
+  {
+    const tag = Date.now().toString(36);
+    const program = (await send('POST', '/programs', acme, { name: 'PV E2E', code: `PV-${tag}`, gradeFormula: 'CC_10_DS_30_EX_60' })).body.program;
+    const mod = (await send('POST', '/modules', acme, { programId: String(program.id), name: 'Analyse PV', code: `PV-M-${tag}`, semester: 1, regime: 'MX' })).body.module;
+    const pvCourse = (await send('POST', '/courses', acme, { name: 'Analyse PV', code: `PV-C-${tag}`, credits: 4, moduleId: String(mod.id) })).body.course;
+    const pvClass = (await send('POST', '/classes', acme, {
+      courseId: pvCourse.id, teacherId: mathTeacher.id, name: 'PV E2E', startDate: '2026-09-01', endDate: '2026-12-15', room: 'A-302', capacity: 40,
+    })).body.class;
+    await send('POST', `/classes/${pvClass.id}/students`, acme, { studentId: stu[3].id });
+    await send('POST', `/classes/${pvClass.id}/students`, acme, { studentId: stu[4].id });
+    const bulk = await send('POST', '/grades/bulk', acme, { classId: pvClass.id, courseId: String(pvCourse.id), category: 'final', semester: 'S1', grades: [{ studentId: stu[3].id, value: 13.47 }] });
+    check("bulk entry accepts category 'final'", bulk.ok && bulk.body.count === 1 && bulk.body.grades?.[0]?.category === 'final');
+    // A stray exam mark must not move the jury's average.
+    await send('POST', '/grades', acme, { classId: pvClass.id, courseId: String(pvCourse.id), studentId: stu[3].id, value: 2, category: 'exam' });
+    const pv = (await send('GET', `/grades/subject-sheet?classId=${pvClass.id}&courseId=${pvCourse.id}`, acme)).body.sheet;
+    const row3 = (pv?.students ?? []).find((r: any) => String(r.studentId) === String(stu[3].id));
+    const row4 = (pv?.students ?? []).find((r: any) => String(r.studentId) === String(stu[4].id));
+    check('PV mark 13.47 → Moyenne SP = Moyenne finale = 13.47 under a Mixte formula', row3?.principale === 13.47 && row3?.final === 13.47);
+    check('no PV mark → null (ungraded)', row4 && row4.final === null);
+    await send('DELETE', `/modules/${mod.id}`, acme);
+    await send('DELETE', `/programs/${program.id}`, acme);
+  }
+
+  // ==========================================================================
   banner('9. Publication — student-facing visibility gate');
   const pubBefore = (await send('GET', `/grades/publication?classId=${mathClass.id}`, acme)).body.publications as any[];
   check('publication before publish → published false', pubBefore?.[0]?.published === false);

@@ -3,9 +3,11 @@ import { blankToUndefined } from './zod-optional-id';
 
 /**
  * Grade categories (iteam parity): continuous control, practical work, supervised test (DS —
- * devoir surveillé, feedback #511), final exam, makeup, project.
+ * devoir surveillé, feedback #511), final exam, makeup, project — and 'final', the subject's
+ * average as a jury PV prints it, for results carried over from a PV that gives no CC/DS/exam
+ * breakdown (the iTeam PV import): it IS the subject's average, nothing is recomputed from it.
  */
-export const GRADE_CATEGORIES = ['cc', 'tp', 'ds', 'exam', 'rattrapage', 'project'] as const;
+export const GRADE_CATEGORIES = ['cc', 'tp', 'ds', 'exam', 'rattrapage', 'project', 'final'] as const;
 export type GradeCategory = (typeof GRADE_CATEGORIES)[number];
 
 export const GRADE_SEMESTERS = ['S1', 'S2'] as const;
@@ -106,6 +108,9 @@ export function computeGradeAverages(marks: GradeMark[], weights: GradeFormulaWe
   const ds = markAverage(marks.filter((g) => g.category === 'ds'));
   const exam = markAverage(marks.filter((g) => g.category === 'exam'));
   const rattrapage = markAverage(marks.filter((g) => g.category === 'rattrapage'));
+  // A PV mark is the jury's final average for the subject: it stands as both averages.
+  const pv = markAverage(marks.filter((g) => g.category === 'final'));
+  if (pv !== null) return { cc, tp, ds, exam, rattrapage, principale: pv, final: pv };
 
   const blend = (examComponent: number | null): number | null => {
     const parts = [

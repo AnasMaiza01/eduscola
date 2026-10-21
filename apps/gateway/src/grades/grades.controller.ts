@@ -225,12 +225,12 @@ export class GradesController {
 
   /**
    * Exam marks — the exam itself and its retake — are entered by the pedagogical service, never by
-   * the teacher (feedback #517). A teacher keeps CC, DS, TP, quizzes, homework and projects. Enforced
+   * the teacher (feedback #517), and so is a PV mark (the jury's final average). A teacher keeps CC, DS, TP, quizzes, homework and projects. Enforced
    * here, not only by hiding the option in the form: the API is reachable without the form.
    */
   private refuseExamMarkFromTeacher(scope: { kind: string }, ...kinds: unknown[]): void {
     if (scope.kind !== 'teacher') return;
-    if (kinds.some((k) => ['exam', 'rattrapage'].includes(String(k ?? '').trim().toLowerCase()))) {
+    if (kinds.some((k) => ['exam', 'rattrapage', 'final'].includes(String(k ?? '').trim().toLowerCase()))) {
       throw new ForbiddenException("L'enseignant ne saisit pas les notes d'examen : elles sont saisies par le service pédagogique.");
     }
   }
