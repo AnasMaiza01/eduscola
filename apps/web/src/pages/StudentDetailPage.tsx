@@ -600,7 +600,9 @@ export function StudentDetailPage() {
                       // `GET /classes` answers with real classes or, on a cohort
                       // tenant, the cohorts — whichever store membership actually
                       // uses here, so the list is always the assignable one.
-                      apiListClasses().then(setClassOptions).catch(() => setClassOptions([]));
+                      // Only the classes of the student's academic year (feedback #563).
+                      apiListClasses(student.academic_year_id != null ? String(student.academic_year_id) : undefined)
+                        .then(setClassOptions).catch(() => setClassOptions([]));
                     }}
                     title="Assign this student to a class"
                   >
@@ -807,6 +809,7 @@ export function StudentDetailPage() {
                       cohorts={cohorts}
                       academicYears={academicYears}
                       programId={form.program_id ?? ''}
+                      academicYearId={form.academic_year_id ?? ''}
                       onChange={(v) =>
                         setForm((p) => {
                           const next = { ...p, [f.key as string]: v };
@@ -814,6 +817,11 @@ export function StudentDetailPage() {
                           if (f.key === 'program_id' && next.class_id) {
                             const c = cohorts.find((x) => String(x.id) === String(next.class_id));
                             if (c && c.program_id != null && String(c.program_id) !== String(v)) next.class_id = '';
+                          }
+                          // Likewise for a class that belongs to another academic year.
+                          if (f.key === 'academic_year_id' && next.class_id && v) {
+                            const c = cohorts.find((x) => String(x.id) === String(next.class_id));
+                            if (c && c.academic_year_id != null && String(c.academic_year_id) !== String(v)) next.class_id = '';
                           }
                           return next;
                         })
@@ -1733,7 +1741,7 @@ function StatusBadge({ status }: { status: 'pending' | 'approved' | 'rejected' }
 }
 
 function FieldInput({
-  def, value, programs, cohorts, academicYears, programId, onChange,
+  def, value, programs, cohorts, academicYears, programId, academicYearId, onChange,
 }: {
   def: FieldDef;
   value: string;
@@ -1742,6 +1750,8 @@ function FieldInput({
   academicYears: Array<{ id: string; name: string }>;
   /** Selected programme: the class list narrows to its classes. */
   programId: string;
+  /** The student's academic year: the class list narrows to the classes of that year (feedback #563). */
+  academicYearId: string;
   onChange: (v: string) => void;
 }) {
   if (def.kind === 'bool') {
@@ -1826,9 +1836,12 @@ function FieldInput({
     // saving an unrelated field can't silently clear the class.
     // Only the selected programme's classes are offered; the class already
     // stored stays listed so an unrelated save can't clear it.
-    const offered = programId
-      ? cohorts.filter((c) => String(c.program_id ?? '') === String(programId) || String(c.id) === value)
-      : cohorts;
+    // Same for the academic year: last year's classes (and undated leftovers) are not offered for
+    // this year's student — only the ones that exist in the student's year.
+    const offered = cohorts.filter((c) =>
+      String(c.id) === value
+      || ((!programId || String(c.program_id ?? '') === String(programId))
+        && (!academicYearId || String(c.academic_year_id ?? '') === String(academicYearId))));
     const known = cohorts.some((c) => String(c.id) === value);
     return (
       <select className="field" value={value} onChange={(e) => onChange(e.target.value)}>
