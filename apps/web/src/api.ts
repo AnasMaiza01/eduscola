@@ -6665,11 +6665,30 @@ export async function apiOpenDocumentPdf(
   params: { studentId?: string; paymentId?: string; invoiceId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string; academicYearId?: string; studyYear?: string; semester?: string },
 ): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
-  const res = await fetch(`${BASE}/documents/pdf/${kind}?${qs}`, { headers: authHeader() });
-  if (!res.ok) await documentError(res, 'Failed to generate the PDF');
-  const blob = await res.blob();
+  // Open the tab NOW, inside the click's user activation: a PV renders for 10+ s, and a window.open()
+  // after that await is silently popup-blocked — the button then "does nothing" (feedback #560).
+  const tab = window.open('', '_blank');
+  let blob: Blob;
+  try {
+    const res = await fetch(`${BASE}/documents/pdf/${kind}?${qs}`, { headers: authHeader() });
+    if (!res.ok) await documentError(res, 'Failed to generate the PDF');
+    blob = await res.blob();
+  } catch (e) {
+    tab?.close();
+    throw e;
+  }
   const url = URL.createObjectURL(blob);
-  window.open(url, '_blank');
+  if (tab) {
+    tab.location.href = url;
+  } else {
+    // Popups blocked outright: save the file instead of doing nothing.
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${kind}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
