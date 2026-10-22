@@ -11,6 +11,7 @@ import {
 import { SetPasswordModal } from '../components/SetPasswordModal';
 import { StudentAvatar } from '../components/StudentAvatar';
 import { useStudentPhotos } from '../hooks/useStudentPhotos';
+import { usePersistedState } from '../hooks/usePersistedState';
 import { downloadCsv } from '../utils/exportCsv';
 import { useSubscription } from '../subscription';
 import { useAuth } from '../auth';
@@ -121,7 +122,10 @@ function StaffStudentsPage() {
   const [programId, setProgramId] = useState('');
   const [programs, setPrograms] = useState<Program[]>([]);
   const [saving, setSaving] = useState(false);
-  const [query, setQuery] = useState('');
+  // Search, filters and page outlive a visit to a student's record (feedback #564); one set per
+  // school and account.
+  const listKey = `eduscola.students.${user?.tenantId ?? ''}.${user?.userId ?? ''}`;
+  const [query, setQuery] = usePersistedState<string>(`${listKey}.q`, '');
   const [password, setPassword] = useState('');
   const [emailLogin, setEmailLogin] = useState(false);
   const [pwTarget, setPwTarget] = useState<Student | null>(null);
@@ -136,10 +140,10 @@ function StaffStudentsPage() {
       document.body.style.overflow = prevOverflow;
     };
   }, [deleting]);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePersistedState<number>(`${listKey}.page`, 1);
   // Server-side list filters (the gateway forwards them to the plugin).
-  const [classFilter, setClassFilter] = useState('');
-  const [nationalityFilter, setNationalityFilter] = useState('');
+  const [classFilter, setClassFilter] = usePersistedState<string>(`${listKey}.class`, '');
+  const [nationalityFilter, setNationalityFilter] = usePersistedState<string>(`${listKey}.nationality`, '');
 
   /**
    * Search + pagination are CLIENT-side: the gateway's GET /students returns the
