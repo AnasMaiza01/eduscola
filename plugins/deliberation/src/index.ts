@@ -4,6 +4,7 @@ import {
   PluginExecutionContext,
   ComputeDeliberationSchema,
   DeliberationData,
+  DeliberationSession,
   DeliberationResponse,
   DeliberationStudentResult,
   DeliberationStudentSemester,
@@ -14,6 +15,9 @@ import {
   computeGradeAverages,
   deliberationDecision,
   deliberationMention,
+  compareStudentNames,
+  engineeringDecision,
+  ENGINEERING_UE_FLOOR,
   PV_STATUSES,
   PvStatus,
   UpdatePvStatusSchema,
@@ -27,7 +31,9 @@ import {
  * Per student: CC average (categories cc+project) and exam average, weighted
  * by the program's 'CC_40_EX_60' formula; a rattrapage average REPLACES the
  * exam component when better. Decisions: ≥10 admis, ≥8 rattrapage, <8 ajourné;
- * mentions Passable/AB/B/TB. save() stores the whole result as a JSONB
+ * mentions Passable/AB/B/TB. An engineering programme (level 'Ingénieur') instead follows
+ * engineeringDecision() — year ≥ 10 and no UE < 8, admission with credit in the resit session — and
+ * the `session` (principale | rattrapage) picks which marks the module averages come from (#559). save() stores the whole result as a JSONB
  * snapshot (like transcripts) so the PV stays stable; validatePV flags it.
  * The PV is also broken down by UE → module for one study year of the class's programme, both
  * semesters side by side (yearBreakdown): each module's final average is the grades plugin's own
@@ -77,6 +83,9 @@ async function yearBreakdown(
   programId: string | null,
   studentIds: string[],
   pick: { studyYear?: number },
+  // Which of the subject sheet's averages a module takes: 'final' (CC and DS kept, the better of the
+  // two exams — what Saisie des notes shows) or 'principale' (the first session alone).
+  field: 'final' | 'principale' = 'final',
 ): Promise<{ year: DeliberationYear; perStudent: Map<string, Pick<DeliberationStudentResult, 'moduleAverages' | 'semesters' | 'yearAverage'>> } | null> {
   if (!programId) return null;
   const curRes = await ctx.request('modules', 'getCurriculum', 1, { programId });
@@ -125,8 +134,8 @@ async function yearBreakdown(
     const hit = finalsByCourse.get(courseId);
     if (hit) return hit;
     const res = await ctx.request('grades', 'getSubjectSheet', 1, { classId, courseId });
-    const rows = res.ok ? (((res.payload as { sheet?: { students?: Array<{ studentId: string; final: number | null }> } }).sheet?.students) ?? []) : [];
-    const m = new Map(rows.map((r) => [String(r.studentId), r.final] as const));
+    const rows = res.ok ? (((res.payload as { sheet?: { students?: Array<{ studentId: string; final: number | null; principale: number | null }> } }).sheet?.students) ?? []) : [];
+    const m = new Map(rows.map((r) => [String(r.studentId), r[field]] as const));
     finalsByCourse.set(courseId, m);
     return m;
   };
@@ -271,7 +280,7 @@ const deliberation: PluginModule = {
     const compute = async (
       ctx: PluginExecutionContext,
       classId: string,
-      pick: { studyYear?: number } = {},
+      pick: { studyYear?: number; session?: DeliberationSession } = {},
     ): Promise<DeliberationData> => {
       const clsRes = await ctx.request('classes', 'getById', 1, { id: classId });
       const cls = clsRes.ok ? (clsRes.payload as { class?: { name?: string; program_id?: string | null } }).class : null;
@@ -279,7 +288,7 @@ const deliberation: PluginModule = {
 
       const rosterRes = await ctx.request('classes', 'getStudents', 1, { id: classId });
       const roster = rosterRes.ok
-        ? (((rosterRes.payload as { students?: Array<{ id: string; name?: string }> }).students) ?? [])
+        ? (((rosterRes.payload as { students?: Array<{ id: string; name?: string; first_name?: string | null; last_name?: string | null }> }).students) ?? [])
         : [];
 
       const gradesRes = await ctx.request('grades', 'getByClass', 1, { classId });
@@ -338,6 +347,8 @@ const deliberation: PluginModule = {
         return {
           studentId: sid,
           studentName: student.name ?? null,
+          firstName: student.first_name ?? null,
+          lastName: student.last_name ?? null,
           gradeFormula: formulaStr,
           ccAverage: round2(cc),
           examAverage: round2(exam),
@@ -348,17 +359,54 @@ const deliberation: PluginModule = {
         };
       });
 
-      const breakdown = await yearBreakdown(ctx, classId, cls.program_id ?? null, results.map((r) => r.studentId), pick);
+      // A PV lists the class alphabetically — last name, then first name (the default order; a reader
+      // applying the school's own name order re-sorts from firstName / lastName) — not by enrolment.
+      results.sort((a, b) =>
+        compareStudentNames(
+          { name: a.studentName, first_name: a.firstName, last_name: a.lastName },
+          { name: b.studentName, first_name: b.firstName, last_name: b.lastName },
+          'last',
+        ));
+
+      // The engineering cycle (programme level 'Ingénieur') has its own jury rules and a session
+      // choice (feedback #559); every other programme keeps the one ≥10 / ≥8 rule.
+      let engineering = false;
+      if (cls.program_id) {
+        const progRes = await ctx.request('programs', 'getById', 1, { id: cls.program_id });
+        const level = progRes.ok ? (progRes.payload as { program?: { level?: string | null } }).program?.level : null;
+        engineering = (level ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase() === 'ingenieur';
+      }
+      const session: DeliberationSession = pick.session ?? 'principale';
+      const { session: _session, ...yearPick } = pick;
+
+      const breakdown = await yearBreakdown(
+        ctx, classId, cls.program_id ?? null, results.map((r) => r.studentId), yearPick,
+        engineering && session === 'principale' ? 'principale' : 'final',
+      );
       if (breakdown) {
+        const creditOf = new Map<string, number>();
+        for (const sem of breakdown.year.semesters) for (const u of sem.units) for (const m of u.modules) creditOf.set(m.moduleId, m.credits);
         for (const r of results) {
           Object.assign(r, breakdown.perStudent.get(r.studentId));
           if (r.yearAverage !== null && r.yearAverage !== undefined) {
             r.finalAverage = r.yearAverage;
-            r.decision = deliberationDecision(r.yearAverage);
-            r.mention = deliberationMention(r.yearAverage);
+            if (engineering) {
+              const ues = (r.semesters ?? []).flatMap((x) => Object.entries(x.unitAverages));
+              r.ueBelowFloor = ues.filter(([, v]) => v !== null && v < ENGINEERING_UE_FLOOR).map(([name]) => name);
+              // ECTS of the modules the student has a mark in and has not validated (< 10).
+              r.creditsOwed = Object.entries(r.moduleAverages ?? {})
+                .filter(([, v]) => v !== null && v < 10)
+                .reduce((a, [id]) => a + (creditOf.get(id) ?? 0), 0);
+              r.decision = engineeringDecision(r.yearAverage, ues.map(([, v]) => v), r.creditsOwed, session);
+              r.mention = r.decision === 'admis' || r.decision === 'admis_credit' ? deliberationMention(r.yearAverage) : null;
+            } else {
+              r.decision = deliberationDecision(r.yearAverage);
+              r.mention = deliberationMention(r.yearAverage);
+            }
           }
         }
       }
+      const rules = engineering && breakdown ? ({ rules: 'ingenieur', session } as const) : {};
 
       const graded = results.filter((r) => r.finalAverage !== null);
       return {
@@ -370,9 +418,16 @@ const deliberation: PluginModule = {
           admis: results.filter((r) => r.decision === 'admis').length,
           rattrapage: results.filter((r) => r.decision === 'rattrapage').length,
           ajourne: results.filter((r) => r.decision === 'ajourne').length,
+          ...(rules.rules
+            ? {
+                admisCredit: results.filter((r) => r.decision === 'admis_credit').length,
+                redoublant: results.filter((r) => r.decision === 'redoublant').length,
+              }
+            : {}),
           ungraded: results.length - graded.length,
           classAverage: round2(graded.length ? graded.reduce((s, r) => s + (r.finalAverage as number), 0) / graded.length : null),
         },
+        ...rules,
         ...(breakdown ? { year: breakdown.year } : {}),
       };
     };

@@ -12,7 +12,7 @@ import {
   EventBus,
   Database,
 } from '@eduscola/core';
-import { eventSubscriptionSubject, EventEnvelope } from '@eduscola/contracts';
+import { eventSubscriptionSubject, EventEnvelope, engineeringDecision, compareStudentNames } from '@eduscola/contracts';
 import studentsPlugin from '@eduscola/plugin-students';
 import teachersPlugin from '@eduscola/plugin-teachers';
 import coursesPlugin from '@eduscola/plugin-courses';
@@ -461,6 +461,58 @@ async function main(): Promise<void> {
   check('year PV has a table per semester', pvYearText.includes('Semestre 1') && pvYearText.includes('Semestre 2'));
   check('year PV legend lists the UEs and their modules', pvYearText.includes('Sciences') && pvYearText.includes('Maths') && pvYearText.includes('Alg') && pvYearText.includes('Probabilit') && pvYearText.includes('coef. 3'));
   check('year PV prints Ada\'s Algèbre, Probabilités and year averages', pvYearText.includes('10.00') && pvYearText.includes('14.00') && pvYearText.includes(adaYear.toFixed(2)));
+
+  // ==========================================================================
+  banner('9. Engineering cycle rules + session (feedback #559)');
+  check('rule: avg ≥ 10 and no UE < 8 → admis (both sessions)',
+    engineeringDecision(11, [12, 10], 0, 'principale') === 'admis' && engineeringDecision(11, [12, 10], 0, 'rattrapage') === 'admis');
+  check('rule: a UE < 8 in the first session → ajourné, even with avg ≥ 10', engineeringDecision(12, [16, 7.99], 3, 'principale') === 'ajourne');
+  check('rule: avg < 10 → ajourné in both sessions', engineeringDecision(9.5, [10, 9], 0, 'principale') === 'ajourne' && engineeringDecision(9.5, [10, 9], 0, 'rattrapage') === 'ajourne');
+  check('rule: resit, UE < 8, ≤ 4 ECTS owed → admis avec crédit (4 is the limit)',
+    engineeringDecision(11, [16, 6], 4, 'rattrapage') === 'admis_credit' && engineeringDecision(11, [16, 6], 5, 'rattrapage') === 'redoublant');
+  check('rule: a UE with no mark does not trip the floor', engineeringDecision(11, [null, 12], 0, 'principale') === 'admis');
+
+  const progEng = (await send('POST', '/programs', acme, { name: 'Ingénieur Info', code: 'ING1', level: 'Ingénieur', gradeFormula: 'CC_50_EX_50' })).body.program;
+  await send('PATCH', `/classes/${cls.id}`, acme, { programId: progEng.id });
+  const modA = (await send('POST', '/modules', acme, { programId: progEng.id, name: 'Systèmes', code: 'E1', semester: 1, unit: 'UE A', coefficient: 1, credits: 4 })).body.module;
+  const modB = (await send('POST', '/modules', acme, { programId: progEng.id, name: 'Réseaux', code: 'E2', semester: 1, unit: 'UE B', coefficient: 1, credits: 3 })).body.module;
+  const courseA = (await send('POST', '/courses', acme, { name: 'Systèmes', code: 'SY1', credits: 4, teacherId: teacher.id, programId: progEng.id, moduleId: modA.id })).body.course;
+  const courseB = (await send('POST', '/courses', acme, { name: 'Réseaux', code: 'RE1', credits: 3, teacherId: teacher.id, programId: progEng.id, moduleId: modB.id })).body.course;
+  // Ada: UE A = 16, UE B = 6 ⇒ year average 11, but UE B is under the 8/20 floor.
+  for (const [c, v] of [[courseA, 16], [courseB, 6]] as const) {
+    await send('POST', '/grades', acme, { classId: cls.id, studentId: ada.id, courseId: c.id, value: v, category: 'cc' });
+    await send('POST', '/grades', acme, { classId: cls.id, studentId: ada.id, courseId: c.id, value: v, category: 'exam' });
+  }
+  const adaOf = (d: any) => d.results.find((r: any) => String(r.studentId) === String(ada.id));
+  const eng1 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id })).body.deliberation;
+  check('engineering class → rules flagged, session defaults to principale', eng1.rules === 'ingenieur' && eng1.session === 'principale');
+  check('principale: avg 11 but UE B = 6 < 8 → ajourné, UE B named', adaOf(eng1).finalAverage === 11 && adaOf(eng1).decision === 'ajourne' && adaOf(eng1).ueBelowFloor?.[0] === 'UE B');
+  check('an ajourné student gets no mention', adaOf(eng1).mention === null);
+  const eng2 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
+  check('rattrapage: UE B still < 8, 3 ECTS owed (≤ 4) → admis avec crédit', adaOf(eng2).decision === 'admis_credit' && adaOf(eng2).creditsOwed === 3 && adaOf(eng2).mention === 'Passable');
+  check('summary counts admis avec crédit', eng2.summary.admisCredit >= 1 && eng2.summary.redoublant === 0);
+  await send('PATCH', `/modules/${modB.id}`, acme, { credits: 5 });
+  const eng3 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
+  check('rattrapage: 5 ECTS owed (> 4) → redoublant, even with avg ≥ 10', adaOf(eng3).decision === 'redoublant' && adaOf(eng3).creditsOwed === 5 && eng3.summary.redoublant >= 1);
+  // A resit mark of 12 on Réseaux: CC kept (6), the better exam (12) counts ⇒ 9, so UE B clears the floor.
+  await send('POST', '/grades', acme, { classId: cls.id, studentId: ada.id, courseId: courseB.id, value: 12, category: 'rattrapage' });
+  const eng4 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
+  const eng5 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, session: 'principale' })).body.deliberation;
+  check('rattrapage: CC kept + better exam ⇒ UE B 9, avg 12.5 → admis', adaOf(eng4).finalAverage === 12.5 && adaOf(eng4).decision === 'admis');
+  check('principale ignores the resit mark → still ajourné at 11', adaOf(eng5).finalAverage === 11 && adaOf(eng5).decision === 'ajourne');
+  const engSaved = (await send('POST', '/deliberation/save', acme, { classId: cls.id, session: 'rattrapage' })).body.deliberation;
+  check('the saved snapshot keeps the rules and session', engSaved.data.rules === 'ingenieur' && engSaved.data.session === 'rattrapage');
+  const engPv = pdfText((await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}&studyYear=1&session=rattrapage`, acme)).buf);
+  check('PV titles the session and shows the credit / repeat counts', engPv.includes('SESSION DE RATTRAPAGE') && engPv.includes('Redoublants'));
+  const engResit = await getPdf(`/documents/pdf/deliberation-rattrapage?classId=${cls.id}`, acme);
+  check('resit convocation (engineering) lists the first-session failures', engResit.status === 200 && pdfText(engResit.buf).includes('Total convoqu'));
+  // The PV lists the class by last name then first name (feedback #562), not by enrolment order.
+  const asNamed = (r: any) => ({ name: r.studentName, first_name: r.firstName, last_name: r.lastName });
+  const sortedIds = [...eng1.results].sort((x: any, y: any) => compareStudentNames(asNamed(x), asNamed(y), 'last')).map((r: any) => r.studentId);
+  check('PV results are alphabetical (last name, then first name) and carry the name parts',
+    eng1.results.length > 1 && JSON.stringify(eng1.results.map((r: any) => r.studentId)) === JSON.stringify(sortedIds) && eng1.results.every((r: any) => 'firstName' in r && 'lastName' in r));
+  // Back to the standard rule for the sections that follow / re-runs.
+  await send('PATCH', `/classes/${cls.id}`, acme, { programId: program.id });
 
   // ==========================================================================
   banner('Deliberation plugin — E2E');

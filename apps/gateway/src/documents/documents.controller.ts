@@ -721,7 +721,8 @@ export class DocumentsController {
   private async deliberationFor(
     classId: string | undefined,
     pdfScope: Awaited<ReturnType<ScopeService['resolve']>>,
-    pick: { studyYear?: string } = {},
+    pick: { studyYear?: string; session?: string } = {},
+    nameOrder: StudentNameOrder = 'last',
   ) {
     if (!classId) throw new BadRequestException('classId is required');
     this.scope.assertClass(pdfScope, classId);
@@ -729,8 +730,17 @@ export class DocumentsController {
     // The study year the PV is broken down by (?studyYear=, both of its semesters).
     const studyYear = Number(pick.studyYear);
     const year = Number.isInteger(studyYear) && studyYear > 0 ? { studyYear } : {};
-    const { deliberation } = await this.call('deliberation', 'compute', { classId, ...year });
-    return { data: deliberation as any, meta };
+    // Only the engineering rules read the session; any other value is dropped rather than forwarded.
+    const session = pick.session === 'principale' || pick.session === 'rattrapage' ? { session: pick.session } : {};
+    const { deliberation } = await this.call('deliberation', 'compute', { classId, ...year, ...session });
+    // The school's name order (feedback #562): the PV, lauréats and résit lists read like Saisie des notes.
+    const data = deliberation as any;
+    const named = (r: any) => ({ name: r.studentName ?? null, first_name: r.firstName ?? null, last_name: r.lastName ?? null });
+    data.results = ((data.results ?? []) as any[])
+      .slice()
+      .sort((a, b) => compareStudentNames(named(a), named(b), nameOrder))
+      .map((r) => ({ ...r, studentName: studentDisplayName(named(r), nameOrder) }));
+    return { data, meta };
   }
 
   // ---------------------------------------------------------- PDFs ---------
@@ -767,6 +777,7 @@ export class DocumentsController {
     @Query('courseId') courseId: string | undefined,
     @Query('academicYearId') academicYearId: string | undefined,
     @Query('studyYear') studyYear: string | undefined,
+    @Query('session') session: string | undefined,
     @Res() res: any,
   ) {
     const ctx = this.context.get();
@@ -1245,19 +1256,24 @@ export class DocumentsController {
       case 'deliberation-pv':
       case 'deliberation-laureat':
       case 'deliberation-rattrapage': {
-        const { data, meta } = await this.deliberationFor(classId, pdfScope, { studyYear });
+        // The resit convocation is always drawn from the first session's outcome.
+        const pvNameOrder: StudentNameOrder = (tenant as { student_name_order?: string } | null)?.student_name_order === 'first' ? 'first' : 'last';
+        const { data, meta } = await this.deliberationFor(classId, pdfScope, { studyYear, session: kind === 'deliberation-rattrapage' ? 'principale' : session }, pvNameOrder);
         const results = (data.results ?? []) as any[];
         if (kind === 'deliberation-pv') {
-          buffer = await this.pdf.deliberationPv(header, meta, { results, summary: data.summary, year: data.year });
+          buffer = await this.pdf.deliberationPv(header, meta, { results, summary: data.summary, year: data.year, rules: data.rules, session: data.session });
           filename = `pv-deliberation-${classId}.pdf`;
         } else if (kind === 'deliberation-laureat') {
-          buffer = await this.pdf.deliberationLaureat(header, meta, results.filter((r) => r.decision === 'admis'));
+          buffer = await this.pdf.deliberationLaureat(header, meta, results.filter((r) => r.decision === 'admis' || r.decision === 'admis_credit'));
           filename = `laureats-${classId}.pdf`;
         } else {
           // 'rattrapage', NOT "everything under 10": a student below 8 is
           // `ajourne` and is NOT summoned to the resit. Summoning them would be
           // an administratively wrong document.
-          buffer = await this.pdf.deliberationRattrapage(header, meta, results.filter((r) => r.decision === 'rattrapage'));
+          // Engineering cycle: whoever did not validate the year in the first session sits the resit
+          // (that is `ajourne` there, whatever the average); elsewhere only the 8–10 band does.
+          const resitDecision = data.rules === 'ingenieur' ? 'ajourne' : 'rattrapage';
+          buffer = await this.pdf.deliberationRattrapage(header, meta, results.filter((r) => r.decision === resitDecision));
           filename = `rattrapage-${classId}.pdf`;
         }
         break;

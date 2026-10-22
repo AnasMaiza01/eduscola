@@ -1039,6 +1039,8 @@ export class PdfService {
     admis: 'Admis',
     rattrapage: 'Rattrapage',
     ajourne: 'Ajourné',
+    admis_credit: 'Admis avec crédit',
+    redoublant: 'Redoublant',
   };
 
   /**
@@ -1062,7 +1064,10 @@ export class PdfService {
         semesters?: Array<{ semester: number; unitAverages: Record<string, number | null>; average: number | null }>;
         yearAverage?: number | null;
       }>;
-      summary?: { total: number; admis: number; rattrapage: number; ajourne: number; ungraded: number; classAverage: number | null };
+      summary?: { total: number; admis: number; rattrapage: number; ajourne: number; admisCredit?: number; redoublant?: number; ungraded: number; classAverage: number | null };
+      /** Engineering jury rules (and the session they were computed for); absent = the standard rule. */
+      rules?: string;
+      session?: string;
       /** The study year the PV is broken down by UE → module, per semester (landscape layout); absent = the flat PV. */
       year?: {
         studyYear: number;
@@ -1082,7 +1087,8 @@ export class PdfService {
   ): Promise<Buffer> {
     const semesters = (data.year?.semesters ?? []).filter((x) => x.units.some((u) => u.modules.length));
     const year = data.year && semesters.length ? data.year : null;
-    const { doc, done } = this.start(header, 'PROCÈS-VERBAL DE DÉLIBÉRATION', year ? { landscape: true, margin: 28 } : {});
+    const sessionTitle = data.rules === 'ingenieur' ? (data.session === 'rattrapage' ? ' — SESSION DE RATTRAPAGE' : ' — SESSION PRINCIPALE') : '';
+    const { doc, done } = this.start(header, `PROCÈS-VERBAL DE DÉLIBÉRATION${sessionTitle}`, year ? { landscape: true, margin: 28 } : {});
     this.classBlock(doc, meta);
     const decisionOf = (r: (typeof data.results)[number]) => (r.decision ? PdfService.DECISION_LABEL[r.decision] ?? r.decision : '—');
 
@@ -1186,7 +1192,10 @@ export class PdfService {
       doc.moveDown(0.8);
       doc.fontSize(10).font('Helvetica-Bold').text('Synthèse');
       doc.font('Helvetica').fontSize(10);
-      doc.text(`Inscrits : ${s.total}    Admis : ${s.admis}    Rattrapage : ${s.rattrapage}    Ajournés : ${s.ajourne}    Non notés : ${s.ungraded}`);
+      const counts = data.rules === 'ingenieur'
+        ? [`Admis : ${s.admis}`, ...(data.session === 'rattrapage' ? [`Admis avec crédit : ${s.admisCredit ?? 0}`, `Redoublants : ${s.redoublant ?? 0}`] : []), `Ajournés : ${s.ajourne}`]
+        : [`Admis : ${s.admis}`, `Rattrapage : ${s.rattrapage}`, `Ajournés : ${s.ajourne}`];
+      doc.text(`Inscrits : ${s.total}    ${counts.join('    ')}    Non notés : ${s.ungraded}`);
       doc.text(`Moyenne de la classe : ${PdfService.fmt(s.classAverage)}/20`);
     }
     this.jurySignatures(doc);

@@ -15,10 +15,19 @@ import { z } from 'zod';
  * module; both omitted = the latest semester that has marks. They only shape the DISPLAY: the
  * decision keeps coming from `finalAverage`.
  */
+/**
+ * The jury session. Only the engineering cycle (programme level 'Ingénieur') follows it — principale
+ * = the first-session marks, rattrapage = CC and DS kept with the better of the two exams (SP / SR);
+ * every other programme keeps its one rule and ignores it. Omitted = principale.
+ */
+export const DELIBERATION_SESSIONS = ['principale', 'rattrapage'] as const;
+export type DeliberationSession = (typeof DELIBERATION_SESSIONS)[number];
+
 /** `studyYear` = which year of the class's programme the PV covers (both of its semesters). */
 export const ComputeDeliberationSchema = z.object({
   classId: z.string().min(1),
   studyYear: z.number().int().min(1).optional(),
+  session: z.enum(DELIBERATION_SESSIONS).optional(),
 });
 export type ComputeDeliberationDto = z.infer<typeof ComputeDeliberationSchema>;
 
@@ -33,12 +42,16 @@ export type PvStatus = (typeof PV_STATUSES)[number];
 export const UpdatePvStatusSchema = z.object({ status: z.enum(PV_STATUSES) });
 export type UpdatePvStatusDto = z.infer<typeof UpdatePvStatusSchema>;
 
-export type DeliberationDecision = 'admis' | 'rattrapage' | 'ajourne';
+/** `admis_credit` (admitted with debts) and `redoublant` only come out of the engineering rules. */
+export type DeliberationDecision = 'admis' | 'rattrapage' | 'ajourne' | 'admis_credit' | 'redoublant';
 export type DeliberationMention = 'Très Bien' | 'Bien' | 'Assez Bien' | 'Passable' | null;
 
 export interface DeliberationStudentResult {
   studentId: string;
   studentName: string | null;
+  /** The student's name parts, so a reader can order / write the name the school's way. Absent on older snapshots. */
+  firstName?: string | null;
+  lastName?: string | null;
   gradeFormula: string;
   ccAverage: number | null;
   examAverage: number | null;
@@ -52,6 +65,10 @@ export interface DeliberationStudentResult {
   semesters?: DeliberationStudentSemester[];
   /** The year's average over every graded module, weighted by coefficient — the PV's "Moyenne"; when set it is also `finalAverage`. */
   yearAverage?: number | null;
+  /** Engineering rules only: the UEs whose average is below the 8/20 floor. */
+  ueBelowFloor?: string[];
+  /** Engineering rules only: ECTS of the graded modules below 10 (what an admission with credit carries as debt). */
+  creditsOwed?: number;
   /** Older (single-semester) snapshots only. */
   unitAverages?: Record<string, number | null>;
   semesterAverage?: number | null;
@@ -109,9 +126,16 @@ export interface DeliberationData {
     admis: number;
     rattrapage: number;
     ajourne: number;
+    /** Engineering rules only. */
+    admisCredit?: number;
+    redoublant?: number;
     ungraded: number;
     classAverage: number | null;
   };
+  /** 'ingenieur' when the class's programme is an engineering cycle and its jury rules were applied. */
+  rules?: 'ingenieur';
+  /** The session the engineering rules were computed for. */
+  session?: DeliberationSession;
   /** Absent when the class has no programme or the programme has no modules, and on older snapshots. */
   year?: DeliberationYear;
   /** Older (single-semester) snapshots only. */
@@ -139,6 +163,33 @@ export interface ModuleDebt {
 export function deliberationDecision(avg: number): DeliberationDecision {
   if (avg >= 10) return 'admis';
   if (avg >= 8) return 'rattrapage';
+  return 'ajourne';
+}
+
+/** Engineering cycle: no UE (group of modules) may average below this. */
+export const ENGINEERING_UE_FLOOR = 8;
+/** Engineering cycle: at most this many ECTS of unvalidated modules still allow an admission with credit. */
+export const ENGINEERING_MAX_CREDITS_OWED = 4;
+
+/**
+ * Engineering-cycle decision (feedback #559). A year is validated when the year average is ≥ 10/20 AND
+ * no UE averages below 8/20.
+ *  - Session principale: validated → admis, otherwise ajourné (the student sits the resit).
+ *  - Session de rattrapage: validated → admis; average ≥ 10 with a UE below 8 → admis with credit when
+ *    the ECTS of the unvalidated modules (`creditsOwed`) are ≤ 4, redoublant above that. An average
+ *    still below 10 stays ajourné — the rule says nothing more about it.
+ */
+export function engineeringDecision(
+  average: number,
+  ueAverages: Array<number | null>,
+  creditsOwed: number,
+  session: DeliberationSession,
+): DeliberationDecision {
+  const belowFloor = ueAverages.some((v) => v !== null && v < ENGINEERING_UE_FLOOR);
+  if (average >= 10 && !belowFloor) return 'admis';
+  if (session === 'rattrapage' && average >= 10) {
+    return creditsOwed <= ENGINEERING_MAX_CREDITS_OWED ? 'admis_credit' : 'redoublant';
+  }
   return 'ajourne';
 }
 
