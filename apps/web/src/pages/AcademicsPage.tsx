@@ -135,7 +135,8 @@ function StaffAcademicsPage() {
     try {
       const ps = await apiListPrograms();
       if (requestId !== programsRequestId.current) return; // superseded by a newer request
-      setPrograms(ps);
+      // The API lists newest first; the filière picker reads "CODE — name", so order it by that (feedback #558).
+      setPrograms([...ps].sort((a, b) => `${a.code} ${a.name}`.localeCompare(`${b.code} ${b.name}`, 'fr', { sensitivity: 'base', numeric: true })));
       setProgramsError(null);
     } catch (e) {
       if (requestId !== programsRequestId.current) return;
