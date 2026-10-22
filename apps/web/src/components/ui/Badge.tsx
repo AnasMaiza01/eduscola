@@ -69,11 +69,11 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   // warning
   pending: 'warning', requested: 'warning', partial: 'warning', 'under-review': 'warning',
   'in-progress': 'warning', in_progress: 'warning', analyzing: 'warning', fixing: 'warning',
-  late: 'warning', rattrapage: 'warning', reviewed: 'warning',
+  late: 'warning', rattrapage: 'warning', reviewed: 'warning', admis_credit: 'warning',
   // danger
   rejected: 'danger', cancelled: 'danger', failed: 'danger', overdue: 'danger',
   'non-compliant': 'danger', unpaid: 'danger', absent: 'danger', suspended: 'danger',
-  ajourne: 'danger',
+  ajourne: 'danger', redoublant: 'danger',
   // info
   scheduled: 'info', submitted: 'info', ready: 'info', ongoing: 'info', open: 'info',
   // neutral

@@ -6847,10 +6847,15 @@ export async function apiCalculateTeacherPaymentFromSessions(teacherId: string, 
 
 // --- Deliberation (jury) ---------------------------------------------------------
 
-export type DeliberationDecision = 'admis' | 'rattrapage' | 'ajourne';
+export type DeliberationDecision = 'admis' | 'rattrapage' | 'ajourne' | 'admis_credit' | 'redoublant';
+/** Engineering cycle only (the other programmes ignore it): the first session, or the resit (CC/DS kept, better exam). */
+export type DeliberationSession = 'principale' | 'rattrapage';
 export interface DeliberationStudentResult {
   studentId: string;
   studentName: string | null;
+  /** Name parts — absent on older saved PVs, which then keep the name as stored. */
+  firstName?: string | null;
+  lastName?: string | null;
   gradeFormula: string;
   ccAverage: number | null;
   examAverage: number | null;
@@ -6862,6 +6867,9 @@ export interface DeliberationStudentResult {
   moduleAverages?: Record<string, number | null>;
   unitAverages?: Record<string, number | null>;
   semesterAverage?: number | null;
+  /** Engineering rules only: the UEs under 8/20, and the ECTS of the graded modules under 10. */
+  ueBelowFloor?: string[];
+  creditsOwed?: number;
 }
 export interface DeliberationModuleColumn {
   moduleId: string;
@@ -6888,7 +6896,10 @@ export interface DeliberationData {
   classId: string;
   className: string | null;
   results: DeliberationStudentResult[];
-  summary: { total: number; admis: number; rattrapage: number; ajourne: number; ungraded: number; classAverage: number | null };
+  summary: { total: number; admis: number; rattrapage: number; ajourne: number; admisCredit?: number; redoublant?: number; ungraded: number; classAverage: number | null };
+  /** 'ingenieur' = the engineering jury rules were applied, for `session`. */
+  rules?: 'ingenieur';
+  session?: DeliberationSession;
   semester?: DeliberationSemester;
 }
 /** PV workflow stage — mirrors packages/contracts/src/deliberation.ts. Sequential; 'draft' is also the reset target. */

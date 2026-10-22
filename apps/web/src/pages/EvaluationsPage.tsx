@@ -142,7 +142,12 @@ function RetakesTab() {
     }
   }
 
-  const eligible = latest ? latest.data.results.filter((r) => r.decision === 'rattrapage') : [];
+  // Engineering cycle: whoever did not validate the year in the first session sits the resit.
+  const eligible = latest
+    ? latest.data.rules === 'ingenieur'
+      ? latest.data.session === 'rattrapage' ? [] : latest.data.results.filter((r) => r.decision === 'ajourne')
+      : latest.data.results.filter((r) => r.decision === 'rattrapage')
+    : [];
   const selectedClass = classes.find((c) => c.id === classId);
 
   async function scheduleSession(e: React.FormEvent) {
