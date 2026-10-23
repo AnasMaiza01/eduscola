@@ -5,6 +5,7 @@ import { PluginRuntime } from '../plugins/plugin-runtime.service';
 import { TenantCacheService } from '../cache/cache.service';
 import { TenantConnectionPoolService } from '../database/tenant-connection-pool.service';
 import { TenantSettingsService } from '../config/tenant-settings.service';
+import { YearSchemaService } from './year-schema.service';
 import { LoggerService } from '@eduscola/bus';
 import { encryptField } from '@eduscola/contracts';
 
@@ -24,6 +25,7 @@ export class ProvisioningService {
     private readonly cache: TenantCacheService,
     private readonly pools: TenantConnectionPoolService,
     private readonly settings: TenantSettingsService,
+    private readonly yearSchemas: YearSchemaService,
     logger: LoggerService,
   ) {
     this.log = logger.forComponent('provisioning');
@@ -238,6 +240,8 @@ export class ProvisioningService {
   /** Irreversible teardown — drops the tenant's entire schema (GDPR erasure). */
   async deprovisionTenant(id: string): Promise<void> {
     const schema = this.db.schemaFor(id);
+    // A split tenant also owns one schema per academic year.
+    await this.yearSchemas.dropAll(id);
     await this.db.withClient(async (client) => {
       await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     });

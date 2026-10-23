@@ -1,6 +1,6 @@
 # Schema per academic year
 
-Status: **Phase 1 done (routing plumbing: context, bus, gateway header, `Database` + `YearSchemaRegistry`, `tenant_year_schemas`, `e2e:year-routing`)**; phases 2-5 pending. Nothing here is live; every phase ships behind `YEAR_SCHEMAS` (default off) and prod is not touched until a deploy is requested. Motivation: `docs/architecture/academic-year-audit.md` (the year is a column every plugin, route and page filters on its own).
+Status: **Phases 0-2 done** (placement map; routing plumbing; year-schema creation and sync, `e2e:year-routing` + `e2e:year-schemas`); phases 3-5 pending. Nothing here is live; every phase ships behind `YEAR_SCHEMAS` (default off) and prod is not touched until a deploy is requested. Motivation: `docs/architecture/academic-year-audit.md` (the year is a column every plugin, route and page filters on its own).
 
 ## Goal
 Each academic year behaves like its own database. A request for year X physically cannot see year Y's per-year rows, and creates land in the right year without plugin code remembering to say so.
@@ -26,6 +26,15 @@ Decided (2026-10-23): programmes, modules, courses and fee templates are **share
 
 ## Request flow (target)
 SPA `X-Academic-Year` -> gateway `ContextMiddleware` (validated against the tenant's years, active year if absent) -> `RequestContext.academicYearId` -> `EventBus` envelope field -> `PluginRuntime.buildContext` (`ctx.academicYearId`) -> `Database.tenantQuery(tenantId, yearId)`. Public routes, cron and BullMQ workers use the active year.
+
+## How a year schema is made (phase 2 - differs from the first plan)
+The base schema stays the **template**: every plugin migration keeps running against it exactly as today, so it holds every table (including the per-year ones, which become the empty template/legacy copy of a split tenant). `YearSchemaService` (`apps/core/src/tenancy/year-schema.service.ts`) derives a year schema from it - per-year tables only, with columns, defaults, indexes, PK/unique/check/foreign keys - and keeps it in sync on every boot (after the plugin migrations in `dev.ts`/`main.ts`) with an idempotent, additive diff (it never drops). Consequences:
+- no placement-aware migration runner, no Prisma template split, no per-schema migration ledger: the existing 35 plugin manifests and the Prisma tenant template are untouched;
+- ids: the copied defaults still call the **base** sequences, so per-year ids are unique across the tenant's years;
+- FKs: per-year -> shared point at the base table, per-year -> per-year stay inside the year schema;
+- a year that exists in `scheduling__academic_year` but has no schema gets one on first use (advisory-locked); a year that does not exist is refused;
+- erasing a tenant drops its year schemas too (`ProvisioningService.deprovisionTenant`).
+Known limit: DDL that is not additive (a DROP COLUMN, a type change) is NOT replayed into year schemas - the same "no DROP in align diffs" rule the Prisma step already follows; `sync` is the place to add it deliberately if ever needed.
 
 ## Phases
 0 design + placement map · 1 routing plumbing (flag off = identical) · 2 provisioning, ledger scope per schema, placement-aware migrations, Prisma template split · 3 plugin changes and cross-year features · 4 data split script for `iteam_university` (dry-run, `pg_dump`, rehearsal on a prod clone, `--finalize`) · 5 web header + docs.

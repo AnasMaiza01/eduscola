@@ -6,6 +6,7 @@ import {
   loadDotenv,
   MigrationRunner,
   ProvisioningService,
+  YearSchemaService,
   ControlPlaneRepo,
   PluginRuntime,
   OutboxService,
@@ -136,6 +137,9 @@ async function bootstrap(): Promise<void> {
       await repo.grantEntitlement(tenant.id, plugin.manifest.entitlement);
       await runtime.enableForTenant(tenant.id, plugin.manifest.id);
     }
+    // A tenant split into per-year schemas: bring each year up to the freshly migrated base
+    // (no-op for a tenant without any).
+    await app.get(YearSchemaService).syncAll(tenant.id);
   }
 
   /**

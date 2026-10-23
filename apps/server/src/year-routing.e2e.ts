@@ -121,7 +121,7 @@ async function main(): Promise<void> {
       (await db.tenantQuery<{ name: string }>(TENANT, 'SELECT name FROM programs__program', [], y)).map((r) => r.name).join();
     check('shared tables resolve from the base schema in every year', (await shared('1')) === 'shared-programme' && (await shared('2')) === 'shared-programme');
     const unknown = await rejects(names('9'));
-    check('a year with no schema is refused, not silently routed to base', !!unknown && /no schema/.test(unknown));
+    check('a year with no schema is refused, not silently routed to base', !!unknown && /does not exist|no schema/.test(unknown));
 
     banner('Ambient context + forYear');
     const viaCtx = (year: string | undefined) =>

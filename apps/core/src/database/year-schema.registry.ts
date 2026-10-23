@@ -27,6 +27,12 @@ const TTL_MS = 15_000;
 export class YearSchemaRegistry {
   private readonly cache = new Map<string, Entry>();
 
+  /**
+   * Creates the schema of a year that exists but has none yet (set by
+   * YearSchemaService). Without it an unknown year is simply refused.
+   */
+  provisionMissing?: (tenantId: string, yearId: string) => Promise<boolean>;
+
   constructor(
     private readonly enabled: boolean,
     /** Reads the control-plane schema. */
@@ -47,7 +53,7 @@ export class YearSchemaRegistry {
    */
   async schemaFor(tenantId: string, yearId?: string): Promise<string | null> {
     if (!this.enabled) return null;
-    const entry = await this.load(tenantId);
+    let entry = await this.load(tenantId);
     if (entry.years.size === 0) return null;
 
     const target = yearId ?? (await this.activeYear(tenantId, entry));
@@ -55,7 +61,12 @@ export class YearSchemaRegistry {
       throw new Error(`Tenant "${tenantId}" has per-year schemas but no active academic year`);
     }
     if (!entry.years.has(target)) {
-      throw new Error(`Academic year "${target}" has no schema for tenant "${tenantId}"`);
+      // A split tenant's NEW year: create its schema on first use (this throws if the year does not exist).
+      if (!this.provisionMissing || !(await this.provisionMissing(tenantId, target))) {
+        throw new Error(`Academic year "${target}" has no schema for tenant "${tenantId}"`);
+      }
+      entry = await this.load(tenantId);
+      if (!entry.years.has(target)) throw new Error(`Academic year "${target}" has no schema for tenant "${tenantId}"`);
     }
     return yearSchemaName(tenantId, target);
   }

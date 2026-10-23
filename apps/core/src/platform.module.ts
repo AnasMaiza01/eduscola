@@ -15,6 +15,7 @@ import { ControlPlaneRpc } from './control-plane/control-plane.rpc';
 import { MigrationRunner } from './migrations/migration-runner.service';
 import { MigrationService } from './migrations/migration.service';
 import { ProvisioningService } from './tenancy/provisioning.service';
+import { YearSchemaService } from './tenancy/year-schema.service';
 import { OutboxService } from './events/outbox.service';
 import { PluginRuntime } from './plugins/plugin-runtime.service';
 import { TenantCacheService } from './cache/cache.service';
@@ -51,6 +52,7 @@ import { TeamsProvisioningService, TeamsRpc } from './teams/teams-provisioning.s
     MigrationRunner,
     MigrationService,
     ProvisioningService,
+    YearSchemaService,
     OutboxService,
     PluginRuntime,
     TenantCacheService,
@@ -71,6 +73,7 @@ import { TeamsProvisioningService, TeamsRpc } from './teams/teams-provisioning.s
     MigrationRunner,
     MigrationService,
     ProvisioningService,
+    YearSchemaService,
     OutboxService,
     PluginRuntime,
     TenantCacheService,
