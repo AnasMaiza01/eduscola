@@ -1,6 +1,6 @@
 # Academic-year scoping audit
 
-Date: 2026-10-22 · Scope: contracts, plugins, gateway, `apps/web`, and the live `iteam_university` data on prod (read-only) · No code was changed.
+Date: 2026-10-22 · **Follow-up: the schema-per-year design that answers most of this is in `docs/architecture/year-schemas.md` (built, not yet activated).** · Scope: contracts, plugins, gateway, `apps/web`, and the live `iteam_university` data on prod (read-only) · No code was changed.
 
 Why: the school keeps hitting "logical" problems that all trace back to the year (feedback #563 "class list shows last year's classes", #564/#566 lists resetting, #562 duplicates). This audit answers *how the year is separated today*, where it is inconsistent, and what that costs on real data.
 

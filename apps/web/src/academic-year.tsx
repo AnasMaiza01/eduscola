@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { apiListAcademicYears, AcademicYear } from './api';
+import { apiListAcademicYears, setBrowsedAcademicYear, AcademicYear } from './api';
 import { useI18n } from './i18n';
 
 /**
@@ -63,6 +63,12 @@ export function AcademicYearProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(load, []);
+
+  // The server routes on the year being browsed (X-Academic-Year, see api.ts). Set it DURING render,
+  // not in an effect: a page's own effect refetches when the year changes and React runs child
+  // effects before this provider's, so an effect here would let that first request carry the old year.
+  setBrowsedAcademicYear(selected ? String(selected.id) : undefined);
+  useEffect(() => () => setBrowsedAcademicYear(undefined), []);
 
   const select = (id: string) => {
     const year = years.find((y) => String(y.id) === id) ?? null;

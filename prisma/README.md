@@ -37,6 +37,15 @@ So a schema change must be written **both** as a runtime migration (1 or 2,
 which is what reaches production) **and** in Prisma (3 or 4, which keeps
 `prisma:drift` and the tenant template honest).
 
+### Year schemas (schema per academic year)
+
+A tenant can additionally be split into one schema per academic year, `t_<tenant>_y<yearId>`
+(`docs/architecture/year-schemas.md`). The template and the plugin migrations are **unchanged**:
+the base schema stays the template and holds every table; `YearSchemaService` derives each year
+schema from it at runtime (per-year tables as `INHERITS` children, indexes and keys copied) and
+re-syncs them after the plugin migrations on every boot. Nothing in Prisma targets a year schema,
+and `tenant_year_schemas` (control plane, 0050) is the authority for which exist.
+
 ### Provisioning a new tenant
 
 `ProvisioningService` (`apps/core/src/tenancy/provisioning.service.ts`):

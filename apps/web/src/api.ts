@@ -529,7 +529,28 @@ export function consumeSessionFromHash(): void {
   history.replaceState(null, '', window.location.pathname + window.location.search);
 }
 
+/**
+ * The academic year the user is browsing (the header selector), sent on every authenticated call
+ * as X-Academic-Year so the server reads and writes THAT year's data - a school split into one
+ * schema per year (docs/architecture/year-schemas.md) routes on it; a school that is not split
+ * ignores it. Set by AcademicYearProvider; undefined = none chosen yet (the server uses the
+ * active year). A call that names a year itself (?academicYearId=, a body field) still wins.
+ */
+let browsedAcademicYear: string | undefined;
+export function setBrowsedAcademicYear(id: string | undefined): void {
+  browsedAcademicYear = id;
+}
+
 function authHeader(): Record<string, string> {
+  return {
+    Authorization: `Bearer ${getToken() ?? ''}`,
+    ...tenantHeader(),
+    ...(browsedAcademicYear ? { 'X-Academic-Year': browsedAcademicYear } : {}),
+  };
+}
+
+/** For the calls that must work WHATEVER year is selected - the year list itself, which is how a stale selection is repaired. */
+function authHeaderAnyYear(): Record<string, string> {
   return { Authorization: `Bearer ${getToken() ?? ''}`, ...tenantHeader() };
 }
 
@@ -4326,14 +4347,14 @@ export interface AcademicYearInput {
 
 /** GET /academic-years — this tenant's academic years. */
 export async function apiListAcademicYears(): Promise<AcademicYear[]> {
-  const res = await fetch(`${BASE}/academic-years`, { headers: authHeader() });
+  const res = await fetch(`${BASE}/academic-years`, { headers: authHeaderAnyYear() });
   if (!res.ok) return schedulingError(res, msg('Failed to load academic years'));
   return (await res.json()).years as AcademicYear[];
 }
 
 /** GET /academic-years/active — the active year (or null). */
 export async function apiActiveAcademicYear(): Promise<AcademicYear | null> {
-  const res = await fetch(`${BASE}/academic-years/active`, { headers: authHeader() });
+  const res = await fetch(`${BASE}/academic-years/active`, { headers: authHeaderAnyYear() });
   if (!res.ok) return schedulingError(res, msg('Failed to load active year'));
   return (await res.json()).year as AcademicYear | null;
 }
