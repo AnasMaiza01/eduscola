@@ -131,9 +131,26 @@ model Tenant {
   users                   User[]
   memberships             UserTenant[]
   subscriptionRequests    SubscriptionRequest[]
+  yearSchemas             TenantYearSchema[]
 
   @@index([delete_expires_at], map: "tenants_delete_expires_idx")
   @@map("tenants")
+}
+
+/// One Postgres schema per (tenant, academic year) for the PER-YEAR tables (0050,
+/// docs/architecture/year-schemas.md). The authority for which year schemas exist:
+/// a name is never parsed back into ids. A tenant with no rows here keeps every
+/// table in its single `t_<tenant>` schema, exactly as before.
+model TenantYearSchema {
+  tenant_id        String
+  academic_year_id String
+  schema_name      String
+  status           String   @default("active")
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  tenants          Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([tenant_id, academic_year_id])
+  @@map("tenant_year_schemas")
 }
 
 /// A school asking the platform owner to change its subscription tier (0043).

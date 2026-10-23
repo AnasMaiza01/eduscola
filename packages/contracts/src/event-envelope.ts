@@ -34,6 +34,14 @@ export const EventEnvelopeSchema = z.object({
   /** ISO-8601 emission time. */
   timestamp: z.string().datetime(),
 
+  /**
+   * Academic year the message is about, when it was raised inside a year-scoped
+   * request. Optional: events stored in the outbox before this field existed,
+   * and work with no year (cron, public routes), carry none. NOTE this schema is
+   * not `.passthrough()` - a field that is missing here is silently stripped on consume.
+   */
+  academicYearId: z.string().min(1).optional(),
+
   /** Business payload. Plugins validate their own payload shapes on top of this. */
   payload: z.record(z.unknown()),
 });
@@ -49,6 +57,8 @@ export const RequestEnvelopeSchema = z.object({
   source: z.string().min(1),
   correlationId: z.string().min(1),
   timestamp: z.string().datetime(),
+  /** Academic year the request is scoped to (see EventEnvelopeSchema). */
+  academicYearId: z.string().min(1).optional(),
   payload: z.record(z.unknown()),
 });
 export type RequestEnvelope = z.infer<typeof RequestEnvelopeSchema>;

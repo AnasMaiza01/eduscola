@@ -2,6 +2,7 @@ import { Injectable, OnModuleDestroy, Optional } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
 import { ConfigService, recordDbQuery } from '@eduscola/bus';
 import { TenantConnectionPoolService } from './tenant-connection-pool.service';
+import { YearSchemaRegistry } from './year-schema.registry';
 
 const TENANT_ID_RE = /^[a-z][a-z0-9_]*$/;
 
@@ -15,6 +16,8 @@ const TENANT_ID_RE = /^[a-z][a-z0-9_]*$/;
 export class Database implements OnModuleDestroy {
   private readonly pool: Pool;
   readonly controlSchema: string;
+  /** Which schema holds a split tenant's per-year tables (null = tenant not split). */
+  readonly yearSchemas: YearSchemaRegistry;
 
   constructor(
     config: ConfigService,
@@ -22,6 +25,11 @@ export class Database implements OnModuleDestroy {
   ) {
     this.pool = new Pool({ connectionString: config.databaseUrl, max: 10 });
     this.controlSchema = config.controlPlaneSchema;
+    this.yearSchemas = new YearSchemaRegistry(
+      config.yearSchemas,
+      (sql, params) => this.controlQuery(sql, params),
+      (tenantId, sql) => this.baseQuery(tenantId, sql),
+    );
   }
 
   /**
@@ -56,17 +64,44 @@ export class Database implements OnModuleDestroy {
     }
   }
 
-  /** Run against a specific tenant's schema. */
+  /**
+   * `search_path` for tenant work: the academic year's schema first (when the
+   * tenant is split into per-year schemas), then the tenant's base schema. A
+   * tenant that is not split resolves to the base schema alone.
+   */
+  private async tenantPath(tenantId: string, yearId?: string): Promise<string[]> {
+    const base = this.schemaFor(tenantId);
+    const year = await this.yearSchemas.schemaFor(tenantId, yearId);
+    return year ? [year, base] : [base];
+  }
+
+  private static quotePath(schemas: string[]): string {
+    return schemas.map((s) => `"${s}"`).join(', ');
+  }
+
+  /** Read the tenant's BASE schema only - used to resolve the year, so it must never recurse into year routing. */
+  private async baseQuery(tenantId: string, sql: string): Promise<Record<string, unknown>[]> {
+    const client = await this.connectFor(tenantId);
+    try {
+      await client.query(`SET search_path TO "${this.schemaFor(tenantId)}"`);
+      return (await client.query(sql)).rows;
+    } finally {
+      client.release();
+    }
+  }
+
+  /** Run against a specific tenant's schema (and, when the tenant is split, one academic year's). */
   async tenantQuery<T = Record<string, unknown>>(
     tenantId: string,
     sql: string,
     params: unknown[] = [],
+    yearId?: string,
   ): Promise<T[]> {
-    const schema = this.schemaFor(tenantId);
+    const path = Database.quotePath(await this.tenantPath(tenantId, yearId));
     const client = await this.connectFor(tenantId);
     const start = Date.now();
     try {
-      await client.query(`SET search_path TO "${schema}"`);
+      await client.query(`SET search_path TO ${path}`);
       const res = await client.query(sql, params);
       return res.rows as T[];
     } finally {
@@ -76,11 +111,15 @@ export class Database implements OnModuleDestroy {
   }
 
   /** Transactional unit of work inside a tenant schema (for outbox + writes). */
-  async withTenantTx<T>(tenantId: string, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    const schema = this.schemaFor(tenantId);
+  async withTenantTx<T>(
+    tenantId: string,
+    fn: (client: PoolClient) => Promise<T>,
+    yearId?: string,
+  ): Promise<T> {
+    const path = Database.quotePath(await this.tenantPath(tenantId, yearId));
     const client = await this.connectFor(tenantId);
     try {
-      await client.query(`SET search_path TO "${schema}", "${this.controlSchema}"`);
+      await client.query(`SET search_path TO ${path}, "${this.controlSchema}"`);
       await client.query('BEGIN');
       const result = await fn(client);
       await client.query('COMMIT');

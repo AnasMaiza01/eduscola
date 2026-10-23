@@ -15,6 +15,7 @@ import {
 } from '@eduscola/contracts';
 import { v4 as uuid } from 'uuid';
 import { LoggerService } from './logger.service';
+import { RequestContextService } from './request-context.service';
 import { recordBusMessage } from './metrics';
 
 export interface PublishInput {
@@ -25,6 +26,8 @@ export interface PublishInput {
   payload: Record<string, unknown>;
   correlationId?: string;
   causationId?: string | null;
+  /** Academic year the event is about; defaults to the ambient request's (same tenant only). */
+  academicYearId?: string;
 }
 
 export interface RequestInput {
@@ -35,6 +38,8 @@ export interface RequestInput {
   source: string;
   payload: Record<string, unknown>;
   correlationId?: string;
+  /** Academic year the request is scoped to; defaults to the ambient request's (same tenant only). */
+  academicYearId?: string;
 }
 
 /**
@@ -50,12 +55,26 @@ export class EventBus {
   constructor(
     @Inject(MESSAGE_TRANSPORT) private readonly transport: MessageTransport,
     logger: LoggerService,
+    private readonly context: RequestContextService,
   ) {
     this.log = logger.forComponent('event-bus');
   }
 
+  /**
+   * The academic year a message carries: the caller's explicit one, else the
+   * ambient request's. The ambient year is only inherited for the SAME tenant -
+   * a call made on behalf of another tenant (or 'platform') must not pick up
+   * this request's year.
+   */
+  private yearFor(tenantId: string, explicit?: string): string | undefined {
+    if (explicit) return explicit;
+    const ambient = this.context.getOrNull();
+    return ambient && ambient.tenantId === tenantId ? ambient.academicYearId : undefined;
+  }
+
   /** Build + validate an event envelope (does not publish). Used by the outbox too. */
   buildEnvelope(input: PublishInput): { subject: string; envelope: EventEnvelope } {
+    const academicYearId = this.yearFor(input.tenantId, input.academicYearId);
     const envelope: EventEnvelope = {
       id: uuid(),
       type: input.type,
@@ -65,6 +84,7 @@ export class EventBus {
       correlationId: input.correlationId ?? uuid(),
       causationId: input.causationId ?? null,
       timestamp: new Date().toISOString(),
+      ...(academicYearId ? { academicYearId } : {}),
       payload: input.payload,
     };
     EventEnvelopeSchema.parse(envelope); // enforcement — throws on malformed
@@ -98,6 +118,7 @@ export class EventBus {
   }
 
   async request(input: RequestInput): Promise<ResponseEnvelope> {
+    const academicYearId = this.yearFor(input.tenantId, input.academicYearId);
     const request: RequestEnvelope = {
       id: uuid(),
       operation: input.operation,
@@ -106,6 +127,7 @@ export class EventBus {
       source: input.source,
       correlationId: input.correlationId ?? uuid(),
       timestamp: new Date().toISOString(),
+      ...(academicYearId ? { academicYearId } : {}),
       payload: input.payload,
     };
     RequestEnvelopeSchema.parse(request);

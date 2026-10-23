@@ -111,7 +111,7 @@ async function main(): Promise<void> {
   app.enableCors({
     origin: [SPA],
     credentials: true,
-    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Correlation-Id'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Academic-Year', 'X-Correlation-Id'],
   });
   await app.get(MigrationRunner).runControlPlane();
   await app.listen(PORT);

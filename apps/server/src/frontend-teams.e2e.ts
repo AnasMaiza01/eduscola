@@ -151,7 +151,7 @@ async function main(): Promise<void> {
   app.enableCors({
     origin: `http://localhost:${SPA_PORT}`,
     credentials: true,
-    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Correlation-Id'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Academic-Year', 'X-Correlation-Id'],
   });
   const provisioning = app.get(ProvisioningService);
   const repo = app.get(ControlPlaneRepo);

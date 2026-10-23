@@ -28,3 +28,4 @@ export * from './mail/email-verification.rpc';
 export * from './mail/password-reset.rpc';
 export * from './teams/teams-provisioning.service';
 export * from './plugins/plugin-runtime.service';
+export * from './database/year-schema.registry';

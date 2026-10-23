@@ -1178,4 +1178,23 @@ export const CONTROL_PLANE_MIGRATIONS: ControlMigration[] = [
     id: '0049_student_name_order',
     up: `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS student_name_order TEXT NOT NULL DEFAULT 'last';`,
   },
+  {
+    /**
+     * Schema per academic year (docs/architecture/year-schemas.md). One row per
+     * (tenant, year) naming the Postgres schema that holds that year's PER-YEAR
+     * tables; the shared tables stay in `t_<tenant>`. This table is the authority
+     * for which year schemas exist, and a tenant with no rows keeps every table
+     * in its single schema - so adding it changes nothing until a split is run.
+     */
+    id: '0050_tenant_year_schemas',
+    up: `
+      CREATE TABLE IF NOT EXISTS tenant_year_schemas (
+        tenant_id        TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        academic_year_id TEXT NOT NULL,
+        schema_name      TEXT NOT NULL,
+        status           TEXT NOT NULL DEFAULT 'active',
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (tenant_id, academic_year_id)
+      );`,
+  },
 ];

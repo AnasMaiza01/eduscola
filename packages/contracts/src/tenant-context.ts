@@ -14,6 +14,12 @@ export interface RequestContext {
   readonly role?: string | null;
   /** The id of the message currently being processed (for causation chaining). */
   readonly causationId?: string;
+  /**
+   * The academic year this unit of work is about (the SPA's X-Academic-Year, or
+   * the one carried by a bus message). Picks the per-year schema; absent means
+   * the tenant's active year. See docs/architecture/year-schemas.md.
+   */
+  readonly academicYearId?: string;
 }
 
 export class MissingTenantContextError extends Error {

@@ -18,6 +18,13 @@ export interface PluginLogger {
 /** Tenant-routed query surface. Every call runs inside the caller's tenant schema. */
 export interface TenantQuery {
   query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
+
+  /**
+   * The same tenant, pinned to a specific academic year's schema instead of the
+   * request's. For the few genuinely cross-year operations (re-enrolment,
+   * year-over-year statistics, "all years" exports).
+   */
+  forYear(yearId: string): TenantQuery;
 }
 
 /**
@@ -38,6 +45,8 @@ export interface PluginTransaction {
  */
 export interface PluginExecutionContext {
   readonly tenantId: string;
+  /** Academic year of the message being handled; undefined = the tenant's active year. */
+  readonly academicYearId?: string;
   readonly correlationId: string;
   readonly causationId: string;
   readonly logger: PluginLogger;

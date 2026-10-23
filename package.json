@@ -51,6 +51,7 @@
     "e2e:payments": "ts-node -r tsconfig-paths/register apps/server/src/payments.e2e.ts",
     "e2e:teacher-payments": "ts-node -r tsconfig-paths/register apps/server/src/teacher-payments.e2e.ts",
     "e2e:table-placement": "ts-node -r tsconfig-paths/register apps/server/src/table-placement.e2e.ts",
+    "e2e:year-routing": "ts-node -r tsconfig-paths/register apps/server/src/year-routing.e2e.ts",
     "e2e:academic-year": "ts-node -r tsconfig-paths/register apps/server/src/academic-year.e2e.ts",
     "e2e:admissions": "ts-node -r tsconfig-paths/register apps/server/src/admissions.e2e.ts",
     "e2e:planning": "ts-node -r tsconfig-paths/register apps/server/src/planning.e2e.ts",

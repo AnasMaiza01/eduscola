@@ -141,14 +141,16 @@ export class PluginRuntime {
     tenantId: string,
     correlationId: string,
     causationId: string,
+    academicYearId?: string,
   ): PluginExecutionContext {
     const bus = this.bus;
     const database = this.database;
     const outbox = this.outbox;
-    const db = this.tenantDb.forTenant(tenantId);
+    const db = this.tenantDb.forTenant(tenantId, academicYearId);
     const logger = this.logger.forComponent(`plugin:${pluginId}`);
     return {
       tenantId,
+      academicYearId,
       correlationId,
       causationId,
       logger,
@@ -160,14 +162,14 @@ export class PluginRuntime {
             query: (sql, params = []) => client.query(sql, params).then((r) => r.rows),
             emit: (type, version, payload) => {
               staged.push(
-                bus.buildEnvelope({ type, version, tenantId, source: pluginId, correlationId, causationId, payload }),
+                bus.buildEnvelope({ type, version, tenantId, source: pluginId, correlationId, causationId, academicYearId, payload }),
               );
             },
           };
           const out = await fn(t);
           for (const s of staged) await outbox.enqueue(client, s.subject, s.envelope);
           return out;
-        });
+        }, academicYearId);
         // Best-effort immediate relay; the boot + interval relay is the crash backstop.
         await outbox.relayPending().catch(() => undefined);
         return result;
@@ -180,6 +182,7 @@ export class PluginRuntime {
           source: pluginId,
           correlationId,
           causationId,
+          academicYearId,
           payload,
         });
       },
@@ -191,6 +194,7 @@ export class PluginRuntime {
           tenantId,
           source: pluginId,
           correlationId,
+          academicYearId,
           payload,
         });
       },
@@ -206,9 +210,14 @@ export class PluginRuntime {
     const subject = eventSubscriptionSubject(type, version);
     await this.bus.subscribe(subject, async (env) => {
       if (!(await this.repo.isEnabled(env.tenantId, pluginId))) return; // per-tenant guard
-      const ctx = this.buildContext(pluginId, env.tenantId, env.correlationId, env.id);
+      const ctx = this.buildContext(pluginId, env.tenantId, env.correlationId, env.id, env.academicYearId);
       await this.context.run(
-        { tenantId: env.tenantId, correlationId: env.correlationId, causationId: env.id },
+        {
+          tenantId: env.tenantId,
+          correlationId: env.correlationId,
+          causationId: env.id,
+          academicYearId: env.academicYearId,
+        },
         () => handler(env.payload, ctx),
       );
     });
@@ -229,10 +238,15 @@ export class PluginRuntime {
           error: { code: 'PLUGIN_DISABLED', message: `${pluginId} not enabled for ${req.tenantId}` },
         };
       }
-      const ctx = this.buildContext(pluginId, req.tenantId, req.correlationId, req.id);
+      const ctx = this.buildContext(pluginId, req.tenantId, req.correlationId, req.id, req.academicYearId);
       try {
         const payload = await this.context.run(
-          { tenantId: req.tenantId, correlationId: req.correlationId, causationId: req.id },
+          {
+            tenantId: req.tenantId,
+            correlationId: req.correlationId,
+            causationId: req.id,
+            academicYearId: req.academicYearId,
+          },
           () => handler(req.payload, ctx),
         );
         return { id: uuid(), correlationId: req.correlationId, ok: true, payload };

@@ -35,8 +35,8 @@ export class TenantConnectionFactory {
   ) {}
 
   /** A TenantQuery permanently bound to one tenant's schema. */
-  forTenant(tenantId: string): TenantQuery {
-    return this.tenantDb.forTenant(tenantId);
+  forTenant(tenantId: string, yearId?: string): TenantQuery {
+    return this.tenantDb.forTenant(tenantId, yearId);
   }
 
   /**
@@ -45,10 +45,13 @@ export class TenantConnectionFactory {
    * un-scoped, exactly like TenantDbService.query.
    */
   ambient(): TenantQuery {
-    const { context, db } = this;
+    const { context, db, tenantDb } = this;
     return {
-      query: <T = Record<string, unknown>>(sql: string, params: unknown[] = []) =>
-        db.tenantQuery<T>(context.get().tenantId, sql, params),
+      query: <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => {
+        const { tenantId, academicYearId } = context.get();
+        return db.tenantQuery<T>(tenantId, sql, params, academicYearId);
+      },
+      forYear: (yearId: string) => tenantDb.forTenant(context.get().tenantId, yearId),
     };
   }
 }

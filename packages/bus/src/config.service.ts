@@ -27,6 +27,11 @@ export class ConfigService {
   readonly natsUrl: string;
   readonly logLevel: string;
   readonly logPretty: boolean;
+  /**
+   * Global switch for schema-per-academic-year routing (docs/architecture/year-schemas.md).
+   * Off by default; even when on, only tenants with rows in `tenant_year_schemas` are affected.
+   */
+  readonly yearSchemas: boolean;
 
   constructor() {
     this.databaseUrl =
@@ -37,5 +42,6 @@ export class ConfigService {
     this.natsUrl = process.env.NATS_URL ?? 'nats://localhost:4222';
     this.logLevel = process.env.LOG_LEVEL ?? 'info';
     this.logPretty = (process.env.LOG_PRETTY ?? 'true') === 'true';
+    this.yearSchemas = process.env.YEAR_SCHEMAS === 'true';
   }
 }

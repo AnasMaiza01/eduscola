@@ -11,7 +11,7 @@ One PostgreSQL database per environment (dev `eduscola2`, prod
 
 | Schema | Holds | Declared in | Created and upgraded **at runtime** by |
 |---|---|---|---|
-| `control_plane` | platform metadata: tenants, users, `user_tenants`, roles, entitlements, plugins, `plugin_installations`, `migration_ledger`, outbox, subscription requests, super-admin audit, leads, CMS, site events | `prisma/control/schema.prisma` (16 models) | `apps/core/src/migrations/control-plane.migrations.ts` (47 entries) |
+| `control_plane` | platform metadata: tenants, users, `user_tenants`, roles, entitlements, plugins, `plugin_installations`, `migration_ledger`, outbox, subscription requests, super-admin audit, leads, CMS, site events | `prisma/control/schema.prisma` (17 models) | `apps/core/src/migrations/control-plane.migrations.ts` (50 entries) |
 | `t_<tenantId>` (one per tenant) | business data, `<namespace>__<table>` per plugin | `prisma/tenant/schema.prisma` (the **template**, 79 models) | each plugin's `manifest.migrations` in `plugins/<name>/src/index.ts` |
 
 ### The four migration mechanisms and who runs them
@@ -20,7 +20,7 @@ One PostgreSQL database per environment (dev `eduscola2`, prod
 |---|---|---|---|---|
 | 1 | control-plane runtime list (`control-plane.migrations.ts`) | core `MigrationService.upControlPlane()` | every boot of `apps/server/src/dev.ts` (the process prod and dev run); `npm run migrate` | `control_plane.migration_ledger`, scope `__control__` |
 | 2 | plugin manifest migrations | core `PluginRuntime.enableForTenant()` → `MigrationService.up()` | every boot (all tenants × all loaded plugins); tenant provisioning | `control_plane.migration_ledger`, scope `<tenantId>` |
-| 3 | `prisma/control/migrations` (16) | `prisma migrate deploy` | `npm run prisma:migrate` (called by `deploy.sh`) | `control_plane._prisma_migrations` |
+| 3 | `prisma/control/migrations` (17) | `prisma migrate deploy` | `npm run prisma:migrate` (called by `deploy.sh`) | `control_plane._prisma_migrations` |
 | 4 | `prisma/tenant/migrations` (53) | `scripts/prisma-migrate-tenants.sh` | same as 3 | `t_<tenant>._prisma_migrations` |
 
 **Which database each one reaches today:**

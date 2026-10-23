@@ -1,5 +1,6 @@
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import { RequestContextService } from '@eduscola/bus';
+import { ACADEMIC_YEAR_HEADER, isYearId } from '@eduscola/contracts';
 import { v4 as uuid } from 'uuid';
 import { AuthService, UserClaims } from '../auth/auth.service';
 import { TokenBlacklistService } from '../auth/token-blacklist.service';
@@ -100,10 +101,26 @@ export class ContextMiddleware implements NestMiddleware {
           res.status(403).json({ statusCode: 403, message: 'Token does not belong to this tenant subdomain' });
           return;
         }
+        // The academic year the user is looking at. A malformed value is refused rather
+        // than ignored: silently falling back to the active year would write into the
+        // wrong year's schema. Absent = the tenant's active year (resolved in core).
+        const rawYear = req.headers[ACADEMIC_YEAR_HEADER];
+        const yearHeader = Array.isArray(rawYear) ? rawYear[0] : rawYear;
+        if (yearHeader !== undefined && yearHeader !== '' && !isYearId(yearHeader)) {
+          res.status(400).json({ statusCode: 400, message: 'Invalid X-Academic-Year header' });
+          return;
+        }
         req.user = claims;
         // Run the rest of this request INSIDE this school's context.
         this.context.run(
-          { tenantId: claims.tenantId, correlationId, userId: claims.userId, email: claims.email ?? null, role: claims.role ?? null },
+          {
+            tenantId: claims.tenantId,
+            correlationId,
+            userId: claims.userId,
+            email: claims.email ?? null,
+            role: claims.role ?? null,
+            ...(yearHeader ? { academicYearId: yearHeader } : {}),
+          },
           () => next(),
         );
         return;

@@ -16,15 +16,23 @@ export class TenantDbService implements TenantQuery {
   ) {}
 
   async query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
-    const tenantId = this.context.get().tenantId; // throws if unscoped
-    return this.db.tenantQuery<T>(tenantId, sql, params);
+    const { tenantId, academicYearId } = this.context.get(); // throws if unscoped
+    return this.db.tenantQuery<T>(tenantId, sql, params, academicYearId);
   }
 
-  /** Bind a TenantQuery to an explicit tenant (used by the handler dispatcher). */
-  forTenant(tenantId: string): TenantQuery {
+  forYear(yearId: string): TenantQuery {
+    return this.forTenant(this.context.get().tenantId, yearId);
+  }
+
+  /**
+   * Bind a TenantQuery to an explicit tenant (used by the handler dispatcher),
+   * and optionally to one academic year (undefined = the tenant's active year).
+   */
+  forTenant(tenantId: string, yearId?: string): TenantQuery {
     return {
       query: <T = Record<string, unknown>>(sql: string, params: unknown[] = []) =>
-        this.db.tenantQuery<T>(tenantId, sql, params),
+        this.db.tenantQuery<T>(tenantId, sql, params, yearId),
+      forYear: (y: string) => this.forTenant(tenantId, y),
     };
   }
 }

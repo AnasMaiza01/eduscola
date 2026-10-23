@@ -112,7 +112,7 @@ async function bootstrap(): Promise<void> {
   app.enableCors({
     origin: corsOrigin,
     credentials: true,
-    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Correlation-Id'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Code', 'X-Academic-Year', 'X-Correlation-Id'],
   });
   // Branding uploads carry base64 image data URIs, which blow past Express's
   // default 100 kB JSON limit — raise it (the payloads are still bounded by the
