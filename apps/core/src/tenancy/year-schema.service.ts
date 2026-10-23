@@ -134,6 +134,18 @@ export class YearSchemaService implements OnModuleInit {
     this.db.yearSchemas.invalidate(tenantId);
   }
 
+  /**
+   * Create / sync one year's schema on the CALLER's connection, inside the caller's transaction,
+   * WITHOUT registering it. The split tool uses it so a dry run (which rolls back) can build the
+   * schemas, move the data and verify it all in one transaction.
+   */
+  async syncOnClient(client: PoolClient, tenantId: string, yearId: string): Promise<string> {
+    if (!isYearId(yearId)) throw new Error(`Invalid academic year id "${yearId}"`);
+    const year = yearSchemaName(tenantId, yearId);
+    await this.syncOn(client, this.db.schemaFor(tenantId), year);
+    return year;
+  }
+
   // --- structural copy ---------------------------------------------------
 
   /** Copy the PER-YEAR tables of `base` into `year` (idempotent, additive). Runs inside the caller's transaction. */
