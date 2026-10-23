@@ -20,6 +20,7 @@ import { useI18n, LanguageSwitcher, msg, type TranslationKey } from '../i18n';
 import { AcademicYearSelector } from '../academic-year';
 import { SchoolSwitcher } from '../school-switcher';
 import { ImpersonationBanner } from '../components/ImpersonationBanner';
+import { PdfPreviewHost } from '../components/PdfPreviewHost';
 import { apiAuthMe, apiPaymentSummary, apiTeacherPaymentSummary, apiUnreadCount, AuthMeResponse } from '../api';
 import { COOKIE_CONSENT_EVENT, CookieConsent, readCookieConsent } from '../cookie-consent';
 
@@ -969,6 +970,7 @@ export function AppShell() {
           <Suspense fallback={<PageSkeleton />}>
             <Outlet />
           </Suspense>
+          <PdfPreviewHost />
           {/*
             Reserve room for the floating feedback / AI-assistant buttons
             (bottom-right, fixed) as a SPACER at the end of the scroll content —

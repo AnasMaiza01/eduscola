@@ -4,6 +4,8 @@
  */
 const navigation = {
   'My Course Files': 'Mes supports de cours',
+  'Document preview': 'Aperçu du document',
+  'Open in a new tab': 'Ouvrir dans un nouvel onglet',
   'Back to my account': 'Revenir à mon compte',
   'Toggle theme': 'Changer de thème',
   Communication: 'Communication',

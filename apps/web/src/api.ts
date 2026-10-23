@@ -7,6 +7,7 @@
 
 import { msg, translate } from './i18n/runtime';
 import type { TranslationKey } from './i18n';
+import { showPdfPreview } from './utils/pdfPreview';
 
 const BASE = import.meta.env.VITE_GATEWAY_URL ?? 'http://localhost:4010';
 const TOKEN_KEY = 'eduscola.token';
@@ -6675,7 +6676,7 @@ export async function apiDeleteStudentDocument(id: string): Promise<void> {
   if (!res.ok) await documentError(res, msg('Failed to delete the file'));
 }
 /**
- * Open a server-rendered PDF in a new tab (fetches with auth, then object-URL).
+ * Show a server-rendered PDF in a pop-up (fetches with auth, then object-URL).
  * Accepts the document-catalogue kinds, the jury printables, the finance
  * printables (student invoice + teacher payslip), and the additional printables
  * (exam convocation, class grade sheet, module sheet). The latter three are NOT
@@ -6690,30 +6691,20 @@ export async function apiOpenDocumentPdf(
   params: { studentId?: string; paymentId?: string; invoiceId?: string; transcriptId?: string; classId?: string; examId?: string; moduleId?: string; courseId?: string; academicYearId?: string; studyYear?: string; semester?: string; session?: string },
 ): Promise<void> {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
-  // Open the tab NOW, inside the click's user activation: a PV renders for 10+ s, and a window.open()
-  // after that await is silently popup-blocked — the button then "does nothing" (feedback #560).
-  const tab = window.open('', '_blank');
-  let blob: Blob;
-  try {
-    const res = await fetch(`${BASE}/documents/pdf/${kind}?${qs}`, { headers: authHeader() });
-    if (!res.ok) await documentError(res, msg('Failed to generate the PDF'));
-    blob = await res.blob();
-  } catch (e) {
-    tab?.close();
-    throw e;
-  }
-  const url = URL.createObjectURL(blob);
-  if (tab) {
-    tab.location.href = url;
-  } else {
-    // Popups blocked outright: save the file instead of doing nothing.
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${kind}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  }
+  const res = await fetch(`${BASE}/documents/pdf/${kind}?${qs}`, { headers: authHeader() });
+  if (!res.ok) await documentError(res, msg('Failed to generate the PDF'));
+  const url = URL.createObjectURL(await res.blob());
+  const filename = `${kind}.pdf`;
+  // A pop-up over the current page (PdfPreviewHost), not a new tab: nothing to pre-open inside the
+  // click, so a PV that renders for 10+ s cannot be popup-blocked either (feedback #560, #567).
+  if (showPdfPreview({ url, filename })) return;
+  // No dialog host on this surface: save the file instead of doing nothing.
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
