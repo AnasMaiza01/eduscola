@@ -12,6 +12,7 @@ import { YEAR_TABLES, yearSchemaName } from '@eduscola/contracts';
  *
  *   npm run years:split -- --tenant iteam_university              # DRY RUN (default): does it all, rolls back
  *   npm run years:split -- --tenant iteam_university --apply      # pg_dump, then the same thing, committed
+ *   ... --fallback-year 7     # the year for rows that name none (default: the tenant's ACTIVE year)
  *   npm run years:split -- --tenant iteam_university --rollback --apply   # move everything back, drop the year schemas
  *
  * Connects with DATABASE_URL (the environment, no default). Everything - year schemas, data move,
@@ -21,7 +22,8 @@ import { YEAR_TABLES, yearSchemaName } from '@eduscola/contracts';
  * Which year does a row belong to?
  *   own      the row's own academic_year_id, when it names a real year
  *   via:...  otherwise the year of the row it points at (a student, a class, an exam, ...)
- *   fallback otherwise the ACTIVE year - and the report says how many rows that was, per table.
+ *   fallback otherwise the fallback year (--fallback-year, default the ACTIVE year) - and the report
+ *            says how many rows that was, per table.
  * Classes and cohorts without a year (the iTeam import buckets) take the year of the majority
  * of their students.
  *
@@ -98,7 +100,7 @@ function args() {
     const i = a.indexOf(name);
     return i >= 0 ? a[i + 1] : undefined;
   };
-  return { tenant: val('--tenant'), apply: a.includes('--apply'), rollback: a.includes('--rollback') };
+  return { tenant: val('--tenant'), apply: a.includes('--apply'), rollback: a.includes('--rollback'), fallbackYear: val('--fallback-year') };
 }
 
 async function tableExists(c: PoolClient, schema: string, table: string): Promise<boolean> {
@@ -139,9 +141,9 @@ async function topoOrder(c: PoolClient, base: string, tables: string[]): Promise
 
 async function main(): Promise<void> {
   loadDotenv(process.cwd());
-  const { tenant, apply, rollback } = args();
+  const { tenant, apply, rollback, fallbackYear } = args();
   if (!tenant) {
-    console.error('Usage: npm run years:split -- --tenant <id> [--apply] [--rollback]');
+    console.error('Usage: npm run years:split -- --tenant <id> [--fallback-year <yearId>] [--apply] [--rollback]');
     process.exit(1);
   }
   if (!process.env.DATABASE_URL) {
@@ -170,7 +172,7 @@ async function main(): Promise<void> {
       await c.query('BEGIN');
       try {
         if (rollback) await mergeBack(c, db, tenant, base);
-        else await split(c, db, ys, tenant, base);
+        else await split(c, db, ys, tenant, base, fallbackYear);
         if (apply) {
           await c.query('COMMIT');
           db.yearSchemas.invalidate(tenant);
@@ -189,14 +191,16 @@ async function main(): Promise<void> {
   }
 }
 
-async function split(c: PoolClient, db: Database, ys: YearSchemaService, tenant: string, base: string): Promise<void> {
+async function split(c: PoolClient, db: Database, ys: YearSchemaService, tenant: string, base: string, fallbackYear?: string): Promise<void> {
   const reg = await c.query(`SELECT count(*)::int AS n FROM ${q(db.controlSchema)}.tenant_year_schemas WHERE tenant_id = $1`, [tenant]);
   if (reg.rows[0].n > 0) throw new Error(`tenant "${tenant}" already has year schemas - use --rollback first`);
 
   const years = (await c.query(`SELECT id::text AS id, name, is_active, deleted_at FROM ${q(base)}.scheduling__academic_year ORDER BY id`)).rows;
   if (years.length === 0) throw new Error('the tenant has no academic years');
-  const active = years.find((y) => y.is_active && !y.deleted_at) ?? years.filter((y) => !y.deleted_at).pop();
-  if (!active) throw new Error('the tenant has no active academic year to use as the fallback');
+  const active = fallbackYear
+    ? years.find((y) => y.id === fallbackYear)
+    : years.find((y) => y.is_active && !y.deleted_at) ?? years.filter((y) => !y.deleted_at).pop();
+  if (!active) throw new Error(fallbackYear ? `--fallback-year ${fallbackYear} is not one of the tenant's academic years` : 'the tenant has no active academic year to use as the fallback');
   console.log(`years: ${years.map((y) => `${y.id}=${y.name}${y.is_active ? '*' : ''}${y.deleted_at ? '(deleted)' : ''}`).join('  ')}   fallback year: ${active.id}\n`);
 
   // Tables that really exist for this tenant (a plugin that is not enabled has none).

@@ -34,6 +34,8 @@ interface ConstraintRow { name: string; contype: string; def: string; reftable: 
 @Injectable()
 export class YearSchemaService implements OnModuleInit {
   private readonly log;
+  /** Bases already warned about, so a boot that syncs every year does not repeat the same warning. */
+  private readonly warnedUnplaced = new Set<string>();
 
   constructor(
     private readonly db: Database,
@@ -277,7 +279,11 @@ export class YearSchemaService implements OnModuleInit {
       [base],
     );
     const unplaced = r.rows.map((x: { relname: string }) => x.relname).filter((t: string) => !tablePlacement(t));
-    if (unplaced.length) this.log.warn('tables without a year/shared placement stay shared', { base, tables: unplaced });
+    const key = `${base}:${unplaced.join(',')}`;
+    if (unplaced.length && !this.warnedUnplaced.has(key)) {
+      this.warnedUnplaced.add(key);
+      this.log.warn('tables without a year/shared placement stay shared', { base, tables: unplaced });
+    }
   }
 }
 
