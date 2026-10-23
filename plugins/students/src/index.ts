@@ -155,6 +155,16 @@ async function resolveActiveYearId(ctx: PluginExecutionContext): Promise<string 
   return year?.id != null ? String(year.id) : null;
 }
 
+/**
+ * The handle a student READ runs on. A caller that names a year (payload) or is browsing one
+ * (the SPA's X-Academic-Year) gets that year's schema. A caller that says nothing at all - an
+ * import script de-duplicating against the roster - keeps what it always had: every year.
+ */
+function readDb(ctx: PluginExecutionContext, payloadYear: unknown): PluginExecutionContext['db'] {
+  const named = payloadYear != null && String(payloadYear).trim() !== '';
+  return named || ctx.academicYearId ? ctx.db : ctx.db.allYears();
+}
+
 /*
  * ---- Reading per-year academic state from students__enrollment ------------
  *
@@ -1227,7 +1237,7 @@ const students: PluginModule = {
       // `has_photo` rather than the bytes: this list is unbounded (2 032 rows in
       // iteam_university), so it tells a caller WHICH rows are worth asking
       // `listPhotos` for and leaves the transfer to that bounded call.
-      const students = await ctx.db.query(
+      const students = await readDb(ctx, academicYearId).query(
         `SELECT ${withEnrollment(cols)}, ${HAS_PHOTO_SQL} FROM students__student s ${ENROLLMENT_JOIN}
           ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.id DESC`,
         params,
@@ -1247,7 +1257,7 @@ const students: PluginModule = {
       const academicYearId = (payload as { academicYearId?: unknown }).academicYearId;
       const where = academicYearId != null && String(academicYearId).trim() ? ` WHERE s.academic_year_id = $1` : '';
       const params = where ? [String(academicYearId)] : [];
-      const students = await ctx.db.query(
+      const students = await readDb(ctx, academicYearId).query(
         `SELECT ${withEnrollment(EXPORT_COLUMNS)}, ${HAS_PHOTO_SQL} FROM students__student s ${ENROLLMENT_JOIN}${where} ORDER BY s.id`,
         params,
       );

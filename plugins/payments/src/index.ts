@@ -2,6 +2,8 @@ import {
   PluginModule,
   PluginRegistration,
   PluginExecutionContext,
+  PluginTransaction,
+  ALL_YEARS,
   PaymentResponse,
   PaymentStatus,
   PaymentFeeType,
@@ -343,19 +345,30 @@ async function withNumberRetry<T>(run: () => Promise<T>, attempts = 4): Promise<
   }
 }
 
-/** `PREFIX-YYYY-000001`, sequential per tenant per year. Races are handled by withNumberRetry. */
+/**
+ * `PREFIX-YYYY-000001`, sequential per tenant per CALENDAR year. Races are handled by
+ * withNumberRetry.
+ *
+ * The count runs over EVERY academic year (`inYear(ALL_YEARS)`): an academic year spans two
+ * calendar years, so with a schema per academic year two schemas would otherwise both mint
+ * REC-2026-000001, and each schema's unique index only sees its own rows. The advisory lock
+ * serialises concurrent writers across those schemas, which the per-schema index cannot.
+ */
 async function nextDocumentNumber(
-  t: { query<T>(sql: string, params?: unknown[]): Promise<T[]> },
+  t: PluginTransaction,
   table: 'payments__receipt' | 'payments__invoice',
   column: 'receipt_number' | 'invoice_number',
   prefix: string,
 ): Promise<string> {
   const year = new Date().getFullYear();
-  const rows = await t.query<{ n: number }>(
-    `SELECT COALESCE(MAX(NULLIF(regexp_replace(${column}, '^.*-', ''), '')::int), 0) + 1 AS n
-       FROM ${table} WHERE ${column} LIKE $1`,
-    [`${prefix}-${year}-%`],
-  );
+  const rows = await t.inYear(ALL_YEARS, async () => {
+    await t.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`docnum:${table}:${prefix}:${year}:${(await t.query<{ s: string }>('SELECT (current_schemas(false))[1] AS s'))[0]?.s}`]);
+    return t.query<{ n: number }>(
+      `SELECT COALESCE(MAX(NULLIF(regexp_replace(${column}, '^.*-', ''), '')::int), 0) + 1 AS n
+         FROM ${table} WHERE ${column} LIKE $1`,
+      [`${prefix}-${year}-%`],
+    );
+  });
   return `${prefix}-${year}-${String(rows[0]?.n ?? 1).padStart(6, '0')}`;
 }
 

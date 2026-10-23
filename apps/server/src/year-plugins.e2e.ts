@@ -167,6 +167,24 @@ async function main(): Promise<void> {
     const archived = await db.withClient((c) => c.query(`SELECT email FROM "t_yplsplit_y1".students__student`));
     check('the previous row kept in year 1 has its email archived (so year 2 can reuse it)', String(archived.rows[0].email).includes('+prev-'));
     check('ids are unique across the years (shared sequence)', split.ids.id !== split.ids.newId);
+
+    banner('Receipt numbers stay unique across year schemas');
+    const pay = (year: string, studentId: string) =>
+      call(SPLIT, 'payments', 'create', { studentId, amount: 100, dueDate: '2025-10-01', settle: true, academicYearId: year });
+    await pay('1', split.ids.id);
+    await pay('2', split.ids.newId);
+    await pay('2', split.ids.newId);
+    const receipts = (await db.withClient((c) => c.query(`SELECT receipt_number AS n FROM "t_yplsplit".payments__receipt ORDER BY receipt_number`))).rows.map((r: any) => r.n);
+    check(`3 payments over 2 year schemas -> 3 distinct receipt numbers (${receipts.join(', ')})`, receipts.length === 3 && new Set(receipts).size === 3);
+    check('the numbers are consecutive over the whole tenant', receipts.map((n: string) => Number(n.split('-').pop())).join() === '1,2,3');
+
+    banner('Callers that name no year (import scripts) still see every year');
+    const exportOf = async (t: string, year?: string) =>
+      ((await call(t, 'students', 'listFull', year ? { academicYearId: year } : {})).students as any[]).length;
+    check('export with no year = all rows of all years, on both layouts', (await exportOf(SPLIT)) === 3 && (await exportOf(FLAT)) === 3);
+    check('export for a named year = that year only, on both layouts', (await exportOf(SPLIT, '1')) === 1 && (await exportOf(FLAT, '1')) === 1 && (await exportOf(SPLIT, '2')) === 2);
+    const browsing = await bus.request({ targetPlugin: 'students', operation: 'listFull', version: 1, tenantId: SPLIT, source: 'test', payload: {}, academicYearId: '2' });
+    check('export while browsing a year = that year (the SPA sends X-Academic-Year)', ((browsing.payload as any).students as any[]).length === 2);
   } finally {
     await prov.deprovisionTenant(SPLIT).catch(() => undefined);
     await prov.deprovisionTenant(FLAT).catch(() => undefined);
