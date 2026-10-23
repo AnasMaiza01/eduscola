@@ -721,15 +721,19 @@ export class DocumentsController {
   private async deliberationFor(
     classId: string | undefined,
     pdfScope: Awaited<ReturnType<ScopeService['resolve']>>,
-    pick: { studyYear?: string; session?: string } = {},
+    pick: { studyYear?: string; semester?: string; session?: string } = {},
     nameOrder: StudentNameOrder = 'last',
   ) {
     if (!classId) throw new BadRequestException('classId is required');
     this.scope.assertClass(pdfScope, classId);
     const meta = await this.classMeta(classId);
-    // The study year the PV is broken down by (?studyYear=, both of its semesters).
+    // What the PV is broken down by: ?studyYear=&semester= is one semester (the page's selector),
+    // ?studyYear= alone the whole year, both of its semesters.
     const studyYear = Number(pick.studyYear);
-    const year = Number.isInteger(studyYear) && studyYear > 0 ? { studyYear } : {};
+    const semester = Number(pick.semester);
+    const year = Number.isInteger(studyYear) && studyYear > 0
+      ? { studyYear, ...(Number.isInteger(semester) && semester > 0 ? { semester } : {}) }
+      : {};
     // Only the engineering rules read the session; any other value is dropped rather than forwarded.
     const session = pick.session === 'principale' || pick.session === 'rattrapage' ? { session: pick.session } : {};
     const { deliberation } = await this.call('deliberation', 'compute', { classId, ...year, ...session });
@@ -1258,7 +1262,7 @@ export class DocumentsController {
       case 'deliberation-rattrapage': {
         // The resit convocation is always drawn from the first session's outcome.
         const pvNameOrder: StudentNameOrder = (tenant as { student_name_order?: string } | null)?.student_name_order === 'first' ? 'first' : 'last';
-        const { data, meta } = await this.deliberationFor(classId, pdfScope, { studyYear, session: kind === 'deliberation-rattrapage' ? 'principale' : session }, pvNameOrder);
+        const { data, meta } = await this.deliberationFor(classId, pdfScope, { studyYear, semester, session: kind === 'deliberation-rattrapage' ? 'principale' : session }, pvNameOrder);
         const results = (data.results ?? []) as any[];
         if (kind === 'deliberation-pv') {
           buffer = await this.pdf.deliberationPv(header, meta, { results, summary: data.summary, year: data.year, rules: data.rules, session: data.session });

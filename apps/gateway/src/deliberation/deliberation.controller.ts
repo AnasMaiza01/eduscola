@@ -50,25 +50,28 @@ export class DeliberationController {
     throw new BadRequestException(msg);
   }
 
-  // studyYear / semester pick the semester the PV is broken down by UE → module; omitted = the
-  // latest one with marks. A non-integer is dropped rather than forwarded (the schema would reject it).
-  private pick(body: { studyYear?: unknown; session?: unknown } | undefined) {
-    const v = body?.studyYear;
-    const studyYear = v !== null && v !== '' && Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : undefined;
+  // studyYear + semester pick the semester the PV is broken down by UE → module (studyYear alone = the
+  // whole year); omitted = the latest semester with marks. A non-integer is dropped rather than
+  // forwarded (the schema would reject it), and a semester without its year means nothing.
+  private pick(body: { studyYear?: unknown; semester?: unknown; session?: unknown } | undefined) {
+    const positive = (v: unknown) => (v !== null && v !== '' && Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : undefined);
+    const studyYear = positive(body?.studyYear);
+    const semester = studyYear !== undefined ? positive(body?.semester) : undefined;
     const session = (body as { session?: unknown } | undefined)?.session;
     return {
       ...(studyYear !== undefined ? { studyYear } : {}),
+      ...(semester !== undefined ? { semester } : {}),
       ...(session === 'principale' || session === 'rattrapage' ? { session } : {}),
     };
   }
 
   @Post('compute')
-  compute(@Body() body: { classId?: string; studyYear?: number; session?: string }) {
+  compute(@Body() body: { classId?: string; studyYear?: number; semester?: number; session?: string }) {
     return this.call('compute', { classId: body?.classId, ...this.pick(body) }); // { deliberation: data }
   }
 
   @Post('save')
-  save(@Body() body: { classId?: string; studyYear?: number; session?: string }) {
+  save(@Body() body: { classId?: string; studyYear?: number; semester?: number; session?: string }) {
     return this.call('save', { classId: body?.classId, ...this.pick(body) }); // { deliberation }
   }
 

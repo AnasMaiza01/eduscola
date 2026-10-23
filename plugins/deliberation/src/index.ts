@@ -72,17 +72,18 @@ const wavg = (grades: Array<{ value: number; coefficient: number }>): number | n
 const round2 = (n: number | null): number | null => (n === null ? null : Math.round(n * 100) / 100);
 
 /**
- * The study year of the class's programme the PV is broken down by — every semester of it, side by
- * side, as on the school's own PV (feedback #557) — with every student's module, UE, semester and
- * year averages. Null when the class has no programme or the programme has no modules.
- * `pick` omitted = the latest study year with a mark for this class.
+ * What the PV of the class's programme is broken down by — one semester (`pick.semester`, feedback
+ * #568) or, with `pick.studyYear` alone, every semester of that year side by side as on the school's
+ * own PV (feedback #557) — with every student's module, UE, semester and year averages (`yearAverage`
+ * is the average over whatever the PV covers). Null when the class has no programme or the programme
+ * has no modules. `pick` omitted = the latest semester with a mark for this class.
  */
 async function yearBreakdown(
   ctx: PluginExecutionContext,
   classId: string,
   programId: string | null,
   studentIds: string[],
-  pick: { studyYear?: number },
+  pick: { studyYear?: number; semester?: number },
   // Which of the subject sheet's averages a module takes: 'final' (CC and DS kept, the better of the
   // two exams — what Saisie des notes shows) or 'principale' (the first session alone).
   field: 'final' | 'principale' = 'final',
@@ -160,18 +161,29 @@ async function yearBreakdown(
     return byModule;
   };
 
+  const hasMark = (semester: { studyYear: number; semester: number }, byModule: Map<string, Map<string, number | null>>): boolean =>
+    semesters
+      .filter((x) => x.studyYear === semester.studyYear && x.semester === semester.semester)
+      .some((sem) => sem.units.some((u) => u.modules.some((m) => [...(byModule.get(m.id)?.values() ?? [])].some((v) => v !== null))));
+
   let chosen = pick.studyYear;
+  let chosenSemester = pick.semester;
   if (chosen !== undefined && !years.includes(chosen)) throw new Error('study year not found for this class\'s programme');
-  if (chosen === undefined) {
-    // Latest study year with at least one mark; the first one when the class has none yet.
-    for (const y of [...years].reverse()) {
-      const byModule = await loadYear(y);
-      if ([...byModule.values()].some((m) => [...m.values()].some((v) => v !== null))) { chosen = y; break; }
+  if (chosen === undefined && chosenSemester === undefined) {
+    // Latest semester with at least one mark; the first one when the class has none yet.
+    const ordered = [...semesters].sort((a, b) => a.studyYear - b.studyYear || a.semester - b.semester);
+    for (const sem of [...ordered].reverse()) {
+      if (hasMark(sem, await loadYear(sem.studyYear))) { chosen = sem.studyYear; chosenSemester = sem.semester; break; }
     }
-    chosen = chosen ?? years[0];
+    if (chosen === undefined) { chosen = ordered[0].studyYear; chosenSemester = ordered[0].semester; }
   }
+  // A semester without a year means the programme's own numbering has no such pair: refuse it below.
+  if (chosen === undefined) chosen = years[0];
   const byModule = await loadYear(chosen);
-  const yearSemesters = semesters.filter((x) => x.studyYear === chosen).sort((a, b) => a.semester - b.semester);
+  const yearSemesters = semesters
+    .filter((x) => x.studyYear === chosen && (chosenSemester === undefined || x.semester === chosenSemester))
+    .sort((a, b) => a.semester - b.semester);
+  if (!yearSemesters.length) throw new Error('semester not found for this class\'s programme');
 
   // coefficient ?? 1: a module with no coefficient set still counts, once.
   const weight = (c: number | null) => (c === null || c === undefined ? 1 : c);
@@ -210,6 +222,10 @@ async function yearBreakdown(
       studyYear: chosen,
       credits: yearSemesters.reduce((a, x) => a + x.credits, 0),
       available: years,
+      options: [...semesters]
+        .sort((a, b) => a.studyYear - b.studyYear || a.semester - b.semester)
+        .map((x) => ({ studyYear: x.studyYear, semester: x.semester })),
+      ...(chosenSemester !== undefined ? { semester: chosenSemester } : {}),
       semesters: yearSemesters.map((sem) => ({
         semester: sem.semester,
         credits: sem.credits,
@@ -280,7 +296,7 @@ const deliberation: PluginModule = {
     const compute = async (
       ctx: PluginExecutionContext,
       classId: string,
-      pick: { studyYear?: number; session?: DeliberationSession } = {},
+      pick: { studyYear?: number; semester?: number; session?: DeliberationSession } = {},
     ): Promise<DeliberationData> => {
       const clsRes = await ctx.request('classes', 'getById', 1, { id: classId });
       const cls = clsRes.ok ? (clsRes.payload as { class?: { name?: string; program_id?: string | null } }).class : null;

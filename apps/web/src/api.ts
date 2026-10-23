@@ -6916,12 +6916,16 @@ export interface DeliberationSemester {
   credits: number;
   units: DeliberationUnitColumn[];
 }
-/** The study year the PV covers (both semesters), and every year the programme offers. */
+/** What the PV covers (one semester, or both of a study year), and everything the programme offers. */
 export interface DeliberationYear {
   studyYear: number;
   credits: number;
   semesters: DeliberationSemester[];
   available: number[];
+  /** Every semester of the programme with modules — the Semester selector's options. */
+  options?: Array<{ studyYear: number; semester: number }>;
+  /** Set when the PV covers ONE semester of `studyYear`; absent = the whole year (older saved PVs). */
+  semester?: number;
 }
 export interface DeliberationData {
   classId: string;
@@ -6961,13 +6965,13 @@ async function deliberationError(res: Response, fallback: TranslationKey): Promi
   throw new Error(body.message ?? translate(fallback));
 }
 
-export async function apiComputeDeliberation(classId: string, studyYear?: number, session?: DeliberationSession): Promise<DeliberationData> {
-  const res = await fetch(`${BASE}/deliberation/compute`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ classId, studyYear, session }) });
+export async function apiComputeDeliberation(classId: string, pick: { studyYear?: number; semester?: number; session?: DeliberationSession } = {}): Promise<DeliberationData> {
+  const res = await fetch(`${BASE}/deliberation/compute`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ classId, ...pick }) });
   if (!res.ok) return deliberationError(res, msg('Failed to compute the deliberation'));
   return (await res.json()).deliberation as DeliberationData;
 }
-export async function apiSaveDeliberation(classId: string, studyYear?: number, session?: DeliberationSession): Promise<Deliberation> {
-  const res = await fetch(`${BASE}/deliberation/save`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ classId, studyYear, session }) });
+export async function apiSaveDeliberation(classId: string, pick: { studyYear?: number; semester?: number; session?: DeliberationSession } = {}): Promise<Deliberation> {
+  const res = await fetch(`${BASE}/deliberation/save`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ classId, ...pick }) });
   if (!res.ok) return deliberationError(res, msg('Failed to save the deliberation'));
   return (await res.json()).deliberation as Deliberation;
 }

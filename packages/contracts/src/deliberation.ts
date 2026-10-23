@@ -23,10 +23,15 @@ import { z } from 'zod';
 export const DELIBERATION_SESSIONS = ['principale', 'rattrapage'] as const;
 export type DeliberationSession = (typeof DELIBERATION_SESSIONS)[number];
 
-/** `studyYear` = which year of the class's programme the PV covers (both of its semesters). */
+/**
+ * `studyYear` + `semester` = the semester of the class's programme the PV covers (what the page's
+ * Semester selector sends). `studyYear` alone = that whole year, both semesters side by side (the
+ * PV printout's `?studyYear=`); neither = the latest semester that has marks.
+ */
 export const ComputeDeliberationSchema = z.object({
   classId: z.string().min(1),
   studyYear: z.number().int().min(1).optional(),
+  semester: z.number().int().min(1).optional(),
   session: z.enum(DELIBERATION_SESSIONS).optional(),
 });
 export type ComputeDeliberationDto = z.infer<typeof ComputeDeliberationSchema>;
@@ -109,12 +114,16 @@ export interface DeliberationSemester {
   units: DeliberationUnitColumn[];
 }
 
-/** The study year the PV is broken down by (every semester of it), plus every year the programme offers. */
+/** What the PV is broken down by (one semester, or every semester of a study year), plus everything the programme offers. */
 export interface DeliberationYear {
   studyYear: number;
   credits: number;
   semesters: DeliberationSemester[];
   available: number[];
+  /** Every semester of the programme that has modules — the Semester selector's options. Absent on older snapshots. */
+  options?: Array<{ studyYear: number; semester: number }>;
+  /** Set when the PV covers ONE semester of `studyYear`; absent = the whole year. */
+  semester?: number;
 }
 
 export interface DeliberationData {

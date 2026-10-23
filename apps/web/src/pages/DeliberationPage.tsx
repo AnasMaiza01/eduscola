@@ -103,6 +103,8 @@ function Avg({ v, bold }: { v: number | null | undefined; bold?: boolean }) {
  */
 function YearTable({ data, year }: { data: DeliberationData; year: DeliberationYear }) {
   const { t } = useI18n();
+  // One semester: its average IS the PV's average, so it is shown once (as the closing column).
+  const single = year.semester !== undefined;
   const semesters = year.semesters
     .map((s) => ({ ...s, units: s.units.filter((u) => u.modules.length > 0) }))
     .filter((s) => s.units.length > 0);
@@ -116,12 +118,12 @@ function YearTable({ data, year }: { data: DeliberationData; year: DeliberationY
           <tr className="border-b border-surface-100 dark:border-surface-800">
             <th rowSpan={3} className="sticky left-0 z-10 bg-white px-4 py-3 text-left align-bottom dark:bg-surface-900">{t('Student')}</th>
             {semesters.map((s) => (
-              <th key={s.semester} colSpan={s.units.reduce((c, u) => c + u.modules.length + 1, 0) + 1} className={`${edge} bg-brand-50 px-2 py-2 text-center normal-case dark:bg-brand-500/10`}>
+              <th key={s.semester} colSpan={s.units.reduce((c, u) => c + u.modules.length + 1, 0) + (single ? 0 : 1)} className={`${edge} bg-brand-50 px-2 py-2 text-center normal-case dark:bg-brand-500/10`}>
                 <span className="text-sm font-bold text-brand-700 dark:text-brand-300">{t('Semester {semester}', { semester: s.semester })}</span>
                 <span className="ml-1 text-[11px] font-normal text-brand-600/80 dark:text-brand-300/80">· {num(s.credits)} ECTS</span>
               </th>
             ))}
-            <th rowSpan={3} className={`${th} ${edge}`}>{t('Year avg')}</th>
+            <th rowSpan={3} className={`${th} ${edge}`}>{single ? t('Average') : t('Year avg')}</th>
             <th rowSpan={3} className={`${th} text-left`}>{t('Decision')}</th>
             <th rowSpan={3} className={`${th} text-left`}>{t('Mention')}</th>
           </tr>
@@ -133,7 +135,7 @@ function YearTable({ data, year }: { data: DeliberationData; year: DeliberationY
                   <span className="block text-[11px] font-normal">{t('coef. {value}', { value: num(u.coefficient) })} · {num(u.credits)} ECTS</span>
                 </th>
               )),
-              <th key={`${s.semester}-avg`} rowSpan={2} className={`${th} border-l border-surface-100 bg-surface-50 dark:border-surface-800 dark:bg-surface-800/50`}>{t('Semester {semester} avg', { semester: s.semester })}</th>,
+              ...(single ? [] : [<th key={`${s.semester}-avg`} rowSpan={2} className={`${th} border-l border-surface-100 bg-surface-50 dark:border-surface-800 dark:bg-surface-800/50`}>{t('Semester {semester} avg', { semester: s.semester })}</th>]),
             ])}
           </tr>
           <tr className="border-b border-surface-200 dark:border-surface-800">
@@ -165,7 +167,7 @@ function YearTable({ data, year }: { data: DeliberationData; year: DeliberationY
                       <Avg v={mine?.unitAverages[u.name]} bold />
                     </td>,
                   ]),
-                  <td key={`${s.semester}-avg`} className="border-l border-surface-100 bg-surface-50 px-2 py-2 text-center dark:border-surface-800 dark:bg-surface-800/50"><Avg v={mine?.average} bold /></td>,
+                  ...(single ? [] : [<td key={`${s.semester}-avg`} className="border-l border-surface-100 bg-surface-50 px-2 py-2 text-center dark:border-surface-800 dark:bg-surface-800/50"><Avg v={mine?.average} bold /></td>]),
                 ];
               })}
               <td className={`${edge} px-2 py-2 text-center`}><Avg v={r.finalAverage} bold /></td>
@@ -224,9 +226,9 @@ function JuryTab() {
     setPrinting(kind);
     setError(null);
     try {
-      // The PV follows the study year on screen; the other printables are not year-shaped.
+      // The PV follows the semester on screen; the other printables are not semester-shaped.
       const yearParams = kind === 'deliberation-pv' && data?.year
-        ? { studyYear: String(data.year.studyYear), ...(data.rules ? { session: data.session } : {}) }
+        ? { studyYear: String(data.year.studyYear), ...(data.year.semester !== undefined ? { semester: String(data.year.semester) } : {}) }
         : {};
       await apiOpenDocumentPdf(kind, { classId: selected, ...yearParams });
     } catch (e) {
@@ -244,12 +246,12 @@ function JuryTab() {
     }
   }
 
-  async function compute(studyYear?: number, session?: DeliberationSession) {
+  async function compute(pick: { studyYear?: number; semester?: number; session?: DeliberationSession } = {}) {
     if (!selected) return;
     setBusy(true);
     setError(null);
     try {
-      setData(await apiComputeDeliberation(selected, studyYear, session));
+      setData(await apiComputeDeliberation(selected, pick));
       setViewing(null);
       await loadSaved(selected);
     } catch (e) {
@@ -264,7 +266,7 @@ function JuryTab() {
     setBusy(true);
     setError(null);
     try {
-      await apiSaveDeliberation(selected, data?.year?.studyYear, data?.session);
+      await apiSaveDeliberation(selected, { studyYear: data?.year?.studyYear, semester: data?.year?.semester });
       await loadSaved(selected);
     } catch (e) {
       setError((e as Error).message);
@@ -298,29 +300,20 @@ function JuryTab() {
         <button onClick={() => compute()} disabled={!selected || busy} className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
           {busy ? <Loader2 size={14} className="animate-spin" /> : <Gavel size={14} />} {t('Compute')}
         </button>
-        {!viewing && data?.year && data.year.available.length > 1 && (
+        {!viewing && data?.year?.options && data.year.options.length > 1 && (
           <select
-            value={data.year.studyYear}
-            onChange={(e) => compute(Number(e.target.value))}
+            value={`${data.year.studyYear}:${data.year.semester ?? ''}`}
+            onChange={(e) => {
+              const [studyYear, semester] = e.target.value.split(':').map(Number);
+              compute({ studyYear, semester });
+            }}
             disabled={busy}
-            aria-label={t('Study year')}
+            aria-label={t('Semester')}
             className="rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"
           >
-            {data.year.available.map((y) => (
-              <option key={y} value={y}>{studyYearLabel(y, lang)}</option>
+            {data.year.options.map((o) => (
+              <option key={`${o.studyYear}:${o.semester}`} value={`${o.studyYear}:${o.semester}`}>{semesterLabel(o.studyYear, o.semester, lang)}</option>
             ))}
-          </select>
-        )}
-        {!viewing && data?.rules === 'ingenieur' && (
-          <select
-            value={data.session ?? 'principale'}
-            onChange={(e) => compute(data.year?.studyYear, e.target.value as DeliberationSession)}
-            disabled={busy}
-            aria-label={t('Jury session')}
-            className="rounded-lg border border-surface-200 px-3 py-2 text-sm dark:border-surface-700 dark:bg-surface-800"
-          >
-            <option value="principale">{t('Main session')}</option>
-            <option value="rattrapage">{t('Retake session')}</option>
           </select>
         )}
         {data && !viewing && (
@@ -361,7 +354,7 @@ function JuryTab() {
       {viewing && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
           <span>{t('Showing saved PV #{id} — the figures frozen when it was saved, not the current marks.', { id: viewing.id })}</span>
-          <button onClick={() => compute(viewing.data.year?.studyYear, viewing.data.session)} disabled={busy} className="font-semibold underline disabled:opacity-50">
+          <button onClick={() => compute({ studyYear: viewing.data.year?.studyYear, semester: viewing.data.year?.semester, session: viewing.data.session })} disabled={busy} className="font-semibold underline disabled:opacity-50">
             {t('Back to live results')}
           </button>
         </div>
@@ -412,7 +405,9 @@ function JuryTab() {
                 </p>
               )}
               <p className="text-xs text-surface-400">
-                {t('UE, semester and year averages are the graded modules’ averages weighted by their coefficient (a module without a coefficient counts once). The decision is taken on the year average.')}
+                {data.year.semester !== undefined
+                  ? t('UE and semester averages are the graded modules’ averages weighted by their coefficient (a module without a coefficient counts once). The decision is taken on the semester average.')
+                  : t('UE, semester and year averages are the graded modules’ averages weighted by their coefficient (a module without a coefficient counts once). The decision is taken on the year average.')}
               </p>
             </>
           ) : (
@@ -467,7 +462,7 @@ function JuryTab() {
               return (
                 <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <span>
-                    {t('PV #{id}', { id: d.id })}{d.data.year ? ` — ${studyYearLabel(d.data.year.studyYear, lang)}` : d.data.semester ? ` — ${semesterLabel(d.data.semester.studyYear, d.data.semester.semester, lang)}` : ''} — {formatDateTime(d.createdAt)} ·{' '}
+                    {t('PV #{id}', { id: d.id })}{d.data.year ? ` — ${d.data.year.semester !== undefined ? semesterLabel(d.data.year.studyYear, d.data.year.semester, lang) : studyYearLabel(d.data.year.studyYear, lang)}` : d.data.semester ? ` — ${semesterLabel(d.data.semester.studyYear, d.data.semester.semester, lang)}` : ''} — {formatDateTime(d.createdAt)} ·{' '}
                     {t('class average {value}', { value: d.data.summary.classAverage !== null ? `${d.data.summary.classAverage}/20` : '—' })}
                   </span>
                   <div className="flex items-center gap-2">

@@ -8,6 +8,7 @@
  *   node scripts/list-feedback.mjs iteam_university --status=fixing
  *   node scripts/list-feedback.mjs --details                 # full description/page/reporter/
  *                                                             #   screenshot/resolution log per item
+ *                                                             #   (an inline screenshot is saved to .ai-fixer/)
  *   node scripts/list-feedback.mjs 421 --details              # one specific id, in detail
  *
  * `--details` (alias `-d`, `--full`) switches from the one-line-per-item table
@@ -41,7 +42,8 @@
  * same env var name the UserPromptSubmit "no unresolved feedback" hook uses.
  */
 import { execSync } from 'child_process';
-import { readFileSync, existsSync } from 'fs';
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
+import path from 'path';
 import jwt from 'jsonwebtoken';
 
 const DEFAULT_TENANTS = [
@@ -150,12 +152,25 @@ function printCompact(f) {
   console.log(`  #${String(f.id).padEnd(4)} ${color}${f.status.padEnd(9)}${RESET} ${f.type.padEnd(8)} ${date}  ${desc}`);
 }
 
+/** Inline images only (same whitelist as load-next-feedback.sh): written under .ai-fixer/ so they can be viewed. */
+function saveScreenshot(f) {
+  const m = /^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/.exec(f.screenshotUrl ?? '');
+  if (!m) return null;
+  const dir = path.join(process.cwd(), '.ai-fixer');
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `feedback-${f.id}-screenshot.${m[1] === 'jpeg' ? 'jpg' : m[1]}`);
+  writeFileSync(file, Buffer.from(m[2], 'base64'));
+  return file;
+}
+
 function printDetails(f) {
   const color = STATUS_COLOR[f.status] ?? '';
   console.log(`\n  #${f.id} ${color}${f.status}${RESET} · ${f.type} · ${f.createdAt ?? ''}`);
   console.log(`    Page:       ${f.pageUrl ?? '—'}`);
   console.log(`    Reporter:   ${f.userId ?? '—'}`);
   console.log(`    Screenshot: ${f.screenshotUrl ? 'yes' : 'no'}`);
+  const shot = saveScreenshot(f);
+  if (shot) console.log(`    Saved to:   ${shot}  (view it with the Read tool)`);
   console.log('    Description:');
   console.log(wrap((f.description ?? '').trim()));
   if (f.resolutionLog) {

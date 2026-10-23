@@ -425,9 +425,10 @@ async function main(): Promise<void> {
   await send('POST', '/grades', acme, { classId: cls.id, studentId: ada.id, courseId: course3.id, value: 14, category: 'cc' });
   await send('POST', '/grades', acme, { classId: cls.id, studentId: ada.id, courseId: course3.id, value: 14, category: 'exam' });
 
-  const bd = (await send('POST', '/deliberation/compute', acme, { classId: cls.id })).body.deliberation;
+  // A whole study year is what `studyYear` alone asks for (the PV printout's ?studyYear=).
+  const bd = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, studyYear: 1 })).body.deliberation;
   const yr = bd.year;
-  check('breakdown defaults to the latest study year with marks (year 1)', !!yr && yr.studyYear === 1);
+  check('studyYear alone covers that whole year (year 1, no single semester)', !!yr && yr.studyYear === 1 && yr.semester === undefined);
   check('the PV covers BOTH semesters of the year, in order', yr?.semesters?.length === 2 && yr.semesters[0].semester === 1 && yr.semesters[1].semester === 2);
   check('the year-2 header-only semester is not offered (available = [1])', JSON.stringify(yr?.available) === '[1]');
   const s1 = yr?.semesters?.[0];
@@ -461,6 +462,25 @@ async function main(): Promise<void> {
   check('year PV has a table per semester', pvYearText.includes('Semestre 1') && pvYearText.includes('Semestre 2'));
   check('year PV legend lists the UEs and their modules', pvYearText.includes('Sciences') && pvYearText.includes('Maths') && pvYearText.includes('Alg') && pvYearText.includes('Probabilit') && pvYearText.includes('coef. 3'));
   check('year PV prints Ada\'s Algèbre, Probabilités and year averages', pvYearText.includes('10.00') && pvYearText.includes('14.00') && pvYearText.includes(adaYear.toFixed(2)));
+
+  // ==========================================================================
+  banner('8b. PV of ONE semester, chosen by the Semester selector (feedback #568)');
+  const dflt = (await send('POST', '/deliberation/compute', acme, { classId: cls.id })).body.deliberation.year;
+  check('nothing picked → the latest semester with marks (year 1, semester 2)', dflt?.studyYear === 1 && dflt.semester === 2 && dflt.semesters.length === 1 && dflt.semesters[0].semester === 2);
+  check('the selector lists every semester with modules, the header-only year 2 excluded', JSON.stringify(dflt?.options) === '[{"studyYear":1,"semester":1},{"studyYear":1,"semester":2}]');
+  const sem1 = (await send('POST', '/deliberation/compute', acme, { classId: cls.id, studyYear: 1, semester: 1 })).body.deliberation;
+  const adaSem1 = sem1.results.find((r: any) => String(r.studentId) === String(ada.id));
+  check('semester 1 → only semester 1 is covered', sem1.year.semester === 1 && sem1.year.semesters.length === 1 && sem1.year.semesters[0].semester === 1 && sem1.year.credits === 6);
+  check('semester 1: Ada has no semester-2 module in it', adaSem1.moduleAverages[mod3.id] === undefined && adaSem1.moduleAverages[mod2.id] === 10);
+  check('semester 1: the average and the decision follow the semester, not the year',
+    adaSem1.yearAverage === adaS1.average && adaSem1.finalAverage === adaS1.average && adaSem1.decision === (adaS1.average >= 10 ? 'admis' : adaS1.average >= 8 ? 'rattrapage' : 'ajourne'));
+  check('the whole year stays unchanged beside it', (await send('POST', '/deliberation/compute', acme, { classId: cls.id, studyYear: 1 })).body.deliberation.year.semesters.length === 2);
+  check('a semester the programme lacks → 404', (await send('POST', '/deliberation/compute', acme, { classId: cls.id, studyYear: 1, semester: 7 })).status === 404);
+  check('a semester without its year is ignored (latest semester again)', (await send('POST', '/deliberation/compute', acme, { classId: cls.id, semester: 1 })).body.deliberation.year.semester === 2);
+  const savedSem = (await send('POST', '/deliberation/save', acme, { classId: cls.id, studyYear: 1, semester: 1 })).body.deliberation;
+  check('the saved snapshot remembers its semester', savedSem.data.year?.semester === 1 && savedSem.data.year.semesters.length === 1);
+  const pvSem = pdfText((await getPdf(`/documents/pdf/deliberation-pv?classId=${cls.id}&studyYear=1&semester=2`, acme)).buf);
+  check('semester PV prints that semester only', pvSem.includes('Semestre 2') && !pvSem.includes('Semestre 1') && pvSem.includes('14.00'));
 
   // ==========================================================================
   banner('9. Engineering cycle rules + session (feedback #559)');
