@@ -54,3 +54,4 @@ export * from './material';
 export * from './student-photo';
 export * from './security/field-cipher';
 export * from './security/password-policy';
+export * from './table-placement';
