@@ -13,9 +13,14 @@ interface ConstraintRow { name: string; contype: string; def: string; reftable: 
  *
  * The tenant's BASE schema stays the template: every plugin migration keeps
  * running against it exactly as today, so it holds every table. A year schema
- * is derived from it - only the PER-YEAR tables (contracts/table-placement.ts),
- * copied with their columns, defaults, indexes and constraints:
+ * is derived from it - only the PER-YEAR tables (contracts/table-placement.ts), each a CHILD
+ * of its base table (table inheritance) with its own indexes and keys:
  *
+ *   - the child inherits columns, NOT NULLs, defaults and CHECKs, so a column added to the base
+ *     later reaches every year by itself; indexes, PRIMARY/UNIQUE keys and FOREIGN KEYs are
+ *     not inherited and are copied here;
+ *   - reading the base table spans every year, which is how cross-year code works
+ *     (TenantQuery.allYears) with its SQL unchanged;
  *   - defaults still call the BASE sequences, so a per-year row id is unique
  *     across every year of the tenant (a `student_id` kept as TEXT in another
  *     plugin never collides);
@@ -150,10 +155,11 @@ export class YearSchemaService implements OnModuleInit {
     for (const table of present) {
       const exists = await client.query(`SELECT to_regclass($1) AS oid`, [`${quote(year)}.${quote(table)}`]);
       if (!exists.rows[0].oid) {
-        await client.query(
-          `CREATE TABLE ${quote(year)}.${quote(table)}
-             (LIKE ${quote(base)}.${quote(table)} INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)`,
-        );
+        // INHERITS: the year's table is a child of the base one. It takes the parent's columns,
+        // NOT NULLs, defaults (so ids still come from the BASE sequences) and CHECKs, and any
+        // later ALTER of the base reaches it automatically. Reading the base table then spans
+        // every year (TenantQuery.allYears), while search_path "<year>", "<base>" hides the parent.
+        await client.query(`CREATE TABLE ${quote(year)}.${quote(table)} () INHERITS (${quote(base)}.${quote(table)})`);
       }
     }
     // 2. columns added to the base since the copy was made

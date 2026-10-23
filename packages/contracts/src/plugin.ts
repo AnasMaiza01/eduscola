@@ -25,6 +25,15 @@ export interface TenantQuery {
    * year-over-year statistics, "all years" exports).
    */
   forYear(yearId: string): TenantQuery;
+
+  /**
+   * The same tenant, reading EVERY academic year at once: queries run against the base
+   * schema, whose per-year tables are the parents of each year's table (table inheritance),
+   * so an unqualified `SELECT ... FROM students__student` returns all years' rows. For
+   * year-over-year statistics, re-enrolment history and "all years" exports. READ-ONLY by
+   * convention: an INSERT here lands in the parent table, outside every year.
+   */
+  allYears(): TenantQuery;
 }
 
 /**

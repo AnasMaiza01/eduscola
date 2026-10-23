@@ -12,6 +12,7 @@ import {
   RequestHandler,
   eventSubjectFromType,
   rpcSubject,
+  isYearId,
 } from '@eduscola/contracts';
 import { v4 as uuid } from 'uuid';
 import { LoggerService } from './logger.service';
@@ -66,15 +67,20 @@ export class EventBus {
    * a call made on behalf of another tenant (or 'platform') must not pick up
    * this request's year.
    */
-  private yearFor(tenantId: string, explicit?: string): string | undefined {
+  private yearFor(tenantId: string, explicit?: string, payload?: Record<string, unknown>): string | undefined {
     if (explicit) return explicit;
+    // A payload that names its year ("academicYearId": "7" - what the list/create handlers
+    // already take) is asking for THAT year's schema, whatever year the user is browsing:
+    // it is how year-over-year code and `?academicYearId=` reach another year.
+    const named = payload?.academicYearId;
+    if (isYearId(named)) return named;
     const ambient = this.context.getOrNull();
     return ambient && ambient.tenantId === tenantId ? ambient.academicYearId : undefined;
   }
 
   /** Build + validate an event envelope (does not publish). Used by the outbox too. */
   buildEnvelope(input: PublishInput): { subject: string; envelope: EventEnvelope } {
-    const academicYearId = this.yearFor(input.tenantId, input.academicYearId);
+    const academicYearId = this.yearFor(input.tenantId, input.academicYearId, input.payload);
     const envelope: EventEnvelope = {
       id: uuid(),
       type: input.type,
@@ -118,7 +124,7 @@ export class EventBus {
   }
 
   async request(input: RequestInput): Promise<ResponseEnvelope> {
-    const academicYearId = this.yearFor(input.tenantId, input.academicYearId);
+    const academicYearId = this.yearFor(input.tenantId, input.academicYearId, input.payload);
     const request: RequestEnvelope = {
       id: uuid(),
       operation: input.operation,

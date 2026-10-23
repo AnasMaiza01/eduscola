@@ -168,6 +168,17 @@ async function main(): Promise<void> {
     check('year 2 does not see year 1 rows', (await q(`SELECT 1 FROM "${Y2}".exams__exam WHERE id = $1`, [a[0].id])).length === 0);
     check('the routed query stays inside its year', (await db.tenantQuery(TENANT, 'SELECT id FROM exams__exam', [], '2')).length === 1);
 
+    banner('Reading across years (table inheritance)');
+    await db.withClient((c) => c.query(`INSERT INTO "${Y1}".exams__exam (class_id, name, date, start_time, end_time, academic_year_id) VALUES ('c','y1b','2025-01-01','09:00','10:00','1')`));
+    const total = await db.tenantQuery<{ n: number }>(TENANT, 'SELECT count(*)::int AS n FROM exams__exam', [], '*');
+    check('year "*" (base schema) reads every year at once: 4 exams = 3 + 1', total[0].n === 4);
+    const only = await q<{ n: number }>(`SELECT count(*)::int AS n FROM ONLY "${BASE}".exams__exam`);
+    check('the base table itself holds no rows - all data sits in the year children', only[0].n === 0);
+    const y1only = await db.tenantQuery<{ n: number }>(TENANT, 'SELECT count(*)::int AS n FROM exams__exam', [], '1');
+    check('a year-scoped read still sees only its own year', y1only[0].n === 3);
+    const hasParent = await q(`SELECT 1 FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = 'exams__exam'`, [Y1]);
+    check('the year table is a child of the base table', hasParent.length === 1);
+
     banner('Sync is idempotent and additive');
     await ys.syncAll(TENANT);
     check('re-running the sync changes nothing', JSON.stringify(await cons(Y1)) === JSON.stringify(baseCons) && (await tablesIn(Y1)).length === expectedYear.length);
@@ -175,7 +186,7 @@ async function main(): Promise<void> {
     await q(`CREATE INDEX IF NOT EXISTS zz_new_idx ON "${BASE}".exams__exam (zz_new_col)`);
     await ys.syncAll(TENANT);
     const newCol = await q(`SELECT 1 FROM information_schema.columns WHERE table_schema = ANY($1) AND table_name = 'exams__exam' AND column_name = 'zz_new_col'`, [[Y1, Y2]]);
-    check('a column added to the base reaches every year schema', newCol.length === 2);
+    check('a column added to the base reaches every year schema (inherited)', newCol.length === 2);
     const newIdx = await q(`SELECT 1 FROM pg_indexes WHERE schemaname = ANY($1) AND indexname = 'zz_new_idx'`, [[Y1, Y2]]);
     check('an index added to the base reaches every year schema', newIdx.length === 2);
 

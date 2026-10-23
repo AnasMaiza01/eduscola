@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { TenantQuery } from '@eduscola/contracts';
+import { ALL_YEARS, TenantQuery } from '@eduscola/contracts';
 import { Database } from './database.service';
 import { RequestContextService } from '@eduscola/bus';
 
@@ -24,6 +24,10 @@ export class TenantDbService implements TenantQuery {
     return this.forTenant(this.context.get().tenantId, yearId);
   }
 
+  allYears(): TenantQuery {
+    return this.forTenant(this.context.get().tenantId, ALL_YEARS);
+  }
+
   /**
    * Bind a TenantQuery to an explicit tenant (used by the handler dispatcher),
    * and optionally to one academic year (undefined = the tenant's active year).
@@ -33,6 +37,7 @@ export class TenantDbService implements TenantQuery {
       query: <T = Record<string, unknown>>(sql: string, params: unknown[] = []) =>
         this.db.tenantQuery<T>(tenantId, sql, params, yearId),
       forYear: (y: string) => this.forTenant(tenantId, y),
+      allYears: () => this.forTenant(tenantId, ALL_YEARS),
     };
   }
 }

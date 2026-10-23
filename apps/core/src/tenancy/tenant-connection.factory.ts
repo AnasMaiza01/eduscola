@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { TenantQuery } from '@eduscola/contracts';
+import { ALL_YEARS, TenantQuery } from '@eduscola/contracts';
 import { RequestContextService } from '@eduscola/bus';
 import { Database } from '../database/database.service';
 import { TenantDbService } from '../database/tenant-db.service';
@@ -52,6 +52,7 @@ export class TenantConnectionFactory {
         return db.tenantQuery<T>(tenantId, sql, params, academicYearId);
       },
       forYear: (yearId: string) => tenantDb.forTenant(context.get().tenantId, yearId),
+      allYears: () => tenantDb.forTenant(context.get().tenantId, ALL_YEARS),
     };
   }
 }

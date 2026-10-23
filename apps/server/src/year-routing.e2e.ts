@@ -121,6 +121,7 @@ async function main(): Promise<void> {
       (await db.tenantQuery<{ name: string }>(TENANT, 'SELECT name FROM programs__program', [], y)).map((r) => r.name).join();
     check('shared tables resolve from the base schema in every year', (await shared('1')) === 'shared-programme' && (await shared('2')) === 'shared-programme');
     const unknown = await rejects(names('9'));
+    check('year "*" reads the base schema alone', (await names('*')).join() === 'legacy-base-row');
     check('a year with no schema is refused, not silently routed to base', !!unknown && /does not exist|no schema/.test(unknown));
 
     banner('Ambient context + forYear');
@@ -155,6 +156,14 @@ async function main(): Promise<void> {
     check('ambient year is inherited by a same-tenant request', inherited === '2');
     const leaked = await ctx.run({ tenantId: TENANT, correlationId: uuid(), academicYearId: '2' }, () => echo('other_tenant'));
     check('ambient year is NOT leaked to another tenant', leaked === null);
+    const named = await ctx.run({ tenantId: TENANT, correlationId: uuid(), academicYearId: '2' }, () =>
+      bus.request({ targetPlugin: 'yrlab-echo', operation: 'echo', version: 1, tenantId: TENANT, source: 'test', payload: { academicYearId: '1' } })
+        .then((r) => (r.payload as { year: string | null }).year));
+    check('a payload that names its year beats the year being browsed', named === '1');
+    const nullYear = await ctx.run({ tenantId: TENANT, correlationId: uuid(), academicYearId: '2' }, () =>
+      bus.request({ targetPlugin: 'yrlab-echo', operation: 'echo', version: 1, tenantId: TENANT, source: 'test', payload: { academicYearId: null } })
+        .then((r) => (r.payload as { year: string | null }).year));
+    check('an explicit null (permanent rows) falls back to the browsed year', nullYear === '2');
     const env = bus.buildEnvelope({ type: 'a.b.c', version: 1, tenantId: TENANT, source: 'test', payload: {}, academicYearId: '1' }).envelope;
     check('event envelope keeps academicYearId through validation', env.academicYearId === '1');
 

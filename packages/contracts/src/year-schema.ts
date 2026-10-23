@@ -6,6 +6,12 @@
 /** HTTP header the SPA sends with the year the user is looking at (lower-case, as Node exposes it). */
 export const ACADEMIC_YEAR_HEADER = 'x-academic-year';
 
+/**
+ * `TenantQuery.forYear(ALL_YEARS)` token: read the tenant's BASE schema alone. The year
+ * schemas' tables inherit from the base ones, so a SELECT there spans every year.
+ */
+export const ALL_YEARS = '*';
+
 /** Academic-year ids are numeric strings (BIGSERIAL in scheduling__academic_year). */
 export const YEAR_ID_RE = /^[0-9]{1,18}$/;
 

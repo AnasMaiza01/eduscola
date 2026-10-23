@@ -1,4 +1,4 @@
-import { yearSchemaName } from '@eduscola/contracts';
+import { ALL_YEARS, yearSchemaName } from '@eduscola/contracts';
 
 type Row = Record<string, unknown>;
 
@@ -52,7 +52,7 @@ export class YearSchemaRegistry {
    * a year-less row into the base schema would be silent data loss.
    */
   async schemaFor(tenantId: string, yearId?: string): Promise<string | null> {
-    if (!this.enabled) return null;
+    if (!this.enabled || yearId === ALL_YEARS) return null; // ALL_YEARS: the base schema alone
     let entry = await this.load(tenantId);
     if (entry.years.size === 0) return null;
 
